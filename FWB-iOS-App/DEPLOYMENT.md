@@ -24,10 +24,10 @@ Keep the `.p8`, `.p12`, provisioning profile, and passwords outside the checkout
 ## 1. Get the Apple upload key
 
 1. Open App Store Connect → **Users and Access → Integrations → App Store Connect API**. If API access is unavailable, the Account Holder must request it.
-2. Under **Team Keys**, have an Account Holder or Admin generate a dedicated key, such as `FWB GitHub TestFlight`. Use **App Manager** for this workflow. Apple team keys apply across the account's apps; they cannot be restricted to this one app.
+2. Under **Team Keys**, have an Account Holder or Admin generate a dedicated key, such as `FWB GitHub TestFlight`. Use the **Developer** role for this workflow. Apple team keys apply across the account's apps; they cannot be restricted to this one app.
 3. Record the **Key ID** and **Issuer ID**, then download the `.p8` private key. Apple allows the private key download only once. Retain that file privately. Use a team key, not an individual key, for this Issuer ID setup. See Apple's [API access guide](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api) and [key creation guide](https://developer.apple.com/documentation/AppStoreConnectAPI/creating-api-keys-for-app-store-connect-api).
 
-Fastlane supports upload-only access with the Developer role; App Manager also permits the build-information operations used by TestFlight tooling. Admin is unnecessary for the upload key. See [Fastlane's role requirements](https://docs.fastlane.tools/actions/pilot/#role-for-app-store-connect-user).
+Developer is sufficient for this pipeline: it reads the latest build number and uploads the binary, with `skip_waiting_for_build_processing: true` and no changelog. It does not update build metadata or manage testers. Use App Manager only if those operations are added later; Admin is unnecessary for the upload key. See Apple's [upload permissions](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds) and [build-reading permissions](https://developer.apple.com/help/app-store-connect/manage-builds/view-builds-and-metadata), plus [Fastlane's role requirements](https://docs.fastlane.tools/actions/pilot/#role-for-app-store-connect-user).
 
 ## 2. Export the signing identity and create its profile
 
@@ -46,7 +46,17 @@ The helper validates the profile's app, team, expiry, distribution type, and req
 2. Open **Project Settings → Client Keys (DSN)** and copy the modern public DSN exactly, including its regional ingest hostname. This is the app's event destination and is embedded in the app; it is different from the private upload token. See [Sentry's DSN guide](https://www.sentry.help/en/articles/13964441-what-is-a-sentry-dsn).
 3. In organization **Settings → Auth Tokens**, create a dedicated organization token for CI, such as `FWB iOS symbols`, with the organization CI scope `org:ci`. Retain the token privately. This scope supports CI/deployment uploads; do not grant unrelated administrative permissions. If your installation uses internal integrations instead, an organization Manager/Admin can follow Sentry's [internal token instructions](https://docs.sentry.io/api/guides/create-auth-token/) with the permissions required for debug-information uploads. See [Sentry's scope reference](https://docs.sentry.io/api/permissions/).
 4. Keep the service URL at `https://sentry.io` for standard Sentry SaaS. Use your own service base URL only for a different Sentry installation. Do not substitute the DSN's ingest hostname for this URL.
-5. Enable **Prevent Storing of IP Addresses** in the project's security/privacy settings. Review the event payload during the verification below before sharing the build broadly.
+5. In the project's **Security & Privacy** settings, enable **Prevent Storing of IP Addresses**. Under **Data Scrubbing → Additional Sensitive Fields**, add these names, one per line, preserving any existing entries:
+
+   ```text
+   city
+   subdivision
+   region
+   country_code
+   ip_address
+   ```
+
+   Allow **5–15 minutes** for Sentry to apply the change. Scrubbing affects future stored events only; it does not remove location information from events already stored. Review a newly received event during the verification below before sharing the build broadly. See [Sentry's IP geolocation instructions](https://www.sentry.help/en/articles/13964201-can-i-disable-ip-geolocation-for-gdpr-compliance).
 
 Only dSYM files are uploaded by this workflow; source bundles are not included. `SENTRY_AUTH_TOKEN` is available to CI, never embedded in the app.
 
