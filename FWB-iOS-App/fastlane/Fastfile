@@ -84,7 +84,8 @@ platform :ios do
         disable_package_automatic_updates: true,
         xcargs: Shellwords.join(arguments),
         export_options: {
-          method: "app-store-connect",
+          # Fastlane 2.240.1 requires this alias, which Xcode 26.6 still accepts.
+          method: "app-store",
           signingStyle: "manual",
           signingCertificate: signing.identity,
           teamID: FWBRelease::TEAM_ID,
