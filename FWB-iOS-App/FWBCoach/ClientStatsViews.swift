@@ -14,6 +14,7 @@ struct ClientMeasurementEntry: Decodable, Identifiable, Equatable {
     let bodyweight: Double?
     let bodyfat: Double?
     let muscleMass: Double?
+    let leanMass: Double?
     let measurements: [String: Double]
     let measurementValues: [String: AnyJSON]
     let goalNote: String
@@ -28,6 +29,7 @@ struct ClientMeasurementEntry: Decodable, Identifiable, Equatable {
         case bodyweight
         case bodyfat
         case muscleMass = "muscle_mass"
+        case leanMass = "lean_mass"
         case measurements
         case goalNote = "goal_note"
         case source
@@ -43,6 +45,7 @@ struct ClientMeasurementEntry: Decodable, Identifiable, Equatable {
         bodyweight = try container.decodeIfPresent(Double.self, forKey: .bodyweight)
         bodyfat = try container.decodeIfPresent(Double.self, forKey: .bodyfat)
         muscleMass = try container.decodeIfPresent(Double.self, forKey: .muscleMass)
+        leanMass = try container.decodeIfPresent(Double.self, forKey: .leanMass)
         // Web records also contain nested DEXA metadata. Keep the complete JSON
         // for round-trip saves, and expose only numbers to measurement charts.
         measurementValues = try container.decodeIfPresent(
@@ -79,6 +82,7 @@ struct ClientMeasurementEntry: Decodable, Identifiable, Equatable {
         bodyweight = mutation.bodyweight
         bodyfat = mutation.bodyfat
         muscleMass = mutation.muscleMass
+        leanMass = existing?.leanMass
         measurements = mutation.measurements
         measurementValues = Self.mergedMeasurements(mutation.measurements, preserving: existing)
         goalNote = mutation.goalNote
@@ -453,7 +457,7 @@ final class ClientStatsStore: ObservableObject {
 
         let request = client
             .from("client_progress")
-            .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,measurements,goal_note,source,source_version,updated_at")
+            .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,lean_mass,measurements,goal_note,source,source_version,updated_at")
             .eq("client_email", value: email)
         // Saving an older date must still read its metadata even when it falls
         // outside the latest 365 records shown in Stats.
@@ -555,7 +559,7 @@ final class ClientStatsStore: ObservableObject {
             saved = try await client
                 .from("client_progress")
                 .upsert(ClientMeasurementSyncPayload(mutation, preserving: remote), onConflict: "client_email,entry_date")
-                .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,measurements,goal_note,source,source_version,updated_at")
+                .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,lean_mass,measurements,goal_note,source,source_version,updated_at")
                 .single()
                 .execute()
                 .value
@@ -564,7 +568,7 @@ final class ClientStatsStore: ObservableObject {
             saved = try await client
                 .from("client_progress")
                 .upsert(legacy, onConflict: "client_email,entry_date")
-                .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,measurements,goal_note")
+                .select("id,client_email,entry_date,bodyweight,bodyfat,muscle_mass,lean_mass,measurements,goal_note")
                 .single()
                 .execute()
                 .value
@@ -700,6 +704,7 @@ private enum ProgressPhotoProcessor {
 private enum ClientStatsSheet: String, Identifiable {
     case measurement
     case photo
+    case dexa
 
     var id: String { rawValue }
 }
@@ -708,6 +713,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
     case bodyweight
     case bodyfat
     case muscleMass
+    case leanMass
     case waist
     case chest
 
@@ -718,6 +724,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .bodyweight: "Body weight"
         case .bodyfat: "Body fat"
         case .muscleMass: "Muscle mass"
+        case .leanMass: "DEXA lean mass"
         case .waist: "Waist"
         case .chest: "Chest"
         }
@@ -728,6 +735,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .bodyweight: "Weight"
         case .bodyfat: "Body fat"
         case .muscleMass: "Muscle"
+        case .leanMass: "Lean mass"
         case .waist: "Waist"
         case .chest: "Chest"
         }
@@ -735,7 +743,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
 
     var unit: String {
         switch self {
-        case .bodyweight, .muscleMass: "lb"
+        case .bodyweight, .muscleMass, .leanMass: "lb"
         case .bodyfat: "%"
         case .waist, .chest: "in"
         }
@@ -746,6 +754,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .bodyweight: entry.bodyweight
         case .bodyfat: entry.bodyfat
         case .muscleMass: entry.muscleMass
+        case .leanMass: entry.leanMass
         case .waist: entry.measurements["waist"]
         case .chest: entry.measurements["chest"]
         }
@@ -765,17 +774,20 @@ struct ClientStatsView: View {
     let account: SignedInAccount
 
     @StateObject private var store: ClientStatsStore
+    @StateObject private var dexaStore: ClientDexaStore
     @State private var selectedMetric: ClientStatsMetric = .bodyweight
     @State private var presentedSheet: ClientStatsSheet?
 
     init(account: SignedInAccount) {
         self.account = account
         _store = StateObject(wrappedValue: ClientStatsStore())
+        _dexaStore = StateObject(wrappedValue: ClientDexaStore(accountID: account.id, email: account.email))
     }
 
-    init(account: SignedInAccount, store: ClientStatsStore) {
+    init(account: SignedInAccount, store: ClientStatsStore, dexaStore: ClientDexaStore? = nil) {
         self.account = account
         _store = StateObject(wrappedValue: store)
+        _dexaStore = StateObject(wrappedValue: dexaStore ?? ClientDexaStore(accountID: account.id, email: account.email))
     }
 
     private var chartPoints: [ClientStatsPoint] {
@@ -831,6 +843,12 @@ struct ClientStatsView: View {
                     } label: {
                         Label("Add progress photo", systemImage: "photo.badge.plus")
                     }
+
+                    Button {
+                        presentedSheet = .dexa
+                    } label: {
+                        Label("Upload DEXA scan", systemImage: "arrow.up.doc")
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(FWBFont.headline.bold())
@@ -845,6 +863,12 @@ struct ClientStatsView: View {
                 MeasurementEntrySheet(account: account, store: store)
             case .photo:
                 ProgressPhotoEntrySheet(account: account, store: store)
+            case .dexa:
+                ClientDexaReportsView(
+                    store: dexaStore, measurementDates: Set(store.measurements.map(\.entryDate))
+                ) {
+                    await store.reload(email: account.email)
+                }
             }
         }
         .task {
@@ -867,7 +891,7 @@ struct ClientStatsView: View {
                         .font(FWBFont.title.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Track body measurements and private progress photos over time.")
+                    Text("Track measurements, DEXA scans, and private progress photos over time.")
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
                 }
@@ -883,6 +907,7 @@ struct ClientStatsView: View {
                         .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
                 }
 
+                ClientDexaEntryCard { presentedSheet = .dexa }
                 progressPhotosSection
                 measurementChartSection
                 measurementHistorySection
@@ -1156,6 +1181,7 @@ private struct MeasurementHistoryRow: View {
         var parts: [String] = []
         if let value = entry.bodyweight { parts.append("\(value.formatted(.number.precision(.fractionLength(0...1)))) lb") }
         if let value = entry.bodyfat { parts.append("\(value.formatted(.number.precision(.fractionLength(0...1))))% body fat") }
+        if let value = entry.leanMass { parts.append("\(value.formatted(.number.precision(.fractionLength(0...1)))) lb lean mass") }
         if let value = entry.measurements["waist"] { parts.append("\(value.formatted(.number.precision(.fractionLength(0...1)))) in waist") }
         return parts.isEmpty ? "Detailed measurements saved" : parts.joined(separator: "  •  ")
     }
@@ -1561,7 +1587,10 @@ struct ClientStatsSmokeHarness: View {
 
     var body: some View {
         NavigationStack {
-            ClientStatsView(account: account, store: store)
+            ClientStatsView(
+                account: account, store: store,
+                dexaStore: ClientDexaStore(accountID: account.id, email: account.email, repository: ClientDexaAuditRepository())
+            )
         }
     }
 }

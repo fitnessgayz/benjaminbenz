@@ -19,6 +19,12 @@ enum ErrorReporting {
         case loadProgressPhotos = "progress_photos.load"
         case signProgressPhotoURL = "progress_photos.sign_url"
         case uploadProgressPhoto = "progress_photos.upload"
+        case loadDexaReports = "dexa.load"
+        case uploadDexaReport = "dexa.upload"
+        case extractDexaReport = "dexa.extract"
+        case confirmDexaReport = "dexa.confirm"
+        case updateDexaReport = "dexa.update"
+        case signDexaReportURL = "dexa.sign_url"
         case integrationVerification = "integration.verification"
     }
 
