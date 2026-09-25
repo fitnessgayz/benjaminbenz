@@ -106,7 +106,7 @@ private struct WorkoutScrollRequest: Equatable {
 
 private struct WorkoutExerciseNavigationRow: Identifiable {
     let id: String
-    let number: Int
+    let label: String
     let title: String
     let group: String?
     let completed: Int
@@ -136,6 +136,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let embedded: Bool
     let suggestedExercises: [Exercise]
     let workoutSelector: WorkoutSelector
+    let previewMode: Bool
 
     @StateObject private var logStore = WorkoutLogStore()
     @StateObject private var suggestionStore = ExerciseSuggestionStore()
@@ -143,7 +144,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @StateObject private var restTimerStore = RestTimerStore()
     @StateObject private var achievementHistoryStore = WorkoutHistoryStore()
     @StateObject private var commentStore = WorkoutCommentStore()
-    @ObservedObject private var offlineSyncStore = WorkoutOfflineSyncStore.shared
+    @ObservedObject private var offlineSyncStore: WorkoutOfflineSyncStore
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
@@ -184,6 +185,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var completionCelebration: WorkoutCelebration?
     @State private var historyCopyPrompt: WorkoutHistoryCopyPromptRequest?
     @State private var pendingHistoryCopyExerciseID: String?
+    @State private var parityValidation: [String: String] = [:]
+    @State private var parityCopies: [String: WorkoutParityCopyResult] = [:]
+    @State private var paritySavingGroup: String?
+    @State private var parityRestGroup: String?
+    @State private var parityRestRound: Int?
+    @State private var parityMessage: String?
+    @State private var parityExercise: Exercise?
+    @State private var parityEditingSet: UUID?
+    @State private var parityRemovePicker = false
+    @State private var parityResetPrompt = false
+    @State private var paritySessionStarted = false
+    @State private var parityFinishedAt: Date?
+    @State private var parityResumeRestAfterFeedback = false
+    @State private var parityEnergyBefore: Int?
+    @State private var parityEnergyAfter: Int?
+    @State private var parityCalculator: WorkoutCalculatorKind?
+    @State private var parityCalculatorExercise: Exercise?
     @FocusState private var focusedField: WorkoutLogFocus?
 
     init(
@@ -192,6 +210,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         embedded: Bool = false,
         suggestedExercises: [Exercise] = [],
         seedSession: WorkoutHistorySession? = nil,
+        previewMode: Bool = false,
+        previewFormat: CustomWorkoutFormat? = nil,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
@@ -200,11 +220,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.embedded = embedded
         self.suggestedExercises = suggestedExercises
         self.workoutSelector = workoutSelector()
+        self.previewMode = previewMode
+        _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore() : .shared)
+#if DEBUG
+        if previewMode { _restTimerStore = StateObject(wrappedValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
+#endif
         _exercises = State(initialValue: workout.exercises)
         _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises))
         _groupAssignments = State(initialValue: WorkoutSequencePlanner.inferredAssignments(for: workout))
         _customWorkoutFormat = State(
-            initialValue: seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single
+            initialValue: previewFormat ?? (seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single)
         )
     }
 
@@ -242,7 +267,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
 
                     if isCustomWorkout {
-                        CustomWorkoutFormatPicker(selection: customWorkoutFormatBinding)
+                        WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
+                        paritySessionControls
+                        WorkoutParityCountStepper(
+                            label: "Exercises", count: exercises.count,
+                            onMinus: { parityRemovePicker = true },
+                            onPlus: { exerciseEditorRequest = ExerciseEditorRequest(mode: .add(.newCircuit)) }
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    } else {
+                        paritySessionControls
                     }
 
                     HStack(spacing: 6) {
@@ -251,6 +285,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                         .buttonStyle(LoggerCompactButtonStyle())
                         .accessibilityIdentifier("workout.commentsToggle")
+                        .disabled(previewMode)
                         Spacer(minLength: 0)
                         Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
                             Label("Exercises & groups", systemImage: "list.bullet")
@@ -263,58 +298,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
 
-                    if isCustomWorkout && customWorkoutFormat != .single {
-                        ForEach(WorkoutRoundLayout.groupSlots(sections: sequenceSections, format: customWorkoutFormat)) { slot in
-                            if let section = slot.section {
-                                if let assignment = section.assignment {
-                                    groupedSection(section, assignment: assignment)
-                                } else {
-                                    ForEach(section.exercises) { exercise in exerciseCard(for: exercise) }
-                                }
-                            } else {
-                                blankCustomGroup(number: slot.number)
-                            }
-                        }
-                    } else {
-                        ForEach(sequenceSections) { section in
-                            if let assignment = section.assignment {
-                                groupedSection(section, assignment: assignment)
-                            } else {
-                                ForEach(section.exercises) { exercise in
-                                    exerciseCard(for: exercise)
-                                }
-                            }
-                        }
+                    ForEach(parityGroups) { group in
+                        parityGroupView(group)
+                            .id("workout.parity.\(group.id)")
                     }
+                    if exercises.isEmpty && !isCustomWorkout { LoggerEmptyState() }
+                    if !isCustomWorkout { customExerciseActions }
 
-                    if exercises.isEmpty && !isCustomWorkout {
-                        LoggerEmptyState()
-                    }
 
-                    customBlankSlots
-
-                    customExerciseActions
-
-                    WorkoutSessionSummary(
-                        entryStyle: entryStyle,
-                        exerciseCount: exercises.count,
-                        completedSets: drafts.filter { !$0.isWarmUp && $0.isCompleted }.count,
-                        totalSets: drafts.filter { !$0.isWarmUp }.count,
-                        totalReps: drafts
-                            .filter { !$0.isWarmUp && (entryStyle == .mobility || $0.setType.countsTowardWorkingMetrics) }
-                            .reduce(0) { $0 + $1.repsValue },
-                        totalVolume: entryStyle == .mobility
-                            ? drafts.filter { !$0.isWarmUp }.reduce(0) { $0 + $1.weightValue }
-                            : drafts.filter { !$0.isWarmUp }.reduce(0) { $0 + $1.volume },
-                        totalTimedSeconds: drafts
-                            .filter { $0.setType == .timed }
-                            .reduce(0) { $0 + $1.durationValue }
-                    )
+                    paritySessionSummary
 
                     statusMessage
+                    if let parityMessage {
+                        Text(parityMessage).font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                            .accessibilityIdentifier("workout.parity.message")
+                    }
 
                     Button {
-                        difficultyPrompt = WorkoutDifficultyPromptRequest(workoutTitle: workout.title)
+                        parityRequestFinish()
                     } label: {
                         HStack(spacing: 10) {
                             if isSyncing && activeSaveIntent == .finish {
@@ -327,9 +329,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
-                    .disabled(isSyncing || logStore.state == .loading)
+                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
                     .accessibilityIdentifier("workout.finish")
                 }
+                .disabled(paritySavingGroup != nil || activeSaveIntent != nil || isSyncing)
                 .padding(FWBLayout.pagePadding)
                 .padding(.bottom, 22)
             }
@@ -343,15 +346,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if restTimerStore.isVisible {
-                RestTimerBanner(store: restTimerStore)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: restTimerStore.isVisible)
         .overlay(alignment: .top) {
             if let praiseBanner {
                 WorkoutPraiseBanner(item: praiseBanner)
@@ -380,15 +374,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .task(id: dateString) {
             didLoadSession = false
             restoredPersistenceToken = nil
-            await loadSavedSets()
+            if !previewMode { await loadSavedSets() }
+            guard !Task.isCancelled else { return }
+            prepareParitySession()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
         }
         .task(id: commentContext) {
+            guard !previewMode else { return }
             await commentStore.refresh(context: commentContext)
         }
         .task(id: draftPersistenceTaskID) {
-            guard didLoadSession,
+            guard !previewMode, didLoadSession,
                   draftPersistenceToken != restoredPersistenceToken else { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
@@ -419,7 +416,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             seededCopyWasEdited = true
         }
         .task(id: autosaveTaskID) {
-            guard didLoadSession,
+            guard !previewMode, didLoadSession,
                   shouldAutosaveProgress,
                   draftPersistenceToken != lastAutosavedPersistenceToken else { return }
             try? await Task.sleep(nanoseconds: 1_250_000_000)
@@ -428,12 +425,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             await autosaveProgress(expectedToken: draftPersistenceToken)
         }
         .task {
+            guard !previewMode else { return }
             await suggestionStore.load(email: clientEmail)
         }
         .task {
+            guard !previewMode else { return }
             await exerciseLibraryStore.loadIfNeeded()
         }
         .task {
+            guard !previewMode else { return }
             await achievementHistoryStore.loadIfNeeded(email: clientEmail)
         }
         .onAppear {
@@ -448,7 +448,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .onChange(of: scenePhase) { phase in
-            guard phase == .active else { return }
+            guard phase == .active, !previewMode else { return }
             Task {
                 await offlineSyncStore.retryPending()
                 await commentStore.refresh(context: commentContext)
@@ -506,9 +506,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $difficultyPrompt) { request in
-            WorkoutDifficultyPromptView(request: request) { rating in
-                saveWorkout(intent: .finish, difficultyRating: rating)
-            }
+            WorkoutDifficultyPromptView(
+                request: request,
+                onEnergyChange: { before, after in
+                    parityEnergyBefore = before
+                    parityEnergyAfter = after
+                },
+                onCancel: {
+                    if parityResumeRestAfterFeedback && restTimerStore.phase == .paused { restTimerStore.togglePause() }
+                    parityResumeRestAfterFeedback = false
+                },
+                onComplete: { rating in saveWorkout(intent: .finish, difficultyRating: rating) }
+            )
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
         }
@@ -527,6 +536,30 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
+        }
+        .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
+        .sheet(item: $parityCalculator) { kind in
+            WorkoutCalculatorSheet(kind: kind, exerciseName: parityCalculatorExercise?.name ?? "Exercise", suggestedWorkingWeight: 0) { weights in
+                if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
+            }
+        }
+        .confirmationDialog("Remove an exercise", isPresented: $parityRemovePicker, titleVisibility: .visible) {
+            ForEach(exercises) { exercise in
+                Button(exercise.name.isEmpty ? "Exercise \(displayExerciseLabel(exercise))" : exercise.name, role: .destructive) {
+                    pendingExerciseRemoval = exercise
+                }
+            }
+        }
+        .confirmationDialog("Reset this workout draft?", isPresented: $parityResetPrompt, titleVisibility: .visible) {
+            Button("Reset draft", role: .destructive) { parityReset() }
+        } message: { Text("Start a fresh workout draft. Previously saved workout history is kept.") }
+        .confirmationDialog("Set options", isPresented: Binding(get: { parityEditingSet != nil }, set: { if !$0 { parityEditingSet = nil } }), titleVisibility: .visible) {
+            if let id = parityEditingSet, let row = drafts.first(where: { $0.id == id }), let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
+                ForEach(WorkoutSetType.allCases, id: \.self) { type in
+                    Button(type.title) { updateSetType(type, for: id, in: exercise); parityEditingSet = nil }
+                }
+                Button("Delete set", role: .destructive) { deleteSet(id, from: exercise); parityEditingSet = nil }
+            }
         }
         .confirmationDialog(
             "Replace entered set values?",
@@ -626,6 +659,329 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var paritySessionSummary: some View {
+        let working = drafts.filter { !$0.isWarmUp && !$0.exerciseName.isEmpty }
+        let completed = working.filter(\.isCompleted)
+        let reps: Double = completed.filter { $0.setType.countsTowardWorkingMetrics }.reduce(0.0) { $0 + $1.repsValue }
+        let volume: Double = completed.reduce(0.0) { $0 + $1.volume }
+        let seconds: Double = completed.filter { $0.setType == .timed }.reduce(0.0) { $0 + $1.durationValue }
+        return WorkoutSessionSummary(entryStyle: entryStyle, exerciseCount: exercises.filter { !$0.name.isEmpty }.count,
+            completedSets: completed.count, totalSets: working.count, totalReps: reps, totalVolume: volume, totalTimedSeconds: seconds)
+    }
+
+    private var parityGroups: [WorkoutParityGroup] {
+        WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
+    }
+
+    private var parityHistory: [WorkoutHistorySession] {
+#if DEBUG
+        if previewMode { return WorkoutParityAuditData.history }
+#endif
+        return achievementHistoryStore.sessions
+    }
+
+    private var paritySessionControls: some View {
+        HStack(spacing: 12) {
+            if paritySessionStarted {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let elapsed = max(0, Int((parityFinishedAt ?? context.date).timeIntervalSince(startedAt)))
+                    Label(String(format: "%02d:%02d", elapsed / 60, elapsed % 60), systemImage: "stopwatch")
+                        .monospacedDigit().font(FWBFont.headline.weight(.bold))
+                        .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
+                }
+            } else {
+                Button("START WORKOUT") { parityStart() }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+            }
+            Spacer(minLength: 0)
+            Button("Reset") { parityResetPrompt = true }
+                .font(FWBFont.footnote.weight(.bold))
+                .accessibilityIdentifier("workout.parity.reset")
+        }
+        .foregroundStyle(Color.fwbWarmWhite)
+    }
+
+    private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
+        WorkoutParityGroupView(
+            group: group, drafts: $drafts,
+            labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
+            isCustom: isCustomWorkout, suggestions: suggestionNames,
+            isSaving: paritySavingGroup != nil || isSyncing,
+            validationMessage: parityValidation[group.id],
+            restTimer: restTimerStore,
+            restingRound: parityRestGroup == group.id ? parityRestRound : nil,
+            actions: WorkoutParityActions(
+                rename: { renameExercise(code: $0.code, to: $1) },
+                deleteExercise: { pendingExerciseRemoval = $0 },
+                changeFormat: { parityChangeGroup(group, to: $0) },
+                addRound: { group.exercises.forEach { addSet(to: $0) } },
+                removeRound: { parityRemoveRound(group) },
+                logRound: { parityLogRound(group, round: $0) },
+                copyPR: { parityCopy(group, round: $0, previous: false) },
+                copyPrevious: { parityCopy(group, round: $0, previous: true) },
+                undoCopy: { round in
+                    if let copy = parityCopies.removeValue(forKey: "\(group.id)|\(round)") {
+                        drafts = WorkoutParityModel.undoCopy(copy, in: drafts)
+                    }
+                },
+                showPR: { _ in parityShowPR(group) },
+                editDraft: { parityEditingSet = $0 },
+                reopenDraft: { id in
+                    if let index = drafts.firstIndex(where: { $0.id == id }) {
+                        drafts[index].isCompleted = false
+                        parityFinishedAt = nil
+                        parityValidation[group.id] = nil
+                        if parityRestGroup == group.id { restTimerStore.dismiss() }
+                    }
+                },
+                showExercise: { parityExercise = $0 }
+            ),
+            canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
+            copiedRounds: Set((0...max(1, WorkoutParityModel.roundCount(group: group, drafts: drafts))).filter { parityCopies["\(group.id)|\($0)"] != nil }),
+            showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
+            personalRecordSummaries: Dictionary(group.exercises.compactMap { exercise -> (String, String)? in
+                guard let record = parityRecord(for: exercise) else { return nil }
+                let metrics = record.resolvedSetType == .timed
+                    ? "\(Self.numberString(record.durationSeconds ?? 0)) sec"
+                    : "\(Self.numberString(record.weightUsed)) lb × \(Self.numberString(record.reps ?? 0))"
+                return (exercise.code, "\(metrics) · \(record.entryDate)")
+            }, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
+    private func prepareParitySession() {
+        if isCustomWorkout && exercises.isEmpty {
+            let count = customWorkoutFormat == .single ? 6 : customWorkoutFormat == .superset ? 10 : 15
+            for _ in 0..<count { _ = parityAppendBlank() }
+        }
+        if isCustomWorkout && groupAssignments.isEmpty {
+            groupAssignments = customWorkoutFormat == .circuit
+                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
+                : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
+        }
+        for exercise in exercises where !drafts.contains(where: { matches($0, exercise) && $0.isWarmUp }) {
+            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        }
+        restTimerStore.dismiss()
+        parityValidation = [:]
+        parityCopies = [:]
+        parityRestGroup = nil
+        parityRestRound = nil
+    }
+
+    @discardableResult
+    private func parityAppendBlank(assignment: WorkoutGroupAssignment? = nil) -> Exercise {
+        let exercise = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
+        exercises.append(exercise)
+        drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
+        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        if let assignment { groupAssignments[exercise.id] = assignment }
+        return exercise
+    }
+
+    private func parityChangeGroup(_ group: WorkoutParityGroup, to format: CustomWorkoutFormat) {
+        guard isCustomWorkout else { return }
+        for exercise in group.exercises { groupAssignments.removeValue(forKey: exercise.id) }
+        guard format != .single else { return }
+        let assignment = WorkoutGroupAssignment(id: "CUSTOM_\(format.rawValue.uppercased())_\(UUID().uuidString)", kind: format == .superset ? .superset : .circuit, label: "\(format.title) \(group.number)")
+        for exercise in group.exercises { groupAssignments[exercise.id] = assignment }
+        let minimum = format == .superset ? 2 : 3
+        for _ in group.exercises.count..<max(group.exercises.count, minimum) {
+            let added = parityAppendBlank(assignment: assignment)
+            if let oldIndex = exercises.firstIndex(where: { $0.id == added.id }),
+               let groupEnd = exercises.lastIndex(where: { group.exercises.contains($0) }) {
+                exercises.remove(at: oldIndex)
+                exercises.insert(added, at: groupEnd + 1)
+            }
+        }
+    }
+
+    private func parityRemoveRound(_ group: WorkoutParityGroup) {
+        let count = WorkoutParityModel.roundCount(group: group, drafts: drafts)
+        guard count > 1 else { return }
+        let rows = WorkoutParityModel.roundDrafts(group: group, round: count, drafts: drafts)
+        guard !rows.contains(where: { $0.isCompleted || $0.containsEntry }) else {
+            parityValidation[group.id] = "This round has entries. Reopen or clear those sets before removing the round."
+            return
+        }
+        let ids = Set(rows.map(\.id))
+        drafts.removeAll { ids.contains($0.id) }
+        parityValidation[group.id] = nil
+    }
+
+    private func parityCopy(_ group: WorkoutParityGroup, round: Int, previous: Bool) {
+        let result = previous
+            ? WorkoutParityModel.copyPreviousRound(group: group, round: round, drafts: drafts)
+            : WorkoutParityModel.copyPersonalRecords(group: group, round: round, drafts: drafts, history: parityHistory.flatMap(\.records))
+        guard !result.changes.isEmpty else { return }
+        drafts = result.drafts
+        parityCopies["\(group.id)|\(round)"] = result
+        parityValidation[group.id] = nil
+    }
+
+    private func parityRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
+        let type = drafts.first { $0.exerciseCode == exercise.code && !$0.isWarmUp }?.setType ?? .working
+        return WorkoutParityModel.personalRecord(for: exercise, history: parityHistory.flatMap(\.records), setType: type)
+    }
+
+    private func parityShowPR(_ group: WorkoutParityGroup) {
+        let summaries = group.exercises.compactMap { exercise -> String? in
+            guard let record = parityRecord(for: exercise) else { return nil }
+            return "\(exercise.name): \(Self.numberString(record.weightUsed)) lb × \(Self.numberString(record.reps ?? 0)) reps (\(record.entryDate))"
+        }
+        parityMessage = summaries.isEmpty ? "No working-set PR is available for these exercises yet." : summaries.joined(separator: "\n")
+    }
+
+    private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
+        guard paritySavingGroup == nil, !isSyncing else { return }
+        let rows = WorkoutParityModel.rowsToLog(group: group, round: round, drafts: drafts)
+        guard !rows.isEmpty else {
+            parityValidation[group.id] = round == 0 ? "Enter a warm-up weight and reps, or continue to your working sets." : nil
+            return
+        }
+        for row in rows {
+            guard !row.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                parityValidation[group.id] = "Name each exercise before logging this round."
+                return
+            }
+            if let message = WorkoutParityModel.validationMessage(for: row) {
+                parityValidation[group.id] = "\(row.exerciseName): \(message)"
+                return
+            }
+        }
+        parityValidation[group.id] = nil
+        if round > 0 { parityStart() }
+        let ids = Set(rows.map(\.id))
+        for index in drafts.indices where ids.contains(drafts[index].id) { drafts[index].isCompleted = true }
+        paritySavingGroup = group.id
+        let savedToken = draftPersistenceToken
+        let savedExercises = exercises
+        let savedDrafts = drafts
+        let savedAssignments = groupAssignments
+        let savedDate = dateString
+        let savedSessionID = sessionID
+        Task { @MainActor in
+            let result: OfflineWorkoutSaveResult
+            if previewMode {
+                result = .synced
+            } else {
+                result = await offlineSyncStore.save(
+                    email: clientEmail, sessionID: savedSessionID, workoutTemplateID: workout.id,
+                    workoutTitle: workout.title, entryDate: savedDate, exercises: savedExercises,
+                    drafts: savedDrafts, groupAssignments: savedAssignments,
+                    baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true
+                )
+            }
+            paritySavingGroup = nil
+            guard sessionID == savedSessionID, dateString == savedDate else { return }
+            guard result == .synced || result == .queued else {
+                for index in drafts.indices where ids.contains(drafts[index].id) { drafts[index].isCompleted = false }
+                parityValidation[group.id] = "This round could not be saved. Your entries are still here; try logging again."
+                return
+            }
+            lastSuccessfulSave = .progress
+            parityCopies.removeValue(forKey: "\(group.id)|\(round)")
+            lastAutosavedPersistenceToken = savedToken
+            parityMessage = previewMode ? "Preview: round saved locally for this test." : nil
+            parityRestGroup = group.id
+            parityRestRound = round
+            let remaining = drafts.contains { !$0.isWarmUp && !$0.isCompleted && !$0.exerciseName.isEmpty }
+            if remaining && round > 0 {
+                restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
+            } else { restTimerStore.dismiss() }
+        }
+    }
+
+    private func parityStart() {
+        guard !paritySessionStarted else { return }
+        startedAt = Date()
+        paritySessionStarted = true
+        parityFinishedAt = nil
+    }
+
+    private func parityRequestFinish() {
+        if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
+            parityMessage = message
+            if let invalid = drafts.first(where: { !$0.isWarmUp && (!$0.exerciseName.isEmpty || $0.containsEntry) && (!$0.isCompleted || $0.exerciseName.isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil) }),
+               let group = parityGroups.first(where: { $0.exercises.contains(where: { $0.code == invalid.exerciseCode }) }) {
+                parityValidation[group.id] = message
+                scrollRequest = WorkoutScrollRequest(target: "workout.parity.\(group.id)")
+            }
+            return
+        }
+        parityResumeRestAfterFeedback = restTimerStore.phase == .running
+        if parityResumeRestAfterFeedback { restTimerStore.togglePause() }
+        difficultyPrompt = WorkoutDifficultyPromptRequest(workoutTitle: workout.title)
+    }
+
+    private func parityFinishPreview() {
+        restTimerStore.dismiss()
+        parityFinishedAt = Date()
+        parityMessage = "Preview workout finished. No account or workout history was changed."
+        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workout.title, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal)
+    }
+
+    private func parityReset() {
+        restTimerStore.dismiss()
+        sessionID = UUID()
+        baseRemoteUpdatedAt = nil
+        paritySessionStarted = false
+        parityFinishedAt = nil
+        parityMessage = nil
+        exercises = isCustomWorkout ? [] : workout.exercises
+        drafts = Self.makeDrafts(for: exercises)
+        groupAssignments = isCustomWorkout ? [:] : WorkoutSequencePlanner.inferredAssignments(for: workout)
+        prepareParitySession()
+    }
+
+    private func parityExerciseDetails(_ exercise: Exercise) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(exercise.name.isEmpty ? "Exercise" : exercise.name).font(FWBFont.title2.weight(.heavy))
+                    if !exercise.prescription.isEmpty { Text(exercise.prescription).font(FWBFont.headline) }
+                    ExerciseDemoLink(exercise: exercise)
+                    ForEach(Array(exercise.instructionSteps.enumerated()), id: \.offset) { index, step in
+                        Text("\(index + 1). \(step)").font(FWBFont.body)
+                    }
+                    Button("Substitute exercise") {
+                        parityExercise = nil
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            exerciseEditorRequest = ExerciseEditorRequest(mode: .substitute(exercise))
+                        }
+                    }.buttonStyle(FWBSecondaryButtonStyle())
+                    if substitutionOriginals[exercise.code] != nil {
+                        Button("Restore original exercise") {
+                            revertSubstitution(for: exercise)
+                            parityExercise = nil
+                        }.buttonStyle(FWBSecondaryButtonStyle())
+                    }
+                    Button("Send form check") {
+                        parityExercise = nil
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            formCheckContext = FormCheckContext(exerciseCode: exercise.code, exerciseName: exercise.name, workoutTitle: workout.title)
+                        }
+                    }.buttonStyle(FWBSecondaryButtonStyle()).disabled(previewMode)
+                    ForEach([WorkoutCalculatorKind.plates, .warmUp]) { kind in
+                        Button(kind == .plates ? "Plate calculator" : "Warm-up calculator") {
+                            parityCalculatorExercise = exercise
+                            parityExercise = nil
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 300_000_000)
+                                parityCalculator = kind
+                            }
+                        }.buttonStyle(FWBSecondaryButtonStyle())
+                    }
+                }.padding(20)
+            }
+            .background(Color.fwbBackground)
+            .navigationTitle("Exercise details")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { parityExercise = nil } } }
+        }
+    }
+
     private var isCustomWorkout: Bool {
         workout.format.lowercased() == "custom"
     }
@@ -698,12 +1054,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 let sets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
                 return WorkoutExerciseNavigationRow(
                     id: exercise.id,
-                    number: displayExerciseNumber(exercise),
+                    label: displayExerciseLabel(exercise),
                     title: exercise.name.isEmpty ? "Exercise" : exercise.name,
-                    group: section.assignment?.label,
+                    group: section.assignment.map(displayGroupLabel),
                     completed: sets.filter(\.isCompleted).count,
                     total: sets.count,
-                    target: section.assignment == nil ? "workout.exercise.\(exercise.id)" : "workout.group.\(section.id)"
+                    target: "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
                 )
             }
         }
@@ -720,7 +1076,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutExerciseLogCard(
             exercise: exercise,
             groupedSummary: groupedSummary,
-            exerciseNumber: displayExerciseNumber(exercise),
+            exerciseLabel: displayExerciseLabel(exercise),
             drafts: $drafts,
             focusedField: $focusedField,
             entryStyle: entryStyle,
@@ -805,7 +1161,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func groupedSection(_ section: WorkoutSequenceSection, assignment: WorkoutGroupAssignment) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(assignment.label)
+                Text(displayGroupLabel(assignment))
                     .font(FWBFont.sized(21).weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Spacer(minLength: 8)
@@ -913,7 +1269,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
 
             if let status = roundRestStatus(for: section) {
-                WorkoutRoundRestCallout(status: status, restText: roundRestText(for: section), firstExerciseCode: section.exercises.first?.code ?? "1")
+                WorkoutRoundRestCallout(status: status, restText: roundRestText(for: section), firstExerciseCode: section.exercises.first.map(displayExerciseLabel) ?? "1")
             }
             HStack {
                 Label(groupSaveStatus.title.capitalized, systemImage: groupSaveStatus.systemImage)
@@ -932,6 +1288,85 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityIdentifier("workout.group.\(section.id)")
     }
 
+    private func supersetLetter(_ number: Int) -> String {
+        var number = max(number, 1)
+        var letter = ""
+        while number > 0 {
+            number -= 1
+            letter = String(UnicodeScalar(65 + number % 26)!) + letter
+            number /= 26
+        }
+        return letter
+    }
+
+    private func preferredSupersetPrefix(_ assignment: WorkoutGroupAssignment) -> String? {
+        let identifier = assignment.id.uppercased()
+        if identifier.hasPrefix("CUSTOM_SUPERSET_"),
+           let number = Int(identifier.dropFirst("CUSTOM_SUPERSET_".count)), number > 0 {
+            return supersetLetter(number)
+        }
+        guard !identifier.isEmpty,
+              identifier.unicodeScalars.allSatisfy({ (65...90).contains($0.value) }) else { return nil }
+        return identifier
+    }
+
+    private var supersetDisplayPrefixes: [String: String] {
+        var candidates: [(id: String, preferred: String?)] = []
+        if isCustomWorkout && customWorkoutFormat == .superset {
+            for slot in WorkoutRoundLayout.groupSlots(sections: sequenceSections, format: .superset) {
+                if let section = slot.section {
+                    guard let assignment = section.assignment, assignment.kind == .superset else { continue }
+                    candidates.append((assignment.id, preferredSupersetPrefix(assignment)))
+                } else {
+                    // Reserve empty slots too, so filling slot 4 continues to display D1.
+                    candidates.append((slot.id, supersetLetter(slot.number)))
+                }
+            }
+        } else {
+            candidates = sequenceSections.compactMap { section in
+                guard let assignment = section.assignment, assignment.kind == .superset else { return nil }
+                return (assignment.id, preferredSupersetPrefix(assignment))
+            }
+        }
+
+        let reserved = Set(candidates.compactMap(\.preferred))
+        var used = Set<String>()
+        var prefixes: [String: String] = [:]
+        var nextNumber = 1
+        for candidate in candidates {
+            guard prefixes[candidate.id] == nil else { continue }
+            let prefix: String
+            if let preferred = candidate.preferred, !used.contains(preferred) {
+                prefix = preferred
+            } else {
+                while reserved.contains(supersetLetter(nextNumber)) || used.contains(supersetLetter(nextNumber)) {
+                    nextNumber += 1
+                }
+                prefix = supersetLetter(nextNumber)
+                nextNumber += 1
+            }
+            prefixes[candidate.id] = prefix
+            used.insert(prefix)
+        }
+        return prefixes
+    }
+
+    private func displayGroupLabel(_ assignment: WorkoutGroupAssignment) -> String {
+        guard assignment.kind == .superset,
+              let prefix = supersetDisplayPrefixes[assignment.id] else { return assignment.label }
+        return "Superset \(prefix)"
+    }
+
+    private func displayExerciseLabel(_ exercise: Exercise) -> String {
+        guard let section = sequenceSections.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) }),
+              let assignment = section.assignment, assignment.kind == .superset,
+              let position = section.exercises.firstIndex(where: { $0.id == exercise.id }),
+              let prefix = supersetDisplayPrefixes[assignment.id] else {
+            return String(displayExerciseNumber(exercise))
+        }
+        return "\(prefix)\(position + 1)"
+    }
+
     private func displayExerciseNumber(_ exercise: Exercise) -> Int {
         if isCustomWorkout, let assignment = groupAssignments[exercise.id],
            assignment.id.hasPrefix("CUSTOM_"),
@@ -945,7 +1380,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func groupedSetRow(_ draft: WorkoutSetDraft, exercise: Exercise, section: WorkoutSequenceSection) -> some View {
-        let exerciseNumber = displayExerciseNumber(exercise)
         return WorkoutSetLogRow(
             draft: Binding(
                 get: { drafts.first(where: { $0.id == draft.id }) ?? draft },
@@ -962,7 +1396,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             isPreviousHistoryLoading: false,
             canCopyPreviousSet: draft.setNumber > 1,
             wasCopied: copiedDraftIDs.contains(draft.id),
-            groupCode: String(exerciseNumber),
+            groupCode: displayExerciseLabel(exercise),
             onCompletionChanged: { handleSetCompletion(for: exercise, draft: draft, isCompleted: $0) },
             onSetTypeChanged: { updateSetType($0, for: draft.id, in: exercise) },
             onSetLabelChanged: { updateSetLabel($0, for: draft.id, in: exercise) },
@@ -990,14 +1424,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let kind: WorkoutGroupKind = customWorkoutFormat == .superset ? .superset : .circuit
         let count = kind == .superset ? 2 : 3
         let assignment = WorkoutGroupAssignment(id: "CUSTOM_\(kind.rawValue.uppercased())_\(number)", kind: kind, label: "\(kind.title) \(number)")
+        let labels = (0..<count).map { position in
+            kind == .superset
+                ? "\(supersetDisplayPrefixes[assignment.id] ?? supersetLetter(number))\(position + 1)"
+                : String((number - 1) * count + position + 1)
+        }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(assignment.label).font(FWBFont.sized(19).weight(.bold))
+                Text(displayGroupLabel(assignment)).font(FWBFont.sized(19).weight(.bold))
                 Spacer()
                 Text("0 / 0 complete").font(FWBFont.sized(11).weight(.semibold)).foregroundStyle(Color.fwbMuted)
             }
             ForEach(0..<count, id: \.self) { slot in
-                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, suggestions: suggestionNames, showsSetGrid: false) { name in
+                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, suggestions: suggestionNames, showsSetGrid: false, displayLabel: labels[slot]) { name in
                     let existingAssignments = groupAssignments
                     let exercise = insertCustomExercise(code: nextAddedExerciseCode(), name: name, placement: .currentGroup)
                     groupAssignments = existingAssignments
@@ -1013,7 +1452,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ForEach(1...3, id: \.self) { round in
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Round \(round)").font(FWBFont.sized(12).weight(.semibold))
-                    EmptyWorkoutSetGrid(labels: (0..<count).map { String((number - 1) * count + $0 + 1) }, firstTitle: "Exercise")
+                    EmptyWorkoutSetGrid(labels: labels, firstTitle: "Exercise")
                 }
             }
             Text("Choose exercise names above to enter your rounds.")
@@ -1246,10 +1685,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var shouldAutosaveProgress: Bool {
-        guard (seedSession == nil || seededCopyWasEdited),
+        guard !previewMode, paritySavingGroup == nil, (seedSession == nil || seededCopyWasEdited),
               activeSaveIntent == nil,
               activeExerciseSaveID == nil,
-              drafts.contains(where: \.containsEntry),
+              drafts.contains(where: { $0.isCompleted && $0.containsEntry }),
               !drafts.contains(where: { $0.effortValidationMessage != nil }) else { return false }
 
         return !drafts.contains {
@@ -1280,7 +1719,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             drafts: drafts,
             groupAssignments: groupAssignments,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt,
-            isFinished: false
+            isFinished: false,
+            loggedSetsOnly: true
         )
 
         guard !Task.isCancelled else { return }
@@ -1296,6 +1736,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         difficultyRating: Int? = nil
     ) {
         focusedField = nil
+        if previewMode {
+            if intent == .finish { parityFinishPreview() }
+            return
+        }
         let persistenceTokenAtSave = draftPersistenceToken
         activeSaveIntent = exerciseID == nil ? intent : nil
         activeExerciseSaveID = exerciseID
@@ -1311,17 +1755,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 groupAssignments: groupAssignments,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: intent == .finish,
-                difficultyRating: difficultyRating
+                difficultyRating: difficultyRating,
+                energyBefore: parityEnergyBefore,
+                energyAfter: parityEnergyAfter,
+                loggedSetsOnly: true
             )
             activeSaveIntent = nil
             activeExerciseSaveID = nil
 
-            guard result == .synced || result == .queued else { return }
+            guard result == .synced || result == .queued else {
+                if parityResumeRestAfterFeedback && restTimerStore.phase == .paused { restTimerStore.togglePause() }
+                parityResumeRestAfterFeedback = false
+                return
+            }
             lastSuccessfulSave = intent
             lastSavedExerciseID = exerciseID
             lastAutosavedPersistenceToken = persistenceTokenAtSave
 
             if intent == .finish {
+                restTimerStore.dismiss()
+                parityFinishedAt = Date()
+                parityResumeRestAfterFeedback = false
                 let celebration = WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail,
                     workoutTitle: workout.title,
@@ -1594,6 +2048,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 groupAssignments[exercise.id] = assignment
                 pendingSlotAssignment = nil
             }
+            if isCustomWorkout && customWorkoutFormat != .single && pendingSlotAssignment == nil {
+                let assignment = groupAssignments[exercise.id]
+                let required = customWorkoutFormat == .superset ? 2 : 3
+                let existing = exercises.filter { groupAssignments[$0.id] == assignment }.count
+                if let assignment, existing < required {
+                    for _ in existing..<required { _ = parityAppendBlank(assignment: assignment) }
+                }
+            }
             offerHistoryCopy(for: exercise)
         case .substitute(let exercise):
             substituteExercise(exercise, with: exerciseName)
@@ -1633,6 +2095,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         )
         exercises.append(exercise)
         drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
+        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
 
         guard isCustomWorkout else { return exercise }
         switch customWorkoutFormat {
@@ -1702,13 +2165,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func updateCustomWorkoutFormat(_ format: CustomWorkoutFormat) {
         guard isCustomWorkout else { return }
+        if exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) && !drafts.contains(where: \.containsEntry) {
+            exercises = []
+            drafts = []
+        }
         customWorkoutFormat = format
-        Self.saveCustomWorkoutFormat(format, for: clientEmail)
+        if !previewMode { Self.saveCustomWorkoutFormat(format, for: clientEmail) }
         withAnimation(.easeInOut(duration: 0.22)) {
             groupAssignments = format == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
                 : WorkoutSequencePlanner.customAssignments(for: format, exercises: exercises)
         }
+        prepareParitySession()
     }
 
     private static func savedCustomWorkoutFormat(for clientEmail: String) -> CustomWorkoutFormat {
@@ -1835,13 +2303,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func renameExercise(code: String, to nextName: String) {
         guard let exerciseIndex = exercises.firstIndex(where: { $0.code == code }) else { return }
         let current = exercises[exerciseIndex]
+        let changedIdentity = ExerciseNameIdentity.key(for: current.name) != ExerciseNameIdentity.key(for: nextName)
+        let approved = approvedExercise(matching: nextName)
+        let template = suggestedExercises.first { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: nextName) }
+            ?? libraryTemplate(from: approved) ?? ExerciseLibrary.exercise(named: nextName)
         exercises[exerciseIndex] = Exercise(
             code: current.code,
             name: nextName,
             prescription: current.prescription,
             rest: current.rest,
-            instructions: current.instructions,
-            video: current.video
+            instructions: changedIdentity ? template?.instructions ?? [] : current.instructions,
+            video: changedIdentity ? template?.video ?? "" : current.video
         )
 
         for draftIndex in drafts.indices where drafts[draftIndex].exerciseCode == code {
@@ -1907,6 +2379,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             entryDate: dateString,
             excludedExerciseCodes: ["WARMUP", "CARDIO"]
         )
+        guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
         baseRemoteUpdatedAt = logStore.baseRemoteUpdatedAt
 
@@ -1974,6 +2447,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             workoutTitle: workout.title,
             entryDate: dateString
         ) {
+            guard !Task.isCancelled else { return }
             sessionID = recovered.stableSessionID
             baseRemoteUpdatedAt = recovered.baseRemoteUpdatedAt ?? baseRemoteUpdatedAt
             exercises = recovered.restoredExercises
@@ -2012,16 +2486,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             restoredPersistenceToken = draftPersistenceToken
         }
 
-        if isCustomWorkout {
-            if let restoredFormat = WorkoutSequencePlanner.customFormat(from: groupAssignments) {
-                customWorkoutFormat = restoredFormat
-                Self.saveCustomWorkoutFormat(restoredFormat, for: clientEmail)
-            } else {
-                groupAssignments = WorkoutSequencePlanner.customAssignments(
-                    for: customWorkoutFormat,
-                    exercises: exercises
-                )
-            }
+        if isCustomWorkout && groupAssignments.isEmpty {
+            groupAssignments = customWorkoutFormat == .circuit
+                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
+                : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
         }
     }
 
@@ -2649,7 +3117,7 @@ private struct WorkoutExerciseNavigationSheet: View {
                             dismiss()
                         } label: {
                             HStack(spacing: 10) {
-                                Text("\(row.number)")
+                                Text(row.label)
                                     .font(FWBFont.sized(12).weight(.semibold))
                                     .foregroundStyle(Color.fwbWarmWhite)
                                     .frame(width: 32, height: 32)
@@ -2995,7 +3463,7 @@ private struct WorkoutExerciseLogCard: View {
 
     let exercise: Exercise
     let groupedSummary: Bool
-    let exerciseNumber: Int
+    let exerciseLabel: String
     @Binding var drafts: [WorkoutSetDraft]
     @FocusState.Binding var focusedField: WorkoutLogFocus?
     let entryStyle: WorkoutEntryStyle
@@ -3037,7 +3505,7 @@ private struct WorkoutExerciseLogCard: View {
     init(
         exercise: Exercise,
         groupedSummary: Bool,
-        exerciseNumber: Int,
+        exerciseLabel: String,
         drafts: Binding<[WorkoutSetDraft]>,
         focusedField: FocusState<WorkoutLogFocus?>.Binding,
         entryStyle: WorkoutEntryStyle,
@@ -3074,7 +3542,7 @@ private struct WorkoutExerciseLogCard: View {
     ) {
         self.exercise = exercise
         self.groupedSummary = groupedSummary
-        self.exerciseNumber = exerciseNumber
+        self.exerciseLabel = exerciseLabel
         _drafts = drafts
         _focusedField = focusedField
         self.entryStyle = entryStyle
@@ -3120,7 +3588,7 @@ private struct WorkoutExerciseLogCard: View {
                 } label: {
                     HStack(alignment: .top, spacing: 9) {
                         if groupedSummary {
-                            Text("\(exerciseNumber)")
+                            Text(exerciseLabel)
                                 .font(FWBFont.sized(12).weight(.semibold))
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .frame(width: 28, height: 28)
@@ -4851,6 +5319,7 @@ private struct CustomBlankExerciseSlot: View {
     let number: Int
     let suggestions: [String]
     var showsSetGrid = true
+    var displayLabel: String? = nil
     let onAdd: (String) -> Void
     @State private var name = ""
     @FocusState private var isFocused: Bool
@@ -4860,7 +5329,7 @@ private struct CustomBlankExerciseSlot: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("\(number)")
+                Text(displayLabel ?? String(number))
                     .font(FWBFont.sized(12).weight(.semibold))
                     .frame(width: 28, height: 28)
                     .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
@@ -4871,7 +5340,7 @@ private struct CustomBlankExerciseSlot: View {
                     .focused($isFocused)
                     .submitLabel(.done)
                     .onSubmit { commit(trimmedName) }
-                    .accessibilityLabel("Exercise \(number) name")
+                    .accessibilityLabel("Exercise \(displayLabel ?? String(number)) name")
                     .accessibilityHint("Choose or enter a name before editing weight, reps, or effort.")
                     .accessibilityIdentifier("customWorkout.blankExercise.\(number)")
                 if !trimmedName.isEmpty {

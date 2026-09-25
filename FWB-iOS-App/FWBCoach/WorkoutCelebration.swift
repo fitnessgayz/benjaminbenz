@@ -498,98 +498,186 @@ private enum WorkoutDifficultyRating: Int, CaseIterable, Identifiable {
 struct WorkoutDifficultyPromptView: View {
     @Environment(\.dismiss) private var dismiss
     let request: WorkoutDifficultyPromptRequest
+    let onEnergyChange: (Int?, Int?) -> Void
+    let onCancel: (() -> Void)?
     let onComplete: (Int?) -> Void
 
-    @State private var selection: WorkoutDifficultyRating?
+    @State private var selection: Int?
+    @State private var energyBefore: Int?
+    @State private var energyAfter: Int?
+    @State private var hasResolved = false
+
+    init(
+        request: WorkoutDifficultyPromptRequest,
+        onEnergyChange: @escaping (Int?, Int?) -> Void = { _, _ in },
+        onCancel: (() -> Void)? = nil,
+        onComplete: @escaping (Int?) -> Void
+    ) {
+        self.request = request
+        self.onEnergyChange = onEnergyChange
+        self.onCancel = onCancel
+        self.onComplete = onComplete
+    }
 
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("WORKOUT COMPLETE")
-                            .font(.footnote.weight(.black))
-                            .tracking(1.5)
-                            .foregroundStyle(Color.fwbLime)
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("WORKOUT COMPLETE")
+                                .font(FWBFont.footnote.weight(.black))
+                                .tracking(1.5)
+                                .foregroundStyle(Color.fwbLime)
+                            Spacer()
+                            if onCancel != nil {
+                                Button {
+                                    cancel()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(FWBFont.body.weight(.bold))
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Cancel and return to workout")
+                                .accessibilityIdentifier("workout.difficulty.cancel")
+                            }
+                        }
 
-                        Text("HOW DIFFICULT WAS THIS WORKOUT?")
-                            .font(.system(.largeTitle, design: .default).weight(.black))
-                            .fontWidth(.condensed)
+                        Text("How was your workout?")
+                            .font(FWBFont.sized(30).weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text(request.workoutTitle.fwbTitleCased)
-                            .font(.headline.weight(.bold))
+                            .font(FWBFont.headline.weight(.bold))
                             .foregroundStyle(Color.fwbMuted)
                             .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Congratulations for completing the workout!")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
                     }
 
-                    VStack(spacing: 10) {
-                        ForEach(WorkoutDifficultyRating.allCases) { rating in
-                            Button {
-                                selection = rating
-                            } label: {
-                                HStack(spacing: 14) {
-                                    Text("\(rating.rawValue)")
-                                        .font(.title3.weight(.black))
-                                        .frame(width: 32, alignment: .leading)
+                    ratingControl(
+                        title: "How hard was it overall?",
+                        value: $selection,
+                        labels: WorkoutDifficultyRating.allCases.map { $0.title.lowercased() },
+                        identifier: "workout.difficulty"
+                    )
 
-                                    Text(rating.title)
-                                        .font(.headline.weight(.black))
-                                        .tracking(0.5)
+                    FWBRule()
 
-                                    Spacer(minLength: 0)
-
-                                    Image(systemName: selection == rating ? "checkmark.square.fill" : "square")
-                                        .font(.title3.weight(.bold))
-                                }
-                                .foregroundStyle(selection == rating ? Color.black : Color.fwbWarmWhite)
-                                .padding(.horizontal, 16)
-                                .frame(maxWidth: .infinity, minHeight: 58)
-                                .background(selection == rating ? Color.fwbAccentFill : Color.fwbCard, in: Rectangle())
-                                .overlay {
-                                    Rectangle().stroke(
-                                        selection == rating ? Color.fwbLime : Color.fwbLine,
-                                        lineWidth: 1
-                                    )
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(rating.rawValue), \(rating.title.lowercased())")
-                            .accessibilityAddTraits(selection == rating ? .isSelected : [])
-                            .accessibilityIdentifier("workout.difficulty.\(rating.rawValue)")
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("How was your energy?")
+                                .font(FWBFont.title3.weight(.black))
+                            Text("Rate your energy before and after this workout. Energy ratings are optional.")
+                                .font(FWBFont.subheadline)
+                                .foregroundStyle(Color.fwbMuted)
                         }
+
+                        ratingControl(
+                            title: "Before the workout",
+                            value: $energyBefore,
+                            labels: ["Very low", "Low", "Moderate", "High", "Very high"],
+                            identifier: "workout.energy.before"
+                        )
+                        ratingControl(
+                            title: "After the workout",
+                            value: $energyAfter,
+                            labels: ["Very low", "Low", "Moderate", "High", "Very high"],
+                            identifier: "workout.energy.after"
+                        )
                     }
 
-                    Button("SAVE FEEDBACK & FINISH") {
-                        complete(with: selection?.rawValue)
+                    Button("SAVE AND FINISH WORKOUT") {
+                        complete(with: selection, includeEnergy: true)
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .disabled(selection == nil)
                     .accessibilityIdentifier("workout.difficulty.save")
 
                     Button("SKIP FEEDBACK") {
-                        complete(with: nil)
+                        complete(with: nil, includeEnergy: false)
                     }
                     .buttonStyle(FWBSecondaryButtonStyle())
                     .accessibilityIdentifier("workout.difficulty.skip")
                 }
                 .padding(20)
                 .padding(.bottom, 24)
+                .disabled(hasResolved)
             }
         }
         .interactiveDismissDisabled()
         .onAppear {
             UIAccessibility.post(
                 notification: .announcement,
-                argument: "Workout complete. How difficult was this workout?"
+                argument: "Workout complete. How was your workout?"
             )
         }
     }
 
-    private func complete(with rating: Int?) {
+    private func ratingControl(
+        title: String,
+        value: Binding<Int?>,
+        labels: [String],
+        identifier: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(FWBFont.headline.weight(.bold))
+
+            HStack(spacing: 8) {
+                ForEach(1...5, id: \.self) { rating in
+                    Button {
+                        value.wrappedValue = value.wrappedValue == rating ? nil : rating
+                    } label: {
+                        Text("\(rating)")
+                            .font(FWBFont.title3.weight(.black))
+                            .foregroundStyle(value.wrappedValue == rating ? Color.black : Color.fwbWarmWhite)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(
+                                value.wrappedValue == rating ? Color.fwbAccentFill : Color.fwbCard,
+                                in: RoundedRectangle(cornerRadius: 12)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(value.wrappedValue == rating ? Color.fwbWarmWhite : Color.fwbLine, lineWidth: 1.5)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(title), \(rating), \(labels[rating - 1])")
+                    .accessibilityAddTraits(value.wrappedValue == rating ? .isSelected : [])
+                    .accessibilityIdentifier("\(identifier).\(rating)")
+                }
+            }
+
+            HStack(alignment: .top) {
+                Text("1 · \(labels[0].capitalized)")
+                Spacer()
+                Text("5 · \(labels[4].capitalized)")
+                    .multilineTextAlignment(.trailing)
+            }
+            .font(FWBFont.footnote)
+            .foregroundStyle(Color.fwbMuted)
+        }
+    }
+
+    private func cancel() {
+        guard !hasResolved else { return }
+        hasResolved = true
+        dismiss()
+        onCancel?()
+    }
+
+    private func complete(with rating: Int?, includeEnergy: Bool) {
+        guard !hasResolved else { return }
+        hasResolved = true
+        // Capture energy synchronously before the logger starts its save.
+        onEnergyChange(includeEnergy ? energyBefore : nil, includeEnergy ? energyAfter : nil)
         dismiss()
         Task { @MainActor in
             await Task.yield()

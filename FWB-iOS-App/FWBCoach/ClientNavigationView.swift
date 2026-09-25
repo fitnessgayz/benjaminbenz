@@ -159,6 +159,10 @@ struct ClientRootView: View {
             guard phase == .active else { return }
             Task { await notificationStore.reload() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbRestTimerShouldOpen"))) { _ in
+            visitedTabs.insert(.workouts)
+            selectedTab = .workouts
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fwbNotificationInboxShouldOpen)) { _ in
             isPresentingNotificationInbox = true
         }

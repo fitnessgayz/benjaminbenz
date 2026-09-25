@@ -1,0 +1,279 @@
+import XCTest
+@testable import FWBCoach
+
+final class WorkoutParityTests: XCTestCase {
+    private let press = Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 × 8–10")
+    private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
+    private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")
+
+    func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
+        let exercises = [press, row, squat]
+        let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])
+        XCTAssertEqual(groups.map(\.format), [.single, .single, .single])
+        XCTAssertEqual(groups.map(\.title), ["Straight sets 1", "Straight sets 2", "Straight sets 3"])
+        XCTAssertEqual(groups.flatMap(\.exercises), exercises)
+        let reordered = WorkoutParityModel.groups(exercises: [squat, press, row], assignments: [:])
+        XCTAssertEqual(reordered[1].id, groups[0].id)
+    }
+
+    func testCustomSupersetsAndCircuitsUseTheSameProjection() {
+        let exercises = [press, row, squat]
+        let pairs = WorkoutParityModel.groups(exercises: exercises,
+            assignments: WorkoutSequencePlanner.customAssignments(for: .superset, exercises: exercises))
+        XCTAssertEqual(pairs.map(\.format), [.superset, .single])
+        XCTAssertEqual(pairs[0].exercises, [press, row])
+        XCTAssertEqual(pairs[1].exercises, [squat])
+
+        let circuit = WorkoutParityModel.groups(exercises: exercises,
+            assignments: WorkoutSequencePlanner.customAssignments(for: .circuit, exercises: exercises))
+        XCTAssertEqual(circuit.count, 1)
+        XCTAssertEqual(circuit[0].format, .circuit)
+        XCTAssertEqual(circuit[0].exercises, exercises)
+    }
+
+    func testAssignedNonadjacentGroupsRetainOrderAndPrescriptions() {
+        let workout = Workout(title: "Assigned", format: "superset", exercises: [press, squat, row])
+        let groups = WorkoutParityModel.groups(exercises: workout.exercises,
+            assignments: WorkoutSequencePlanner.inferredAssignments(for: workout))
+        XCTAssertEqual(groups.map(\.format), [.superset, .single])
+        XCTAssertEqual(groups[0].exercises, [press, row])
+        XCTAssertEqual(groups[0].exercises.map(\.prescription), ["3 × 8–10", "2 × 10"])
+        XCTAssertEqual(groups[1].exercises, [squat])
+    }
+
+    func testMixedGroupsWithMatchingIDsButDifferentKindsStaySeparate() {
+        let fourth = Exercise(code: "B2", name: "Lunge")
+        let pair = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Pair")
+        let circuit = WorkoutGroupAssignment(id: "A", kind: .circuit, label: "Circuit")
+        let groups = WorkoutParityModel.groups(exercises: [press, row, squat, fourth], assignments: [
+            press.id: pair, row.id: pair, squat.id: circuit, fourth.id: circuit
+        ])
+        XCTAssertEqual(groups.map(\.format), [.superset, .circuit])
+        XCTAssertEqual(Set(groups.map(\.id)).count, 2)
+    }
+
+    func testRoundsPreserveUnequalSetCountsGapsAndSeparateWarmups() {
+        let group = pairedGroup()
+        let drafts = [
+            draft(press, set: 1), draft(row, set: 1), draft(press, set: 3),
+            draft(press, set: WorkoutSetNumber.warmUp(1)), draft(row, set: WorkoutSetNumber.warmUp(2))
+        ]
+        XCTAssertEqual(WorkoutParityModel.roundCount(group: group, drafts: drafts), 2)
+        XCTAssertEqual(WorkoutParityModel.roundDrafts(group: group, round: 1, drafts: drafts).map(\.exerciseCode), ["A1", "A2"])
+        XCTAssertEqual(WorkoutParityModel.roundDrafts(group: group, round: 2, drafts: drafts).map(\.setNumber), [3])
+        XCTAssertEqual(WorkoutParityModel.roundDrafts(group: group, round: 0, drafts: drafts).map(\.setNumber), [1001, 1002])
+        XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: 3, drafts: drafts).isEmpty)
+        XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: -1, drafts: drafts).isEmpty)
+    }
+
+    func testOptionalWarmupAndExplicitBodyweightValidation() {
+        var warmup = draft(press, set: 1001)
+        warmup.notes = "Optional preparation"
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: warmup))
+        warmup.weight = "0"
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: warmup))
+        warmup.reps = "0"
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: warmup))
+
+        var working = draft(press, set: 1, reps: "8")
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: working))
+        working.weight = "0"
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: working))
+        working.reps = "0"
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: working))
+        working.reps = "8"
+        for weight in ["-1", "nan", "inf"] {
+            working.weight = weight
+            XCTAssertNotNil(WorkoutParityModel.validationMessage(for: working))
+        }
+    }
+
+    func testTimedDurationAndRIRValidation() {
+        var timed = WorkoutSetDraft(exercise: press, setNumber: 1, setType: .timed)
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: timed))
+        for value in ["0", "-3", "nan", "inf"] {
+            timed.duration = value
+            XCTAssertNotNil(WorkoutParityModel.validationMessage(for: timed))
+        }
+        timed.duration = "30"
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: timed))
+        timed.effortScale = .rir
+        for value in ["0", "5", "2.5"] {
+            timed.effort = value
+            XCTAssertNil(WorkoutParityModel.validationMessage(for: timed))
+        }
+        for value in ["-1", "6", "nan"] {
+            timed.effort = value
+            XCTAssertNotNil(WorkoutParityModel.validationMessage(for: timed))
+        }
+    }
+
+    func testPersonalRecordIsOneActualSetExcludingWarmupAndOtherExercises() {
+        let heavy = record(press, weight: 80, reps: 5)
+        let history = [
+            record(press, weight: 60, reps: 15), heavy,
+            record(press, weight: 100, reps: 12, type: .warmUp),
+            record(row, weight: 120, reps: 8),
+            record(press, weight: 120, reps: 0)
+        ]
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history), heavy)
+        let bodyweight = record(press, weight: 0, reps: 20)
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: [bodyweight]), bodyweight)
+    }
+
+    func testCopyPRFillsEmptyFieldsWithoutOverwritingOtherMetricsOrCompletedRows() {
+        var first = draft(press, set: 1, weight: "35")
+        first.notes = "Keep my note"
+        first.effort = "2"
+        first.effortScale = .rir
+        var second = draft(row, set: 1)
+        second.isCompleted = true
+        let copy = WorkoutParityModel.copyPersonalRecords(group: pairedGroup(), round: 1,
+            drafts: [first, second], history: [record(press, weight: 80, reps: 5), record(row, weight: 50, reps: 10)])
+        XCTAssertEqual(copy.drafts[0].weight, "35")
+        XCTAssertEqual(copy.drafts[0].reps, "5")
+        XCTAssertEqual(copy.drafts[0].notes, first.notes)
+        XCTAssertEqual(copy.drafts[0].effort, first.effort)
+        XCTAssertEqual(copy.drafts[1], second)
+        XCTAssertEqual(copy.changes.map(\.field), [.reps])
+        XCTAssertEqual(copy.copiedDraftIDs, [first.id])
+    }
+
+    func testUndoPreservesLaterEditsAndCompletedSets() {
+        let original = [draft(press, set: 1), draft(row, set: 1)]
+        let copy = WorkoutParityModel.copyPersonalRecords(group: pairedGroup(), round: 1,
+            drafts: original, history: [record(press, weight: 80, reps: 5), record(row, weight: 50, reps: 10)])
+        var edited = copy.drafts
+        edited[0].weight = "85"
+        edited[1].isCompleted = true
+        let undone = WorkoutParityModel.undoCopy(copy, in: edited)
+        XCTAssertEqual(undone[0].weight, "85")
+        XCTAssertEqual(undone[0].reps, "")
+        XCTAssertEqual(undone[1], edited[1])
+    }
+
+    func testCopyPreviousRoundMatchesExerciseAndFillsEachFieldIndependently() {
+        let drafts = [draft(press, set: 1, weight: "0", reps: "8"),
+                      draft(row, set: 1, weight: "50", reps: "10"),
+                      draft(press, set: 2, reps: "12"), draft(row, set: 2, weight: "55")]
+        let copy = WorkoutParityModel.copyPreviousRound(group: pairedGroup(), round: 2, drafts: drafts)
+        XCTAssertEqual(copy.drafts[2].weight, "0")
+        XCTAssertEqual(copy.drafts[2].reps, "12")
+        XCTAssertEqual(copy.drafts[3].weight, "55")
+        XCTAssertEqual(copy.drafts[3].reps, "10")
+        XCTAssertEqual(WorkoutParityModel.undoCopy(copy, in: copy.drafts), drafts)
+        XCTAssertTrue(WorkoutParityModel.copyPreviousRound(group: pairedGroup(), round: 1, drafts: drafts).changes.isEmpty)
+    }
+
+    func testTimedPersonalRecordCopiesOnlyDurationFromTimedHistory() {
+        let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
+        let target = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "10", setType: .timed)
+        let copy = WorkoutParityModel.copyPersonalRecords(group: group, round: 1, drafts: [target], history: [
+            record(press, weight: 80, reps: 5),
+            record(press, weight: 0, reps: nil, type: .timed, duration: 45),
+            record(press, weight: 0, reps: nil, type: .timed, duration: 30)
+        ])
+        XCTAssertEqual(copy.drafts[0].duration, "45")
+        XCTAssertEqual(copy.drafts[0].weight, "10")
+        XCTAssertEqual(copy.drafts[0].reps, "")
+        XCTAssertEqual(copy.changes.map(\.field), [.duration])
+    }
+
+    func testWorkingRoundLogsValidWarmupsAndIgnoresPartialOrNotesOnlyWarmups() {
+        let working = draft(press, set: 1, weight: "35", reps: "8")
+        var alreadyLogged = draft(row, set: 1, weight: "40", reps: "10")
+        alreadyLogged.isCompleted = true
+        let validWarmup = draft(press, set: 1001, weight: "15", reps: "10")
+        let partialWarmup = draft(row, set: 1001, weight: "20")
+        var notesOnlyWarmup = draft(press, set: 1002)
+        notesOnlyWarmup.notes = "May do an extra warm-up"
+        var loggedWarmup = draft(row, set: 1002, weight: "10", reps: "8")
+        loggedWarmup.isCompleted = true
+
+        let selected = WorkoutParityModel.rowsToLog(group: pairedGroup(), round: 1,
+            drafts: [working, alreadyLogged, validWarmup, partialWarmup, notesOnlyWarmup, loggedWarmup])
+
+        XCTAssertEqual(selected.map(\.id), [working.id, validWarmup.id])
+        XCTAssertFalse(partialWarmup.isCompleted)
+        XCTAssertFalse(notesOnlyWarmup.isCompleted)
+    }
+
+    func testExplicitWarmupReturnsEnteredInvalidRowsForValidation() {
+        let invalid = draft(press, set: 1001, weight: "20")
+        var notesOnly = draft(row, set: 1001)
+        notesOnly.notes = "Optional"
+        let blank = draft(press, set: 1002)
+
+        let selected = WorkoutParityModel.rowsToLog(group: pairedGroup(), round: 0,
+            drafts: [invalid, notesOnly, blank])
+
+        XCTAssertEqual(selected.map(\.id), [invalid.id])
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: selected[0]))
+        XCTAssertTrue(WorkoutParityModel.rowsToLog(group: pairedGroup(), round: -1, drafts: [invalid]).isEmpty)
+    }
+
+    func testFinishRejectsEmptyWorkoutIncludingBlankSlotsAndWarmupsOnly() {
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: []))
+        let blankExercise = Exercise(code: "CW1", name: "  ")
+        let blankSlot = draft(blankExercise, set: 1)
+        var warmup = draft(press, set: 1001, weight: "20", reps: "10")
+        warmup.isCompleted = true
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blankSlot, warmup]))
+    }
+
+    func testFinishRejectsPartiallyLoggedWorkout() {
+        var completed = draft(press, set: 1, weight: "35", reps: "8")
+        completed.isCompleted = true
+        let pending = draft(press, set: 2, weight: "35", reps: "8")
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [completed, pending]))
+    }
+
+    func testFinishRejectsInvalidWorkingRowsEvenWhenMarkedComplete() {
+        var invalid = draft(press, set: 1, weight: "35")
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [invalid]))
+        invalid.isCompleted = true
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [invalid]))
+        invalid.reps = "8"
+        invalid.effortScale = .rir
+        invalid.effort = "6"
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [invalid]))
+    }
+
+    func testFinishRejectsMissingExerciseNameEvenWhenMetricsAreCompleted() {
+        let unnamed = Exercise(code: "CW1", name: " \n ")
+        var completed = draft(unnamed, set: 1, weight: "35", reps: "8")
+        completed.isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.finishValidationMessage(drafts: [completed]),
+            "Name each exercise before finishing.")
+    }
+
+    func testFinishAllowsValidCompletedSetsAndIgnoresOptionalWarmupsAndBlankSlots() {
+        var bodyweight = draft(press, set: 1, weight: "0", reps: "8")
+        bodyweight.isCompleted = true
+        var timed = WorkoutSetDraft(exercise: row, setNumber: 1, duration: "45", setType: .timed)
+        timed.isCompleted = true
+        let partialWarmup = draft(press, set: 1001, weight: "10")
+        let blankSlot = draft(Exercise(code: "CW3", name: ""), set: 1)
+
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(
+            drafts: [bodyweight, timed, partialWarmup, blankSlot]))
+    }
+
+    private func pairedGroup() -> WorkoutParityGroup {
+        let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
+        return WorkoutParityModel.groups(exercises: [press, row], assignments: [press.id: assignment, row.id: assignment])[0]
+    }
+
+    private func draft(_ exercise: Exercise, set: Int, weight: String = "", reps: String = "") -> WorkoutSetDraft {
+        WorkoutSetDraft(exercise: exercise, setNumber: set, weight: weight, reps: reps)
+    }
+
+    private func record(
+        _ exercise: Exercise, weight: Double, reps: Double?,
+        type: WorkoutSetType = .working, duration: Double? = nil
+    ) -> WorkoutHistoryRecord {
+        WorkoutHistoryRecord(entryDate: "2026-09-24", workoutTitle: "Previous workout",
+            exerciseCode: exercise.code, exerciseName: exercise.name, setNumber: 1,
+            weightUsed: weight, reps: reps, notes: nil, setType: type, durationSeconds: duration)
+    }
+}

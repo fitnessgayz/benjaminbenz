@@ -53,7 +53,12 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         Task { @MainActor in
-            NotificationCenter.default.post(name: .fwbNotificationInboxShouldOpen, object: nil)
+            let info = response.notification.request.content.userInfo
+            if info["kind"] as? String == "rest_timer" {
+                NotificationCenter.default.post(name: Notification.Name("fwbRestTimerShouldOpen"), object: nil)
+            } else {
+                NotificationCenter.default.post(name: .fwbNotificationInboxShouldOpen, object: nil)
+            }
         }
         completionHandler()
     }

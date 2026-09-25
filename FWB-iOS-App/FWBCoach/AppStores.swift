@@ -98,6 +98,7 @@ final class SessionStore: ObservableObject {
         isSubmitting = true
         message = nil
 
+        RestTimerNotificationManager.shared.cancel()
         await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
 
         do {
@@ -734,6 +735,25 @@ final class WorkoutHistoryStore: ObservableObject {
     }
 }
 
+/// Date/title identify the picker destination, but a reset can create several
+/// distinct sessions there. Restore only the most recently updated session so
+/// identical exercise codes from older workouts never overwrite its sets.
+enum WorkoutSessionRestoration {
+    static func recordsForLatestSession(from records: [WorkoutLogRecord]) -> [WorkoutLogRecord] {
+        var selected: WorkoutLogRecord?
+        for record in records where record.sessionID != nil {
+            let updated = record.updatedAt ?? record.completedAt ?? .distantPast
+            let selectedUpdated = selected?.updatedAt ?? selected?.completedAt ?? .distantPast
+            if selected == nil || updated > selectedUpdated { selected = record }
+        }
+        guard let sessionID = selected?.sessionID else {
+            // Legacy rows without a session identity retain their original path.
+            return records
+        }
+        return records.filter { $0.sessionID == sessionID }
+    }
+}
+
 @MainActor
 final class WorkoutLogStore: ObservableObject {
     enum SaveState: Equatable {
@@ -807,10 +827,11 @@ final class WorkoutLogStore: ObservableObject {
                     supportsEffortColumns = false
                 }
             }
-            remoteSessionID = records.compactMap(\.sessionID).first
-            baseRemoteUpdatedAt = records.compactMap(\.updatedAt).max()
-            completedAt = records.compactMap(\.completedAt).max()
-            let visibleRecords = records.filter {
+            let sessionRecords = WorkoutSessionRestoration.recordsForLatestSession(from: records)
+            remoteSessionID = sessionRecords.compactMap(\.sessionID).first
+            baseRemoteUpdatedAt = sessionRecords.compactMap(\.updatedAt).max()
+            completedAt = sessionRecords.compactMap(\.completedAt).max()
+            let visibleRecords = sessionRecords.filter {
                 !excludedExerciseCodes.contains($0.exerciseCode.uppercased())
             }
             loadedKeys = Set(visibleRecords.map(\.key))
