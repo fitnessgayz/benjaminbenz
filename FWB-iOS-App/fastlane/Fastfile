@@ -51,12 +51,20 @@ platform :ios do
         run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
       )
       UI.message("Building #{version} (#{build_number}) for TestFlight")
+      # Scope the app's profile to its Release target. Command-line signing
+      # settings also reach Swift package resource bundles, which cannot use it.
+      update_code_signing_settings(
+        path: File.join(APP_DIRECTORY, "FWBCoach.xcodeproj"),
+        targets: ["FWBCoach"],
+        build_configurations: ["Release"],
+        use_automatic_signing: false,
+        team_id: FWBRelease::TEAM_ID,
+        code_sign_identity: signing.identity,
+        # This action sets PROVISIONING_PROFILE_SPECIFIER, which accepts a UUID.
+        profile_name: signing.profile_uuid
+      )
       arguments = [
         "CURRENT_PROJECT_VERSION=#{build_number}",
-        "DEVELOPMENT_TEAM=#{FWBRelease::TEAM_ID}",
-        "CODE_SIGN_STYLE=Manual",
-        "CODE_SIGN_IDENTITY=#{signing.identity}",
-        "PROVISIONING_PROFILE_SPECIFIER=#{signing.profile_uuid}",
         "OTHER_CODE_SIGN_FLAGS=--keychain #{signing.keychain}",
         "SENTRY_DSN=#{ENV.fetch('SENTRY_DSN')}",
         "SENTRY_ENVIRONMENT=testflight",
