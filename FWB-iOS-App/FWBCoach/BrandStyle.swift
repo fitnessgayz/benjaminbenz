@@ -4,6 +4,9 @@ import UIKit
 extension String {
     /// A copied log retains a unique storage title without exposing its suffix in UI.
     var fwbWorkoutDisplayTitle: String {
+        if hasPrefix("Custom workout · "), let suffix = range(of: " · [0-9a-f-]{36}$", options: .regularExpression) {
+            return String(self[index(startIndex, offsetBy: "Custom workout · ".count)..<suffix.lowerBound])
+        }
         guard hasPrefix("Copy of "), let suffix = range(of: " · [0-9a-f]{8}$", options: .regularExpression) else { return self }
         return String(self[..<suffix.lowerBound])
     }

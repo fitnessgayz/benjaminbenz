@@ -613,6 +613,10 @@ struct Exercise: Decodable, Identifiable, Equatable, Hashable {
 
     var demoURL: URL? {
         let savedVideo = video.trimmingCharacters(in: .whitespacesAndNewlines)
+        let libraryVideo = WorkoutGenerator.safeDemoURL(savedVideo)
+        if !libraryVideo.isEmpty, let url = URL(string: libraryVideo) {
+            return url
+        }
         guard !savedVideo.isEmpty else {
             return Self.youtubeSearchURL(for: name)
         }

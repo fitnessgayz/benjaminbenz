@@ -17,7 +17,13 @@ struct FWBCoachApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--workout-parity-audit") {
+        if ProcessInfo.processInfo.arguments.contains("--workout-options-audit") {
+            WorkoutOptionsAuditRootView()
+        } else if ProcessInfo.processInfo.arguments.contains("--workout-generator-audit") {
+            WorkoutGeneratorAuditRootView()
+        } else if ProcessInfo.processInfo.arguments.contains("--profile-photo-audit") {
+            ProfilePhotoAuditView()
+        } else if ProcessInfo.processInfo.arguments.contains("--workout-parity-audit") {
             WorkoutParityAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--client-stats-smoke")
             || ProcessInfo.processInfo.environment["CLIENT_STATS_SMOKE"] == "1" {

@@ -118,6 +118,7 @@ struct WorkoutParityGroupView: View {
     let isCustom: Bool
     let suggestions: [String]
     let isSaving: Bool
+    let isSyncing: Bool
     let validationMessage: String?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
@@ -383,7 +384,7 @@ struct WorkoutParityGroupView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(WorkoutParityControlStyle(accented: true))
-                .disabled(isSaving || completed)
+                .disabled(isSaving || isSyncing || completed)
                 .accessibilityIdentifier("workout.parity.log.\(group.id).\(round)")
                 .padding(.horizontal, 11)
                 .padding(.bottom, 9)

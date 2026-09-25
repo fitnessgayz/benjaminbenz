@@ -414,42 +414,34 @@ struct WorkoutLibraryView: View {
                         Text("Training sessions").font(FWBFont.title2.weight(.bold))
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    Text("\(workouts.count) workouts")
+                    Text("\(workouts.count) WORKOUTS")
                         .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(Color.fwbMuted)
+                        .foregroundStyle(Color.black)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                        .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
                 }
 
                 if !programSelected {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Select a program")
+                        Text("Choose how to train")
                             .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .accessibilityAddTraits(.isHeader)
                         if !store.availablePrograms.isEmpty {
                             ForEach(store.availablePrograms) { program in
-                            Button {
-                                store.selectProgram(program.id)
-                                programSelected = true
-                            } label: {
-                                HStack(spacing: 16) {
-                                    Text(program.programTitle)
-                                        .font(FWBFont.body.weight(.bold))
-                                        .foregroundStyle(Color.fwbWarmWhite)
-                                    Spacer(minLength: 0)
-                                    Text("\(program.workouts.count) workouts")
-                                        .font(FWBFont.footnote)
-                                        .foregroundStyle(Color.fwbMuted)
-                                    Image(systemName: "arrow.right")
-                                        .foregroundStyle(Color.fwbMuted)
+                                Button {
+                                    store.selectProgram(program.id)
+                                    programSelected = true
+                                } label: {
+                                    WorkoutTrainingChoiceCard(
+                                        title: program.programTitle,
+                                        description: "Follow your assigned program · \(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
+                                        icon: "calendar"
+                                    )
                                 }
-                                .padding(20)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
-                                .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.fwbLine, lineWidth: 1) }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("workout.selectProgram.\(program.id)")
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("workout.selectProgram.\(program.id)")
                             }
                         } else {
                             Text("Your coach will add your program here. You can build a custom workout now.")
@@ -458,7 +450,6 @@ struct WorkoutLibraryView: View {
                         }
                         customWorkoutLink(suggestedExercises: suggestedExercises)
                     }
-                    .fwbCard()
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Button {
@@ -537,19 +528,37 @@ struct WorkoutLibraryView: View {
     }
 
     private func customWorkoutLink(suggestedExercises: [Exercise]) -> some View {
-        NavigationLink {
-            WorkoutLoggingView(
-                workout: Self.customWorkout,
-                clientEmail: clientEmail,
-                suggestedExercises: suggestedExercises
-            )
-            .navigationTitle("Custom workout")
-            .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            Label("Build custom workout", systemImage: "plus")
+        VStack(alignment: .leading, spacing: 12) {
+            NavigationLink {
+                WorkoutLoggingView(
+                    workout: Self.customWorkout,
+                    clientEmail: clientEmail,
+                    suggestedExercises: suggestedExercises
+                )
+                .navigationTitle("Custom workout")
+                .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                WorkoutTrainingChoiceCard(
+                    title: "Build custom workout",
+                    description: "Choose your exercises, sets, and reps to build your own session.",
+                    icon: "plus"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.quickStart.custom")
+
+            NavigationLink {
+                WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+            } label: {
+                WorkoutTrainingChoiceCard(
+                    title: "Generate today’s workout",
+                    description: "Get a workout based on your focus, equipment, time, and intensity.",
+                    icon: "sparkles"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.quickStart.generate")
         }
-        .buttonStyle(FWBPrimaryButtonStyle())
-        .accessibilityIdentifier("workout.quickStart.custom")
     }
 
     private func quickStartActions(suggestedExercises: [Exercise]) -> some View {
@@ -583,6 +592,45 @@ struct WorkoutLibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.quickStart.mobility")
         }
+    }
+}
+
+private struct WorkoutTrainingChoiceCard: View {
+    let title: String
+    let description: String
+    let icon: String
+    @ScaledMetric(relativeTo: .headline) private var iconSize = 48.0
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: min(iconSize * 0.44, 27), weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: min(iconSize, 64), height: min(iconSize, 64))
+                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(FWBFont.headline.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                Text(description)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+
+            Image(systemName: "arrow.right")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .fwbCard()
+        .contentShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -871,22 +919,8 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeading(kicker: "Your app", title: "Settings")
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(FWBFont.largeTitle)
-                            .foregroundStyle(Color.fwbLime)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(account.email)
-                                .font(FWBFont.subheadline.weight(.semibold))
-                                .textSelection(.enabled)
-                            Text("Client account")
-                                .font(FWBFont.caption)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .fwbCard()
+                    ProfilePhotoAccountCard(account: account)
+                        .id(account.id)
 
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -1038,7 +1072,7 @@ private struct PrivacyPolicyView: View {
                                 .foregroundStyle(Color.fwbWarmWhite)
 
                     privacyParagraph("FWB Training is available to authorized Fitness with Benjamin clients. The app uses your email address to authenticate you and connect you to your assigned coaching account.")
-                    privacyParagraph("The app processes assigned programs, exercise and cardio logs, workout history, daily readiness and weekly coach check-ins, progress measurements, progress photos you choose to upload, and calorie and macro targets to provide its training and progress features. Authentication and coaching records are handled through Fitness with Benjamin’s Supabase project.")
+                    privacyParagraph("The app processes assigned programs, exercise and cardio logs, workout history, daily readiness and weekly coach check-ins, progress measurements, profile and progress photos you choose to upload, and calorie and macro targets to provide its training and progress features. Authentication and coaching records are handled through Fitness with Benjamin’s Supabase project.")
                     privacyParagraph("Limited preferences and unfinished workout data may be stored on your device to support timers, settings, and offline continuity. FWB Training does not use this data for advertising and does not track you across other companies’ apps or websites.")
                     privacyParagraph("If you choose to connect Apple Health, FWB Training writes completed workout type, start and end time, duration, and any distance or calories you entered. The app does not read information from Apple Health or use Health data for advertising or marketing.")
                     privacyParagraph("Exercise demo links may open YouTube. Your use of YouTube is governed by YouTube’s terms and privacy practices.")

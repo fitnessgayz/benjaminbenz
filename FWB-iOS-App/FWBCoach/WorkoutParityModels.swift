@@ -1,5 +1,85 @@
 import Foundation
 
+/// Reference data changes when the exercise catalog or history changes, not when
+/// a workout metric is typed. Keep this value outside the logger's render path.
+struct WorkoutEntryReferenceData {
+    let suggestionNames: [String]
+    private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
+    private let timedRecords: [ExerciseKey: WorkoutHistoryRecord]
+
+    static let empty = WorkoutEntryReferenceData(
+        suggestionNames: [], workingRecords: [:], timedRecords: [:]
+    )
+
+    static func make(
+        exercises: [Exercise],
+        suggestedExercises: [Exercise],
+        approvedExercises: [ApprovedExercise],
+        historyNames: [String],
+        history: [WorkoutHistorySession]
+    ) -> Self {
+        // Match canonicalName's precedence: the first approved name or alias,
+        // then the first bundled name. Normalize each catalog entry only once.
+        var canonicalNames: [String: String] = [:]
+        for exercise in approvedExercises {
+            for name in [exercise.name] + exercise.aliases {
+                let key = ExerciseNameIdentity.key(for: name)
+                if !key.isEmpty && canonicalNames[key] == nil {
+                    canonicalNames[key] = exercise.name.fwbTitleCased
+                }
+            }
+        }
+        for name in ExerciseLibrary.names {
+            let key = ExerciseNameIdentity.key(for: name)
+            if !key.isEmpty && canonicalNames[key] == nil {
+                canonicalNames[key] = name.fwbTitleCased
+            }
+        }
+        let rawNames = [
+            ExerciseSuggestionLibrary.merged([approvedExercises.map(\.name)]),
+            ExerciseLibrary.names,
+            suggestedExercises.map(\.name),
+            exercises.map(\.name),
+            historyNames
+        ].flatMap { $0 }.map { name -> String in
+            let key = ExerciseNameIdentity.key(for: name)
+            guard !key.isEmpty else { return "Exercise" }
+            return canonicalNames[key] ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
+        }
+
+        let records = history.flatMap(\.records)
+        var workingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
+        var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
+        for exercise in exercises {
+            let key = ExerciseKey(exercise)
+            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working)
+            timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed)
+        }
+        return Self(
+            suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
+            workingRecords: workingRecords,
+            timedRecords: timedRecords
+        )
+    }
+
+    func personalRecord(for exercise: Exercise, setType: WorkoutSetType) -> WorkoutHistoryRecord? {
+        let key = ExerciseKey(exercise)
+        return setType == .timed ? timedRecords[key] : workingRecords[key]
+    }
+
+    // An exercise can be renamed while retaining its code. Include both so an
+    // old snapshot cannot briefly show that code's previous exercise record.
+    private struct ExerciseKey: Hashable {
+        let code: String
+        let name: String
+
+        init(_ exercise: Exercise) {
+            code = exercise.code
+            name = exercise.name
+        }
+    }
+}
+
 /// The same projection is used by assigned and custom workout screens. Exercise
 /// prescriptions and persisted set numbers remain untouched by presentation.
 struct WorkoutParityGroup: Identifiable, Equatable {

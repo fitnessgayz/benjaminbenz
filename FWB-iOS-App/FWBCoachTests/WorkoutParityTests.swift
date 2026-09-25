@@ -259,6 +259,111 @@ final class WorkoutParityTests: XCTestCase {
             drafts: [bodyweight, timed, partialWarmup, blankSlot]))
     }
 
+    func testReferenceSuggestionsPreserveCanonicalPrecedenceAndOriginalOrdering() {
+        let approved = [
+            approvedExercise("Coach Press", aliases: ["DB bench press", "shared alias"]),
+            approvedExercise("Dumbbell Bench Press", aliases: ["shared alias"]),
+            approvedExercise("Élevated Reach", aliases: ["reach & rotate"])
+        ]
+        let exercises = [Exercise(code: "CW1", name: "db bench press"), Exercise(code: "CW2", name: " ")]
+        let suggested = [Exercise(code: "S1", name: "shared alias"), Exercise(code: "S2", name: "custom TRX move")]
+        let historyNames = ["reach and rotate", "élevated reach", "  custom TRX move  "]
+        let snapshot = WorkoutEntryReferenceData.make(exercises: exercises, suggestedExercises: suggested,
+            approvedExercises: approved, historyNames: historyNames, history: [])
+        let originalRawNames = [ExerciseSuggestionLibrary.merged([approved.map(\.name)]), ExerciseLibrary.names,
+            suggested.map(\.name), exercises.map(\.name), historyNames].flatMap { $0 }.map {
+                ExerciseNameIdentity.canonicalName(for: $0, approvedExercises: approved)
+            }
+
+        XCTAssertEqual(snapshot.suggestionNames, ExerciseSuggestionLibrary.merged([originalRawNames]))
+        XCTAssertTrue(snapshot.suggestionNames.contains("Coach Press"))
+        XCTAssertFalse(snapshot.suggestionNames.contains("Dumbbell Bench Press"))
+        XCTAssertFalse(snapshot.suggestionNames.contains("Shared Alias"))
+        XCTAssertTrue(snapshot.suggestionNames.contains("Custom TRX Move"))
+        XCTAssertTrue(snapshot.suggestionNames.contains("Exercise"))
+    }
+
+    func testReferenceSnapshotRefreshAfterRenameKeepsRecordsBoundToExerciseName() {
+        let original = Exercise(code: "CW1", name: "Custom Reach")
+        let renamed = Exercise(code: "CW1", name: "Custom Pull")
+        let reachRecord = record(original, weight: 20, reps: 10)
+        let pullRecord = record(renamed, weight: 50, reps: 8)
+        let history = [WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "Previous workout",
+            records: [reachRecord, pullRecord])]
+        let before = WorkoutEntryReferenceData.make(exercises: [original], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: history)
+        let after = WorkoutEntryReferenceData.make(exercises: [renamed], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: history)
+
+        XCTAssertEqual(before.personalRecord(for: original, setType: .working), reachRecord)
+        XCTAssertNil(before.personalRecord(for: renamed, setType: .working))
+        XCTAssertEqual(after.personalRecord(for: renamed, setType: .working), pullRecord)
+        XCTAssertTrue(after.suggestionNames.contains("Custom Pull"))
+        XCTAssertFalse(after.suggestionNames.contains("Custom Reach"))
+        XCTAssertTrue(before.suggestionNames.contains("Custom Reach"))
+    }
+
+    func testReferenceSuggestionsRefreshWhenCatalogAliasesOrSuggestionSourcesLoad() {
+        let exercise = Exercise(code: "CW1", name: "Anchor Reach")
+        let before = WorkoutEntryReferenceData.make(exercises: [exercise], suggestedExercises: [],
+            approvedExercises: [approvedExercise("Coach Stretch")], historyNames: [], history: [])
+        let after = WorkoutEntryReferenceData.make(exercises: [exercise],
+            suggestedExercises: [Exercise(code: "S1", name: "Suggested Balance")],
+            approvedExercises: [approvedExercise("Coach Stretch", aliases: ["Anchor Reach"])],
+            historyNames: ["Historical Rotation"], history: [])
+
+        XCTAssertTrue(before.suggestionNames.contains("Anchor Reach"))
+        XCTAssertFalse(after.suggestionNames.contains("Anchor Reach"))
+        XCTAssertTrue(after.suggestionNames.contains("Coach Stretch"))
+        XCTAssertTrue(after.suggestionNames.contains("Suggested Balance"))
+        XCTAssertTrue(after.suggestionNames.contains("Historical Rotation"))
+    }
+
+    func testReferencePersonalRecordsRefreshWhenHistoryArrivesWithoutMutatingOldSnapshot() {
+        let before = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [])
+        let result = record(press, weight: 80, reps: 5)
+        let after = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [
+                WorkoutHistorySession(entryDate: result.entryDate, workoutTitle: result.workoutTitle, records: [result])
+            ])
+
+        XCTAssertNil(WorkoutEntryReferenceData.empty.personalRecord(for: press, setType: .working))
+        XCTAssertTrue(WorkoutEntryReferenceData.empty.suggestionNames.isEmpty)
+        XCTAssertNil(before.personalRecord(for: press, setType: .working))
+        XCTAssertEqual(after.personalRecord(for: press, setType: .working), result)
+    }
+
+    func testReferencePersonalRecordsSupportTypeChangesAndPreserveOriginalTieBreaks() {
+        let earliest = record(press, weight: 80, reps: 5, date: "2026-08-01", set: 1)
+        let timed = record(press, weight: 0, reps: nil, type: .timed, duration: 60)
+        let records = [
+            record(press, weight: 80, reps: 5, date: "2026-09-01"),
+            record(press, weight: 80, reps: 5, date: "2026-08-01", set: 2),
+            earliest, timed,
+            record(press, weight: 100, reps: 5, type: .warmUp),
+            record(press, weight: 0, reps: nil, type: .timed, duration: 45),
+            record(row, weight: 200, reps: 5)
+        ]
+        let snapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [
+                WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "History", records: records)
+            ])
+
+        for setType in WorkoutSetType.allCases {
+            XCTAssertEqual(snapshot.personalRecord(for: press, setType: setType),
+                WorkoutParityModel.personalRecord(for: press, history: records, setType: setType))
+        }
+        XCTAssertEqual(snapshot.personalRecord(for: press, setType: .working), earliest)
+        XCTAssertEqual(snapshot.personalRecord(for: press, setType: .timed), timed)
+    }
+
+    private func approvedExercise(_ name: String, aliases: [String] = []) -> ApprovedExercise {
+        ApprovedExercise(id: UUID(), name: name, aliases: aliases, primaryMuscle: "", secondaryMuscles: [],
+            equipment: "", difficulty: "", movementPattern: "", defaultSets: 3, defaultReps: "8",
+            defaultRestSeconds: 60, substitutionGroup: "", demoURL: nil, instructions: "")
+    }
+
     private func pairedGroup() -> WorkoutParityGroup {
         let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
         return WorkoutParityModel.groups(exercises: [press, row], assignments: [press.id: assignment, row.id: assignment])[0]
@@ -270,10 +375,11 @@ final class WorkoutParityTests: XCTestCase {
 
     private func record(
         _ exercise: Exercise, weight: Double, reps: Double?,
-        type: WorkoutSetType = .working, duration: Double? = nil
+        type: WorkoutSetType = .working, duration: Double? = nil,
+        date: String = "2026-09-24", set: Int = 1
     ) -> WorkoutHistoryRecord {
-        WorkoutHistoryRecord(entryDate: "2026-09-24", workoutTitle: "Previous workout",
-            exerciseCode: exercise.code, exerciseName: exercise.name, setNumber: 1,
+        WorkoutHistoryRecord(entryDate: date, workoutTitle: "Previous workout",
+            exerciseCode: exercise.code, exerciseName: exercise.name, setNumber: set,
             weightUsed: weight, reps: reps, notes: nil, setType: type, durationSeconds: duration)
     }
 }

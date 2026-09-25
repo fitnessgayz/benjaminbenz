@@ -1,6 +1,16 @@
 import SwiftUI
 import UIKit
 
+private enum WorkoutEntryDateFormatter {
+    static let day: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+}
+
 private enum WorkoutLogFocus: Hashable {
     case set(UUID)
     case weight(UUID)
@@ -123,6 +133,46 @@ private struct WorkoutHistoryCopyPromptRequest: Identifiable {
     }
 }
 
+/// Generated targets initialize empty sets; saved entries and edits remain authoritative.
+enum GeneratedWorkoutLoggerPreparation {
+    static func initialSetType(for exercise: Exercise) -> WorkoutSetType {
+        let prescription = exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let timedTarget = #"^\d+(?:\s*[-–—−]\s*\d+)?\s*(?:sec(?:onds?)?|s|min(?:utes?)?)(?:\s*/\s*side)?\s*[x×]\s*\d+\s*sets?$"#
+        return prescription.range(of: timedTarget, options: [.regularExpression, .caseInsensitive]) == nil
+            ? .working : .timed
+    }
+
+    static func restoredExercises(
+        originals: [Exercise],
+        records: [WorkoutLogRecord],
+        isCompleted: Bool = false
+    ) -> [Exercise] {
+        // A finished log is the final inventory; absent plan exercises were skipped or removed.
+        var exercises = isCompleted ? [] : originals
+        var restoredCodes = Set<String>()
+        for record in records where restoredCodes.insert(record.exerciseCode).inserted {
+            let original = originals.first {
+                $0.code == record.exerciseCode &&
+                    ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: record.exerciseName)
+            }
+            let restored = Exercise(
+                code: record.exerciseCode,
+                name: record.exerciseName,
+                prescription: original?.prescription ?? "Custom",
+                rest: original?.rest ?? "",
+                instructions: original?.instructions ?? [],
+                video: original?.video ?? ""
+            )
+            if let index = exercises.firstIndex(where: { $0.code == record.exerciseCode }) {
+                exercises[index] = restored
+            } else {
+                exercises.append(restored)
+            }
+        }
+        return exercises
+    }
+}
+
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -137,6 +187,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let suggestedExercises: [Exercise]
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
+    let isGeneratedWorkout: Bool
 
     @StateObject private var logStore = WorkoutLogStore()
     @StateObject private var suggestionStore = ExerciseSuggestionStore()
@@ -151,6 +202,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
     @State private var entryDate = Date()
     @State private var exercises: [Exercise]
+    // Display lookups follow library/history changes, never numeric keystrokes.
+    @State private var entryReferenceData = WorkoutEntryReferenceData.empty
     @State private var drafts: [WorkoutSetDraft]
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -212,6 +265,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         seedSession: WorkoutHistorySession? = nil,
         previewMode: Bool = false,
         previewFormat: CustomWorkoutFormat? = nil,
+        initialDate: Date? = nil,
+        isGeneratedWorkout: Bool = false,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
@@ -221,19 +276,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.suggestedExercises = suggestedExercises
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
+        self.isGeneratedWorkout = isGeneratedWorkout
+        _entryDate = State(initialValue: initialDate ?? Date())
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore() : .shared)
 #if DEBUG
         if previewMode { _restTimerStore = StateObject(wrappedValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
 #endif
         _exercises = State(initialValue: workout.exercises)
-        _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises))
+        _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout))
         _groupAssignments = State(initialValue: WorkoutSequencePlanner.inferredAssignments(for: workout))
         _customWorkoutFormat = State(
             initialValue: previewFormat ?? (seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single)
         )
     }
 
-    var body: some View {
+    private var workoutContent: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
@@ -332,7 +389,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
                     .accessibilityIdentifier("workout.finish")
                 }
-                .disabled(paritySavingGroup != nil || activeSaveIntent != nil || isSyncing)
+                .disabled(isWorkoutEntryLocked)
                 .padding(FWBLayout.pagePadding)
                 .padding(.bottom, 22)
             }
@@ -346,6 +403,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             }
         }
+    }
+
+    private var workoutWithReferenceData: some View {
+        workoutContent
+        .onChange(of: exercises) { _ in refreshEntryReferenceData() }
+        .onChange(of: suggestedExercises) { _ in refreshEntryReferenceData() }
+        .onChange(of: exerciseLibraryStore.exercises) { _ in refreshEntryReferenceData() }
+        .onChange(of: suggestionStore.historyNames) { _ in refreshEntryReferenceData() }
+        .onChange(of: achievementHistoryStore.sessions) { _ in refreshEntryReferenceData() }
+        .onAppear { refreshEntryReferenceData() }
+    }
+
+    var body: some View {
+        workoutWithReferenceData
         .overlay(alignment: .top) {
             if let praiseBanner {
                 WorkoutPraiseBanner(item: praiseBanner)
@@ -706,7 +777,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             group: group, drafts: $drafts,
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout, suggestions: suggestionNames,
-            isSaving: paritySavingGroup != nil || isSyncing,
+            isSaving: isWorkoutEntryLocked, isSyncing: isSyncing,
             validationMessage: parityValidation[group.id],
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
@@ -821,7 +892,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func parityRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
         let type = drafts.first { $0.exerciseCode == exercise.code && !$0.isWarmUp }?.setType ?? .working
-        return WorkoutParityModel.personalRecord(for: exercise, history: parityHistory.flatMap(\.records), setType: type)
+        return entryReferenceData.personalRecord(for: exercise, setType: type)
     }
 
     private func parityShowPR(_ group: WorkoutParityGroup) {
@@ -929,7 +1000,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = nil
         parityMessage = nil
         exercises = isCustomWorkout ? [] : workout.exercises
-        drafts = Self.makeDrafts(for: exercises)
+        drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
         groupAssignments = isCustomWorkout ? [:] : WorkoutSequencePlanner.inferredAssignments(for: workout)
         prepareParitySession()
     }
@@ -1022,23 +1093,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         workout.format.lowercased() == "mobility" ? .mobility : .strength
     }
 
-    private var suggestionNames: [String] {
-        let rawNames = [
-            exerciseLibraryStore.suggestionNames,
-            ExerciseLibrary.names,
-            suggestedExercises.map(\.name),
-            exercises.map(\.name),
-            suggestionStore.historyNames
-        ]
-        .flatMap { $0 }
-        .map {
-            ExerciseNameIdentity.canonicalName(
-                for: $0,
-                approvedExercises: exerciseLibraryStore.exercises
-            )
-        }
+    private var suggestionNames: [String] { entryReferenceData.suggestionNames }
 
-        return ExerciseSuggestionLibrary.merged([rawNames])
+    private func refreshEntryReferenceData() {
+        entryReferenceData = WorkoutEntryReferenceData.make(
+            exercises: exercises,
+            suggestedExercises: suggestedExercises,
+            approvedExercises: exerciseLibraryStore.exercises,
+            historyNames: suggestionStore.historyNames,
+            history: parityHistory
+        )
     }
 
     private var sequenceSections: [WorkoutSequenceSection] {
@@ -1609,17 +1673,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private var isSyncing: Bool {
-        offlineSyncStore.state == .syncing
+    /// Only explicit saves lock edits. Background autosave owns an immutable
+    /// snapshot and must not interrupt typing while it waits for the network.
+    private var isWorkoutEntryLocked: Bool {
+        paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil
     }
 
-    private var dateString: String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: entryDate)
+    private var isSyncing: Bool {
+#if DEBUG
+        // Exercise the production input-lock policy without any backend writes.
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--parity-background-sync") { return true }
+#endif
+        return offlineSyncStore.state == .syncing
     }
+
+    private var dateString: String { WorkoutEntryDateFormatter.day.string(from: entryDate) }
 
     private var commentContext: WorkoutCommentContext {
         WorkoutCommentContext(
@@ -1812,11 +1880,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .map(\.setNumber)
             .max()
             .map { $0 + 1 } ?? 1
-        let draft = WorkoutSetDraft(exercise: exercise, setNumber: nextSet)
+        let setType: WorkoutSetType = isGeneratedWorkout
+            ? drafts.last(where: { matches($0, exercise) && !$0.isWarmUp })?.setType
+                ?? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise)
+            : .working
+        let draft = WorkoutSetDraft(exercise: exercise, setNumber: nextSet, setType: setType)
         withAnimation(.easeOut(duration: 0.18)) {
             drafts.append(draft)
         }
-        focusedField = .weight(draft.id)
+        focusedField = setType == .timed ? .duration(draft.id) : .weight(draft.id)
     }
 
     private func saveExerciseProgress(for exercise: Exercise) {
@@ -2365,12 +2437,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         copiedDraftIDs = []
         groupAssignments = WorkoutSequencePlanner.inferredAssignments(for: workout)
 
-        if isCustomWorkout {
+        if isCustomWorkout && !isGeneratedWorkout {
             exercises = []
             drafts = []
         } else {
             exercises = workout.exercises
-            drafts = Self.makeDrafts(for: exercises)
+            drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
         }
 
         let records = await logStore.load(
@@ -2382,6 +2454,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
         baseRemoteUpdatedAt = logStore.baseRemoteUpdatedAt
+
+        if isGeneratedWorkout {
+            exercises = GeneratedWorkoutLoggerPreparation.restoredExercises(
+                originals: workout.exercises,
+                records: records,
+                isCompleted: logStore.completedAt != nil
+            )
+            // Retain exactly the saved sets when reopening a finished generated session.
+            drafts = logStore.completedAt == nil
+                ? Self.makeDrafts(for: exercises, isGeneratedWorkout: true)
+                : []
+        }
 
         for record in records {
             if !isCustomWorkout,
@@ -2437,9 +2521,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
 
-        if isCustomWorkout && exercises.isEmpty {
+        if isCustomWorkout && exercises.isEmpty && !(isGeneratedWorkout && logStore.completedAt != nil) {
             exercises = workout.exercises
-            drafts = Self.makeDrafts(for: exercises)
+            drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
         }
 
         if let recovered = await offlineSyncStore.restoreDraft(
@@ -2493,10 +2577,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private static func makeDrafts(for exercises: [Exercise]) -> [WorkoutSetDraft] {
+    private static func makeDrafts(for exercises: [Exercise], isGeneratedWorkout: Bool = false) -> [WorkoutSetDraft] {
         exercises.flatMap { exercise in
             (1...setCount(from: exercise.prescription)).map {
-                WorkoutSetDraft(exercise: exercise, setNumber: $0)
+                WorkoutSetDraft(
+                    exercise: exercise,
+                    setNumber: $0,
+                    setType: isGeneratedWorkout ? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise) : .working
+                )
             }
         }
     }

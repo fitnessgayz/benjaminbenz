@@ -61,6 +61,17 @@
 		FC1000000000000000000005 /* RestTimerNotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000005 /* RestTimerNotificationTests.swift */; };
 		FC1000000000000000000006 /* FeedbackParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000006 /* FeedbackParityTests.swift */; };
 		FC1000000000000000000007 /* WorkoutSessionRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000007 /* WorkoutSessionRestoreTests.swift */; };
+		44127AC30CC920F86F58E1F0 /* WorkoutGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */; };
+		EB8A063402F401AD5649E736 /* WorkoutGeneratorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81EC8030E5DB5C67F7ADCA7F /* WorkoutGeneratorView.swift */; };
+		B06B3FBCD6CDA50AC04D815B /* GeneratedWorkoutLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61436401D3D7961B7088C02E /* GeneratedWorkoutLaunch.swift */; };
+		CC5B8A5F9B2530E32FF92441 /* WorkoutGeneratorAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF206E4202FD132861EFDDA /* WorkoutGeneratorAudit.swift */; };
+		A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */; };
+		35C884EF504BE1190E09B6DF /* GeneratedWorkoutLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */; };
+		E26047008107453D9110500B /* ProfilePhotoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 051D2063A53F4AA0A784D021 /* ProfilePhotoViews.swift */; };
+		E083E70D65BD4FD5AA341D80 /* ProfilePhotoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF442046D554488FA63369DA /* ProfilePhotoStore.swift */; };
+		88CE56FF0C0145A1935EC961 /* ProfilePhotoProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9952A5D8FAD4D159BCD23DC /* ProfilePhotoProcessor.swift */; };
+		076C083B038147B5A658F233 /* ProfilePhotoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6F5D1F373D942C99A80AB18 /* ProfilePhotoTests.swift */; };
+		FA1988EECD454043B0C851BA /* ProfilePhotoProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 527748CC14D64DA5B4C52EFB /* ProfilePhotoProcessorTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -130,6 +141,17 @@
 		FC2000000000000000000005 /* RestTimerNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerNotificationTests.swift; sourceTree = "<group>"; };
 		FC2000000000000000000006 /* FeedbackParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackParityTests.swift; sourceTree = "<group>"; };
 		FC2000000000000000000007 /* WorkoutSessionRestoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSessionRestoreTests.swift; sourceTree = "<group>"; };
+		1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGenerator.swift; sourceTree = "<group>"; };
+		81EC8030E5DB5C67F7ADCA7F /* WorkoutGeneratorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGeneratorView.swift; sourceTree = "<group>"; };
+		61436401D3D7961B7088C02E /* GeneratedWorkoutLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedWorkoutLaunch.swift; sourceTree = "<group>"; };
+		6BF206E4202FD132861EFDDA /* WorkoutGeneratorAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGeneratorAudit.swift; sourceTree = "<group>"; };
+		E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGeneratorTests.swift; sourceTree = "<group>"; };
+		46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedWorkoutLaunchTests.swift; sourceTree = "<group>"; };
+		051D2063A53F4AA0A784D021 /* ProfilePhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoViews.swift; sourceTree = "<group>"; };
+		CF442046D554488FA63369DA /* ProfilePhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoStore.swift; sourceTree = "<group>"; };
+		C9952A5D8FAD4D159BCD23DC /* ProfilePhotoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoProcessor.swift; sourceTree = "<group>"; };
+		B6F5D1F373D942C99A80AB18 /* ProfilePhotoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoTests.swift; sourceTree = "<group>"; };
+		527748CC14D64DA5B4C52EFB /* ProfilePhotoProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoProcessorTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -174,11 +196,15 @@
 		T50000000000000000000001 /* FWBCoachTests */ = {
 			isa = PBXGroup;
 			children = (
+				46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */,
+				E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */,
 				FC2000000000000000000006 /* FeedbackParityTests.swift */,
 				FC2000000000000000000005 /* RestTimerNotificationTests.swift */,
 				FC2000000000000000000004 /* WorkoutParityTests.swift */,
 				T20000000000000000000001 /* ContinuitySyncTests.swift */,
 				FB2000000000000000000002 /* ErrorReportingTests.swift */,
+				527748CC14D64DA5B4C52EFB /* ProfilePhotoProcessorTests.swift */,
+				B6F5D1F373D942C99A80AB18 /* ProfilePhotoTests.swift */,
 				FA2000000000000000000005 /* WorkoutLayoutTests.swift */,
 				FC2000000000000000000007 /* WorkoutSessionRestoreTests.swift */,
 				T20000000000000000000003 /* WorkoutCalculatorsTests.swift */,
@@ -192,11 +218,18 @@
 		A40000000000000000000002 /* FWBCoach */ = {
 			isa = PBXGroup;
 			children = (
+				6BF206E4202FD132861EFDDA /* WorkoutGeneratorAudit.swift */,
+				61436401D3D7961B7088C02E /* GeneratedWorkoutLaunch.swift */,
+				81EC8030E5DB5C67F7ADCA7F /* WorkoutGeneratorView.swift */,
+				1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */,
 				FC2000000000000000000003 /* WorkoutParityAudit.swift */,
 				FC2000000000000000000002 /* WorkoutParityViews.swift */,
 				FC2000000000000000000001 /* WorkoutParityModels.swift */,
 				A20000000000000000000001 /* FWBCoachApp.swift */,
 				FB2000000000000000000001 /* ErrorReporting.swift */,
+				C9952A5D8FAD4D159BCD23DC /* ProfilePhotoProcessor.swift */,
+				CF442046D554488FA63369DA /* ProfilePhotoStore.swift */,
+				051D2063A53F4AA0A784D021 /* ProfilePhotoViews.swift */,
 				A20000000000000000000002 /* CoachAppView.swift */,
 				A20000000000000000000007 /* AppConfiguration.swift */,
 				A20000000000000000000008 /* AppModels.swift */,
@@ -362,6 +395,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CC5B8A5F9B2530E32FF92441 /* WorkoutGeneratorAudit.swift in Sources */,
+				B06B3FBCD6CDA50AC04D815B /* GeneratedWorkoutLaunch.swift in Sources */,
+				EB8A063402F401AD5649E736 /* WorkoutGeneratorView.swift in Sources */,
+				44127AC30CC920F86F58E1F0 /* WorkoutGenerator.swift in Sources */,
+				88CE56FF0C0145A1935EC961 /* ProfilePhotoProcessor.swift in Sources */,
+				E083E70D65BD4FD5AA341D80 /* ProfilePhotoStore.swift in Sources */,
+				E26047008107453D9110500B /* ProfilePhotoViews.swift in Sources */,
 				A10000000000000000000001 /* FWBCoachApp.swift in Sources */,
 				FB1000000000000000000001 /* ErrorReporting.swift in Sources */,
 				A10000000000000000000002 /* CoachAppView.swift in Sources */,
@@ -406,6 +446,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				35C884EF504BE1190E09B6DF /* GeneratedWorkoutLaunchTests.swift in Sources */,
+				A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */,
+				FA1988EECD454043B0C851BA /* ProfilePhotoProcessorTests.swift in Sources */,
+				076C083B038147B5A658F233 /* ProfilePhotoTests.swift in Sources */,
 				T10000000000000000000001 /* ContinuitySyncTests.swift in Sources */,
 				FB1000000000000000000002 /* ErrorReportingTests.swift in Sources */,
 				FA1000000000000000000005 /* WorkoutLayoutTests.swift in Sources */,

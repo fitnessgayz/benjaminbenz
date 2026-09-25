@@ -487,6 +487,7 @@ final class ExerciseSuggestionStore: ObservableObject {
 final class ExerciseLibraryStore: ObservableObject {
     @Published private(set) var exercises: [ApprovedExercise] = []
     @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
 
     private let client: SupabaseClient
     private var didLoad = false
@@ -503,6 +504,7 @@ final class ExerciseLibraryStore: ObservableObject {
         guard !didLoad else { return }
         didLoad = true
         isLoading = true
+        errorMessage = nil
 
         defer { isLoading = false }
 
@@ -521,7 +523,14 @@ final class ExerciseLibraryStore: ObservableObject {
         } catch {
             exercises = []
             didLoad = false
+            errorMessage = "The exercise library could not load. Check your connection and try again."
         }
+    }
+
+    func reload() async {
+        guard !isLoading else { return }
+        didLoad = false
+        await loadIfNeeded()
     }
 }
 
