@@ -374,6 +374,95 @@ final class SessionStoreTests: XCTestCase {
         } else { XCTFail("The new client should be signed in after the old refresh ends.") }
     }
 
+    func testBufferedSignOutCannotCancelPendingCredentialSignIn() async {
+        let session = makeSession(email: "second@example.com")
+        let auth = SessionAuthenticationStub(session: nil)
+        var continuation: CheckedContinuation<Session, Error>?
+        auth.signInOperation = {
+            try await withCheckedThrowingContinuation { continuation = $0 }
+        }
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+        let signingIn = Task { await store.signIn(email: "second@example.com", password: "synthetic-password") }
+        await waitUntil { continuation != nil }
+
+        auth.send(.signedOut)
+        await auth.waitForAuthEvents()
+        XCTAssertTrue(store.isSubmitting, "A logout from the previous account cannot cancel pending credentials.")
+        XCTAssertNil(store.message)
+
+        continuation?.resume(returning: session)
+        await signingIn.value
+        XCTAssertEqual(store.state, signedIn(session))
+    }
+
+    func testRevocationDuringNewAccountRoleVerificationStillPreventsSignIn() async {
+        let session = makeSession(email: "second@example.com")
+        let auth = SessionAuthenticationStub(session: nil)
+        auth.signInResult = .success(session)
+        var continuation: CheckedContinuation<AccountRole, Error>?
+        auth.roleOperation = {
+            try await withCheckedThrowingContinuation { continuation = $0 }
+        }
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+        let signingIn = Task { await store.signIn(email: "second@example.com", password: "synthetic-password") }
+        await waitUntil { continuation != nil }
+
+        auth.currentSession = nil
+        auth.send(.signedOut)
+        await auth.waitForAuthEvents()
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertEqual(store.message, "Your session has ended. Please sign in again.")
+
+        continuation?.resume(returning: .client)
+        await signingIn.value
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertNil(auth.currentSession)
+    }
+
+    func testFailedCredentialSignInRejectsLaterSessionEvents() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        auth.signInResult = .failure(URLError(.timedOut))
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+        await store.signIn(email: "client@example.com", password: "synthetic-password")
+
+        auth.currentSession = session
+        auth.send(.tokenRefreshed, session: session)
+        await auth.waitForAuthEvents()
+
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertNil(auth.currentSession)
+        XCTAssertEqual(auth.signOutCalls, 1)
+    }
+
+    func testCancelledCredentialSignInCannotReenableSessionEvents() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        var continuation: CheckedContinuation<Session, Error>?
+        auth.signInOperation = {
+            try await withCheckedThrowingContinuation { continuation = $0 }
+        }
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+        let signingIn = Task { await store.signIn(email: "client@example.com", password: "synthetic-password") }
+        await waitUntil { continuation != nil }
+        signingIn.cancel()
+        continuation?.resume(returning: session)
+        await signingIn.value
+        await auth.waitForAuthEvents()
+        let priorSignOutCalls = auth.signOutCalls
+        auth.currentSession = session
+        auth.send(.tokenRefreshed, session: session)
+        await auth.waitForAuthEvents()
+
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertNil(auth.currentSession)
+        XCTAssertEqual(auth.signOutCalls, priorSignOutCalls + 1)
+    }
+
     func testUnexpectedAccountRefreshCannotSwitchOpenClient() async {
         let auth = SessionAuthenticationStub(session: makeSession())
         let store = SessionStore(authentication: auth)
@@ -426,11 +515,15 @@ final class SessionStoreTests: XCTestCase {
 @MainActor
 private final class SessionAuthenticationStub: SessionAuthenticating {
     var currentSession: Session?
-    let authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)>
-    private let continuation: AsyncStream<(event: AuthChangeEvent, session: Session?)>.Continuation
+    private let events = SessionAuthEventBuffer()
+    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
+        AsyncStream(unfolding: { [events] in await events.next() })
+    }
     var validSessionOperation: (() async throws -> Session)?
     var validSessionResult: Result<Session, Error>?
     var signInResult: Result<Session, Error>?
+    var signInOperation: (() async throws -> Session)?
+    var roleOperation: (() async throws -> AccountRole)?
     var signOutError: Error?
     var roleError: Error?
     var resolvedRole: AccountRole = .client
@@ -442,9 +535,6 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
 
     init(session: Session?) {
         currentSession = session
-        let events = AsyncStream<(event: AuthChangeEvent, session: Session?)>.makeStream()
-        authStateChanges = events.stream
-        continuation = events.continuation
     }
 
     func validSession() async throws -> Session {
@@ -464,6 +554,7 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
 
     func role(for identity: SessionAuthIdentity) async throws -> AccountRole {
         roleChecks += 1
+        if let roleOperation { return try await roleOperation() }
         if let roleError { throw roleError }
         return resolvedRole
     }
@@ -471,8 +562,10 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     func signIn(email: String, password: String) async throws -> SessionAuthIdentity {
         signInCalls += 1
         signedInEmail = email
-        guard let signInResult else { throw AuthError.sessionMissing }
-        let session = try signInResult.get()
+        let session: Session
+        if let signInOperation { session = try await signInOperation() }
+        else if let signInResult { session = try signInResult.get() }
+        else { throw AuthError.sessionMissing }
         currentSession = session
         send(.signedIn, session: session)
         return identity(session)
@@ -488,10 +581,54 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     }
 
     func send(_ event: AuthChangeEvent, session: Session? = nil) {
-        continuation.yield((event, session))
+        events.send((event, session))
     }
+
+    func waitForAuthEvents() async { await events.waitUntilHandled() }
 
     private func identity(_ session: Session) -> SessionAuthIdentity {
         SessionAuthIdentity(id: session.user.id, email: session.user.email)
+    }
+}
+
+/// An event is handled when the observer asks for its next event. This lets
+/// concurrency tests order SDK events without relying on sleeps or Task.yield.
+@MainActor
+private final class SessionAuthEventBuffer {
+    typealias Event = (event: AuthChangeEvent, session: Session?)
+    private var iterator: AsyncStream<Event>.Iterator
+    private let continuation: AsyncStream<Event>.Continuation
+    private var sent = 0
+    private var delivered = 0
+    private var handled = 0
+    private var waiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    init() {
+        let stream = AsyncStream<Event>.makeStream()
+        iterator = stream.stream.makeAsyncIterator()
+        continuation = stream.continuation
+    }
+
+    func send(_ event: Event) {
+        sent += 1
+        continuation.yield(event)
+    }
+
+    func next() async -> Event? {
+        handled = delivered
+        let ready = waiters.filter { $0.target <= handled }
+        waiters.removeAll { $0.target <= handled }
+        ready.forEach { $0.continuation.resume() }
+        var nextIterator = iterator
+        let event = await nextIterator.next()
+        iterator = nextIterator
+        if event != nil { delivered += 1 }
+        return event
+    }
+
+    func waitUntilHandled() async {
+        let target = sent
+        guard handled < target else { return }
+        await withCheckedContinuation { waiters.append((target, $0)) }
     }
 }

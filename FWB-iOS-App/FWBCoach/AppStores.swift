@@ -198,7 +198,9 @@ final class SessionStore: ObservableObject {
             return
         }
         didRestore = true
-        acceptsSessionEvents = true
+        // A buffered logout belongs to the previous session until this credential
+        // request returns. It must not cancel the new account's sign-in.
+        acceptsSessionEvents = false
         observeAuthentication()
         await resolve(.signIn(email: normalizedEmail, password: password), intent: intent)
     }
@@ -325,13 +327,19 @@ final class SessionStore: ObservableObject {
         message = nil
         retryIntent = intent
         let authentication = self.authentication
-        let request = Task<SignedInAccount, Error> {
+        let request = Task<SignedInAccount, Error> { [weak self] in
             let identity: SessionAuthIdentity
             do {
                 switch operation {
                 case .restore: identity = try await authentication.restore()
                 case .refresh: identity = try await authentication.refresh()
-                case .signIn(let email, let password): identity = try await authentication.signIn(email: email, password: password)
+                case .signIn(let email, let password):
+                    identity = try await authentication.signIn(email: email, password: password)
+                    try Task.checkCancellation()
+                    guard self?.operationVersion == version else { throw CancellationError() }
+                    // The new session now exists. Revocation must remain active
+                    // while its server-side role is being verified.
+                    self?.acceptsSessionEvents = true
                 }
             } catch { throw SessionAccessError.authentication(error) }
             try Task.checkCancellation()
