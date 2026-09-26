@@ -19,6 +19,20 @@ This is an independent app with the bundle identifier `com.benjaminbenz.fwbcoach
 
 The Supabase Swift package is pinned to version `2.55.1`. Only the publishable client key is included in the app. Database authorization remains enforced by the existing Row Level Security policies; no service-role key is present in the iOS project. Sessions use Keychain on real devices and a simulator-only local store in development because unsigned Simulator builds do not receive Keychain entitlements.
 
+## Generated recovery workouts
+
+In **Workouts → Generate today’s workout → Focus**, open **Mobility / flexibility / recovery** and choose **Upper body recovery**, **Lower body recovery**, or **Full body recovery**. Recovery sessions use Easy intensity and approved beginner bodyweight mobility/stretching movements, with at most two sets and short rests. Low-recovery daily check-ins start the generator with full-body recovery selected. Clients can review, swap, and open the generated session in the existing logger; timed holds keep their duration targets.
+
+Exercise library requests opt into the existing recovery catalog with the request-scoped `x-fwb-recovery-catalog: 1` header. Approval and active filters remain in place, and unrelated requests do not receive the header. Strength generation continues to exclude recovery movements.
+
+## iPhone compatibility
+
+The iPhone app and widget extension require **iOS 17.0 or later**. This includes the base iPhone 15, iPhone 15 Plus, iPhone 15 Pro, iPhone 15 Pro Max, and later models; an iPhone Pro is not required. Keep this deployment target in both Debug and Release when building with newer Xcode versions. APIs introduced after iOS 17 must have an availability check and an iOS 17 fallback.
+
+Workout generation runs on the device using the approved exercise library and does not require Apple Intelligence. The optional Apple Watch companion requires watchOS 10 or later; clients can use the iPhone app without a Watch. Health, widgets, and Live Activities are optional and do not block normal training when unavailable or disabled.
+
+For compatibility checks, use the base iPhone 15 screen size, including larger Dynamic Type text, and exercise login, the client and coach home screens, workout generation, and the workout logger. Build with the iOS 17 deployment target and run on an iOS 17 device or simulator when available, as well as the current supported iOS runtime. A simulator running a newer OS checks layout and behavior on that runtime; it does not replace validation on iOS 17 or a physical iPhone.
+
 ## Open and run
 
 1. Open `FWBCoach.xcodeproj` in Xcode.

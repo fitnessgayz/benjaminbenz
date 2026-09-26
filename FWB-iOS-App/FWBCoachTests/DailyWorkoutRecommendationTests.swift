@@ -14,6 +14,7 @@ final class DailyWorkoutRecommendationTests: XCTestCase {
         XCTAssertEqual(result.workout, original)
         XCTAssertEqual(result.originalWorkout, original)
         XCTAssertEqual(result.generatorPreferences.intensity, .moderate)
+        XCTAssertEqual(result.generatorPreferences.focus, .fullBody)
     }
 
     func testLowerMoodAloneSuggestsShorterSessionNotRecovery() throws {
@@ -89,6 +90,7 @@ final class DailyWorkoutRecommendationTests: XCTestCase {
         XCTAssertEqual(result.workout?.exercises[0].prescription, "2 rounds x 30 sec")
         XCTAssertEqual(result.generatorPreferences.intensity, .easy)
         XCTAssertEqual(result.generatorPreferences.minutes, 20)
+        XCTAssertEqual(result.generatorPreferences.focus, .recoveryFull)
     }
 
     func testRecoveryDoesNotRelabelHeavyOrMixedRoutineAsRecovery() {
@@ -98,6 +100,8 @@ final class DailyWorkoutRecommendationTests: XCTestCase {
         XCTAssertNil(result.workout)
         XCTAssertEqual(result.originalWorkout, mixed)
         XCTAssertTrue(result.changes[0].contains("no assigned recovery routine"))
+        XCTAssertEqual(result.generatorPreferences.focus, .recoveryFull)
+        XCTAssertEqual(result.generatorPreferences.intensity, .easy)
     }
 
     func testNextWorkoutUsesLatestCompletedMatchInUnsortedHistory() {

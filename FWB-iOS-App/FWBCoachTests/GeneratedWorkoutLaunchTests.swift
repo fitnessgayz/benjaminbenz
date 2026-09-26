@@ -2,6 +2,32 @@ import XCTest
 @testable import FWBCoach
 
 final class GeneratedWorkoutLaunchTests: XCTestCase {
+    @MainActor
+    func testRecoveryLaunchKeepsTimeTargetsAndCanResumeWithoutRecordingActivity() throws {
+        for focus: WorkoutGenerationFocus in [.recoveryUpper, .recoveryLower, .recoveryFull] {
+            let plan = try WorkoutGenerator.generate(
+                library: WorkoutGeneratorAuditRootView.library, history: [],
+                preferences: WorkoutGenerationPreferences(focus: focus, equipment: [.bodyweight], minutes: 20), seed: 1
+            )
+            let launch = GeneratedWorkoutLaunch(plan: plan)
+            let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: JSONEncoder().encode(launch))
+            XCTAssertEqual(restored, launch)
+            XCTAssertEqual(restored.workout.title.fwbWorkoutDisplayTitle, focus.title)
+            XCTAssertEqual(restored.workout.exercises.count, plan.exercises.count)
+            for (exercise, generated) in zip(restored.workout.exercises, plan.exercises) {
+                XCTAssertEqual(exercise.prescription, generated.prescription)
+                XCTAssertEqual(exercise.rest, generated.rest)
+                XCTAssertTrue((1...2).contains(generated.sets))
+                if generated.prescription.contains("sec") {
+                    XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise), .timed)
+                }
+                let draft = WorkoutSetDraft(exercise: exercise, setNumber: 1)
+                XCTAssertFalse(draft.containsEntry)
+                XCTAssertFalse(draft.isCompleted)
+            }
+        }
+    }
+
     func testGeneratedTimingSelectsDurationWithoutTreatingRestAsTarget() {
         for prescription in ["30 sec x 3 sets", "20 sec/side x 2 sets", "1 min x 2 sets"] {
             XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: Exercise(code: "CW01", name: "Hold", prescription: prescription, rest: "60 sec")), .timed)

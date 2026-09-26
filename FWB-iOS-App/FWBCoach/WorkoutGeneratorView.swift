@@ -4,10 +4,12 @@ import SwiftUI
 struct WorkoutGeneratorView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @StateObject private var libraryStore = ExerciseLibraryStore()
     @StateObject private var historyStore = WorkoutHistoryStore()
     @State private var preferences = WorkoutGenerationPreferences()
+    @State private var strengthIntensity: WorkoutGenerationIntensity = .moderate
     @State private var plan: GeneratedWorkoutPlan?
     @State private var generationError: String?
     @State private var didLoad = false
@@ -28,7 +30,8 @@ struct WorkoutGeneratorView: View {
     init(clientEmail: String, suggestedExercises: [Exercise] = [], initialPreferences: WorkoutGenerationPreferences = .init()) {
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
-        _preferences = State(initialValue: initialPreferences)
+        _preferences = State(initialValue: initialPreferences.normalized)
+        _strengthIntensity = State(initialValue: initialPreferences.intensity)
     }
 
     #if DEBUG
@@ -37,7 +40,8 @@ struct WorkoutGeneratorView: View {
         suggestedExercises = []
         self.previewLibrary = previewLibrary
         self.previewHistory = previewHistory
-        _preferences = State(initialValue: initialPreferences)
+        _preferences = State(initialValue: initialPreferences.normalized)
+        _strengthIntensity = State(initialValue: initialPreferences.intensity)
     }
     #endif
 
@@ -255,21 +259,45 @@ struct WorkoutGeneratorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Today’s session")
                 .font(FWBFont.headline.weight(.bold))
-            HStack {
-                Text("Focus")
-                Spacer(minLength: 8)
-                Picker("Focus", selection: $preferences.focus) {
-                    ForEach(WorkoutGenerationFocus.allCases) { focus in
-                        Text(focus.title).tag(focus)
+            preferenceRow("Focus") {
+                Menu {
+                    Section("Mobility / flexibility / recovery") {
+                        ForEach(WorkoutGenerationFocus.allCases.filter(\.isRecovery)) { focus in
+                            focusOption(focus)
+                        }
                     }
+                    Section("Strength") {
+                        ForEach(WorkoutGenerationFocus.allCases.filter { !$0.isRecovery }) { focus in
+                            focusOption(focus)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(preferences.focus.title)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(FWBFont.caption)
+                    }
+                    .foregroundStyle(Color.fwbLime)
                 }
-                .labelsHidden()
+                .accessibilityLabel("Focus")
+                .accessibilityValue(preferences.focus.title)
                 .accessibilityIdentifier("workout.generator.focus")
             }
+            if preferences.focus.isRecovery {
+                Text("Gentle mobility and stretching for your selected area. Recovery sessions use easy intensity.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("workout.generator.recoveryHint")
+            } else {
+                Text("For mobility or stretching, choose a recovery option in Focus.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
             FWBRule()
-            HStack {
-                Text("Time available")
-                Spacer(minLength: 8)
+            preferenceRow("Time available") {
                 Picker("Time available", selection: $preferences.minutes) {
                     ForEach(WorkoutGenerator.durations, id: \.self) { minutes in
                         Text("\(minutes) minutes").tag(minutes)
@@ -279,15 +307,14 @@ struct WorkoutGeneratorView: View {
                 .accessibilityIdentifier("workout.generator.minutes")
             }
             FWBRule()
-            HStack {
-                Text("Intensity")
-                Spacer(minLength: 8)
+            preferenceRow("Intensity") {
                 Picker("Intensity", selection: $preferences.intensity) {
                     ForEach(WorkoutGenerationIntensity.allCases) { intensity in
                         Text(intensity.title).tag(intensity)
                     }
                 }
                 .labelsHidden()
+                .disabled(preferences.focus.isRecovery)
                 .accessibilityIdentifier("workout.generator.intensity")
             }
         }
@@ -297,6 +324,45 @@ struct WorkoutGeneratorView: View {
         .fwbCard()
     }
 
+    private func focusOption(_ focus: WorkoutGenerationFocus) -> some View {
+        Button {
+            focusSelection.wrappedValue = focus
+        } label: {
+            if preferences.focus == focus {
+                Label(focus.title, systemImage: "checkmark")
+            } else {
+                Text(focus.title)
+            }
+        }
+    }
+
+    private var focusSelection: Binding<WorkoutGenerationFocus> {
+        Binding(get: { preferences.focus }, set: { focus in
+            var updated = preferences
+            if focus.isRecovery && !preferences.focus.isRecovery {
+                strengthIntensity = preferences.intensity
+                updated.intensity = .easy
+            } else if !focus.isRecovery && preferences.focus.isRecovery {
+                updated.intensity = strengthIntensity
+            }
+            updated.focus = focus
+            preferences = updated.normalized
+        })
+    }
+
+    /// Stack controls at accessibility sizes so long focus labels remain readable on iPhone.
+    private func preferenceRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Text(title)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            control()
+                .frame(minHeight: 44)
+        }
+    }
+
     private var equipmentCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available equipment")
@@ -304,7 +370,9 @@ struct WorkoutGeneratorView: View {
             Text("Select what you have. Bodyweight moves may also be included.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
                 ForEach(WorkoutGenerationEquipment.allCases) { equipment in
                     let selected = preferences.equipment.contains(equipment)
                     Button {

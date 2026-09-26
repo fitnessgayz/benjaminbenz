@@ -822,6 +822,8 @@ final class ExerciseLibraryStore: ObservableObject {
             exercises = try await client
                 .from("exercise_library")
                 .select()
+                // Opt in only for library reads; older clients exclude recovery movements.
+                .setHeader(name: "x-fwb-recovery-catalog", value: "1")
                 .eq("is_active", value: true)
                 .eq("is_approved", value: true)
                 .order("sort_order", ascending: true)

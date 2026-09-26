@@ -1,3 +1,4 @@
+import Supabase
 import XCTest
 @testable import FWBCoach
 
@@ -382,4 +383,115 @@ final class WorkoutParityTests: XCTestCase {
             exerciseCode: exercise.code, exerciseName: exercise.name, setNumber: set,
             weightUsed: weight, reps: reps, notes: nil, setType: type, durationSeconds: duration)
     }
+}
+
+@MainActor
+final class ExerciseLibraryStoreTests: XCTestCase {
+    func testRecoveryCatalogOptInLoadsApprovedExercisesWithoutChangingOtherRequests() async throws {
+        let transport = ExerciseLibraryHTTPStub()
+        ExerciseLibraryURLProtocol.transport = transport
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ExerciseLibraryURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer {
+            session.invalidateAndCancel()
+            ExerciseLibraryURLProtocol.transport = nil
+        }
+        let client = SupabaseClient(
+            supabaseURL: URL(string: "https://exercise-library-tests.example.com")!,
+            supabaseKey: "test-key",
+            options: .init(
+                auth: .init(storage: ExerciseLibraryAuthStorage(), autoRefreshToken: false, accessToken: { nil }),
+                global: .init(session: session)
+            )
+        )
+        let store = ExerciseLibraryStore(client: client)
+
+        await store.loadIfNeeded()
+
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertEqual(store.exercises.map(\.name), ["Standing Chest Opener"])
+        XCTAssertEqual(store.exercises.first?.movementPattern, "mobility")
+        XCTAssertEqual(store.exercises.first?.defaultReps, "30 seconds")
+
+        // Using the same client for another query must not opt it into the catalog.
+        try await client.from("workout_programs").select("id").execute()
+
+        let requests = transport.requests
+        XCTAssertEqual(requests.count, 2)
+        let libraryRequest = try XCTUnwrap(requests.first)
+        XCTAssertEqual(libraryRequest.httpMethod, "GET")
+        XCTAssertEqual(libraryRequest.url?.path, "/rest/v1/exercise_library")
+        XCTAssertEqual(libraryRequest.value(forHTTPHeaderField: "x-fwb-recovery-catalog"), "1")
+        let url = try XCTUnwrap(libraryRequest.url)
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let filters = Dictionary(uniqueKeysWithValues: (query.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(filters["is_active"], "eq.true")
+        XCTAssertEqual(filters["is_approved"], "eq.true")
+        XCTAssertEqual(filters["order"], "sort_order.asc.nullslast,name.asc.nullslast")
+        let otherRequest = try XCTUnwrap(requests.last)
+        XCTAssertEqual(otherRequest.url?.path, "/rest/v1/workout_programs")
+        XCTAssertNil(otherRequest.value(forHTTPHeaderField: "x-fwb-recovery-catalog"))
+    }
+}
+
+private struct ExerciseLibraryAuthStorage: AuthLocalStorage {
+    func store(key: String, value: Data) throws {}
+    func retrieve(key: String) throws -> Data? { nil }
+    func remove(key: String) throws {}
+}
+
+private final class ExerciseLibraryHTTPStub: @unchecked Sendable {
+    private let lock = NSLock()
+    private var capturedRequests: [URLRequest] = []
+
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return capturedRequests
+    }
+
+    func response(for request: URLRequest) -> Data {
+        lock.lock()
+        capturedRequests.append(request)
+        lock.unlock()
+        guard request.url?.path == "/rest/v1/exercise_library",
+              request.value(forHTTPHeaderField: "x-fwb-recovery-catalog") == "1" else {
+            return Data("[]".utf8)
+        }
+        return Data("""
+        [{
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Standing Chest Opener", "aliases": [],
+            "primary_muscle": "chest", "secondary_muscles": ["shoulders"],
+            "equipment": "bodyweight", "difficulty": "beginner", "movement_pattern": "mobility",
+            "default_sets": 1, "default_reps": "30 seconds", "default_rest_seconds": 15,
+            "substitution_group": "upper_body_recovery", "demo_url": null,
+            "instructions": "Move gently through a comfortable range.",
+            "is_active": true, "is_approved": true
+        }]
+        """.utf8)
+    }
+}
+
+private final class ExerciseLibraryURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var transport: ExerciseLibraryHTTPStub?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let transport = Self.transport, let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type": "application/json"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: transport.response(for: request))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

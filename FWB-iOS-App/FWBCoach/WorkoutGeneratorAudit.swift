@@ -28,11 +28,18 @@ struct WorkoutOptionsAuditRootView: View {
 
 /// Exercises the production generator and logger with local fixture data only.
 struct WorkoutGeneratorAuditRootView: View {
+    private var initialPreferences: WorkoutGenerationPreferences {
+        let rawFocus = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--workout-generator-focus=") }?
+            .split(separator: "=", maxSplits: 1).last.map(String.init)
+        return WorkoutGenerationPreferences(focus: rawFocus.flatMap(WorkoutGenerationFocus.init(rawValue:)) ?? .fullBody)
+    }
+
     var body: some View {
         NavigationStack {
-            WorkoutGeneratorView(previewLibrary: Self.library)
+            WorkoutGeneratorView(previewLibrary: Self.library, initialPreferences: initialPreferences)
         }
         .preferredColorScheme(.light)
+        .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--workout-generator-large-text") ? .accessibility3 : .large)
     }
 
     static let library: [ApprovedExercise] = [
@@ -47,8 +54,30 @@ struct WorkoutGeneratorAuditRootView: View {
         exercise("Dumbbell Curl", muscle: "biceps", equipment: "dumbbell", movement: "curl"),
         exercise("Cable Triceps Pushdown", muscle: "triceps", equipment: "cable", movement: "extension"),
         exercise("Plank", muscle: "core", equipment: "bodyweight", movement: "hold", reps: "30 sec"),
-        exercise("Side Plank", muscle: "core", equipment: "bodyweight", movement: "hold", reps: "20 sec each")
+        exercise("Side Plank", muscle: "core", equipment: "bodyweight", movement: "hold", reps: "20 sec each"),
+        recovery("Doorway Pec Stretch", muscle: "chest"),
+        recovery("Cross-Body Shoulder Stretch", muscle: "shoulders"),
+        recovery("Child’s Pose Lat Stretch", muscle: "lats"),
+        recovery("Open Book Rotation", muscle: "back", reps: "6 each"),
+        recovery("Cat-Cow", muscle: "back", reps: "8"),
+        recovery("Seated Thoracic Rotation", muscle: "back", reps: "6 each"),
+        recovery("Half-Kneeling Hip Flexor Stretch", muscle: "quads"),
+        recovery("Supine Hamstring Stretch", muscle: "hamstrings"),
+        recovery("Figure-Four Glute Stretch", muscle: "glutes"),
+        recovery("Standing Calf Stretch", muscle: "calves"),
+        recovery("90/90 Hip Switch", muscle: "glutes", reps: "6 each"),
+        recovery("Adductor Rock-Back", muscle: "adductors", reps: "6 each")
     ]
+
+    private static func recovery(_ name: String, muscle: String, reps: String = "30 sec each") -> ApprovedExercise {
+        ApprovedExercise(
+            id: ContinuitySync.stableUUID(namespace: "workout-generator-audit-recovery", name: name),
+            name: name, aliases: [], primaryMuscle: muscle, secondaryMuscles: [],
+            equipment: "bodyweight", difficulty: "beginner", movementPattern: "mobility",
+            defaultSets: 2, defaultReps: reps, defaultRestSeconds: 20,
+            substitutionGroup: muscle, demoURL: nil, instructions: "Move gently in a comfortable range."
+        )
+    }
 
     private static func exercise(_ name: String, muscle: String, equipment: String, movement: String, reps: String = "8-12") -> ApprovedExercise {
         ApprovedExercise(

@@ -122,6 +122,157 @@ final class WorkoutGeneratorTests: XCTestCase {
         XCTAssertThrowsError(try WorkoutGenerator.replacing(at: 0, with: replacement, in: plan))
     }
 
+    func testRecoveryFocusesUseOnlyGentleMovementsAndAlwaysNormalizeToEasy() throws {
+        for focus in [WorkoutGenerationFocus.recoveryUpper, .recoveryLower, .recoveryFull] {
+            for minutes in WorkoutGenerator.durations {
+                for intensity in WorkoutGenerationIntensity.allCases {
+                    let preferences = WorkoutGenerationPreferences(focus: focus, equipment: [], minutes: minutes, intensity: intensity)
+                    let plan = try generate(library() + recoveryLibrary(), preferences)
+                    XCTAssertEqual(plan.title, focus.title)
+                    XCTAssertEqual(plan.preferences.intensity, .easy)
+                    XCTAssertFalse(plan.exercises.isEmpty)
+                    XCTAssertTrue(plan.exercises.allSatisfy {
+                        ["mobility", "stretching"].contains($0.source.movementPattern)
+                            && $0.source.equipment == "bodyweight" && $0.source.difficulty == "beginner"
+                            && (1...2).contains($0.sets) && (0...60).contains($0.restSeconds)
+                            && focus.muscles.contains($0.source.primaryMuscle)
+                    })
+                    XCTAssertLessThanOrEqual(plan.estimatedMinutes, minutes)
+                    XCTAssertTrue(plan.notes.contains { $0.contains("Move slowly within a comfortable range") })
+                    XCTAssertFalse(plan.notes.contains { $0.contains("controlled weight") })
+                }
+            }
+        }
+    }
+
+    func testFullRecoveryRequiresBothUpperAndLowerRegions() throws {
+        let upper = recoveryLibrary().filter { WorkoutGenerationFocus.recoveryUpper.muscles.contains($0.primaryMuscle) }
+        let lower = recoveryLibrary().filter { WorkoutGenerationFocus.recoveryLower.muscles.contains($0.primaryMuscle) }
+        let core = entry("Gentle Core Mobility", muscle: "core", movement: "mobility", reps: "6-8", sets: 2, rest: 20)
+        XCTAssertThrowsError(try generate(upper + [core], WorkoutGenerationPreferences(focus: .recoveryFull)))
+        XCTAssertThrowsError(try generate(lower + [core], WorkoutGenerationPreferences(focus: .recoveryFull)))
+        XCTAssertThrowsError(try generate([core], WorkoutGenerationPreferences(focus: .recoveryFull)))
+        for seed in UInt64(0)..<12 {
+            let plan = try generate(upper + lower + [core], WorkoutGenerationPreferences(focus: .recoveryFull, minutes: 20), seed: seed)
+            let muscles = Set(plan.exercises.map { $0.source.primaryMuscle })
+            XCTAssertFalse(muscles.isDisjoint(with: WorkoutGenerationFocus.recoveryUpper.muscles))
+            XCTAssertFalse(muscles.isDisjoint(with: WorkoutGenerationFocus.recoveryLower.muscles))
+        }
+        // Recovery does not impose strength push/pull or quad/hinge requirements.
+        XCTAssertNoThrow(try generate([upper[0]], WorkoutGenerationPreferences(focus: .recoveryUpper)))
+        XCTAssertNoThrow(try generate([lower[0]], WorkoutGenerationPreferences(focus: .recoveryLower)))
+    }
+
+    func testRecoveryRejectsStrengthLoadedAdvancedAndExcessiveTargets() throws {
+        let invalid = [
+            entry("Push-Up"),
+            entry("Weighted Mobility", equipment: "dumbbell", movement: "mobility", reps: "6"),
+            entry("Intermediate Stretch", difficulty: "intermediate", movement: "stretching", reps: "30 sec"),
+            entry("Advanced Stretch", difficulty: "advanced", movement: "stretching", reps: "30 sec"),
+            entry("Excess Mobility Reps", movement: "mobility", reps: "13 each"),
+            entry("Long Stretch", movement: "stretching", reps: "61 sec per side"),
+            entry("Long Timed Stretch", movement: "stretching", reps: "2 min")
+        ]
+        for exercise in invalid {
+            XCTAssertThrowsError(try generate([exercise], WorkoutGenerationPreferences(focus: .recoveryUpper, intensity: .challenging)), exercise.name)
+        }
+        XCTAssertThrowsError(try generate(library(), WorkoutGenerationPreferences(focus: .recoveryFull))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("approved mobility or stretching"))
+            XCTAssertFalse(error.localizedDescription.contains("add available equipment"))
+        }
+    }
+
+    func testRecoveryBoundsSetsAndRestWithoutIncreasingGentleTargets() throws {
+        for reps in ["12 per side", "60 sec each", "1 min/side"] {
+            let plan = try generate([
+                entry("Gentle Upper Mobility", movement: "mobility", reps: reps, sets: 10, rest: 600)
+            ], WorkoutGenerationPreferences(focus: .recoveryUpper, intensity: .challenging))
+            XCTAssertEqual(plan.exercises.first?.sets, 2)
+            XCTAssertEqual(plan.exercises.first?.restSeconds, 60)
+            XCTAssertEqual(plan.exercises.first?.reps, reps)
+        }
+        let noRest = try generate([
+            entry("Gentle Chest Stretch", movement: "stretching", reps: "30 sec", sets: 1, rest: 0)
+        ], WorkoutGenerationPreferences(focus: .recoveryUpper))
+        XCTAssertEqual(noRest.exercises.first?.sets, 1)
+        XCTAssertEqual(noRest.exercises.first?.restSeconds, 0)
+    }
+
+    func testRecoveryEstimatesBothSidesAndExplainsShorterSessions() throws {
+        let oneSide = try generate([
+            entry("Chest Stretch", movement: "stretching", reps: "20-30 sec", sets: 2, rest: 20)
+        ], WorkoutGenerationPreferences(focus: .recoveryUpper, minutes: 60))
+        let eachSide = try generate([
+            entry("Shoulder Stretch", muscle: "shoulders", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20)
+        ], WorkoutGenerationPreferences(focus: .recoveryUpper, minutes: 60))
+        XCTAssertEqual(oneSide.estimatedMinutes, 6)
+        XCTAssertEqual(eachSide.estimatedMinutes, 7)
+        XCTAssertEqual(eachSide.exercises.first?.prescription, "20-30 sec/side x 2 sets")
+        XCTAssertEqual(eachSide.exercises.first?.exercise(code: "CW1").rest, "20 sec")
+        XCTAssertTrue(eachSide.notes.contains { $0.contains("3 minutes to ease into movement") })
+        XCTAssertTrue(eachSide.notes.contains { $0.contains("about 7 minutes of gentle recovery") && $0.contains("no need to add extra work") })
+        XCTAssertFalse(eachSide.notes.contains { $0.contains("Choose more equipment") })
+    }
+
+    func testRecoverySwapsStayGentleAndKeepCoverage() throws {
+        let original = entry("Cat-Cow", muscle: "back", movement: "mobility", reps: "6-8", sets: 2, rest: 20, group: "spine_mobility")
+        let lower = entry("Hip Stretch", muscle: "glutes", movement: "stretching", reps: "30 sec each", sets: 2, rest: 20)
+        let plan = try generate([original, lower], WorkoutGenerationPreferences(focus: .recoveryFull))
+        let originalIndex = try XCTUnwrap(plan.exercises.firstIndex { $0.id == original.id })
+        let alternate = entry("Side-Lying Open Book", muscle: "back", movement: "mobility", reps: "6-8 each", sets: 2, rest: 20, group: "spine_mobility")
+        let alternatives = WorkoutGenerator.alternatives(for: plan.exercises[originalIndex], in: plan, library: [
+            original, lower, alternate,
+            entry("Row", muscle: "back", equipment: "cable", movement: "horizontal_pull"),
+            entry("Long Spine Stretch", muscle: "back", movement: "stretching", reps: "61 sec"),
+            entry("Weighted Spine Mobility", muscle: "back", equipment: "dumbbell", movement: "mobility", reps: "8")
+        ], history: [], now: now)
+        XCTAssertEqual(alternatives.map(\.id), [alternate.id])
+        let replaced = try WorkoutGenerator.replacing(at: originalIndex, with: XCTUnwrap(alternatives.first), in: plan)
+        XCTAssertEqual(replaced.preferences.intensity, .easy)
+        XCTAssertTrue(replaced.exercises.contains { $0.source.primaryMuscle == "back" })
+        XCTAssertTrue(replaced.exercises.contains { $0.source.primaryMuscle == "glutes" })
+        XCTAssertLessThanOrEqual(replaced.estimatedMinutes, plan.preferences.minutes)
+
+        let anotherLower = GeneratedWorkoutExercise(
+            source: entry("Another Hip Stretch", muscle: "glutes", movement: "stretching", reps: "30 sec", sets: 2, rest: 20),
+            sets: 2, reps: "30 sec", restSeconds: 20)
+        XCTAssertThrowsError(try WorkoutGenerator.replacing(at: originalIndex, with: anotherLower, in: plan))
+    }
+
+    func testRecoverySwapRejectsEditedTargetsBeyondGentleBounds() throws {
+        let plan = try generate([
+            entry("Chest Stretch", movement: "stretching", reps: "30 sec", sets: 2, rest: 20)
+        ], WorkoutGenerationPreferences(focus: .recoveryUpper))
+        let alternate = entry("Another Chest Stretch", movement: "stretching", reps: "30 sec", sets: 2, rest: 20)
+        let invalidTargets: [(Int, String, Int)] = [
+            (3, "30 sec", 20), (2, "30 sec", 61), (2, "30 sec", -1),
+            (2, "61 sec each", 20), (2, "13 reps", 20)
+        ]
+        for (sets, reps, rest) in invalidTargets {
+            let replacement = GeneratedWorkoutExercise(source: alternate, sets: sets, reps: reps, restSeconds: rest)
+            XCTAssertThrowsError(try WorkoutGenerator.replacing(at: 0, with: replacement, in: plan))
+        }
+        let strength = GeneratedWorkoutExercise(source: entry("Push-Up"), sets: 2, reps: "10", restSeconds: 45)
+        XCTAssertThrowsError(try WorkoutGenerator.replacing(at: 0, with: strength, in: plan))
+        let noRest = GeneratedWorkoutExercise(source: alternate, sets: 1, reps: "30 sec", restSeconds: 0)
+        XCTAssertNoThrow(try WorkoutGenerator.replacing(at: 0, with: noRest, in: plan))
+    }
+
+    func testRecoverySwapNormalizesCallerProvidedIntensity() throws {
+        let plan = try generate([
+            entry("Chest Stretch", movement: "stretching", reps: "30 sec", sets: 2, rest: 20)
+        ], WorkoutGenerationPreferences(focus: .recoveryUpper))
+        var preferences = plan.preferences
+        preferences.intensity = .challenging
+        let supplied = GeneratedWorkoutPlan(title: plan.title, preferences: preferences, estimatedMinutes: plan.estimatedMinutes,
+                                            exercises: plan.exercises, notes: plan.notes)
+        let replacement = GeneratedWorkoutExercise(
+            source: entry("Another Chest Stretch", movement: "stretching", reps: "30 sec", sets: 2, rest: 20),
+            sets: 2, reps: "30 sec", restSeconds: 20)
+        let updated = try WorkoutGenerator.replacing(at: 0, with: replacement, in: supplied)
+        XCTAssertEqual(updated.preferences.intensity, .easy)
+    }
+
     func testInvalidMetadataNeverEntersGeneratedPlan() throws {
         let invalid = [
             entry("Unsupported Muscle", muscle: "unknown"), entry("Unsupported Equipment", equipment: "kettlebell"),
@@ -297,6 +448,24 @@ final class WorkoutGeneratorTests: XCTestCase {
             entry("Calf Raise", muscle: "calves", movement: "plantar_flexion"),
             entry("Plank", muscle: "core", movement: "anti_extension", reps: "30 sec"),
             entry("Adductor Machine", muscle: "adductors", equipment: "machine", movement: "adduction")
+        ]
+    }
+
+    /// Matches the recovery catalog's prescription metadata without requiring a network account.
+    private func recoveryLibrary() -> [ApprovedExercise] {
+        [
+            entry("Cat-Cow", muscle: "back", movement: "mobility", reps: "6-8", sets: 2, rest: 20),
+            entry("Side-Lying Open Book", muscle: "back", movement: "mobility", reps: "6-8 each", sets: 2, rest: 20),
+            entry("Shoulder Circles", muscle: "shoulders", movement: "mobility", reps: "8-10", sets: 2, rest: 20),
+            entry("Cross-Body Shoulder Stretch", muscle: "shoulders", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Supine Chest Stretch", movement: "stretching", reps: "20-30 sec", sets: 2, rest: 20),
+            entry("Overhead Triceps Stretch", muscle: "triceps", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Supine Figure-Four Stretch", muscle: "glutes", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Supine Hamstring Stretch", muscle: "hamstrings", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Half-Kneeling Hip Flexor Stretch", muscle: "quads", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Side-Lying Quad Stretch", muscle: "quads", movement: "stretching", reps: "20-30 sec each", sets: 2, rest: 20),
+            entry("Seated Butterfly Stretch", muscle: "adductors", movement: "stretching", reps: "20-30 sec", sets: 2, rest: 20),
+            entry("Supine Ankle Circles", muscle: "calves", movement: "mobility", reps: "8-10 each", sets: 2, rest: 20)
         ]
     }
 

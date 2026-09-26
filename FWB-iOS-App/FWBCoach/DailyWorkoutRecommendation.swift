@@ -23,6 +23,7 @@ enum DailyWorkoutRecommendationEngine {
     ) -> DailyWorkoutRecommendation {
         let level = recommendationLevel(checkIn)
         let preferences = WorkoutGenerationPreferences(
+            focus: level == .recovery ? .recoveryFull : .fullBody,
             minutes: level == .planned ? 30 : 20,
             intensity: level == .planned ? .moderate : .easy
         )
@@ -36,7 +37,7 @@ enum DailyWorkoutRecommendationEngine {
                 headline: level == .recovery ? "Make room for recovery" : "Build a session for today",
                 reasons: reasons,
                 changes: [level == .recovery
-                    ? "Choose rest or gentle movement today. If you want a workout, the generator starts at an easy effort."
+                    ? "Choose rest or gentle movement today. If you want a session, the generator starts with easy full-body recovery."
                     : "Choose your focus and available equipment to generate a workout from the approved exercise library."],
                 generatorPreferences: preferences
             )
@@ -55,7 +56,7 @@ enum DailyWorkoutRecommendationEngine {
             return DailyWorkoutRecommendation(
                 workout: nil, originalWorkout: original, level: level,
                 headline: "Make room for recovery", reasons: reasons,
-                changes: ["Your program has no assigned recovery routine. Choose rest or gentle movement, or build an easy workout if you feel up to it."],
+                changes: ["Your program has no assigned recovery routine. Choose rest or gentle movement, or generate an easy recovery session if you feel up to it."],
                 generatorPreferences: preferences
             )
         }
