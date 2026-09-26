@@ -38,9 +38,15 @@ struct ProgressDashboardView: View {
 }
 
 private struct ProgressDashboardContent: View {
+    private enum PresentedSheet: String, Identifiable {
+        case badges
+        var id: String { rawValue }
+    }
+
     let sessions: [WorkoutHistorySession]
     let hasCompleteHistory: Bool
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
+    @State private var presentedSheet: PresentedSheet?
 
     private var snapshot: ProgressSnapshot {
         ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
@@ -70,13 +76,7 @@ private struct ProgressDashboardContent: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                ProgressHero()
-                if hasCompleteHistory {
-                    ClientAchievementsSection(snapshot: ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today))
-                } else {
-                    Text("Connect and pull to refresh your badges and level.")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted).fwbCard()
-                }
+                ProgressHero { presentedSheet = .badges }
                 ProgressOverviewGrid(snapshot: snapshot)
                 PersonalRecordsSection(records: snapshot.exerciseRecords)
                 ExerciseProgressSection(records: snapshot.exerciseRecords)
@@ -85,25 +85,81 @@ private struct ProgressDashboardContent: View {
             }
             .padding(16)
         }
+        .sheet(item: $presentedSheet) { sheet in
+            switch sheet {
+            case .badges:
+                NavigationStack {
+                    Group {
+                        if hasCompleteHistory {
+                            ScrollView {
+                                ClientAchievementsSection(snapshot: ClientAchievementEngine.evaluate(
+                                    records: sessions.flatMap(\.records), today: AchievementDisplay.today
+                                ))
+                                .padding(16)
+                            }
+                        } else {
+                            VStack(spacing: 12) {
+                                Image(systemName: "trophy")
+                                    .font(.system(size: 34, weight: .semibold))
+                                    .foregroundStyle(Color.fwbLime)
+                                Text("Connect and pull to refresh your badges and level.")
+                                    .font(FWBFont.subheadline)
+                                    .foregroundStyle(Color.fwbMuted)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding(24)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbBackground)
+                    .navigationTitle("Your badges")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { presentedSheet = nil }
+                        }
+                    }
+                }
+                .tint(Color.fwbLime)
+            }
+        }
     }
 }
 
 private struct ProgressHero: View {
+    let showBadges: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Client dashboard")
-                .font(FWBFont.caption.weight(.semibold))
-                .foregroundStyle(Color.fwbMuted)
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Client dashboard")
+                    .font(FWBFont.caption.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
 
-            Text("Progress")
-                .font(FWBFont.title.weight(.bold))
-                .tracking(-0.6)
-                .foregroundStyle(Color.fwbWarmWhite)
-                .fixedSize(horizontal: false, vertical: true)
+                Text("Progress")
+                    .font(FWBFont.title.weight(.bold))
+                    .tracking(-0.6)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            Text("Your training, personal bests, and progress over time.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
+                Text("Your training, personal bests, and progress over time.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: showBadges) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 48, height: 48)
+                    .background(Color.fwbAccentFill, in: Circle())
+                    .overlay { Circle().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open your badges")
+            .accessibilityHint("Shows badges you have earned and can earn")
+            .accessibilityIdentifier("progress.badges")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
