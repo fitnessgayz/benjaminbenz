@@ -19,6 +19,56 @@ enum AchievementDisplay {
     }
 }
 
+struct ClientBadgesView: View {
+    let clientEmail: String
+    @StateObject private var history = WorkoutHistoryStore()
+
+    var body: some View {
+        ZStack {
+            Color.fwbBackground.ignoresSafeArea()
+            switch history.state {
+            case .idle, .loading:
+                ProgressView("Loading your badges…").tint(Color.fwbLime)
+            case .loaded:
+                if history.hasCompleteHistory {
+                    ScrollView {
+                        ClientAchievementsSection(
+                            snapshot: ClientAchievementEngine.evaluate(
+                                records: history.sessions.flatMap(\.records),
+                                today: AchievementDisplay.today
+                            )
+                        )
+                        .padding(16)
+                    }
+                    .refreshable { await history.reload(email: clientEmail) }
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "trophy")
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(Color.fwbLime)
+                        Text("Connect and pull to refresh your badges and level.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                }
+            case .failed(let message):
+                FWBErrorState(message: message) {
+                    Task { await history.reload(email: clientEmail) }
+                }
+            }
+        }
+        .navigationTitle("Your badges")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .task { await history.loadIfNeeded(email: clientEmail) }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
+            Task { await history.reload(email: clientEmail) }
+        }
+    }
+}
+
 struct ClientAchievementArtwork: View {
     let badgeID: String
     var unlocked = true

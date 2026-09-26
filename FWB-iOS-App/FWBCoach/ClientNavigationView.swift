@@ -70,8 +70,14 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, daily(DailyCheckInEntry)
-        var id: String { switch self { case .notifications: "notifications"; case .daily: "daily" } }
+        case notifications, achievements, daily(DailyCheckInEntry)
+        var id: String {
+            switch self {
+            case .notifications: "notifications"
+            case .achievements: "achievements"
+            case .daily: "daily"
+            }
+        }
     }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -171,8 +177,10 @@ struct ClientRootView: View {
                     selection: selectedTab,
                     isExpanded: isNavigationExpanded,
                     unreadCount: notificationStore.unreadCount,
+                    profilePhotoData: profilePhotoStore.imageData,
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
                     select: selectTab,
+                    openAchievements: { modal = .achievements },
                     expand: expandNavigation
                 )
                 .padding(.horizontal, 6)
@@ -244,6 +252,15 @@ struct ClientRootView: View {
                     NotificationInboxView(store: notificationStore)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { modal = nil }
+                            }
+                        }
+                }.tint(Color.fwbLime)
+            case .achievements:
+                NavigationStack {
+                    ClientBadgesView(clientEmail: account.email)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { modal = nil }
                             }
                         }
@@ -381,8 +398,10 @@ private struct ClientNavigationDock: View {
     let selection: ClientRootTab
     let isExpanded: Bool
     let unreadCount: Int
+    let profilePhotoData: Data?
     let workoutExerciseListAvailable: Bool
     let select: (ClientRootTab) -> Void
+    let openAchievements: () -> Void
     let expand: () -> Void
 
     private var itemWidth: CGFloat { max(78, labelSize * 7.1) }
@@ -414,7 +433,10 @@ private struct ClientNavigationDock: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(ClientRootTab.allCases) { tab in
-                            tabButton(tab)
+                            ZStack(alignment: .topLeading) {
+                                tabButton(tab)
+                                if tab == .today { achievementsLauncher }
+                            }
                                 .id(tab)
                         }
                     }
@@ -509,6 +531,31 @@ private struct ClientNavigationDock: View {
         .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
+    }
+
+    private var achievementsLauncher: some View {
+        Button(action: openAchievements) {
+            ZStack(alignment: .bottomTrailing) {
+                ProfilePhotoAvatar(data: profilePhotoData, size: 32)
+                    .overlay { Circle().stroke(ClientDockStyle.accent, lineWidth: 2) }
+                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(ClientDockStyle.surface)
+                    .frame(width: 16, height: 16)
+                    .background(ClientDockStyle.accent, in: Circle())
+                    .overlay { Circle().stroke(ClientDockStyle.surface, lineWidth: 2) }
+                    .offset(x: 3, y: 3)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .offset(x: -2, y: -4)
+        .zIndex(2)
+        .accessibilityLabel("Open your badges")
+        .accessibilityHint("Shows your earned badges, level, and progress")
+        .accessibilityIdentifier("client.navigation.achievements")
     }
 
     private func hasTrailingOverflow(in viewport: CGRect) -> Bool {
