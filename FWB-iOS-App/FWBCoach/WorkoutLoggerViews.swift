@@ -174,6 +174,7 @@ enum GeneratedWorkoutLoggerPreparation {
 }
 
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
@@ -182,6 +183,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     let workout: Workout
     let seedSession: WorkoutHistorySession?
+    let resumeSession: ActiveWorkoutSession?
     let clientEmail: String
     let embedded: Bool
     let suggestedExercises: [Exercise]
@@ -201,6 +203,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
+    @State private var activeWorkoutOwner = UUID()
     @State private var entryDate = Date()
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
@@ -269,10 +272,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         initialDate: Date? = nil,
         isGeneratedWorkout: Bool = false,
         coachAccountID: UUID? = nil,
+        resumeSession: ActiveWorkoutSession? = nil,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
         self.seedSession = seedSession
+        self.resumeSession = resumeSession
         self.clientEmail = clientEmail
         self.embedded = embedded
         self.suggestedExercises = suggestedExercises
@@ -280,7 +285,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.previewMode = previewMode
         self.isGeneratedWorkout = isGeneratedWorkout
         self.coachAccountID = coachAccountID
-        _entryDate = State(initialValue: initialDate ?? Date())
+        _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
             : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
@@ -307,7 +312,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if embedded {
                         EmbeddedWorkoutHeader(workout: workout)
                     } else {
-                        WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle, startedAt: startedAt)
+                        WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
                     workoutDateCard
 
@@ -451,12 +456,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .task(id: dateString) {
             didLoadSession = false
             restoredPersistenceToken = nil
-            if !previewMode { await loadSavedSets() }
+            if !restoreActiveWorkout() {
+                if !previewMode { await loadSavedSets() }
+            }
             guard !Task.isCancelled else { return }
             prepareParitySession()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
             if !previewMode { publishWatchWorkout() }
+        }
+        .task(id: "resume|\(draftPersistenceTaskID)|\(customWorkoutFormat.rawValue)|\(parityEnergyBefore ?? -1)|\(parityEnergyAfter ?? -1)") {
+            guard didLoadSession, paritySessionStarted else { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            persistActiveWorkout()
         }
         .task(id: draftPersistenceTaskID) {
             guard !previewMode, didLoadSession else { return }
@@ -526,20 +539,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             await achievementHistoryStore.loadIfNeeded(email: clientEmail)
         }
         .onAppear {
+            if didLoadSession { _ = restoreActiveWorkout() }
             if !previewMode, didLoadSession { publishWatchWorkout() }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
         }
         .onDisappear {
+            persistActiveWorkout()
             if !previewMode { AppleCompanionCoordinator.shared.detachLogger(sessionID: sessionID.uuidString.lowercased()) }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": false, "tab": clientNavigationTabID])
         }
         .onChange(of: clientNavigationTabIsSelected) { selected in
+            if !selected { persistActiveWorkout() }
             if selected {
+                _ = restoreActiveWorkout()
                 if !previewMode, didLoadSession { publishWatchWorkout() }
                 NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
             }
         }
         .onChange(of: scenePhase) { phase in
+            if phase != .active { persistActiveWorkout() }
             guard phase == .active, !previewMode else { return }
             Task {
                 await offlineSyncStore.retryPending()
@@ -728,7 +746,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .font(FWBFont.footnote.bold())
                     .tracking(0.8)
                     .foregroundStyle(Color.fwbMuted)
-                DatePicker("Workout date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
+                DatePicker("Workout date", selection: Binding(get: { entryDate }, set: { date in
+                    persistActiveWorkout()
+                    paritySessionStarted = false
+                    parityFinishedAt = nil
+                    entryDate = date
+                }), in: ...Date(), displayedComponents: .date)
                     .labelsHidden()
                     .tint(Color.fwbLime)
             }
@@ -784,6 +807,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else {
                 Button("START WORKOUT") { parityStart() }
                     .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("workout.start")
             }
             Spacer(minLength: 0)
             Button("Reset") { parityResetPrompt = true }
@@ -925,7 +949,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
-        guard paritySavingGroup == nil, !isSyncing else { return }
+        guard didLoadSession, paritySavingGroup == nil, !isSyncing else { return }
         let rows = WorkoutParityModel.rowsToLog(group: group, round: round, drafts: drafts)
         guard !rows.isEmpty else {
             parityValidation[group.id] = round == 0 ? "Enter a warm-up weight and reps, or continue to your working sets." : nil
@@ -984,11 +1008,62 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    private var activeWorkoutSnapshot: ActiveWorkoutSession {
+        ActiveWorkoutSession(
+            snapshot: OfflineWorkoutSession(
+                clientEmail: clientEmail, sessionID: sessionID, workoutTemplateID: workout.id,
+                entryDate: dateString, workoutTitle: workout.title, exercises: exercises, drafts: drafts,
+                groupAssignments: groupAssignments, baseRemoteUpdatedAt: baseRemoteUpdatedAt
+            ),
+            startedAt: startedAt, entryDate: entryDate, workoutID: workout.id,
+            workoutFocus: workout.focus, workoutFormat: workout.format,
+            isGeneratedWorkout: isGeneratedWorkout, customWorkoutFormatRaw: customWorkoutFormat.rawValue,
+            energyBefore: parityEnergyBefore, energyAfter: parityEnergyAfter
+        )
+    }
+
+    private func persistActiveWorkout() {
+        guard coachAccountID == nil, didLoadSession, paritySessionStarted, parityFinishedAt == nil else { return }
+        activeWorkoutStore?.update(activeWorkoutSnapshot, owner: activeWorkoutOwner)
+    }
+
+    @discardableResult
+    private func restoreActiveWorkout() -> Bool {
+        guard coachAccountID == nil, clientNavigationTabIsSelected,
+              let store = activeWorkoutStore else { return false }
+        guard let active = store.session,
+              active.workoutID == workout.id,
+              active.snapshot.entryDate == dateString,
+              resumeSession == nil || active.id == resumeSession?.id else {
+            // Another tab may have finished or reset this retained logger's session.
+            if didLoadSession, paritySessionStarted, parityFinishedAt == nil { parityReset() }
+            return false
+        }
+        sessionID = active.id
+        startedAt = active.startedAt
+        paritySessionStarted = true
+        parityFinishedAt = nil
+        exercises = active.snapshot.restoredExercises
+        drafts = active.snapshot.restoredDrafts
+        groupAssignments = active.snapshot.restoredGroupAssignments
+        customWorkoutFormat = CustomWorkoutFormat(rawValue: active.customWorkoutFormatRaw) ?? .single
+        baseRemoteUpdatedAt = active.snapshot.baseRemoteUpdatedAt
+        parityEnergyBefore = active.energyBefore
+        parityEnergyAfter = active.energyAfter
+        restoredPersistenceToken = draftPersistenceToken
+        store.claim(owner: activeWorkoutOwner)
+        return true
+    }
+
     private func parityStart() {
-        guard !paritySessionStarted else { return }
+        guard didLoadSession, !paritySessionStarted else { return }
         startedAt = Date()
         paritySessionStarted = true
         parityFinishedAt = nil
+        if coachAccountID == nil, let activeWorkoutStore {
+            activeWorkoutStore.start(activeWorkoutSnapshot)
+            activeWorkoutStore.claim(owner: activeWorkoutOwner)
+        }
     }
 
     private func parityRequestFinish() {
@@ -1013,11 +1088,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityFinishPreview() {
         restTimerStore.dismiss()
         parityFinishedAt = Date()
+        activeWorkoutStore?.clear(sessionID: sessionID)
         parityMessage = "Preview workout finished. No account or workout history was changed."
         completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workout.title, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal)
     }
 
     private func parityReset() {
+        activeWorkoutStore?.clear(sessionID: sessionID)
         restTimerStore.dismiss()
         sessionID = UUID()
         baseRemoteUpdatedAt = nil
@@ -1773,10 +1850,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    /// Only explicit saves lock edits. Background autosave owns an immutable
+    /// Initial restoration and explicit saves lock edits. Background autosave owns an immutable
     /// snapshot and must not interrupt typing while it waits for the network.
     private var isWorkoutEntryLocked: Bool {
-        paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil
+        !didLoadSession || paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil
     }
 
     private var isSyncing: Bool {
@@ -1943,6 +2020,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if intent == .finish {
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
+                activeWorkoutStore?.clear(sessionID: sessionID)
                 WatchCompanionBridge.shared.publish(workout: nil)
                 parityResumeRestAfterFeedback = false
                 let celebration = WorkoutPraiseEvaluator.strength(
@@ -2741,14 +2819,16 @@ extension WorkoutLoggingView where WorkoutSelector == EmptyView {
         clientEmail: String,
         embedded: Bool = false,
         suggestedExercises: [Exercise] = [],
-        seedSession: WorkoutHistorySession? = nil
+        seedSession: WorkoutHistorySession? = nil,
+        previewMode: Bool = false
     ) {
         self.init(
             workout: workout,
             clientEmail: clientEmail,
             embedded: embedded,
             suggestedExercises: suggestedExercises,
-            seedSession: seedSession
+            seedSession: seedSession,
+            previewMode: previewMode
         ) {
             EmptyView()
         }
@@ -2809,30 +2889,9 @@ private struct EmbeddedWorkoutHeader: View {
 }
 
 private struct WorkoutSessionHeader: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     let title: String
-    let startedAt: Date
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 14) {
-                    titleContent
-                    timerContent
-                }
-            } else {
-                HStack(alignment: .top, spacing: 14) {
-                    titleContent
-                    Spacer(minLength: 10)
-                    timerContent
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var titleContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Active workout")
                 .font(FWBFont.footnote.bold())
@@ -2845,23 +2904,6 @@ private struct WorkoutSessionHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var timerContent: some View {
-        TimelineView(.periodic(from: startedAt, by: 1)) { context in
-            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                Image(systemName: "timer")
-                    .foregroundStyle(Color.fwbLime)
-                Text(Self.duration(from: startedAt, to: context.date))
-                    .font(.system(.headline, design: .monospaced).weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-            }
-        }
-    }
-
-    private static func duration(from start: Date, to end: Date) -> String {
-        let seconds = max(Int(end.timeIntervalSince(start)), 0)
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }
 

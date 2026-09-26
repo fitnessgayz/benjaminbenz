@@ -85,6 +85,9 @@
 		790657705088EF793604BE9C /* CoachWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D523BE46A1E238D9CC5ABA /* CoachWorkspaceView.swift */; };
 		C1907D9541B2ED60A0F061E8 /* CoachClientDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADC6D404D16742391DCE838 /* CoachClientDetailView.swift */; };
 		5CCA7FEFBDE215B4C99BD02E /* CoachClientRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5481435B0731A933E7D02A /* CoachClientRecords.swift */; };
+		1D7EAC945B1EA3809CFF7BED /* GymCheckIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8FDC78ED6F5AF701AC91E8 /* GymCheckIn.swift */; };
+		61414F58A2061421B181C58D /* DailyWorkoutRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0246A729F06F8A4B03DD3A /* DailyWorkoutRecommendation.swift */; };
+		F736294BA8B7A92ECD6BA6A9 /* DailyCheckInFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */; };
 		D3BCB0A4517F8F4FDFB6A07D /* CoachSharedHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20738EA7B6C943230A85B069 /* CoachSharedHealthView.swift */; };
 		5CF72C1C70666D8389354BA8 /* CoachProgramEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB16A1C516817DB97CB8B41B /* CoachProgramEditor.swift */; };
 		C0D94E84EE395E471DA76141 /* CoachNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67E893AF3DAD2318A3B199C0 /* CoachNotificationSettings.swift */; };
@@ -100,6 +103,10 @@
 		0449BD5046198BA541760302 /* SessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 664D2B87F730FCA6B8A19A4A /* SessionStoreTests.swift */; };
 		CA386515A461D6E941ECF2E6 /* WorkoutHistoryDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA7A81766E84441B9466F08 /* WorkoutHistoryDeletionTests.swift */; };
 		A444D48BC8E253E91E3AF671 /* CoachProgressSaveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0541EBCCFB53DA998C8F8880 /* CoachProgressSaveTests.swift */; };
+		328560BEB446EADD1AE88C1D /* DailyMoodCheckInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 107CD1518B2B9091E6AD6655 /* DailyMoodCheckInTests.swift */; };
+		6EC621F62A5E6115B41EF4FD /* GymCheckInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A35288B99ECF002FF301592 /* GymCheckInTests.swift */; };
+		1DFEA493EE80521036BC84F3 /* DailyWorkoutRecommendationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBA6E060421D314710E0A13 /* DailyWorkoutRecommendationTests.swift */; };
+		644A4BDF568E6CA7F9DB3331 /* DailyCheckInPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751A937AE50D8A255D7BC68E /* DailyCheckInPromptTests.swift */; };
 		BB24EAE5E3CAB02444BCC4BD /* CoachSharedHealthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 709C296B3221004BD4376F37 /* CoachSharedHealthTests.swift */; };
 		39E075D8417EA3355086CE37 /* FWBWatch.app */ = { isa = PBXBuildFile; fileRef = FA15EBEC8AFB206C857CB5E0; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5BF79B1621611D1877F9C346 /* FWBWidgets.appex */ = { isa = PBXBuildFile; fileRef = 36F814E60BC1D9790DA392CA; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -126,6 +133,9 @@
 		E41F97D93BD08ACDED194712 /* WatchHeartRateStore.swift in Sources */ = { isa = PBXBuildFile; fileRef = 51D4704CFD60CA82F312A809; };
 		8A362EE744036D553E8B8814 /* FWBWidgets.swift in Sources */ = { isa = PBXBuildFile; fileRef = 4A9E11082BC5B750C74802E1; };
 		E25BD302DE0E441DFB11A04E /* Assets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = 55ABEFA851EAFDC3897E5342; };
+		924BD9B15A5ECBA3C669E89E /* ActiveWorkoutSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */; };
+		2702BF13DD6782C38517B7E1 /* ResumeWorkoutCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C3835A4E5461A24E7433A5 /* ResumeWorkoutCard.swift */; };
+		9B389997FD6E5F430BAE2DE0 /* ActiveWorkoutSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -216,6 +226,9 @@
 		F4D523BE46A1E238D9CC5ABA /* CoachWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachWorkspaceView.swift; sourceTree = "<group>"; };
 		BADC6D404D16742391DCE838 /* CoachClientDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachClientDetailView.swift; sourceTree = "<group>"; };
 		BF5481435B0731A933E7D02A /* CoachClientRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachClientRecords.swift; sourceTree = "<group>"; };
+		BD8FDC78ED6F5AF701AC91E8 /* GymCheckIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymCheckIn.swift; sourceTree = "<group>"; };
+		EC0246A729F06F8A4B03DD3A /* DailyWorkoutRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWorkoutRecommendation.swift; sourceTree = "<group>"; };
+		104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyCheckInFlow.swift; sourceTree = "<group>"; };
 		20738EA7B6C943230A85B069 /* CoachSharedHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachSharedHealthView.swift; sourceTree = "<group>"; };
 		AB16A1C516817DB97CB8B41B /* CoachProgramEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachProgramEditor.swift; sourceTree = "<group>"; };
 		67E893AF3DAD2318A3B199C0 /* CoachNotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachNotificationSettings.swift; sourceTree = "<group>"; };
@@ -231,6 +244,10 @@
 		664D2B87F730FCA6B8A19A4A /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
 		8FA7A81766E84441B9466F08 /* WorkoutHistoryDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryDeletionTests.swift; sourceTree = "<group>"; };
 		0541EBCCFB53DA998C8F8880 /* CoachProgressSaveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachProgressSaveTests.swift; sourceTree = "<group>"; };
+		107CD1518B2B9091E6AD6655 /* DailyMoodCheckInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMoodCheckInTests.swift; sourceTree = "<group>"; };
+		8A35288B99ECF002FF301592 /* GymCheckInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymCheckInTests.swift; sourceTree = "<group>"; };
+		DEBA6E060421D314710E0A13 /* DailyWorkoutRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWorkoutRecommendationTests.swift; sourceTree = "<group>"; };
+		751A937AE50D8A255D7BC68E /* DailyCheckInPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyCheckInPromptTests.swift; sourceTree = "<group>"; };
 		709C296B3221004BD4376F37 /* CoachSharedHealthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachSharedHealthTests.swift; sourceTree = "<group>"; };
 		FA15EBEC8AFB206C857CB5E0 /* FWBWatch.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FWBWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		36F814E60BC1D9790DA392CA /* FWBWidgets.appex */ = { isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = FWBWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -255,6 +272,9 @@
 		51D4704CFD60CA82F312A809 /* WatchHeartRateStore.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHeartRateStore.swift; sourceTree = "<group>"; };
 		4A9E11082BC5B750C74802E1 /* FWBWidgets.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWBWidgets.swift; sourceTree = "<group>"; };
 		55ABEFA851EAFDC3897E5342 /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutSession.swift; sourceTree = "<group>"; };
+		10C3835A4E5461A24E7433A5 /* ResumeWorkoutCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResumeWorkoutCard.swift; sourceTree = "<group>"; };
+		EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutSessionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -312,6 +332,10 @@
 				5BED573E83CC0D6E70E9A285 /* SystemFeatureTests.swift */,
 				A1926CB144F2F8FC3AD88045 /* AppleHealthImportTests.swift */,
 				0541EBCCFB53DA998C8F8880 /* CoachProgressSaveTests.swift */,
+				107CD1518B2B9091E6AD6655 /* DailyMoodCheckInTests.swift */,
+				8A35288B99ECF002FF301592 /* GymCheckInTests.swift */,
+				DEBA6E060421D314710E0A13 /* DailyWorkoutRecommendationTests.swift */,
+				751A937AE50D8A255D7BC68E /* DailyCheckInPromptTests.swift */,
 				709C296B3221004BD4376F37 /* CoachSharedHealthTests.swift */,
 				8FA7A81766E84441B9466F08 /* WorkoutHistoryDeletionTests.swift */,
 				664D2B87F730FCA6B8A19A4A /* SessionStoreTests.swift */,
@@ -322,6 +346,7 @@
 				A1EA8D4CFE899AF6BF8A0B79 /* CoachProgramEditorTests.swift */,
 				7C2C95A1643C5FF5FC6675A4 /* CoachWorkspaceStoreTests.swift */,
 				C2D185E2A8DD75C7822C2259 /* CoachAuthTests.swift */,
+				EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */,
 				46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */,
 				E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */,
 				FC2000000000000000000006 /* FeedbackParityTests.swift */,
@@ -361,11 +386,16 @@
 				67E893AF3DAD2318A3B199C0 /* CoachNotificationSettings.swift */,
 				AB16A1C516817DB97CB8B41B /* CoachProgramEditor.swift */,
 				BF5481435B0731A933E7D02A /* CoachClientRecords.swift */,
+				BD8FDC78ED6F5AF701AC91E8 /* GymCheckIn.swift */,
+				EC0246A729F06F8A4B03DD3A /* DailyWorkoutRecommendation.swift */,
+				104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */,
 				20738EA7B6C943230A85B069 /* CoachSharedHealthView.swift */,
 				BADC6D404D16742391DCE838 /* CoachClientDetailView.swift */,
 				F4D523BE46A1E238D9CC5ABA /* CoachWorkspaceView.swift */,
 				88C7F89AEC367EE70E533190 /* CoachWorkspaceStore.swift */,
 				6BF206E4202FD132861EFDDA /* WorkoutGeneratorAudit.swift */,
+				CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */,
+				10C3835A4E5461A24E7433A5 /* ResumeWorkoutCard.swift */,
 				61436401D3D7961B7088C02E /* GeneratedWorkoutLaunch.swift */,
 				81EC8030E5DB5C67F7ADCA7F /* WorkoutGeneratorView.swift */,
 				1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */,
@@ -591,11 +621,16 @@
 				C0D94E84EE395E471DA76141 /* CoachNotificationSettings.swift in Sources */,
 				5CF72C1C70666D8389354BA8 /* CoachProgramEditor.swift in Sources */,
 				5CCA7FEFBDE215B4C99BD02E /* CoachClientRecords.swift in Sources */,
+				1D7EAC945B1EA3809CFF7BED /* GymCheckIn.swift in Sources */,
+				61414F58A2061421B181C58D /* DailyWorkoutRecommendation.swift in Sources */,
+				F736294BA8B7A92ECD6BA6A9 /* DailyCheckInFlow.swift in Sources */,
 				D3BCB0A4517F8F4FDFB6A07D /* CoachSharedHealthView.swift in Sources */,
 				C1907D9541B2ED60A0F061E8 /* CoachClientDetailView.swift in Sources */,
 				790657705088EF793604BE9C /* CoachWorkspaceView.swift in Sources */,
 				9F31AC5DE9E5437EB548CE09 /* CoachWorkspaceStore.swift in Sources */,
 				CC5B8A5F9B2530E32FF92441 /* WorkoutGeneratorAudit.swift in Sources */,
+				924BD9B15A5ECBA3C669E89E /* ActiveWorkoutSession.swift in Sources */,
+				2702BF13DD6782C38517B7E1 /* ResumeWorkoutCard.swift in Sources */,
 				B06B3FBCD6CDA50AC04D815B /* GeneratedWorkoutLaunch.swift in Sources */,
 				EB8A063402F401AD5649E736 /* WorkoutGeneratorView.swift in Sources */,
 				44127AC30CC920F86F58E1F0 /* WorkoutGenerator.swift in Sources */,
@@ -653,6 +688,10 @@
 				0D6B641C250600BE49952426 /* SystemFeatureTests.swift in Sources */,
 				6F2D28FB9F659D19C0EC8F52 /* AppleHealthImportTests.swift in Sources */,
 				A444D48BC8E253E91E3AF671 /* CoachProgressSaveTests.swift in Sources */,
+				328560BEB446EADD1AE88C1D /* DailyMoodCheckInTests.swift in Sources */,
+				6EC621F62A5E6115B41EF4FD /* GymCheckInTests.swift in Sources */,
+				1DFEA493EE80521036BC84F3 /* DailyWorkoutRecommendationTests.swift in Sources */,
+				644A4BDF568E6CA7F9DB3331 /* DailyCheckInPromptTests.swift in Sources */,
 				BB24EAE5E3CAB02444BCC4BD /* CoachSharedHealthTests.swift in Sources */,
 				CA386515A461D6E941ECF2E6 /* WorkoutHistoryDeletionTests.swift in Sources */,
 				0449BD5046198BA541760302 /* SessionStoreTests.swift in Sources */,
@@ -663,6 +702,7 @@
 				7B9A7ED832B31773A75EB0BC /* CoachProgramEditorTests.swift in Sources */,
 				CF619BB31FB54BF8DD2B2A8D /* CoachWorkspaceStoreTests.swift in Sources */,
 				94919A6C76B7EB85417AB68C /* CoachAuthTests.swift in Sources */,
+				9B389997FD6E5F430BAE2DE0 /* ActiveWorkoutSessionTests.swift in Sources */,
 				35C884EF504BE1190E09B6DF /* GeneratedWorkoutLaunchTests.swift in Sources */,
 				A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */,
 				FA1988EECD454043B0C851BA /* ProfilePhotoProcessorTests.swift in Sources */,

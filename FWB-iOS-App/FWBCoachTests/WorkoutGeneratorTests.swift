@@ -101,6 +101,27 @@ final class WorkoutGeneratorTests: XCTestCase {
         }
     }
 
+    func testSharedRecoveryEntriesNeverReplaceStrengthExercises() throws {
+        let recovery = ["mobility", "stretch", "stretching", "flexibility", "  ReCoVeRy  "]
+            .map { entry("Gentle \($0)", movement: $0, reps: "20-30 sec", sets: 2, rest: 20) }
+        for intensity in WorkoutGenerationIntensity.allCases {
+            let preferences = WorkoutGenerationPreferences(focus: .chest, intensity: intensity)
+            XCTAssertThrowsError(try generate(recovery, preferences))
+            let plan = try generate(recovery + [entry("Push-Up")], preferences)
+            XCTAssertEqual(plan.exercises.map { $0.source.name }, ["Push-Up"])
+        }
+    }
+
+    func testRecoveryEntriesAreExcludedFromStrengthSwaps() throws {
+        let plan = try generate([entry("Push-Up")], WorkoutGenerationPreferences(focus: .chest))
+        let stretch = entry("Supine Chest Stretch", movement: "stretching", reps: "20-30 sec", sets: 2, rest: 20)
+        let press = entry("Another Press")
+        let alternatives = WorkoutGenerator.alternatives(for: plan.exercises[0], in: plan, library: [stretch, press], history: [], now: now)
+        XCTAssertEqual(alternatives.map { $0.source.id }, [press.id])
+        let replacement = GeneratedWorkoutExercise(source: stretch, sets: 2, reps: "20-30 sec", restSeconds: 45)
+        XCTAssertThrowsError(try WorkoutGenerator.replacing(at: 0, with: replacement, in: plan))
+    }
+
     func testInvalidMetadataNeverEntersGeneratedPlan() throws {
         let invalid = [
             entry("Unsupported Muscle", muscle: "unknown"), entry("Unsupported Equipment", equipment: "kettlebell"),

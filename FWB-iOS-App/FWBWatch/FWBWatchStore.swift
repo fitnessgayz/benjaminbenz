@@ -40,7 +40,12 @@ final class FWBWatchStore: NSObject, ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--watch-audit") {
             isAudit = true
-            let workout = FWBWatchWorkoutSnapshot(accountID: "audit", sessionID: "audit-session", title: "Upper body", exerciseID: "press", exerciseName: "Dumbbell shoulder press", setID: "set-2", setNumber: 2, totalSets: 4, suggestedWeight: 35, suggestedReps: 10, weightUnit: "lb")
+            let layoutAudit = ProcessInfo.processInfo.arguments.contains("--watch-layout-audit")
+            let workout = FWBWatchWorkoutSnapshot(accountID: "audit", sessionID: "audit-session",
+                title: layoutAudit ? "Upper body strength and conditioning" : "Upper body", exerciseID: "press",
+                exerciseName: layoutAudit ? "Single-arm seated dumbbell shoulder press with a slow eccentric" : "Dumbbell shoulder press",
+                setID: "set-2", setNumber: 2, totalSets: 4,
+                suggestedWeight: layoutAudit ? 100_000 : 35, suggestedReps: layoutAudit ? 10_000 : 10, weightUnit: "lb")
             context = FWBWatchContext(accountID: "audit", workout: workout)
             timer = nil
             pending = []

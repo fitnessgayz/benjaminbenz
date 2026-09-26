@@ -6,6 +6,8 @@ struct ClientDashboardView: View {
     let account: SignedInAccount
     @ObservedObject var profilePhotoStore: ProfilePhotoStore
     let openProfile: () -> Void
+    var dailyReadiness: DailyReadinessStore? = nil
+    var openDailyCheckIn: ((DailyCheckInEntry) -> Void)? = nil
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -14,21 +16,30 @@ struct ClientDashboardView: View {
 
             switch store.state {
             case .idle, .loading:
-                DashboardPlaceholder()
+                VStack {
+                    ResumeWorkoutCard().padding(.horizontal, 16)
+                    DashboardPlaceholder()
+                }
             case .loaded:
                 if let program = store.program {
                     dashboard(program)
                 } else {
-                    FWBEmptyState(
-                        icon: "calendar.badge.clock",
-                        title: "Your plan is on the way",
-                        message: "You’re signed in. Your active training program will appear here after your coach publishes it."
-                    )
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            ResumeWorkoutCard()
+                            dailyCards
+                            FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
+                                message: "Your active training program will appear here after your coach publishes it.")
+                        }.padding(16)
+                    }
                 }
             case .failed(let message):
-                FWBErrorState(message: message) {
-                    Task { await store.reload() }
-                }
+                VStack(spacing: 16) {
+                    ResumeWorkoutCard()
+                    FWBErrorState(message: message) {
+                        Task { await store.reload() }
+                    }
+                }.padding(16)
             }
         }
         .navigationTitle("Home")
@@ -66,7 +77,8 @@ struct ClientDashboardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
-                ReadinessDashboardCard(clientEmail: account.email)
+                ResumeWorkoutCard()
+                dailyCards
                 WeeklyCoachCheckInCard(clientEmail: account.email)
                 ClientHomeSnapshots(store: store, program: program, account: account)
 
@@ -89,10 +101,19 @@ struct ClientDashboardView: View {
             .padding(16)
         }
         .navigationDestination(for: Workout.self) { workout in
-            WorkoutLoggingView(workout: workout, clientEmail: account.email)
+            WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    @ViewBuilder private var dailyCards: some View {
+        if let dailyReadiness, let openDailyCheckIn {
+            DailyCheckInHomeCard(store: dailyReadiness, open: openDailyCheckIn)
+        } else {
+            ReadinessDashboardCard(clientEmail: account.email)
+        }
+        GymCheckInCard(account: account, previewMode: store.isPreview)
     }
 }
 
@@ -353,6 +374,12 @@ struct WorkoutLibraryView: View {
     @ObservedObject var store: ClientProgramStore
     let clientEmail: String
 
+    init(store: ClientProgramStore, clientEmail: String, initiallySelected: Bool = false) {
+        self.store = store
+        self.clientEmail = clientEmail
+        _programSelected = State(initialValue: initiallySelected)
+    }
+
     private static let customWorkout = Workout(
         id: UUID(uuidString: "2EAF699D-F7CC-4DA8-A060-E029292B40C2")!,
         title: "Custom Workout",
@@ -373,13 +400,19 @@ struct WorkoutLibraryView: View {
         Group {
             switch store.state {
             case .idle, .loading:
-                ProgressView("Loading workouts…")
+                VStack(spacing: 16) {
+                    ResumeWorkoutCard()
+                    ProgressView("Loading workouts…")
+                }.padding(16)
             case .loaded:
                 libraryContent
             case .failed(let message):
-                FWBErrorState(message: message) {
-                    Task { await store.reload() }
-                }
+                VStack(spacing: 16) {
+                    ResumeWorkoutCard()
+                    FWBErrorState(message: message) {
+                        Task { await store.reload() }
+                    }
+                }.padding(16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -432,6 +465,8 @@ struct WorkoutLibraryView: View {
                         .padding(.vertical, 7)
                         .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
                 }
+
+                ResumeWorkoutCard()
 
                 if !programSelected {
                     VStack(alignment: .leading, spacing: 12) {
@@ -544,7 +579,8 @@ struct WorkoutLibraryView: View {
                 WorkoutLoggingView(
                     workout: Self.customWorkout,
                     clientEmail: clientEmail,
-                    suggestedExercises: suggestedExercises
+                    suggestedExercises: suggestedExercises,
+                    previewMode: store.isPreview
                 )
                 .navigationTitle("Custom workout")
                 .navigationBarTitleDisplayMode(.inline)
@@ -559,7 +595,15 @@ struct WorkoutLibraryView: View {
             .accessibilityIdentifier("workout.quickStart.custom")
 
             NavigationLink {
+                #if DEBUG
+                if store.isPreview {
+                    WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library, clientEmail: clientEmail)
+                } else {
+                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                }
+                #else
                 WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                #endif
             } label: {
                 WorkoutTrainingChoiceCard(
                     title: "Generate today’s workout",
@@ -762,7 +806,8 @@ private struct WorkoutRoutineCard: View {
                     WorkoutLoggingView(
                         workout: workout,
                         clientEmail: clientEmail,
-                        suggestedExercises: suggestedExercises
+                        suggestedExercises: suggestedExercises,
+                        previewMode: store.isPreview
                     )
                     .navigationTitle("Workout Log")
                     .navigationBarTitleDisplayMode(.inline)

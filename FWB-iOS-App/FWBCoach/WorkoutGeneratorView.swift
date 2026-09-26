@@ -25,17 +25,19 @@ struct WorkoutGeneratorView: View {
     private var previewHistory: [WorkoutHistorySession] = []
     #endif
 
-    init(clientEmail: String, suggestedExercises: [Exercise] = []) {
+    init(clientEmail: String, suggestedExercises: [Exercise] = [], initialPreferences: WorkoutGenerationPreferences = .init()) {
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
+        _preferences = State(initialValue: initialPreferences)
     }
 
     #if DEBUG
-    init(previewLibrary: [ApprovedExercise], previewHistory: [WorkoutHistorySession] = []) {
-        clientEmail = "workout-generator-preview@example.com"
+    init(previewLibrary: [ApprovedExercise], previewHistory: [WorkoutHistorySession] = [], initialPreferences: WorkoutGenerationPreferences = .init(), clientEmail: String = "workout-generator-preview@example.com") {
+        self.clientEmail = clientEmail
         suggestedExercises = []
         self.previewLibrary = previewLibrary
         self.previewHistory = previewHistory
+        _preferences = State(initialValue: initialPreferences)
     }
     #endif
 

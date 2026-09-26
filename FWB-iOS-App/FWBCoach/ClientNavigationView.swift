@@ -69,6 +69,10 @@ extension EnvironmentValues {
 }
 
 struct ClientRootView: View {
+    private enum Modal: Identifiable {
+        case notifications, daily(DailyCheckInEntry)
+        var id: String { switch self { case .notifications: "notifications"; case .daily: "daily" } }
+    }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var sessionStore: SessionStore
@@ -78,13 +82,19 @@ struct ClientRootView: View {
     @StateObject private var programStore: ClientProgramStore
     @StateObject private var notificationStore: NotificationInboxStore
     @StateObject private var profilePhotoStore: ProfilePhotoStore
-    @State private var isPresentingNotificationInbox = false
+    @StateObject private var activeWorkout: ActiveWorkoutSessionStore
+    @StateObject private var dailyReadiness: DailyReadinessStore
+    @State private var modal: Modal?
+    @State private var pendingNotificationInbox = false
+    @State private var refreshingDailyCheckIn = false
+    private let dailyPromptHistory = DailyCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var isNavigationExpanded = true
     @State private var previousTabPress: ClientRootTab?
     @State private var isKeyboardVisible = false
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
+    @State private var workoutProgramOverviewRequest: UUID?
 
     @MainActor
     init(sessionStore: SessionStore, account: SignedInAccount) {
@@ -105,7 +115,11 @@ struct ClientRootView: View {
         self.sessionStore = sessionStore
         self.account = account
         _programStore = StateObject(wrappedValue: programStore)
+        _activeWorkout = StateObject(wrappedValue: ActiveWorkoutSessionStore(clientEmail: account.email, previewMode: programStore.isPreview))
         _profilePhotoStore = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
+        _dailyReadiness = StateObject(wrappedValue: programStore.isPreview
+            ? DailyReadinessStore(previewCheckIn: nil, clientEmail: account.email)
+            : DailyReadinessStore(clientEmail: account.email))
         _selectedTab = State(initialValue: initialTab)
         _visitedTabs = State(initialValue: [initialTab])
         _notificationStore = StateObject(
@@ -122,7 +136,20 @@ struct ClientRootView: View {
                     if visitedTabs.contains(tab) {
                         NavigationStack {
                             destination(for: tab)
+                                .navigationDestination(for: ActiveWorkoutSession.self) { session in
+                                    WorkoutLoggingView(
+                                        workout: session.workout,
+                                        clientEmail: account.email,
+                                        previewMode: programStore.isPreview,
+                                        initialDate: session.entryDate,
+                                        isGeneratedWorkout: session.isGeneratedWorkout,
+                                        resumeSession: session
+                                    ) { EmptyView() }
+                                    .navigationTitle("Workout Log")
+                                    .navigationBarTitleDisplayMode(.inline)
+                                }
                         }
+                        .id(tab == .workouts ? workoutProgramOverviewRequest : nil)
                         .environment(\.clientNavigationTabID, tab.rawValue)
                         .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
                         .opacity(selectedTab == tab ? 1 : 0)
@@ -156,6 +183,7 @@ struct ClientRootView: View {
             }
         }
         .background(Color.fwbBackground.ignoresSafeArea())
+        .environment(\.activeWorkoutSessionStore, activeWorkout)
         .font(FWBFont.body)
         .tint(.fwbLime)
         .task(id: account.id) {
@@ -163,11 +191,13 @@ struct ClientRootView: View {
             handleSystemRoute()
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
+            async let dailyLoad: Void = refreshDailyCheckIn()
             await programStore.loadIfNeeded()
             guard !Task.isCancelled, case .signedIn(let currentAccount) = sessionStore.state,
                   currentAccount.id == account.id else { return }
             RememberedProfileStore.shared.remember(account: account, displayName: programStore.program?.clientName)
             await photoLoad
+            await dailyLoad
             await notificationStore.loadIfNeeded()
             await PushRegistrationCoordinator.shared.activate(account: account)
         }
@@ -176,6 +206,7 @@ struct ClientRootView: View {
             Task {
                 await notificationStore.reload()
                 await profilePhotoStore.load()
+                await refreshDailyCheckIn()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbSystemRouteRequested)) { _ in
@@ -186,19 +217,35 @@ struct ClientRootView: View {
             selectedTab = .workouts
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbNotificationInboxShouldOpen)) { _ in
-            isPresentingNotificationInbox = true
+            if modal == nil { modal = .notifications } else { pendingNotificationInbox = true }
         }
-        .sheet(isPresented: $isPresentingNotificationInbox) {
-            NavigationStack {
-                NotificationInboxView(store: notificationStore)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { isPresentingNotificationInbox = false }
+        .sheet(item: $modal, onDismiss: {
+            if pendingNotificationInbox {
+                pendingNotificationInbox = false
+                modal = .notifications
+            } else { Task { await refreshDailyCheckIn() } }
+        }) { destination in
+            switch destination {
+            case .notifications:
+                NavigationStack {
+                    NotificationInboxView(store: notificationStore)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { modal = nil }
+                            }
                         }
-                    }
+                }.tint(Color.fwbLime)
+            case .daily(let entry):
+                DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
+                    modal = nil
+                    workoutProgramOverviewRequest = UUID()
+                    visitedTabs.insert(.workouts)
+                    selectedTab = .workouts
+                    previousTabPress = nil
+                }
             }
-            .tint(Color.fwbLime)
         }
+        .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshDailyCheckIn() } } }
         .onDisappear {
             PushRegistrationCoordinator.shared.clearActiveAccount(account.id)
         }
@@ -225,10 +272,16 @@ struct ClientRootView: View {
         case .today:
             ClientDashboardView(
                 store: programStore, notificationStore: notificationStore, account: account,
-                profilePhotoStore: profilePhotoStore, openProfile: { selectTab(.notifications) }
+                profilePhotoStore: profilePhotoStore, openProfile: { selectTab(.notifications) },
+                dailyReadiness: dailyReadiness, openDailyCheckIn: { entry in
+                    guard dailyReadiness.state == .loaded, modal == nil else { return }
+                    dailyPromptHistory.recordPresentation(account: account)
+                    modal = .daily(entry)
+                }
             )
         case .workouts:
-            WorkoutLibraryView(store: programStore, clientEmail: account.email)
+            WorkoutLibraryView(store: programStore, clientEmail: account.email,
+                initiallySelected: workoutProgramOverviewRequest != nil)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email)
         case .progress:
@@ -244,6 +297,20 @@ struct ClientRootView: View {
         case .notifications:
             AccountView(account: account, sessionStore: sessionStore, programStore: programStore, profilePhotoStore: profilePhotoStore)
         }
+    }
+
+    private func refreshDailyCheckIn() async {
+        guard !refreshingDailyCheckIn, modal == nil else { return }
+        refreshingDailyCheckIn = true
+        defer { refreshingDailyCheckIn = false }
+        await dailyReadiness.load()
+        guard !Task.isCancelled, !programStore.isPreview, selectedTab == .today, modal == nil,
+              !workoutExerciseListAvailability.values.contains(true),
+              case .loaded = dailyReadiness.state,
+              case .signedIn(let active) = sessionStore.state, active.id == account.id,
+              dailyPromptHistory.shouldPresent(account: account, checkIn: dailyReadiness.today) else { return }
+        dailyPromptHistory.recordPresentation(account: account)
+        modal = .daily(.welcome)
     }
 
     private func handleSystemRoute() {

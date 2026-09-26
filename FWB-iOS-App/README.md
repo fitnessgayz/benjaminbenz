@@ -12,6 +12,8 @@ This is an independent app with the bundle identifier `com.benjaminbenz.fwbcoach
 - Native dashboard, workout library, exercise logging, history, charts, records, substitutions, reminders, and rest timer
 - Offline workout recovery plus automatic workout and readiness synchronization
 - Daily readiness check-ins shared through the existing `client_check_ins` data used by the coach website
+- First-visit daily mood prompt with Check in / Skip, followed by a planned, shorter, or recovery workout recommendation
+- Home gym check-in and weekly attendance shared with the web app through `client_gym_checkins`
 - Native coach workspace: client management, program and workout editing, exercise library, food logs and targets, progress, private photos and DEXA reports, shared Apple Health and workout attachments, notes, workout history and analysis, sessions, calendar, and notification preferences
 - Existing web app remains available at `benjaminbenz.com` for non-iPhone users
 
@@ -27,6 +29,10 @@ The Supabase Swift package is pinned to version `2.55.1`. Only the publishable c
 Clients and coaches use the same credentials as the web app. The login role selector expresses intent; only a successful server role check opens coach tools. Client accounts retain their existing native screens and RLS restrictions. Coach saves use the same authenticated Edge Functions and database policies as the web coach app.
 
 Coach workout drafts use a separate, per-coach local queue. They do not upload to the client remote-draft table or write client workouts to the coach’s Apple Health account. Network failures retain drafts; a resumed queue requires the same signed-in coach and a fresh server access check.
+
+The client daily prompt appears once per account and local calendar day on Home, including restored sign-ins. Skip dismisses it for that day; Home always allows checking in or updating answers. Mood, energy, soreness, and sleep guide the recommendation. Ready clients keep the assigned workout; shorter sessions reduce explicit set counts; recovery uses an assigned recovery/mobility session when available or offers an easy generator setup. Clients review the suggestion and can keep their planned workout. Adjusted sessions have separate daily log identities and never rewrite the coach's program. Mood is stored compatibly in the existing check-in note; no schema migration is required. Gym attendance is an explicit, idempotent check-in and is shown as saved only after server confirmation.
+
+Use `--daily-checkin-audit` for the DEBUG-only popup-to-workout flow, or `--daily-home-audit` for the Home check-in cards. These use sample data without live writes.
 
 The DEBUG-only `--coach-workspace-audit` launch argument opens sample coach data without live account writes. Optional `--coach-audit-tab=clients`, `--coach-audit-tab=exercises`, and `--coach-audit-tab=account` select audit tabs. Coach auth, save contracts, revision conflicts, draft preservation, and preference mappings have automated coverage. Remote APNs delivery still requires the existing Apple push capability and server credentials; in-app alerts and a local test alert are available independently.
 

@@ -292,6 +292,8 @@ enum WorkoutGenerator {
                   let equipment = WorkoutGenerationEquipment(rawValue: entry.equipment), equipment != .fullGym,
                   ["beginner", "intermediate"].contains(entry.difficulty),
                   !entry.movementPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  // Recovery entries share the library, but do not replace strength exercises.
+                  !["mobility", "stretch", "stretching", "flexibility", "recovery"].contains(nameKey(entry.movementPattern)),
                   (1...10).contains(entry.defaultSets), (0...600).contains(entry.defaultRestSeconds),
                   repInfo(entry.defaultReps) != nil, preferences.focus.muscles.contains(entry.primaryMuscle),
                   preferences.intensity != .easy || entry.difficulty == "beginner",

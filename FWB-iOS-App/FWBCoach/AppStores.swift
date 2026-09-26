@@ -476,7 +476,8 @@ final class ClientProgramStore: ObservableObject {
     @Published private(set) var workoutLayoutSaveState: WorkoutLayoutSaveState = .idle
 
     private let client: SupabaseClient
-    private let isPreview: Bool
+    /// Child flows must keep the demo's fixture data instead of querying a signed-in account.
+    let isPreview: Bool
     private var activeWorkoutLayoutSave: UUID?
     private var programReadGeneration = 0
 
