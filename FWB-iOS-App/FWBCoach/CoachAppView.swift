@@ -96,6 +96,7 @@ struct CoachAppView: View {
             LoginView(sessionStore: sessionStore)
         case .signedIn(let account):
             ClientRootView(sessionStore: sessionStore, account: account)
+                .id(account.id)
         }
     }
 }

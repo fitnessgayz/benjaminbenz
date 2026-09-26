@@ -76,6 +76,10 @@
 		7B866537E4FEDE8928597F99 /* ClientDexaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86669B02A3ADD9BD49DD07E /* ClientDexaStore.swift */; };
 		894E4D8862BD73263FFD3CFE /* ClientDexaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D49DB15AC2958D0EBF1BE880 /* ClientDexaViews.swift */; };
 		ADF1BFFFB63BD3AED478D67D /* ClientDexaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E47CC44E8D535C2D972AD60 /* ClientDexaTests.swift */; };
+		858E07D974C5955CCDE3C69B /* RememberedProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D443D943D9EA8BA6B6E4975C /* RememberedProfileStore.swift */; };
+		B73BE5DA0707E5DEB0DA410F /* RememberedProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F06816D8179287611B9E208 /* RememberedProfileTests.swift */; };
+		5D8AEDDDB81AECC7F35B3E17 /* SessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 383AF5970B5ECD4A4B992CCF /* SessionStoreTests.swift */; };
+		091AE3D61E62391B4B4C7602 /* WorkoutHistoryDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAD626A360B30F2F28771CF /* WorkoutHistoryDeletionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -160,6 +164,10 @@
 		B86669B02A3ADD9BD49DD07E /* ClientDexaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientDexaStore.swift; sourceTree = "<group>"; };
 		D49DB15AC2958D0EBF1BE880 /* ClientDexaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientDexaViews.swift; sourceTree = "<group>"; };
 		9E47CC44E8D535C2D972AD60 /* ClientDexaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientDexaTests.swift; sourceTree = "<group>"; };
+		D443D943D9EA8BA6B6E4975C /* RememberedProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RememberedProfileStore.swift; sourceTree = "<group>"; };
+		6F06816D8179287611B9E208 /* RememberedProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RememberedProfileTests.swift; sourceTree = "<group>"; };
+		383AF5970B5ECD4A4B992CCF /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
+		1BAD626A360B30F2F28771CF /* WorkoutHistoryDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryDeletionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -220,6 +228,9 @@
 				N20000000000000000000001 /* NutritionCalculatorTests.swift */,
 				S20000000000000000000001 /* ClientStatsTests.swift */,
 				9E47CC44E8D535C2D972AD60 /* ClientDexaTests.swift */,
+				1BAD626A360B30F2F28771CF /* WorkoutHistoryDeletionTests.swift */,
+				383AF5970B5ECD4A4B992CCF /* SessionStoreTests.swift */,
+				6F06816D8179287611B9E208 /* RememberedProfileTests.swift */,
 			);
 			path = FWBCoachTests;
 			sourceTree = "<group>";
@@ -265,6 +276,7 @@
 				D49DB15AC2958D0EBF1BE880 /* ClientDexaViews.swift */,
 				B86669B02A3ADD9BD49DD07E /* ClientDexaStore.swift */,
 				6C7F6D8B18F995EE627F9F62 /* ClientDexaModels.swift */,
+				D443D943D9EA8BA6B6E4975C /* RememberedProfileStore.swift */,
 				F20000000000000000000007 /* HealthKitWorkoutSync.swift */,
 				F20000000000000000000009 /* AppearanceSettingsView.swift */,
 				F2000000000000000000000A /* WorkoutCelebration.swift */,
@@ -443,6 +455,7 @@
 				894E4D8862BD73263FFD3CFE /* ClientDexaViews.swift in Sources */,
 				7B866537E4FEDE8928597F99 /* ClientDexaStore.swift in Sources */,
 				7CA9A5A37A1E3A80BC625ADA /* ClientDexaModels.swift in Sources */,
+				858E07D974C5955CCDE3C69B /* RememberedProfileStore.swift in Sources */,
 				F10000000000000000000007 /* HealthKitWorkoutSync.swift in Sources */,
 				F10000000000000000000009 /* AppearanceSettingsView.swift in Sources */,
 				F1000000000000000000000A /* WorkoutCelebration.swift in Sources */,
@@ -477,6 +490,9 @@
 				N10000000000000000000001 /* NutritionCalculatorTests.swift in Sources */,
 				S10000000000000000000001 /* ClientStatsTests.swift in Sources */,
 				ADF1BFFFB63BD3AED478D67D /* ClientDexaTests.swift in Sources */,
+				091AE3D61E62391B4B4C7602 /* WorkoutHistoryDeletionTests.swift in Sources */,
+				5D8AEDDDB81AECC7F35B3E17 /* SessionStoreTests.swift in Sources */,
+				B73BE5DA0707E5DEB0DA410F /* RememberedProfileTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

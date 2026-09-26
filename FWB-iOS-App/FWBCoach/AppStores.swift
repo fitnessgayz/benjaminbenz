@@ -1,6 +1,41 @@
 import Foundation
 import Supabase
 
+/// Authentication stays in Supabase's Keychain-backed storage. This boundary
+/// makes restoration and auth-event races testable without real credentials.
+@MainActor
+protocol SessionAuthenticating {
+    var currentSession: Session? { get }
+    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> { get }
+    func validSession() async throws -> Session
+    func signIn(email: String, password: String) async throws -> Session
+    func resetPassword(email: String) async throws
+    func signOut() async throws
+}
+
+@MainActor
+private struct SupabaseSessionAuthentication: SessionAuthenticating {
+    let client: SupabaseClient
+
+    var currentSession: Session? { client.auth.currentSession }
+    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
+        client.auth.authStateChanges
+    }
+
+    func validSession() async throws -> Session { try await client.auth.session }
+    func signIn(email: String, password: String) async throws -> Session {
+        try await client.auth.signIn(email: email, password: password)
+    }
+    func resetPassword(email: String) async throws {
+        try await client.auth.resetPasswordForEmail(email, redirectTo: AppConfiguration.passwordResetURL)
+    }
+    func signOut() async throws {
+        // Signing out of this phone should not sign the client out of the web app.
+        // The SDK removes local credentials before it makes the logout request.
+        try await client.auth.signOut(scope: .local)
+    }
+}
+
 @MainActor
 final class SessionStore: ObservableObject {
     enum State: Equatable {
@@ -13,65 +48,116 @@ final class SessionStore: ObservableObject {
     @Published private(set) var isSubmitting = false
     @Published var message: String?
 
-    private let client: SupabaseClient
+    private let authentication: any SessionAuthenticating
+    private let prepareForSignOut: () async -> Void
     private var didRestore = false
+    private var authObservationTask: Task<Void, Never>?
+    private var generation = 0
+    private var acceptsSessionEvents = true
+    private var isSigningIn = false
+    private var isRefreshing = false
+    private var pendingSessionCleanups = 0
 
-    init(client: SupabaseClient = AppConfiguration.supabase) {
-        self.client = client
+    convenience init(client: SupabaseClient = AppConfiguration.supabase) {
+        self.init(authentication: SupabaseSessionAuthentication(client: client), prepareForSignOut: {
+            RestTimerNotificationManager.shared.cancel()
+            await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
+        })
+    }
+
+    init(authentication: any SessionAuthenticating, prepareForSignOut: @escaping () async -> Void = {}) {
+        self.authentication = authentication
+        self.prepareForSignOut = prepareForSignOut
     }
 
 #if DEBUG
-    init(previewAccount: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
-        self.client = client
+    convenience init(previewAccount: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
+        self.init(client: client)
         state = .signedIn(previewAccount)
         didRestore = true
     }
 #endif
 
+    deinit {
+        authObservationTask?.cancel()
+    }
+
     func restoreSession() async {
         guard !didRestore else { return }
         didRestore = true
+        observeAuthentication()
 
-        do {
-            let session = try await client.auth.session
-            apply(session: session)
-        } catch {
+        // Restore the account shell from the SDK's secure storage immediately.
+        // An expired access token is refreshed for requests; a temporary loss of
+        // connectivity must not turn a remembered session into a signed-out UI.
+        guard let storedSession = authentication.currentSession else {
             state = .signedOut
+            return
         }
+        apply(session: storedSession)
+        await refreshSession()
     }
 
     func refreshSession() async {
-        guard case .signedIn = state else { return }
+        guard case .signedIn = state, !isRefreshing, acceptsSessionEvents else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        let requestGeneration = generation
+
         do {
-            let session = try await client.auth.refreshSession()
+            // Supabase refreshes only when needed and already runs auto-refresh.
+            // Avoid rotating refresh tokens every time the app becomes active.
+            let session = try await authentication.validSession()
+            guard requestGeneration == generation, !Task.isCancelled else { return }
             apply(session: session)
         } catch {
-            // Keep the current session through transient foreground/network failures.
-            // Authenticated requests will still surface an actionable sign-in error.
+            guard requestGeneration == generation, !Task.isCancelled else { return }
+            if Self.requiresSignIn(error) {
+                invalidateSession()
+                try? await clearStoredSession()
+            }
+            // Other failures leave the local account available. Network requests
+            // still require valid server authentication and can be retried later.
         }
     }
 
     func signIn(email: String, password: String) async {
+        guard !isSubmitting else { return }
+        guard !isRefreshing, pendingSessionCleanups == 0 else {
+            message = "Finishing your previous session. Please try again in a moment."
+            return
+        }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
             message = "Enter your email and password."
             return
         }
 
+        observeAuthentication()
+        generation += 1
+        let requestGeneration = generation
+        acceptsSessionEvents = false
+        isSigningIn = true
         isSubmitting = true
         message = nil
-
-        do {
-            let session = try await client.auth.signIn(email: normalizedEmail, password: password)
-            apply(session: session)
-        } catch {
-            message = "That email or password did not work. Please try again."
+        defer {
+            isSigningIn = false
+            isSubmitting = false
         }
 
-        isSubmitting = false
+        do {
+            let session = try await authentication.signIn(email: normalizedEmail, password: password)
+            guard requestGeneration == generation, !Task.isCancelled else { return }
+            acceptsSessionEvents = true
+            apply(session: session)
+        } catch {
+            guard requestGeneration == generation, !Task.isCancelled else { return }
+            message = "That email or password did not work. Please try again."
+        }
     }
 
     func sendPasswordReset(email: String) async {
+        guard !isSubmitting else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty else {
             message = "Enter your email first, then request a reset link."
@@ -80,35 +166,103 @@ final class SessionStore: ObservableObject {
 
         isSubmitting = true
         message = nil
+        defer { isSubmitting = false }
 
         do {
-            try await client.auth.resetPasswordForEmail(
-                normalizedEmail,
-                redirectTo: AppConfiguration.passwordResetURL
-            )
+            try await authentication.resetPassword(email: normalizedEmail)
             message = "If that account exists, a password reset link was sent."
         } catch {
             message = "The reset link could not be sent. Please try again."
         }
-
-        isSubmitting = false
     }
 
     func signOut() async {
+        guard !isSubmitting else { return }
         isSubmitting = true
         message = nil
+        generation += 1
+        acceptsSessionEvents = false
+        state = .signedOut
+        defer { isSubmitting = false }
 
-        RestTimerNotificationManager.shared.cancel()
-        await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
-
+        await prepareForSignOut()
         do {
-            try await client.auth.signOut()
+            try await clearStoredSession()
         } catch {
             message = "You were signed out on this device."
         }
+    }
 
+    private func observeAuthentication() {
+        guard authObservationTask == nil else { return }
+        let events = authentication.authStateChanges
+        authObservationTask = Task { [weak self] in
+            for await change in events {
+                guard !Task.isCancelled else { break }
+                await self?.handleAuthChange(change.event)
+            }
+        }
+    }
+
+    private func handleAuthChange(_ event: AuthChangeEvent) async {
+        switch event {
+        case .initialSession:
+            // restoreSession reads currentSession directly. A delayed initial
+            // event must not overwrite a more recent sign-in or sign-out.
+            return
+        case .signedOut, .userDeleted:
+            // Auth events are buffered. Ignore an old sign-out if a newer
+            // authenticated session has already replaced it in secure storage.
+            guard authentication.currentSession == nil || event == .userDeleted else { return }
+            if acceptsSessionEvents {
+                invalidateSession()
+            }
+            if event == .userDeleted, authentication.currentSession != nil {
+                try? await clearStoredSession()
+            }
+        case .signedIn, .tokenRefreshed, .userUpdated, .passwordRecovery, .mfaChallengeVerified:
+            guard !isSigningIn else { return }
+            guard acceptsSessionEvents else {
+                // An SDK refresh can finish after explicit sign-out. Remove its
+                // late credentials so a relaunch cannot resurrect that session.
+                if authentication.currentSession != nil {
+                    try? await clearStoredSession()
+                }
+                return
+            }
+            // Use the latest stored session, not the possibly stale event value.
+            if let session = authentication.currentSession {
+                if case .signedIn(let account) = state, account.id != session.user.id {
+                    // A refresh for an old account must never switch the open UI
+                    // to another client's data after an account change.
+                    invalidateSession()
+                    try? await clearStoredSession()
+                    return
+                }
+                apply(session: session)
+            }
+        }
+    }
+
+    private func clearStoredSession() async throws {
+        pendingSessionCleanups += 1
+        defer { pendingSessionCleanups -= 1 }
+        try await authentication.signOut()
+    }
+
+    private func invalidateSession() {
+        generation += 1
+        acceptsSessionEvents = false
         state = .signedOut
-        isSubmitting = false
+        message = "Please sign in again to continue."
+    }
+
+    private static func requiresSignIn(_ error: Error) -> Bool {
+        guard let authError = error as? AuthError else { return false }
+        return [
+            ErrorCode.sessionNotFound, .sessionExpired, .refreshTokenNotFound,
+            .refreshTokenAlreadyUsed, .userNotFound, .userBanned
+        ].contains(authError.errorCode)
     }
 
     private func apply(session: Session) {
@@ -125,12 +279,8 @@ final class SessionStore: ObservableObject {
             return
         }
 
-        state = .signedIn(
-            SignedInAccount(
-                id: session.user.id,
-                email: email
-            )
-        )
+        state = .signedIn(SignedInAccount(id: session.user.id, email: email))
+        message = nil
     }
 }
 
@@ -587,6 +737,82 @@ private actor WorkoutHistoryCache {
     }
 }
 
+enum WorkoutHistoryDeletionTarget: Equatable, Encodable {
+    case session(UUID)
+    case rows([UUID])
+
+    init?(_ session: WorkoutHistorySession) {
+        guard !session.records.isEmpty,
+              session.records.allSatisfy({ $0.hasSessionIdentity && $0.entryDate == session.entryDate && $0.workoutTitle == session.workoutTitle }) else { return nil }
+        if let id = session.sessionID {
+            guard session.records.allSatisfy({ $0.sessionID == id }) else { return nil }
+            self = .session(id)
+        } else {
+            let ids = session.records.compactMap(\.rowID)
+            guard ids.count == session.records.count, Set(ids).count == ids.count else { return nil }
+            self = .rows(ids.sorted { $0.uuidString < $1.uuidString })
+        }
+    }
+
+    func includes(_ record: WorkoutHistoryRecord) -> Bool {
+        switch self {
+        case .session(let id): return record.sessionID == id
+        case .rows(let ids): return record.rowID.map { ids.contains($0) } ?? false
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case sessionID = "p_session_id", logIDs = "p_log_ids" }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .session(let id): try container.encode(id, forKey: .sessionID)
+        case .rows(let ids): try container.encode(ids, forKey: .logIDs)
+        }
+    }
+}
+
+struct WorkoutHistoryDeletionResult: Decodable {
+    let deletedCount: Int
+    let sessionID: UUID?
+    enum CodingKeys: String, CodingKey { case deletedCount = "deleted_count", sessionID = "session_id" }
+}
+
+enum WorkoutHistoryDeletionError: Error {
+    case differentAccount, unknownIdentity, unconfirmed
+}
+
+@MainActor
+protocol WorkoutHistoryDeletionService {
+    func delete(_ target: WorkoutHistoryDeletionTarget, email: String) async throws -> WorkoutHistoryDeletionResult
+}
+
+@MainActor
+final class SupabaseWorkoutHistoryDeletionService: WorkoutHistoryDeletionService {
+    private let client: SupabaseClient
+    private let accountEmail: (@MainActor () async throws -> String)?
+    init(client: SupabaseClient = AppConfiguration.supabase,
+         accountEmail: (@MainActor () async throws -> String)? = nil) {
+        self.client = client
+        self.accountEmail = accountEmail
+    }
+
+    func delete(_ target: WorkoutHistoryDeletionTarget, email: String) async throws -> WorkoutHistoryDeletionResult {
+        let authenticatedEmail: String
+        if let accountEmail { authenticatedEmail = try await accountEmail() }
+        else { authenticatedEmail = try await client.auth.session.user.email ?? "" }
+        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedEmail.isEmpty,
+              authenticatedEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedEmail else {
+            throw WorkoutHistoryDeletionError.differentAccount
+        }
+        let result: WorkoutHistoryDeletionResult = try await client
+            .rpc("delete_client_workout_session", params: target).execute().value
+        guard result.deletedCount >= 0, result.sessionID != nil else { throw WorkoutHistoryDeletionError.unconfirmed }
+        if case .session(let id) = target, result.sessionID != id { throw WorkoutHistoryDeletionError.unconfirmed }
+        return result
+    }
+}
+
 @MainActor
 final class WorkoutHistoryStore: ObservableObject {
     enum LoadState: Equatable {
@@ -598,12 +824,79 @@ final class WorkoutHistoryStore: ObservableObject {
 
     @Published private(set) var state: LoadState = .idle
     @Published private(set) var sessions: [WorkoutHistorySession] = []
+    @Published private(set) var deletingSessionID: String?
+    @Published private(set) var deletionError: String?
+    @Published private(set) var deletionNotice: String?
+    private var loadRevision = UUID()
+    private var locallyDeletedSessionIDs: Set<UUID> = []
 
     private let client: SupabaseClient
-    private let cache = WorkoutHistoryCache.shared
+    private let cache: WorkoutHistoryCache
+    private let offlineRepository: OfflineWorkoutRepository
+    private let deletionService: WorkoutHistoryDeletionService
+    private let refreshPending: @MainActor () async -> Void
 
-    init(client: SupabaseClient = AppConfiguration.supabase) {
+    init(client: SupabaseClient = AppConfiguration.supabase,
+         deletionService: WorkoutHistoryDeletionService? = nil,
+         offlineRepository: OfflineWorkoutRepository = .shared,
+         cacheURL: URL? = nil,
+         refreshPending: @escaping @MainActor () async -> Void = { await WorkoutOfflineSyncStore.shared.refreshPendingCount() }) {
         self.client = client
+        self.deletionService = deletionService ?? SupabaseWorkoutHistoryDeletionService(client: client)
+        self.offlineRepository = offlineRepository
+        self.refreshPending = refreshPending
+        self.cache = cacheURL.map { WorkoutHistoryCache(fileURL: $0) } ?? .shared
+    }
+
+    func dismissDeletionError() { deletionError = nil }
+
+    @discardableResult
+    func delete(_ session: WorkoutHistorySession, email: String) async -> Bool {
+        guard deletingSessionID == nil else { return false }
+        guard let target = WorkoutHistoryDeletionTarget(session) else {
+            deletionError = "This log needs to be refreshed before it can be deleted. Pull down to refresh, then try again."
+            return false
+        }
+        deletingSessionID = session.id
+        deletionError = nil
+        deletionNotice = nil
+        // A load started before deletion must not replace the list with stale rows.
+        loadRevision = UUID()
+        defer { deletingSessionID = nil }
+        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        do {
+            let result = try await deletionService.delete(target, email: normalizedEmail)
+            if let id = result.sessionID { locallyDeletedSessionIDs.insert(id) }
+            sessions.removeAll { saved in
+                saved.records.contains(where: target.includes)
+                    || (saved.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
+            }
+            state = .loaded
+            deletionNotice = "Workout deleted from your logs."
+            // The server already deleted the log and rejects any stale writes.
+            // Clean local recovery after confirmation, so failed requests retain data.
+            do {
+                if let id = result.sessionID {
+                    try await offlineRepository.markDeleted(sessionID: id, email: normalizedEmail)
+                }
+                let cached = await cache.records(email: normalizedEmail)
+                try await cache.store(cached.filter { record in
+                    !target.includes(record) && !(record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
+                }, email: normalizedEmail)
+            } catch {
+                ErrorReporting.capture(error, operation: .deleteWorkoutHistory)
+            }
+            await refreshPending()
+            NotificationCenter.default.post(name: .fwbForegroundRefresh, object: nil)
+            return true
+        } catch {
+            ErrorReporting.capture(error, operation: .deleteWorkoutHistory)
+            deletionError = error is WorkoutHistoryDeletionError
+                ? "Your account or this log changed. Refresh your logs and try again."
+                : "The workout could not be deleted. Check your connection and try again."
+            if state == .loading { state = .loaded }
+            return false
+        }
     }
 
     func loadIfNeeded(email: String) async {
@@ -612,6 +905,9 @@ final class WorkoutHistoryStore: ObservableObject {
     }
 
     func reload(email: String) async {
+        guard deletingSessionID == nil else { return }
+        let revision = UUID()
+        loadRevision = revision
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty else {
             state = .failed("Your account email is missing. Sign in again and retry.")
@@ -619,7 +915,11 @@ final class WorkoutHistoryStore: ObservableObject {
         }
 
         state = .loading
-        let cachedRecords = await cache.records(email: normalizedEmail)
+        locallyDeletedSessionIDs.formUnion(await offlineRepository.deletedSessionIDs(email: normalizedEmail))
+        let cachedRecords = await cache.records(email: normalizedEmail).filter { record in
+            !(record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
+        }
+        guard loadRevision == revision else { return }
         if !cachedRecords.isEmpty {
             sessions = Self.makeSessions(from: cachedRecords)
         }
@@ -643,12 +943,16 @@ final class WorkoutHistoryStore: ObservableObject {
                 offset += pageSize
             }
 
+            guard loadRevision == revision else { return }
+            allRecords.removeAll { record in record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false }
             sessions = Self.makeSessions(from: allRecords)
             try? await cache.store(allRecords, email: normalizedEmail)
+            guard loadRevision == revision else { return }
             state = .loaded
         } catch is CancellationError {
             return
         } catch {
+            guard loadRevision == revision else { return }
             ErrorReporting.capture(error, operation: .loadWorkoutHistory)
             state = sessions.isEmpty
                 ? .failed("Your workout history could not be loaded. Check your connection and try again.")
@@ -661,7 +965,7 @@ final class WorkoutHistoryStore: ObservableObject {
             return try await client
                 .from("client_workout_logs")
                 .select(
-                    "session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
+                    "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
                 )
                 .eq("client_email", value: email)
                 .order("entry_date", ascending: false)
@@ -674,7 +978,7 @@ final class WorkoutHistoryStore: ObservableObject {
                 return try await client
                     .from("client_workout_logs")
                     .select(
-                        "session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at"
+                        "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at"
                     )
                     .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
@@ -685,7 +989,7 @@ final class WorkoutHistoryStore: ObservableObject {
             } catch {
                 return try await client
                     .from("client_workout_logs")
-                    .select("entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
+                    .select("id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
                     .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
                     .order("workout_title", ascending: true)

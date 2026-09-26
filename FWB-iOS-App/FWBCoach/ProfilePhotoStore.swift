@@ -101,12 +101,18 @@ final class ProfilePhotoStore: ObservableObject {
 
     private let accountID: UUID
     private let repository: any ProfilePhotoRepository
+    private let rememberedProfileStore: RememberedProfileStore
     private var operationGeneration = 0
     private let maximumPhotoBytes = 6 * 1_024 * 1_024
 
-    init(accountID: UUID, repository: (any ProfilePhotoRepository)? = nil) {
+    init(
+        accountID: UUID,
+        repository: (any ProfilePhotoRepository)? = nil,
+        rememberedProfileStore: RememberedProfileStore? = nil
+    ) {
         self.accountID = accountID
         self.repository = repository ?? SupabaseProfilePhotoRepository()
+        self.rememberedProfileStore = rememberedProfileStore ?? .shared
     }
 
     func load() async {
@@ -132,6 +138,7 @@ final class ProfilePhotoStore: ObservableObject {
             }
             guard generation == operationGeneration else { return }
             imageData = data
+            await rememberedProfileStore.updatePhoto(data, accountID: accountID)
         } catch {
             guard generation == operationGeneration else { return }
             errorMessage = "Your profile photo could not be loaded. Check your connection and try again."
@@ -153,6 +160,7 @@ final class ProfilePhotoStore: ObservableObject {
             try await repository.upload(jpegData: jpegData, path: path, accountID: accountID)
             try await updateMetadata(to: path, uploadedPath: path)
             imageData = jpegData
+            await rememberedProfileStore.updatePhoto(jpegData, accountID: accountID)
             await cleanUp(previous.path, excluding: path)
             return true
         } catch {
@@ -170,6 +178,7 @@ final class ProfilePhotoStore: ObservableObject {
             let previous = try await verifiedProfile()
             try await updateMetadata(to: nil, uploadedPath: nil)
             imageData = nil
+            await rememberedProfileStore.updatePhoto(nil, accountID: accountID)
             await cleanUp(previous.path)
             return true
         } catch {

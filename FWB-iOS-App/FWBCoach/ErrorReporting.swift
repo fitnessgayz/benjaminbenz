@@ -10,6 +10,7 @@ enum ErrorReporting {
         case saveNutritionLocally = "nutrition.local_save"
         case syncNutrition = "nutrition.sync"
         case loadWorkoutHistory = "workout_history.load"
+        case deleteWorkoutHistory = "workout_history.delete"
         case loadWorkoutSets = "workout_sets.load"
         case saveWorkoutSets = "workout_sets.save"
         case loadClientStats = "stats.load"

@@ -78,7 +78,7 @@ struct ProfilePhotoAccountCard: View {
     }
 }
 
-private struct ProfilePhotoAvatar: View {
+struct ProfilePhotoAvatar: View {
     let data: Data?
     let size: CGFloat
 

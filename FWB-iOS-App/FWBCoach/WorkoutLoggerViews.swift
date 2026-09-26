@@ -5633,7 +5633,7 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         }
         workout = Workout(
             id: id,
-            title: "Copy of \(session.workoutTitle) · \(id.uuidString.prefix(8).lowercased())",
+            title: "Copy of \(session.workoutTitle.fwbWorkoutDisplayTitle) · \(id.uuidString.prefix(8).lowercased())",
             focus: "Copied from \(session.entryDate)",
             format: "custom",
             exercises: exercises

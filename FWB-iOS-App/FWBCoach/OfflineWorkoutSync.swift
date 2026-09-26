@@ -280,6 +280,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
     }
 }
 
+enum DeletedWorkoutSessionError: Error { case deleted }
+
 actor OfflineWorkoutRepository {
     static let shared = OfflineWorkoutRepository()
 
@@ -287,6 +289,8 @@ actor OfflineWorkoutRepository {
         var schemaVersion = 3
         var drafts: [String: OfflineWorkoutSession] = [:]
         var queue: [String: OfflineWorkoutSession] = [:]
+        // Optional keeps older recovery files decodable. Keys include the owner.
+        var deletedSessions: Set<String>?
 
         mutating func normalizeQueueKeys() {
             var normalized: [String: OfflineWorkoutSession] = [:]
@@ -331,6 +335,9 @@ actor OfflineWorkoutRepository {
 
     func saveDraft(_ session: OfflineWorkoutSession) throws {
         var container = read()
+        guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
+            throw DeletedWorkoutSessionError.deleted
+        }
         if let existing = container.drafts[session.id],
            existing.stableSessionID == session.stableSessionID,
            existing.updatedAt == session.updatedAt { return }
@@ -346,6 +353,9 @@ actor OfflineWorkoutRepository {
 
     func enqueue(_ session: OfflineWorkoutSession) throws {
         var container = read()
+        guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
+            throw DeletedWorkoutSessionError.deleted
+        }
         // Coalesce changes to one workout session while preserving a separate
         // same-day session created by Reset, even when the title is unchanged.
         let queueKey = session.stableSessionID.uuidString.lowercased()
@@ -386,6 +396,33 @@ actor OfflineWorkoutRepository {
             }
         }
         try write(container)
+    }
+
+    func markDeleted(sessionID: UUID, email: String) throws {
+        var container = read()
+        let key = deletionKey(sessionID, email: email)
+        var deleted = container.deletedSessions ?? []
+        deleted.insert(key)
+        container.deletedSessions = deleted
+        container.queue = container.queue.filter { deletionKey($0.value.stableSessionID, email: $0.value.clientEmail) != key }
+        container.drafts = container.drafts.filter { deletionKey($0.value.stableSessionID, email: $0.value.clientEmail) != key }
+        try write(container)
+    }
+
+    func isDeleted(sessionID: UUID, email: String) -> Bool {
+        read().deletedSessions?.contains(deletionKey(sessionID, email: email)) == true
+    }
+
+    func deletedSessionIDs(email: String) -> Set<UUID> {
+        let prefix = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "|"
+        return Set((read().deletedSessions ?? []).compactMap { key in
+            guard key.hasPrefix(prefix) else { return nil }
+            return UUID(uuidString: String(key.dropFirst(prefix.count)))
+        })
+    }
+
+    private func deletionKey(_ sessionID: UUID, email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "|" + sessionID.uuidString.lowercased()
     }
 
     func pendingCount() -> Int {
@@ -624,6 +661,12 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             draft = localDraft ?? remoteDraft
         }
 
+        if let draft, await repository.isDeleted(sessionID: draft.stableSessionID, email: draft.clientEmail) {
+            pendingCount = await repository.pendingCount()
+            state = pendingCount > 0 ? .queued(pendingCount) : .idle
+            return nil
+        }
+
         if let draft, await completedLogSupersedes(draft) {
             try? await repository.removeDraft(id: id)
             await removeRemoteDraft(sessionID: draft.stableSessionID)
@@ -744,6 +787,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             // later point leaves a recoverable, retryable operation on disk.
             try await repository.enqueue(session)
             pendingCount = await repository.pendingCount()
+        } catch is DeletedWorkoutSessionError {
+            let message = "This workout was deleted from your logs. Start a new workout to save new sets."
+            state = .failed(message)
+            return .invalid(message)
         } catch {
             let message = "This workout could not be secured on your iPhone. Try saving again."
             state = .failed(message)
@@ -756,7 +803,17 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         }
 
         let didSync = await synchronize(preferredSessionID: session.stableSessionID)
+        if await repository.isDeleted(sessionID: session.stableSessionID, email: email) {
+            let message = "This workout was deleted from your logs. Start a new workout to save new sets."
+            state = .failed(message)
+            return .invalid(message)
+        }
         return didSync ? .synced : .queued
+    }
+
+    func refreshPendingCount() async {
+        pendingCount = await repository.pendingCount()
+        if !isSynchronizing { state = pendingCount > 0 ? .queued(pendingCount) : .idle }
     }
 
     func retryPending() async {
@@ -787,6 +844,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         var remoteWins = 0
 
         for session in queued {
+            if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) { continue }
             do {
                 remoteWins += try await reconcile(session)
                 try await repository.removeQueuedSession(
@@ -805,6 +863,11 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 }
             } catch is CancellationError {
                 break
+            } catch let error as PostgrestError where error.message == "workout_session_deleted" {
+                // Another device deleted this workout. Discard stale pending edits
+                // rather than endlessly retrying them or recreating the session.
+                try? await repository.markDeleted(sessionID: session.stableSessionID, email: session.clientEmail)
+                continue
             } catch {
                 // A later item would use the same unavailable service. Keep every
                 // remaining operation intact and wait for the next retry signal.

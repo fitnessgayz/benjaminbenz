@@ -1370,6 +1370,8 @@ struct WorkoutLogRecord: Decodable, Equatable {
 }
 
 struct WorkoutHistoryRecord: Codable, Equatable {
+    let rowID: UUID?
+    let hasSessionIdentity: Bool
     let sessionID: UUID?
     let setID: UUID?
     let entryDate: String
@@ -1391,6 +1393,8 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     let durationSeconds: Double?
 
     enum CodingKeys: String, CodingKey {
+        case rowID = "id"
+        case hasSessionIdentity = "fwb_session_identity_known"
         case sessionID = "session_id"
         case setID = "set_id"
         case entryDate = "entry_date"
@@ -1414,6 +1418,9 @@ struct WorkoutHistoryRecord: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        rowID = try container.decodeIfPresent(UUID.self, forKey: .rowID)
+        hasSessionIdentity = try container.decodeIfPresent(Bool.self, forKey: .hasSessionIdentity)
+            ?? container.contains(.sessionID)
         sessionID = try container.decodeIfPresent(UUID.self, forKey: .sessionID)
         setID = try container.decodeIfPresent(UUID.self, forKey: .setID)
         entryDate = try container.decode(String.self, forKey: .entryDate)
@@ -1436,6 +1443,8 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     }
 
     init(
+        rowID: UUID? = nil,
+        hasSessionIdentity: Bool = true,
         sessionID: UUID? = nil,
         setID: UUID? = nil,
         entryDate: String,
@@ -1456,6 +1465,8 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         setType: WorkoutSetType? = nil,
         durationSeconds: Double? = nil
     ) {
+        self.rowID = rowID
+        self.hasSessionIdentity = hasSessionIdentity
         self.sessionID = sessionID
         self.setID = setID
         self.entryDate = entryDate

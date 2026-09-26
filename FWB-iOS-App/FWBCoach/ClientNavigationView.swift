@@ -76,6 +76,7 @@ struct ClientRootView: View {
 
     @StateObject private var programStore: ClientProgramStore
     @StateObject private var notificationStore: NotificationInboxStore
+    @StateObject private var profilePhotoStore: ProfilePhotoStore
     @State private var isPresentingNotificationInbox = false
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
@@ -103,6 +104,7 @@ struct ClientRootView: View {
         self.sessionStore = sessionStore
         self.account = account
         _programStore = StateObject(wrappedValue: programStore)
+        _profilePhotoStore = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
         _selectedTab = State(initialValue: initialTab)
         _visitedTabs = State(initialValue: [initialTab])
         _notificationStore = StateObject(
@@ -150,14 +152,23 @@ struct ClientRootView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .font(FWBFont.body)
         .tint(.fwbLime)
-        .task {
+        .task(id: account.id) {
+            RememberedProfileStore.shared.remember(account: account)
+            async let photoLoad: Void = profilePhotoStore.load()
             await programStore.loadIfNeeded()
+            guard !Task.isCancelled, case .signedIn(let currentAccount) = sessionStore.state,
+                  currentAccount.id == account.id else { return }
+            RememberedProfileStore.shared.remember(account: account, displayName: programStore.program?.clientName)
+            await photoLoad
             await notificationStore.loadIfNeeded()
             await PushRegistrationCoordinator.shared.activate(account: account)
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
-            Task { await notificationStore.reload() }
+            Task {
+                await notificationStore.reload()
+                await profilePhotoStore.load()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbRestTimerShouldOpen"))) { _ in
             visitedTabs.insert(.workouts)
@@ -201,7 +212,10 @@ struct ClientRootView: View {
     private func destination(for tab: ClientRootTab) -> some View {
         switch tab {
         case .today:
-            ClientDashboardView(store: programStore, notificationStore: notificationStore, account: account)
+            ClientDashboardView(
+                store: programStore, notificationStore: notificationStore, account: account,
+                profilePhotoStore: profilePhotoStore, openProfile: { selectTab(.notifications) }
+            )
         case .workouts:
             WorkoutLibraryView(store: programStore, clientEmail: account.email)
         case .logs:
@@ -217,7 +231,7 @@ struct ClientRootView: View {
         case .sessions:
             ClientSessionsView(store: programStore, account: account)
         case .notifications:
-            AccountView(account: account, sessionStore: sessionStore, programStore: programStore)
+            AccountView(account: account, sessionStore: sessionStore, programStore: programStore, profilePhotoStore: profilePhotoStore)
         }
     }
 

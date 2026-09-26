@@ -21,6 +21,8 @@ struct FWBCoachApp: App {
             WorkoutOptionsAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-generator-audit") {
             WorkoutGeneratorAuditRootView()
+        } else if ProcessInfo.processInfo.arguments.contains("--profile-login-audit") {
+            ProfileLoginAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--profile-photo-audit") {
             ProfilePhotoAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-parity-audit") {

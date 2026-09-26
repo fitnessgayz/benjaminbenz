@@ -21,6 +21,13 @@ struct WorkoutHistoryView: View {
     @State private var exportStatus = ""
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopiedWorkout = false
+    @State private var deletionCandidate: WorkoutHistorySession?
+    @State private var failedDeletion: WorkoutHistorySession?
+    @State private var isConfirmingDeletion = false
+#if DEBUG
+    @State private var auditDeletedSessionIDs: Set<String> = []
+    @State private var auditDeletionNotice: String?
+#endif
 
     private var isAudit: Bool {
 #if DEBUG
@@ -33,9 +40,16 @@ struct WorkoutHistoryView: View {
 
     private var sessions: [WorkoutHistorySession] {
 #if DEBUG
-        if isAudit { return WorkoutHistoryAudit.sessions }
+        if isAudit { return WorkoutHistoryAudit.sessions.filter { !auditDeletedSessionIDs.contains($0.id) } }
 #endif
         return store.sessions
+    }
+
+    private var deletionNotice: String? {
+#if DEBUG
+        if isAudit { return auditDeletionNotice }
+#endif
+        return store.deletionNotice
     }
 
     var body: some View {
@@ -105,6 +119,25 @@ struct WorkoutHistoryView: View {
             case .failure: exportStatus = "The CSV could not be saved. Please try again."
             }
         }
+        .alert("Delete workout?", isPresented: $isConfirmingDeletion) {
+            Button("Delete workout", role: .destructive) {
+                if let deletionCandidate { deleteWorkout(deletionCandidate) }
+            }
+            Button("Cancel", role: .cancel) { deletionCandidate = nil }
+        } message: {
+            if let deletionCandidate {
+                Text("Delete \(deletionCandidate.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) from \(WorkoutHistoryFormat.date(deletionCandidate.entryDate)), including all logged sets? This cannot be undone.")
+            }
+        }
+        .alert("Couldn’t delete workout", isPresented: Binding(
+            get: { store.deletionError != nil },
+            set: { if !$0 { store.dismissDeletionError() } }
+        )) {
+            if let failedDeletion {
+                Button("Try again") { deleteWorkout(failedDeletion) }
+            }
+            Button("Cancel", role: .cancel) { store.dismissDeletionError() }
+        } message: { Text(store.deletionError ?? "Please try again.") }
         .navigationDestination(isPresented: $isShowingCopiedWorkout) {
             if let copyPlan {
                 WorkoutLoggingView(
@@ -127,6 +160,12 @@ struct WorkoutHistoryView: View {
                     sessionCount: filteredSessions.count
                 )
                 historyFilters
+                if let notice = deletionNotice {
+                    Label(notice, systemImage: "checkmark.circle")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
                 WorkoutExerciseSearchField(text: $exerciseSearch)
 
                 if sessions.isEmpty {
@@ -142,10 +181,19 @@ struct WorkoutHistoryView: View {
                         message: "No workouts match that date or search. Clear the filters to see your saved logs."
                     )
                 } else if normalizedExerciseSearch.isEmpty {
-                    WorkoutHistorySessionDeck(sessions: filteredSessions) { session in
-                        copyPlan = WorkoutHistoryCopyPlan(session: session)
-                        isShowingCopiedWorkout = true
-                    }
+                    WorkoutHistorySessionDeck(
+                        sessions: filteredSessions,
+                        deletingSessionID: store.deletingSessionID,
+                        allowsDeletion: true,
+                        copyWorkout: { session in
+                            copyPlan = WorkoutHistoryCopyPlan(session: session)
+                            isShowingCopiedWorkout = true
+                        },
+                        deleteWorkout: { session in
+                            deletionCandidate = session
+                            isConfirmingDeletion = true
+                        }
+                    )
                 } else if exerciseSearchResults.isEmpty {
                     WorkoutExerciseSearchEmptyState(query: exerciseSearch)
                 } else {
@@ -174,6 +222,27 @@ struct WorkoutHistoryView: View {
         .refreshable {
             guard !isAudit else { return }
             await store.reload(email: clientEmail)
+        }
+    }
+
+    private func deleteWorkout(_ session: WorkoutHistorySession) {
+#if DEBUG
+        if isAudit {
+            // The UI audit uses only the synthetic records below. Never invoke
+            // the store, outbox or backend from this confirmation path.
+            auditDeletedSessionIDs.insert(session.id)
+            auditDeletionNotice = "Workout deleted from your logs."
+            deletionCandidate = nil
+            return
+        }
+#endif
+        guard !isAudit else { return }
+        failedDeletion = session
+        Task {
+            if await store.delete(session, email: clientEmail) {
+                failedDeletion = nil
+                deletionCandidate = nil
+            }
         }
     }
 
@@ -241,7 +310,8 @@ struct WorkoutHistoryView: View {
             } == true
             guard matchesDate else { return false }
             guard !search.isEmpty else { return true }
-            return session.workoutTitle.localizedStandardContains(search)
+            return session.workoutTitle.fwbWorkoutDisplayTitle.localizedStandardContains(search)
+                || session.workoutTitle.localizedStandardContains(search)
                 || session.records.contains { record in
                     record.exerciseName.localizedStandardContains(search)
                         || record.exerciseCode.localizedStandardContains(search)
@@ -726,7 +796,10 @@ private struct WorkoutHistorySessionDeck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index = 0
     let sessions: [WorkoutHistorySession]
+    let deletingSessionID: String?
+    let allowsDeletion: Bool
     let copyWorkout: (WorkoutHistorySession) -> Void
+    let deleteWorkout: (WorkoutHistorySession) -> Void
 
     private var safeIndex: Int { min(index, max(0, sessions.count - 1)) }
 
@@ -747,7 +820,8 @@ private struct WorkoutHistorySessionDeck: View {
                 deckButton("Next workout", icon: "arrow.right", step: 1)
             }
             if sessions.indices.contains(safeIndex) {
-                WorkoutHistorySessionCard(session: sessions[safeIndex], copyWorkout: copyWorkout)
+                WorkoutHistorySessionCard(session: sessions[safeIndex], deletingSessionID: deletingSessionID,
+                                          allowsDeletion: allowsDeletion, copyWorkout: copyWorkout, deleteWorkout: deleteWorkout)
                     .id(sessions[safeIndex].id)
                     .background {
                         if sessions.count > 1 {
@@ -797,7 +871,10 @@ private struct WorkoutHistorySessionDeck: View {
 private struct WorkoutHistorySessionCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let session: WorkoutHistorySession
+    let deletingSessionID: String?
+    let allowsDeletion: Bool
     let copyWorkout: (WorkoutHistorySession) -> Void
+    let deleteWorkout: (WorkoutHistorySession) -> Void
 
     private var canCopyWorkout: Bool {
         session.records.contains {
@@ -813,7 +890,7 @@ private struct WorkoutHistorySessionCard: View {
         return WorkoutHistoryFormat.number(values.reduce(0, +) / Double(values.count))
     }
     private var shareText: String {
-        "\(session.workoutTitle.fwbWorkoutDisplayTitle) · \(WorkoutHistoryFormat.date(session.entryDate))\n"
+        "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(session.entryDate))\n"
             + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
             + "Fitness with Benjamin"
     }
@@ -874,6 +951,27 @@ private struct WorkoutHistorySessionCard: View {
                     if canCopyWorkout { copyWorkoutButton }
                     shareWorkout
                 }
+            }
+            Divider().overlay(Color.fwbLine)
+            Button(role: .destructive) { deleteWorkout(session) } label: {
+                HStack(spacing: 8) {
+                    if deletingSessionID == session.id { ProgressView().tint(.red) }
+                    else { Image(systemName: "trash") }
+                    Text(deletingSessionID == session.id ? "Deleting workout…" : "Delete workout")
+                }
+                .font(FWBFont.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.red)
+            .disabled(!allowsDeletion || deletingSessionID != nil || WorkoutHistoryDeletionTarget(session) == nil)
+            .accessibilityLabel("Delete \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) from your workout logs")
+            .accessibilityHint("Asks for confirmation before deleting this workout and its logged sets.")
+            .accessibilityIdentifier("workoutHistory.deleteWorkout")
+            if allowsDeletion && WorkoutHistoryDeletionTarget(session) == nil {
+                Text("Pull down to refresh this log before deleting it.")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -946,7 +1044,7 @@ private struct WorkoutHistorySessionCard: View {
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Copy \(session.workoutTitle) to a new custom workout")
+        .accessibilityLabel("Copy \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) to a new custom workout")
         .accessibilityHint("Copies the exercises and set values. The new workout starts with every set unfinished.")
         .accessibilityIdentifier("workoutHistory.copyWorkout")
     }
@@ -1276,7 +1374,7 @@ private struct WorkoutHistoryFilterButtonStyle: ButtonStyle {
     }
 }
 
-private struct WorkoutHistoryCSVDocument: FileDocument {
+struct WorkoutHistoryCSVDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.commaSeparatedText] }
     let data: Data
 
@@ -1285,7 +1383,7 @@ private struct WorkoutHistoryCSVDocument: FileDocument {
         let rows = sessions.flatMap(\.records).map { record in
             [
                 record.entryDate,
-                record.workoutTitle,
+                record.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased,
                 record.exerciseCode,
                 record.exerciseName,
                 String(record.setNumber),
@@ -1324,7 +1422,7 @@ private struct WorkoutHistoryCSVDocument: FileDocument {
 #if DEBUG
 private enum WorkoutHistoryAudit {
     static let sessions: [WorkoutHistorySession] = [
-        session(date: "2026-09-24", title: "Strength Foundations", exercises: [
+        session(date: "2026-09-24", title: "Custom workout · Full body workout · e5b179d1-d9b9-4347-9bf9-7cdbb1e5c7b5", exercises: [
             ("A1", "Goblet Squat", 40.0, 10.0),
             ("A2", "Dumbbell Chest Press", 30.0, 10.0),
             ("B1", "Seated Cable Row", 65.0, 12.0),
@@ -1345,6 +1443,7 @@ private enum WorkoutHistoryAudit {
         let records = exercises.enumerated().flatMap { exerciseIndex, exercise in
             (1...3).map { set in
                 WorkoutHistoryRecord(
+                    sessionID: ContinuitySync.stableUUID(namespace: "history-audit", name: "\(date)|\(title)"),
                     entryDate: date,
                     workoutTitle: title,
                     exerciseCode: exercise.0,

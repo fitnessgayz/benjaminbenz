@@ -2,13 +2,27 @@ import SwiftUI
 import UIKit
 
 extension String {
-    /// A copied log retains a unique storage title without exposing its suffix in UI.
+    /// Storage titles keep their original identifiers; presentation removes only
+    /// the generated wrapper and a validated trailing UUID.
     var fwbWorkoutDisplayTitle: String {
-        if hasPrefix("Custom workout · "), let suffix = range(of: " · [0-9a-f-]{36}$", options: .regularExpression) {
-            return String(self[index(startIndex, offsetBy: "Custom workout · ".count)..<suffix.lowerBound])
+        let title = trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.lowercased().hasPrefix("copy of ") {
+            var source = String(title.dropFirst("Copy of ".count))
+            // Older copies used an eight-digit ID, only in this known format.
+            if let suffix = source.range(of: " · [0-9a-fA-F]{8}$", options: .regularExpression) {
+                source = String(source[..<suffix.lowerBound])
+            }
+            return "Copy of " + source.fwbWorkoutDisplayTitle
         }
-        guard hasPrefix("Copy of "), let suffix = range(of: " · [0-9a-f]{8}$", options: .regularExpression) else { return self }
-        return String(self[..<suffix.lowerBound])
+        var parts = title.components(separatedBy: "·").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if parts.count > 1, let last = parts.last, UUID(uuidString: last) != nil {
+            parts.removeLast()
+        }
+        if parts.count > 1, parts.first?.caseInsensitiveCompare("Custom workout") == .orderedSame {
+            parts.removeFirst()
+        }
+        let display = parts.joined(separator: " · ")
+        return display.isEmpty ? title : display
     }
 
     /// Capitalizes the first letter of each displayed word without lowercasing

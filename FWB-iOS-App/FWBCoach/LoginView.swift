@@ -1,15 +1,160 @@
 import SwiftUI
 
+/// A remembered photo is only a shortcut to the credential form. Authentication
+/// and the persisted session remain owned by SessionStore and the system Keychain.
 struct LoginView: View {
+    private struct SignInDestination: Identifiable {
+        let id = UUID()
+        let email: String
+    }
+
+    @ObservedObject var sessionStore: SessionStore
+    @ObservedObject private var rememberedProfile: RememberedProfileStore
+    @State private var destination: SignInDestination?
+    @State private var forgetError: String?
+
+    @MainActor
+    init(sessionStore: SessionStore, rememberedProfile: RememberedProfileStore? = nil) {
+        self.sessionStore = sessionStore
+        self.rememberedProfile = rememberedProfile ?? .shared
+    }
+
+    var body: some View {
+        ZStack {
+            Color.fwbBackground.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 28) {
+                    VStack(spacing: 12) {
+                        FWBMark(size: 60)
+                        Text("FWB TRAINING")
+                            .font(FWBFont.title2.weight(.black))
+                            .tracking(0.6)
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Text("Your training. Wherever you are.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .accessibilityElement(children: .combine)
+
+                    VStack(spacing: 22) {
+                        VStack(spacing: 7) {
+                            Text(rememberedProfile.profile == nil ? "Welcome to FWB" : "Welcome back")
+                                .font(FWBFont.title2.weight(.bold))
+                            Text(rememberedProfile.profile == nil ? "Tap your profile to sign in." : "Tap your photo to sign in.")
+                                .font(FWBFont.subheadline)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+
+                        Button {
+                            openSignIn(email: rememberedProfile.profile?.email ?? "")
+                        } label: {
+                            VStack(spacing: 14) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    ProfilePhotoAvatar(data: rememberedProfile.profile?.photoData, size: 112)
+                                    Image(systemName: "arrow.right")
+                                        .font(FWBFont.body.weight(.bold))
+                                        .foregroundStyle(Color.black)
+                                        .frame(width: 34, height: 34)
+                                        .background(Color.fwbAccentFill, in: Circle())
+                                        .overlay { Circle().stroke(Color.fwbCard, lineWidth: 3) }
+                                }
+                                if let profile = rememberedProfile.profile {
+                                    VStack(spacing: 4) {
+                                        if let name = profile.displayName, !name.isEmpty {
+                                            Text(name).font(FWBFont.headline.weight(.bold))
+                                        }
+                                        Text(profile.email)
+                                            .font(FWBFont.subheadline)
+                                            .foregroundStyle(Color.fwbMuted)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                Text("Sign in")
+                                    .font(FWBFont.headline.weight(.bold))
+                                    .foregroundStyle(Color.fwbLime)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sign in with your profile")
+                        .accessibilityValue(rememberedProfile.profile?.email ?? "Client account")
+                        .accessibilityHint("Opens the sign-in form.")
+                        .accessibilityIdentifier("login.profile")
+
+                        Text("You’ll stay signed in between visits.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .fwbCard()
+
+                    if rememberedProfile.profile != nil {
+                        VStack(spacing: 18) {
+                            Button("Use another account") { openSignIn(email: "") }
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                                .accessibilityIdentifier("login.anotherAccount")
+                            Button("Forget this profile on this device") {
+                                forgetError = rememberedProfile.forget() ? nil
+                                    : "This profile could not be removed from this device. Please try again."
+                            }
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                            .accessibilityIdentifier("login.forgetProfile")
+                        }
+                    }
+
+                    if let forgetError {
+                        Text(forgetError)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbRed)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    Link(destination: AppConfiguration.clientWebPortalURL) {
+                        Label("Use FWB Training on the web", systemImage: "globe")
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 36)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .sheet(item: $destination) { destination in
+            NavigationStack {
+                CredentialsLoginView(sessionStore: sessionStore, initialEmail: destination.email)
+            }
+            .tint(Color.fwbLime)
+        }
+    }
+
+    private func openSignIn(email: String) {
+        sessionStore.message = nil
+        destination = SignInDestination(email: email)
+    }
+}
+
+private struct CredentialsLoginView: View {
     private enum Field: Hashable {
         case email
         case password
     }
 
     @ObservedObject var sessionStore: SessionStore
+    @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var password = ""
     @FocusState private var focusedField: Field?
+
+    init(sessionStore: SessionStore, initialEmail: String) {
+        self.sessionStore = sessionStore
+        _email = State(initialValue: initialEmail)
+    }
 
     var body: some View {
         ZStack {
@@ -29,6 +174,16 @@ struct LoginView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .navigationTitle("Sign in")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { dismiss() }
+                    .disabled(sessionStore.isSubmitting)
+                    .accessibilityIdentifier("login.close")
+            }
+        }
+        .interactiveDismissDisabled(sessionStore.isSubmitting)
     }
 
     private var brandHeader: some View {
@@ -141,6 +296,7 @@ struct LoginView: View {
     }
 
     private func signIn() {
+        guard !sessionStore.isSubmitting else { return }
         focusedField = nil
         Task { await sessionStore.signIn(email: email, password: password) }
     }
@@ -149,3 +305,29 @@ struct LoginView: View {
 #Preview {
     LoginView(sessionStore: SessionStore())
 }
+
+#if DEBUG
+/// Synthetic, local-only state for verifying profile entry without a live login.
+struct ProfileLoginAuditView: View {
+    @StateObject private var sessionStore = SessionStore()
+    @StateObject private var rememberedProfile: RememberedProfileStore
+
+    init() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fwb-profile-login-audit-\(UUID().uuidString).json")
+        let store = RememberedProfileStore(fileURL: url)
+        store.remember(
+            account: SignedInAccount(
+                id: UUID(uuidString: "A11D17A0-0000-4000-8000-000000000002")!,
+                email: "preview.client@example.com"
+            ), displayName: "Alex"
+        )
+        _rememberedProfile = StateObject(wrappedValue: store)
+    }
+
+    var body: some View {
+        LoginView(sessionStore: sessionStore, rememberedProfile: rememberedProfile)
+            .preferredColorScheme(.light)
+    }
+}
+#endif

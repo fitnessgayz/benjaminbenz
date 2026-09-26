@@ -4,6 +4,8 @@ struct ClientDashboardView: View {
     @ObservedObject var store: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
+    @ObservedObject var profilePhotoStore: ProfilePhotoStore
+    let openProfile: () -> Void
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -33,6 +35,15 @@ struct ClientDashboardView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button(action: openProfile) {
+                    ProfilePhotoAvatar(data: profilePhotoStore.imageData, size: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel("Open your profile")
+                .accessibilityIdentifier("home.profile")
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     isShowingNotificationInbox = true
@@ -898,17 +909,20 @@ struct AccountView: View {
     let account: SignedInAccount
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
+    private let profilePhotoStore: ProfilePhotoStore?
     @State private var isShowingFood: Bool
 
     init(
         account: SignedInAccount,
         sessionStore: SessionStore,
         programStore: ClientProgramStore,
-        initiallyShowFood: Bool = false
+        initiallyShowFood: Bool = false,
+        profilePhotoStore: ProfilePhotoStore? = nil
     ) {
         self.account = account
         self.sessionStore = sessionStore
         self.programStore = programStore
+        self.profilePhotoStore = profilePhotoStore
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
 
@@ -919,7 +933,7 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeading(kicker: "Your app", title: "Settings")
-                    ProfilePhotoAccountCard(account: account)
+                    ProfilePhotoAccountCard(account: account, store: profilePhotoStore)
                         .id(account.id)
 
                     VStack(spacing: 0) {
