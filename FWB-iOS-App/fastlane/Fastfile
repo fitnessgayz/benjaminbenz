@@ -51,18 +51,10 @@ platform :ios do
         run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
       )
       UI.message("Building #{version} (#{build_number}) for TestFlight")
-      # Scope the app's profile to its Release target. Command-line signing
-      # settings also reach Swift package resource bundles, which cannot use it.
-      update_code_signing_settings(
-        path: File.join(APP_DIRECTORY, "FWBCoach.xcodeproj"),
-        targets: ["FWBCoach"],
-        build_configurations: ["Release"],
-        use_automatic_signing: false,
-        team_id: FWBRelease::TEAM_ID,
-        code_sign_identity: signing.identity,
-        # This action sets PROVISIONING_PROFILE_SPECIFIER, which accepts a UUID.
-        profile_name: signing.profile_uuid
-      )
+      require "xcodeproj"
+      project = Xcodeproj::Project.open(File.join(APP_DIRECTORY, "FWBCoach.xcodeproj"))
+      signing.configure_project!(project)
+      project.save
       arguments = [
         "CURRENT_PROJECT_VERSION=#{build_number}",
         "OTHER_CODE_SIGN_FLAGS=--keychain #{signing.keychain}",
@@ -89,7 +81,7 @@ platform :ios do
           signingStyle: "manual",
           signingCertificate: signing.identity,
           teamID: FWBRelease::TEAM_ID,
-          provisioningProfiles: { FWBRelease::APP_ID => signing.profile_uuid },
+          provisioningProfiles: signing.profile_uuids,
           manageAppVersionAndBuildNumber: false,
           uploadSymbols: true
         }

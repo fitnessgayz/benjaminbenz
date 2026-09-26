@@ -13,10 +13,17 @@ require "uri"
 module FWBRelease
   APP_ID = "com.benjaminbenz.fwbcoach".freeze
   TEAM_ID = "5Q4FU299QH".freeze
+  APP_GROUP = "group.com.benjaminbenz.fwbcoach".freeze
+  PROFILES = [
+    {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true},
+    {target: "FWBWatch", app_id: "#{APP_ID}.watchkitapp", secret: "IOS_WATCH_PROVISIONING_PROFILE_BASE64", filename: "watch.mobileprovision", healthkit: true, app_group: false},
+    {target: "FWBWidgets", app_id: "#{APP_ID}.widgets", secret: "IOS_WIDGETS_PROVISIONING_PROFILE_BASE64", filename: "widgets.mobileprovision", healthkit: false, app_group: true}
+  ].map(&:freeze).freeze
   REQUIRED = %w[
     ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY_P8_BASE64
     IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD
-    IOS_PROVISIONING_PROFILE_BASE64 SENTRY_AUTH_TOKEN
+    IOS_PROVISIONING_PROFILE_BASE64 IOS_WATCH_PROVISIONING_PROFILE_BASE64
+    IOS_WIDGETS_PROVISIONING_PROFILE_BASE64 SENTRY_AUTH_TOKEN
     SENTRY_DSN SENTRY_ORG SENTRY_PROJECT
   ].freeze
 
@@ -96,13 +103,14 @@ module FWBRelease
   end
 
   class Signing
-    attr_reader :keychain, :profile_uuid, :identity, :api_key_path
+    attr_reader :keychain, :profile_uuids, :identity, :api_key_path
 
     def initialize(directory, env = ENV)
       @directory, @env = directory, env
       @keychain = File.join(directory, "release.keychain-db")
       @old_keychains = nil
       @profile_paths = []
+      @profile_uuids = {}
       FileUtils.mkdir_p(directory, mode: 0o700)
     end
 
@@ -112,15 +120,19 @@ module FWBRelease
       private_key = OpenSSL::PKey.read(File.read(@api_key_path))
       raise "ASC_PRIVATE_KEY_P8_BASE64 must be an EC private key." unless private_key.is_a?(OpenSSL::PKey::EC) && private_key.private?
       p12 = FWBRelease.decode_secret!(@env, "IOS_DISTRIBUTION_P12_BASE64", File.join(@directory, "distribution.p12"))
-      mobileprovision = FWBRelease.decode_secret!(@env, "IOS_PROVISIONING_PROFILE_BASE64", File.join(@directory, "app.mobileprovision"))
-      profile = Plist.parse_xml(FWBRelease.command!("security", "cms", "-D", "-i", mobileprovision))
-      validate_profile!(profile)
-      @profile_uuid = profile.fetch("UUID")
-      raise "Invalid provisioning profile UUID." unless @profile_uuid.match?(/\A[0-9a-fA-F-]{36}\z/)
+      profiles = PROFILES.map do |spec|
+        path = FWBRelease.decode_secret!(@env, spec.fetch(:secret), File.join(@directory, spec.fetch(:filename)))
+        profile = Plist.parse_xml(FWBRelease.command!("security", "cms", "-D", "-i", path))
+        validate_profile!(profile, spec)
+        @profile_uuids[spec.fetch(:app_id)] = profile.fetch("UUID")
+        {path: path, profile: profile}
+      end
+      raise "Each app target must have a distinct provisioning profile." unless @profile_uuids.values.uniq.length == PROFILES.length
       # Import into a temporary keychain and give codesign access without any
       # interactive prompt. The user's/runner's default keychain is unchanged.
       password = SecureRandom.hex(32)
       @old_keychains = Shellwords.split(FWBRelease.command!("security", "list-keychains", "-d", "user"))
+      write_manifest("old-keychains.json", @old_keychains)
       FWBRelease.command!("security", "create-keychain", "-p", password, @keychain)
       FWBRelease.command!("security", "set-keychain-settings", "-lut", "7200", @keychain)
       FWBRelease.command!("security", "unlock-keychain", "-p", password, @keychain)
@@ -128,44 +140,129 @@ module FWBRelease
       FWBRelease.command!("security", "import", p12, "-k", @keychain, "-P", @env.fetch("IOS_DISTRIBUTION_P12_PASSWORD"), "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
       FWBRelease.command!("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, @keychain)
       identities = FWBRelease.command!("security", "find-identity", "-v", "-p", "codesigning", @keychain)
-      hashes = profile.fetch("DeveloperCertificates").map { |cert| OpenSSL::Digest::SHA1.hexdigest(cert.respond_to?(:string) ? cert.string : cert).upcase }
-      @identity = identities.scan(/([0-9A-F]{40}) "Apple Distribution:[^"]+"/).flatten.find { |hash| hashes.include?(hash) }
-      raise "The P12 must contain the Apple Distribution private key matching this profile." unless @identity
+      @identity = matching_identity!(identities, profiles.map { |entry| entry.fetch(:profile) })
       # Xcode 16+ uses UserData; the legacy directory supports earlier tooling.
-      ["Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles"].each do |subdir|
-        destination = File.join(Dir.home, subdir, "#{@profile_uuid}.mobileprovision")
-        raise "Unexpected pre-existing CI provisioning profile." if File.exist?(destination)
-        FileUtils.mkdir_p(File.dirname(destination))
-        @profile_paths << destination
-        FileUtils.cp(mobileprovision, destination)
-        File.chmod(0o600, destination)
+      profiles.each do |entry|
+        ["Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles"].each do |subdir|
+          destination = File.join(Dir.home, subdir, "#{entry.fetch(:profile).fetch('UUID')}.mobileprovision")
+          raise "Unexpected pre-existing CI provisioning profile." if File.exist?(destination)
+          FileUtils.mkdir_p(File.dirname(destination))
+          @profile_paths << destination
+          # Record ownership before copying so cancellation also removes a partial copy.
+          write_manifest("installed-profiles.json", @profile_paths)
+          FileUtils.cp(entry.fetch(:path), destination)
+          File.chmod(0o600, destination)
+        end
       end
     rescue OpenSSL::PKey::PKeyError
       raise "ASC_PRIVATE_KEY_P8_BASE64 is not a valid private key."
     end
 
-    def validate_profile!(profile)
+    def validate_profile!(profile, spec = PROFILES.first)
       unless profile.is_a?(Hash) && profile.fetch("TeamIdentifier", []).include?(TEAM_ID)
         raise "Provisioning profile belongs to the wrong Apple Developer team."
       end
       entitlements = profile.fetch("Entitlements", {})
-      unless entitlements["application-identifier"] == "#{TEAM_ID}.#{APP_ID}"
-        raise "Provisioning profile does not match the FWB app identifier."
+      unless entitlements["application-identifier"] == "#{TEAM_ID}.#{spec.fetch(:app_id)}"
+        raise "Provisioning profile does not match the #{spec.fetch(:target)} app identifier."
       end
       if profile.key?("ProvisionedDevices") || profile["ProvisionsAllDevices"] || entitlements["get-task-allow"] != false
         raise "Use an App Store Connect distribution profile, not a development or ad hoc profile."
       end
-      raise "The distribution profile must enable HealthKit for FWB." unless entitlements["com.apple.developer.healthkit"] == true
-      expiration = profile.fetch("ExpirationDate")
+      if spec.fetch(:healthkit) && entitlements["com.apple.developer.healthkit"] != true
+        raise "The distribution profile must enable HealthKit for #{spec.fetch(:target)}."
+      end
+      if spec.fetch(:app_group) && !Array(entitlements["com.apple.security.application-groups"]).include?(APP_GROUP)
+        raise "The distribution profile must enable the FWB App Group for #{spec.fetch(:target)}."
+      end
+      expiration = profile["ExpirationDate"]
       expiration = expiration.to_time if expiration.respond_to?(:to_time)
       raise "Provisioning profile has expired or has an invalid expiry date." unless expiration.is_a?(Time) && expiration > Time.now
+      raise "Invalid provisioning profile UUID." unless profile["UUID"].is_a?(String) && profile["UUID"].match?(/\A[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z/)
+      unless profile["DeveloperCertificates"].is_a?(Array) && !profile["DeveloperCertificates"].empty?
+        raise "Provisioning profile has no distribution certificate."
+      end
+    end
+
+    def matching_identity!(identities, profiles)
+      hashes = profiles.map do |profile|
+        profile.fetch("DeveloperCertificates").map { |cert| OpenSSL::Digest::SHA1.hexdigest(cert.respond_to?(:string) ? cert.string : cert).upcase }
+      end
+      identity = identities.scan(/([0-9A-F]{40}) "Apple Distribution:[^"]+"/).flatten.find do |hash|
+        hashes.all? { |allowed| allowed.include?(hash) }
+      end
+      raise "The P12 must contain one Apple Distribution private key matching all three profiles." unless identity
+      identity
+    end
+
+    # Never place app profiles in command-line settings: those also reach package
+    # resource bundles. Remove conditional overrides so an old device profile
+    # cannot win over the newly imported profile on a regenerated release.
+    def configure_project!(project)
+      configurations = PROFILES.map do |spec|
+        target = project.targets.find { |candidate| candidate.name == spec.fetch(:target) }
+        config = target&.build_configurations&.find { |candidate| candidate.name == "Release" }
+        raise "Missing Release configuration for #{spec.fetch(:target)}." unless config
+        [spec, config]
+      end
+      configurations.each do |spec, config|
+        settings = config.build_settings
+        settings.delete_if { |key, _| key.match?(/\A(?:CODE_SIGN_STYLE|CODE_SIGN_IDENTITY|DEVELOPMENT_TEAM|PROVISIONING_PROFILE(?:_SPECIFIER)?)(?:\[.*\])?\z/) }
+        settings.merge!(
+          "CODE_SIGN_STYLE" => "Manual", "CODE_SIGN_IDENTITY" => identity,
+          "DEVELOPMENT_TEAM" => TEAM_ID,
+          "PROVISIONING_PROFILE_SPECIFIER" => profile_uuids.fetch(spec.fetch(:app_id))
+        )
+      end
     end
 
     def cleanup
-      @profile_paths.each { |path| FileUtils.rm_f(path) }
-      Open3.capture3("security", "list-keychains", "-d", "user", "-s", *@old_keychains) if @old_keychains
-      Open3.capture3("security", "delete-keychain", @keychain) if File.exist?(@keychain)
-      FileUtils.rm_rf(@directory)
+      primary_failure = $!
+      failures = []
+      @profile_paths.each do |path|
+        begin
+          File.delete(path) if File.exist?(path)
+        rescue SystemCallError
+          failures << "removing an installed profile"
+        end
+      end
+      commands = []
+      commands << ["restoring the keychain search list", ["security", "list-keychains", "-d", "user", "-s", *@old_keychains]] if @old_keychains
+      commands << ["deleting the temporary keychain", ["security", "delete-keychain", @keychain]] if File.exist?(@keychain)
+      commands.each do |label, arguments|
+        begin
+          _output, _errors, status = Open3.capture3(*arguments)
+          failures << label unless status.success?
+        rescue SystemCallError
+          failures << label
+        end
+      end
+      # The always() shell cleanup needs these manifests to retry a failed
+      # restore/delete. Never erase that ownership information on a failure.
+      if failures.empty?
+        begin
+          FileUtils.remove_entry(@directory) if File.exist?(@directory)
+        rescue SystemCallError
+          failures << "removing staged signing files"
+        end
+      end
+      return true if failures.empty?
+      message = "Signing cleanup incomplete: #{failures.uniq.join(', ')}. Retained cleanup state for retry."
+      if primary_failure
+        warn message
+        false
+      else
+        raise message
+      end
+    end
+
+    private
+
+    def write_manifest(name, contents)
+      path = File.join(@directory, name)
+      temporary_path = "#{path}.tmp"
+      File.write(temporary_path, JSON.generate(contents), mode: "w", perm: 0o600)
+      File.rename(temporary_path, path)
     end
   end
 end

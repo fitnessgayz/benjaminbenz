@@ -7,6 +7,9 @@ This guide prepares the existing app. Do not create a second App Store Connect a
 | App setting | Value |
 | --- | --- |
 | Bundle identifier | `com.benjaminbenz.fwbcoach` |
+| Apple Watch bundle identifier | `com.benjaminbenz.fwbcoach.watchkitapp` |
+| Widgets bundle identifier | `com.benjaminbenz.fwbcoach.widgets` |
+| Shared App Group | `group.com.benjaminbenz.fwbcoach` |
 | Apple Developer team | `5Q4FU299QH` |
 | Xcode project / scheme | `FWB-iOS-App/FWBCoach.xcodeproj` / `FWBCoach` |
 | Release workflow | `.github/workflows/ios.yml` |
@@ -19,7 +22,7 @@ Choose the intended **private** repository and verify its visibility in GitHub *
 
 On your Mac, have Python 3.9 or newer and the [GitHub CLI](https://cli.github.com/) installed and signed in with `gh auth login`. The setup helper does not install tools, create accounts, change repository visibility, or start a release.
 
-Keep the `.p8`, `.p12`, provisioning profile, and passwords outside the checkout, with access limited to you. Keep recovery copies in your password manager or another private store. Enter credentials directly in your own Terminal when prompted; do not paste them into chat, issue comments, or a committed configuration file.
+Keep the `.p8`, `.p12`, three provisioning profiles, and passwords outside the checkout, with access limited to you. Keep recovery copies in your password manager or another private store. Enter credentials directly in your own Terminal when prompted; do not paste them into chat, issue comments, or a committed configuration file.
 
 ## 1. Get the Apple upload key
 
@@ -29,16 +32,27 @@ Keep the `.p8`, `.p12`, provisioning profile, and passwords outside the checkout
 
 Developer is sufficient for this pipeline: it reads the latest build number and uploads the binary, with `skip_waiting_for_build_processing: true` and no changelog. It does not update build metadata or manage testers. Use App Manager only if those operations are added later; Admin is unnecessary for the upload key. See Apple's [upload permissions](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds) and [build-reading permissions](https://developer.apple.com/help/app-store-connect/manage-builds/view-builds-and-metadata), plus [Fastlane's role requirements](https://docs.fastlane.tools/actions/pilot/#role-for-app-store-connect-user).
 
-## 2. Export the signing identity and create its profile
+## 2. Export the signing identity and create three profiles
 
 The upload key authenticates to App Store Connect. The signing identity below signs the app; both are needed.
 
 1. In Xcode → **Settings → Accounts**, select your Apple account and team `5Q4FU299QH`, then **Manage Certificates**. Reuse a valid **Apple Distribution** identity if you have its private key. Otherwise create a local Apple Distribution certificate using the `+` control, if your team permissions allow it.
 2. Open **Keychain Access → login → My Certificates**. Find the Apple Distribution certificate for this team and expand it to verify that its private key is present. Export the signing identity as a password-protected `.p12`, including the private key. Choose a strong password and retain it privately. A downloaded `.cer` alone, or a cloud-managed certificate without a local private key, is insufficient. See Apple's [signing-certificate export guidance](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates).
-3. In Apple Developer → **Certificates, Identifiers & Profiles → Identifiers**, open `com.benjaminbenz.fwbcoach` and confirm **HealthKit** is enabled. The checked-in app currently requires HealthKit. Its local notifications do not require an APNs credential. If remote push is added later, enable **Push Notifications**, add the app's `aps-environment` entitlement, and regenerate a profile that supplies the production push entitlement.
-4. Under **Profiles**, press `+`, choose the **App Store Connect** distribution type, select this explicit App ID, and select the same Apple Distribution certificate exported into your `.p12`. Name the profile and download its `.mobileprovision` file. Use an App Store distribution profile, not Development, Ad Hoc, or Enterprise. See [Apple's profile instructions](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile).
+3. In Apple Developer → **Certificates, Identifiers & Profiles**, select team `5Q4FU299QH`. Under **Identifiers**, confirm the three explicit App IDs in the table below. Reuse existing IDs. For either missing companion ID, press `+` → **App IDs** → **App**, enter its description and exact explicit bundle identifier, select its required capabilities, then **Continue → Register**. Do not create another App Store Connect app record. See [Apple's App ID instructions](https://developer.apple.com/help/account/identifiers/register-an-app-id/).
+4. Under **Identifiers**, select **App Groups**. Reuse `group.com.benjaminbenz.fwbcoach` if it exists; otherwise press `+` → **App Groups**, enter a description and that exact identifier, then **Continue → Register**. See [Apple's App Group instructions](https://developer.apple.com/help/account/identifiers/register-an-app-group/).
+5. Return to **Identifiers → App IDs**. Open the iPhone ID, enable **HealthKit** and **App Groups**, then use **Configure/Edit** beside App Groups to select `group.com.benjaminbenz.fwbcoach`; save the configuration and App ID. Open the Widgets ID, enable **App Groups**, assign the same group, and save. Open the Watch ID, enable **HealthKit**, and save. The Watch target does not require App Groups; Widgets does not require HealthKit. See [Apple's capability instructions](https://developer.apple.com/help/account/identifiers/enable-app-capabilities/).
 
-The helper validates the profile's app, team, expiry, distribution type, and required capabilities. It does not prove that the `.p12` password/private key matches the selected certificate; the signing job performs that check. If the certificate expires or app capabilities change, [regenerate the profile](https://developer.apple.com/help/account/provisioning-profiles/edit-download-or-delete-profiles) and replace the corresponding GitHub secrets.
+| Target | Explicit App ID | Required capabilities |
+| --- | --- | --- |
+| iPhone app | `com.benjaminbenz.fwbcoach` | HealthKit; App Groups → `group.com.benjaminbenz.fwbcoach` |
+| Apple Watch app | `com.benjaminbenz.fwbcoach.watchkitapp` | HealthKit |
+| Widgets extension | `com.benjaminbenz.fwbcoach.widgets` | App Groups → `group.com.benjaminbenz.fwbcoach` |
+
+6. Under **Profiles**, press `+` and choose **App Store Connect** under Distribution. Choose the iPhone App ID and the **same Apple Distribution certificate exported into your `.p12`**, name the profile (for example, `FWB iPhone App Store`), and **Generate → Download**. Repeat for Watch (`FWB Watch App Store`) and Widgets (`FWB Widgets App Store`), selecting their exact App IDs and the same certificate. Keep all three `.mobileprovision` files outside the repository. Use App Store Connect profiles, not Development, Ad Hoc, or Enterprise. See [Apple's profile instructions](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile).
+
+Regenerate the iPhone profile after enabling App Groups; an older HealthKit-only profile cannot sign the current app. Current checked-in entitlements do not request `aps-environment`. If a future release adds it, enable Push Notifications on the relevant App ID and regenerate its profile with the production push entitlement.
+
+The helper checks each profile's exact app and team, expiry, distribution type, required capabilities, and embedded distribution certificate's team, type, and validity dates. It also requires all three profiles to use the same certificate. These are local metadata checks; the signing job checks that the existing `.p12` password/private key matches that certificate. If a certificate expires or capabilities change, [regenerate the affected profiles](https://developer.apple.com/help/account/provisioning-profiles/edit-download-or-delete-profiles) and replace the corresponding GitHub secrets.
 
 ## 3. Prepare the Sentry project
 
@@ -81,7 +95,9 @@ python3 scripts/ios/configure-release-secrets.py --apply --repo OWNER/REPO
 | `ASC_PRIVATE_KEY_P8_BASE64` | Path to the downloaded `.p8`; helper encodes it |
 | `IOS_DISTRIBUTION_P12_BASE64` | Path to the exported identity; helper encodes it |
 | `IOS_DISTRIBUTION_P12_PASSWORD` | The export password, using hidden input |
-| `IOS_PROVISIONING_PROFILE_BASE64` | Path to the App Store profile; helper encodes it |
+| `IOS_PROVISIONING_PROFILE_BASE64` | Path to the iPhone App Store Connect profile, with HealthKit and the App Group; helper encodes it |
+| `IOS_WATCH_PROVISIONING_PROFILE_BASE64` | Path to the Watch App Store Connect profile, with HealthKit; helper encodes it |
+| `IOS_WIDGETS_PROVISIONING_PROFILE_BASE64` | Path to the Widgets App Store Connect profile, with the App Group; helper encodes it |
 | `SENTRY_AUTH_TOKEN` | The dedicated Sentry CI token, using hidden input |
 
 | Repository variable | Enter locally |
@@ -95,7 +111,14 @@ These appear in GitHub → repository **Settings → Secrets and variables → A
 
 The helper sends values to [`gh secret set`](https://cli.github.com/manual/gh_secret_set) and [`gh variable set`](https://cli.github.com/manual/gh_variable_set) through standard input. It does not put values in arguments or write a plaintext intermediate file. CLI output is suppressed, and progress displays setting names only. GitHub CLI encrypts secrets before uploading. Base64 is just the binary-file transport format; the helper enforces GitHub's [48 KB secret limit](https://docs.github.com/en/actions/reference/security/secrets) after encoding.
 
-To replace just one set of credentials later:
+To update only the three profiles, retaining the existing upload key, signing identity, password, and Sentry settings:
+
+```sh
+python3 scripts/ios/configure-release-secrets.py --dry-run --component profiles
+python3 scripts/ios/configure-release-secrets.py --apply --component profiles --repo OWNER/REPO
+```
+
+The profiles component prompts only for the three `.mobileprovision` paths and validates all three before the first upload. Generate them using the distribution certificate already stored in `IOS_DISTRIBUTION_P12_BASE64`; no `.p8`, `.p12`, or password is requested. This operation does not start a release. If the signing identity itself changed, update the entire Apple component instead:
 
 ```sh
 python3 scripts/ios/configure-release-secrets.py --apply --component apple --repo OWNER/REPO
@@ -136,7 +159,8 @@ Before distributing configured diagnostics, review the published privacy policy 
 | --- | --- |
 | Helper cannot verify access | Correct private `OWNER/REPO`, GitHub CLI login, repository admin permission, and existing `main` branch |
 | No signing identity / failed import | `.p12` includes the private key, password is correct, and the certificate is valid |
-| Provisioning profile mismatch | Explicit bundle ID, correct team/certificate, App Store profile type, HealthKit capability, and expiry |
+| Provisioning profile mismatch | All three profile secrets exist; each has its exact bundle ID, team, App Store type, capabilities from the table above, and valid expiry; all use the distribution certificate in the stored `.p12` |
+| iPhone profile lacks App Groups | Enable and assign the shared group to the iPhone App ID, regenerate its App Store profile, and update the three profiles with `--component profiles` |
 | Upload authorization failure | Team API Key ID/Issuer ID pair, original `.p8`, role, active membership, and outstanding Apple agreements |
 | Build missing from tester's app | Apple processing/compliance complete, correct internal group/build assignment, and accepted tester invitation |
 | Sentry symbol upload fails | Token is valid, organization/project slugs match the DSN project, service URL is correct, and token permits CI uploads |
