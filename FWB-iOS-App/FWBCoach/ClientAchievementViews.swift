@@ -46,10 +46,15 @@ struct ClientBadgesView: View {
                         Image(systemName: "trophy")
                             .font(.system(size: 34, weight: .semibold))
                             .foregroundStyle(Color.fwbLime)
-                        Text("Connect and pull to refresh your badges and level.")
+                        Text("Connect to refresh your badges and level.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                             .multilineTextAlignment(.center)
+                        Button("Try again") {
+                            Task { await history.reload(email: clientEmail) }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("achievements.retry")
                     }
                     .padding(24)
                 }
