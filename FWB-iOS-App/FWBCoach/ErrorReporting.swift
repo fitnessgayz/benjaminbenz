@@ -128,7 +128,9 @@ enum ErrorReporting {
         options.configureProfiling = nil
         options.beforeSendLog = { _ in nil }
         options.beforeSendMetric = { _ in nil }
-        options.appHangTimeoutInterval = 0
+        // Watchdog tracking shares this timeout even when AppHang reporting is
+        // disabled. Keep the SDK's positive default to avoid a zero-delay loop.
+        options.enableAppHangTracking = false
         options.enableMetricKit = false
         options.attachScreenshot = false
         options.attachViewHierarchy = false
