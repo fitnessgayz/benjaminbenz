@@ -291,3 +291,142 @@ final class FeedbackParityTests: XCTestCase {
         )
     }
 }
+
+@MainActor
+final class WorkoutPraiseAchievementIntegrationTests: XCTestCase {
+    private let exercise = Exercise(code: "A1", name: "Squat", prescription: "3 x 8")
+    private let title = "Strength"
+
+    func testFirstCompletedSessionAwardsFirstSparkWithoutAnInventedPR() {
+        let result = praise(date: "2020-01-01", sessionID: UUID(), drafts: [draft(weight: "50")])
+
+        XCTAssertEqual(result.progress?.workoutCount, 1)
+        XCTAssertEqual(result.progress?.prCount, 0)
+        XCTAssertEqual(result.achievements.map(\.id), ["badge:workout-1"])
+        XCTAssertEqual(result.earnedXP, 200)
+        XCTAssertFalse(result.awardsPendingSync)
+    }
+
+    func testQueuedOfflineCompletionSuppressesBadgesPRsXPAndLevelUntilSync() {
+        let previous = history(date: "2020-01-01", sessionID: UUID(), weight: 50)
+        let result = praise(date: "2020-01-02", sessionID: UUID(), drafts: [draft(weight: "60")],
+            history: [previous], syncPending: true)
+
+        XCTAssertTrue(result.achievements.isEmpty)
+        XCTAssertNil(result.progress)
+        XCTAssertEqual(result.earnedXP, 0)
+        XCTAssertFalse(result.leveledUp)
+        XCTAssertTrue(result.awardsPendingSync)
+        XCTAssertTrue(result.message.contains("after it syncs"))
+    }
+
+    func testIncompleteHistoryCannotGrantFirstWorkoutOrRecordAwards() {
+        let result = praise(date: "2020-01-01", sessionID: UUID(), drafts: [draft(weight: "100")],
+            historyIsComplete: false)
+
+        XCTAssertTrue(result.achievements.isEmpty)
+        XCTAssertNil(result.progress)
+        XCTAssertEqual(result.earnedXP, 0)
+        XCTAssertFalse(result.leveledUp)
+        XCTAssertTrue(result.awardsPendingSync)
+        XCTAssertTrue(result.message.contains("Refresh your history"))
+    }
+
+    func testSameDaySameTitleDifferentSessionIDsCountAsSeparateWorkoutsAndComparePRs() {
+        let firstID = UUID()
+        let secondID = UUID()
+        let previous = history(date: "2020-01-01", sessionID: firstID, weight: 50)
+        let result = praise(date: "2020-01-01", sessionID: secondID, drafts: [draft(weight: "60")], history: [previous])
+
+        XCTAssertEqual(result.progress?.workoutCount, 2)
+        XCTAssertEqual(result.progress?.prCount, 1)
+        XCTAssertTrue(result.achievements.contains { $0.id == "pr:session:\(secondID.uuidString.lowercased()):squat" })
+        XCTAssertTrue(result.achievements.contains { $0.id == "badge:pr-1" })
+        XCTAssertFalse(result.achievements.contains { $0.id == "badge:workout-1" })
+        XCTAssertEqual(result.earnedXP, 250)
+        XCTAssertTrue(result.leveledUp)
+    }
+
+    func testRefinishingAnAlreadyCompletedSessionDoesNotReplayOldAwardsOnAnotherDevice() {
+        let sessionID = UUID()
+        let first = history(date: "2020-01-01", sessionID: UUID(), weight: 50)
+        let alreadySaved = history(date: "2020-01-02", sessionID: sessionID, weight: 60)
+        let result = praise(date: "2020-01-02", sessionID: sessionID, drafts: [draft(weight: "60")], history: [first, alreadySaved])
+
+        XCTAssertEqual(result.progress?.workoutCount, 2)
+        XCTAssertEqual(result.progress?.prCount, 1)
+        XCTAssertTrue(result.achievements.isEmpty, "The old PR and badge already exist in the complete before snapshot.")
+        XCTAssertEqual(result.earnedXP, 0)
+        XCTAssertFalse(result.leveledUp)
+    }
+
+    func testACompletedSessionReplacesItsAutosavedDraftAndEarnsOnlyTheNewSessionEvents() {
+        let sessionID = UUID()
+        let first = history(date: "2020-01-01", sessionID: UUID(), weight: 50)
+        let autosaved = history(date: "2020-01-02", sessionID: sessionID, weight: 60, completed: false)
+        let result = praise(date: "2020-01-02", sessionID: sessionID, drafts: [draft(weight: "60")], history: [first, autosaved])
+
+        XCTAssertEqual(result.progress?.workoutCount, 2)
+        XCTAssertEqual(result.progress?.prCount, 1)
+        XCTAssertEqual(result.earnedXP, 250)
+        XCTAssertEqual(result.achievements.count, 2)
+    }
+
+    func testBackdatedWorkoutComparesAgainstEarlierHistoryRatherThanLaterAllTimeBest() {
+        let earlier = history(date: "2020-01-01", sessionID: UUID(), weight: 50)
+        let later = history(date: "2020-01-03", sessionID: UUID(), weight: 80)
+        let sessionID = UUID()
+        let result = praise(date: "2020-01-02", sessionID: sessionID, drafts: [draft(weight: "60")], history: [earlier, later])
+
+        XCTAssertEqual(result.progress?.workoutCount, 3)
+        XCTAssertEqual(result.progress?.prCount, 2)
+        XCTAssertTrue(result.achievements.contains { $0.id == "pr:session:\(sessionID.uuidString.lowercased()):squat" })
+        XCTAssertEqual(result.earnedXP, 150)
+    }
+
+    func testPendingSetsAndWarmupsCannotCreateCompletionOrPRs() {
+        let pending = WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: "500", reps: "8", isCompleted: false)
+        let warmup = WorkoutSetDraft(exercise: exercise, setNumber: 1001, weight: "500", reps: "8",
+            isCompleted: true, setType: .warmUp)
+        let previous = history(date: "2020-01-01", sessionID: UUID(), weight: 50)
+        let result = praise(date: "2020-01-02", sessionID: UUID(), drafts: [pending, warmup], history: [previous])
+
+        XCTAssertEqual(result.progress?.workoutCount, 1)
+        XCTAssertEqual(result.progress?.prCount, 0)
+        XCTAssertTrue(result.achievements.isEmpty)
+        XCTAssertEqual(result.earnedXP, 0)
+    }
+
+    func testTimedRecoveryCompletionCountsAWorkoutWithoutInventingARepetitionPR() {
+        let timed = WorkoutSetDraft(exercise: Exercise(code: "M1", name: "Hip stretch", prescription: "30 sec"),
+            setNumber: 1, duration: "30", isCompleted: true, setType: .timed)
+        let result = praise(date: "2020-01-01", sessionID: UUID(), drafts: [timed])
+
+        XCTAssertEqual(result.progress?.workoutCount, 1)
+        XCTAssertEqual(result.progress?.prCount, 0)
+        XCTAssertEqual(result.achievements.map(\.id), ["badge:workout-1", "badge:mobility-1"])
+        XCTAssertEqual(result.progress?.mobilityWorkoutCount, 1)
+        XCTAssertEqual(result.earnedXP, 300)
+    }
+
+    private func draft(weight: String) -> WorkoutSetDraft {
+        WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: weight, reps: "8", isCompleted: true)
+    }
+
+    private func history(date: String, sessionID: UUID, weight: Double, completed: Bool = true) -> WorkoutHistorySession {
+        let timestamp = ISO8601DateFormatter().date(from: "\(date)T12:00:00Z")!
+        let record = WorkoutHistoryRecord(sessionID: sessionID, setID: UUID(), entryDate: date,
+            workoutTitle: title, exerciseCode: exercise.code, exerciseName: exercise.name,
+            setNumber: 1, weightUsed: weight, reps: 8, notes: nil,
+            completedAt: completed ? timestamp : nil, setType: .working)
+        return WorkoutHistorySession(entryDate: date, workoutTitle: title, records: [record])
+    }
+
+    private func praise(date: String, sessionID: UUID, drafts: [WorkoutSetDraft],
+        history: [WorkoutHistorySession] = [], historyIsComplete: Bool = true, syncPending: Bool = false) -> WorkoutCelebration {
+        WorkoutPraiseEvaluator.strength(clientEmail: "achievement-test-\(UUID())@example.com", workoutTitle: title,
+            entryDate: date, startedAt: Date().addingTimeInterval(-1200), drafts: drafts, history: history,
+            weeklyGoal: 3, sessionID: sessionID, historyIsComplete: historyIsComplete,
+            syncPending: syncPending, recordAwards: false)
+    }
+}

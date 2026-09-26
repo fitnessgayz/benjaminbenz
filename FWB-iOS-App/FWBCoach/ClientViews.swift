@@ -31,6 +31,7 @@ struct ClientDashboardView: View {
                             messageCoachCard
                             ResumeWorkoutCard()
                             dailyCards
+                            ClientWinsHomeCard(clientEmail: account.email, previewMode: store.isPreview)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -86,6 +87,7 @@ struct ClientDashboardView: View {
                 ResumeWorkoutCard()
                 dailyCards
                 WeeklyCoachCheckInCard(clientEmail: account.email)
+                ClientWinsHomeCard(clientEmail: account.email, previewMode: store.isPreview)
                 ClientHomeSnapshots(store: store, program: program, account: account)
 
                 if let workout = program.workouts.first {

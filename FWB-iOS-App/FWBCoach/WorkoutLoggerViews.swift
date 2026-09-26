@@ -1090,7 +1090,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = Date()
         activeWorkoutStore?.clear(sessionID: sessionID)
         parityMessage = "Preview workout finished. No account or workout history was changed."
-        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workout.title, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal)
+        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workout.title, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal, sessionID: sessionID, recordAwards: false)
     }
 
     private func parityReset() {
@@ -2038,7 +2038,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     startedAt: startedAt,
                     drafts: drafts,
                     history: achievementHistoryStore.sessions,
-                    weeklyGoal: weeklyWorkoutGoal
+                    weeklyGoal: weeklyWorkoutGoal,
+                    sessionID: sessionID,
+                    historyIsComplete: achievementHistoryStore.hasCompleteHistory && offlineSyncStore.state == .synced,
+                    syncPending: result == .queued
                 )
                 completionCelebration = celebration
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)

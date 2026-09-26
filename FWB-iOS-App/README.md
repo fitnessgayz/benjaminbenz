@@ -36,6 +36,16 @@ The web repository owns the shared `20260926064420_add_client_coach_messaging.sq
 
 DEBUG-only audit routes use an in-memory repository without live writes: `--messaging-audit=client`, `coach`, `client-chat`, `coach-chat`, `client-empty`, or `coach-empty`. `MessagingStoreTests` covers retries, rejected sends, history gaps, pagination, unread boundaries, validation, and sign-out isolation.
 
+## Client badges and levels
+
+Clients can open **Home → Your wins** or **Progress → Your trophy room** to see 24 badges across bronze, silver, gold, and platinum tiers, eight training levels, XP, and progress toward their next badge. The existing workout completion screen celebrates newly earned badges, genuine PR improvements, and level-ups. It respects Reduce Motion and larger Dynamic Type sizes on iPhone 15.
+
+The collection is calculated from completed, saved workout history using the same definitions as the web app (`js/client-achievements.js`). Finished workouts earn 100 XP, true PR improvements earn 50 XP, and each earned badge adds 100 XP. First exercise results establish a baseline; weight PRs must exceed an earlier positive weight, and bodyweight rep PRs must exceed earlier bodyweight reps. Warm-ups, timed recovery holds, unfinished workouts, and invalid/future dates cannot create PRs. Recovery sessions and cardio still count toward completed-workout milestones. Consistency uses Monday–Sunday weeks with at least one completed workout; it does not require training every day.
+
+There is no new database table or push-notification pipeline. Synced history determines the same badge collection across devices; correcting/deleting a log recalculates its awards and XP. Completion celebration acknowledgements are account- and session-scoped on the device. Queued offline saves or incomplete/legacy history show a saved-workout message and defer awards until history can be refreshed. History pagination includes all pages with a stable row ID ordering and cannot mark legacy schema fallback data as complete for achievements.
+
+Debug launch: `--achievements-audit`, optionally `--achievements-large-text` or `--achievements-empty`, uses local sample data only.
+
 ## iPhone compatibility
 
 The iPhone app and widget extension require **iOS 17.0 or later**. This includes the base iPhone 15, iPhone 15 Plus, iPhone 15 Pro, iPhone 15 Pro Max, and later models; an iPhone Pro is not required. Keep this deployment target in both Debug and Release when building with newer Xcode versions. APIs introduced after iOS 17 must have an availability check and an iOS 17 fallback.

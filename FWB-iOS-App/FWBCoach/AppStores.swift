@@ -986,10 +986,13 @@ final class WorkoutHistoryStore: ObservableObject {
 
     @Published private(set) var state: LoadState = .idle
     @Published private(set) var sessions: [WorkoutHistorySession] = []
+    @Published private(set) var hasCompleteHistory = false
+    private var loadedEmail: String?
     @Published private(set) var deletingSessionID: String?
     @Published private(set) var deletionError: String?
     @Published private(set) var deletionNotice: String?
     private var loadRevision = UUID()
+    private var incompleteHistoryRevision: UUID?
     private var locallyDeletedSessionIDs: Set<UUID> = []
 
     private let client: SupabaseClient
@@ -1062,7 +1065,7 @@ final class WorkoutHistoryStore: ObservableObject {
     }
 
     func loadIfNeeded(email: String) async {
-        guard state == .idle else { return }
+        guard state == .idle || loadedEmail != email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return }
         await reload(email: email)
     }
 
@@ -1071,11 +1074,16 @@ final class WorkoutHistoryStore: ObservableObject {
         let revision = UUID()
         loadRevision = revision
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if loadedEmail != normalizedEmail {
+            sessions = []
+            locallyDeletedSessionIDs = []
+        }
+        loadedEmail = normalizedEmail
+        hasCompleteHistory = false
         guard !normalizedEmail.isEmpty else {
             state = .failed("Your account email is missing. Sign in again and retry.")
             return
         }
-
         state = .loading
         locallyDeletedSessionIDs.formUnion(await offlineRepository.deletedSessionIDs(email: normalizedEmail))
         let cachedRecords = await cache.records(email: normalizedEmail).filter { record in
@@ -1088,14 +1096,14 @@ final class WorkoutHistoryStore: ObservableObject {
 
         do {
             let pageSize = 500
-            let maximumRows = 10_000
             var offset = 0
             var allRecords: [WorkoutHistoryRecord] = []
-            while offset < maximumRows {
+            while true {
                 let page = try await loadHistoryPage(
                     email: normalizedEmail,
                     from: offset,
-                    to: offset + pageSize - 1
+                    to: offset + pageSize - 1,
+                    revision: revision
                 )
 
                 guard !Task.isCancelled else { return }
@@ -1110,6 +1118,7 @@ final class WorkoutHistoryStore: ObservableObject {
             sessions = Self.makeSessions(from: allRecords)
             try? await cache.store(allRecords, email: normalizedEmail)
             guard loadRevision == revision else { return }
+            hasCompleteHistory = incompleteHistoryRevision != revision
             state = .loaded
         } catch is CancellationError {
             return
@@ -1122,7 +1131,7 @@ final class WorkoutHistoryStore: ObservableObject {
         }
     }
 
-    private func loadHistoryPage(email: String, from: Int, to: Int) async throws -> [WorkoutHistoryRecord] {
+    private func loadHistoryPage(email: String, from: Int, to: Int, revision: UUID) async throws -> [WorkoutHistoryRecord] {
         do {
             return try await client
                 .from("client_workout_logs")
@@ -1132,10 +1141,13 @@ final class WorkoutHistoryStore: ObservableObject {
                 .eq("client_email", value: email)
                 .order("entry_date", ascending: false)
                 .order("updated_at", ascending: false)
+                .order("id", ascending: true)
                 .range(from: from, to: to)
                 .execute()
                 .value
         } catch {
+            // Legacy fallback is useful for logs, but cannot prove achievement eligibility.
+            if loadRevision == revision { incompleteHistoryRevision = revision }
             do {
                 return try await client
                     .from("client_workout_logs")
@@ -1145,6 +1157,7 @@ final class WorkoutHistoryStore: ObservableObject {
                     .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
                     .order("updated_at", ascending: false)
+                    .order("id", ascending: true)
                     .range(from: from, to: to)
                     .execute()
                     .value
@@ -1157,6 +1170,7 @@ final class WorkoutHistoryStore: ObservableObject {
                     .order("workout_title", ascending: true)
                     .order("exercise_code", ascending: true)
                     .order("set_number", ascending: true)
+                    .order("id", ascending: true)
                     .range(from: from, to: to)
                     .execute()
                     .value
