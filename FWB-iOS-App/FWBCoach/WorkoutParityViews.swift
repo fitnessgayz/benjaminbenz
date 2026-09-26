@@ -231,23 +231,37 @@ struct WorkoutParityGroupView: View {
     }
 
     private var groupHeading: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(group.title)
-                .font(WorkoutParityStyle.heading(25))
-                .tracking(-0.65)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(workingDrafts.filter(\.isCompleted).count) / \(workingDrafts.count) COMPLETE")
-                .font(WorkoutParityStyle.heading(11))
-                .tracking(0.3)
-                .foregroundStyle(WorkoutParityStyle.green)
-                .multilineTextAlignment(.trailing)
-                .padding(.top, 3)
-                .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                groupTitle.fixedSize()
+                Spacer(minLength: 0)
+                groupCompletion.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                groupTitle
+                groupCompletion
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(16)
         .background(WorkoutParityStyle.cream)
         .overlay(alignment: .bottom) { separator }
+    }
+
+    private var groupTitle: some View {
+        Text(group.title)
+            .font(WorkoutParityStyle.heading(25))
+            .tracking(-0.65)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var groupCompletion: some View {
+        Text("\(workingDrafts.filter(\.isCompleted).count) / \(workingDrafts.count) COMPLETE")
+            .font(WorkoutParityStyle.heading(11))
+            .tracking(0.3)
+            .foregroundStyle(WorkoutParityStyle.green)
+            .padding(.top, 3)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var groupingControls: some View {
@@ -296,6 +310,7 @@ struct WorkoutParityGroupView: View {
                                 Text("Target: \(exercise.prescription)")
                                     .font(FWBFont.sized(12).weight(.semibold))
                                     .foregroundStyle(WorkoutParityStyle.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             if let record = personalRecordSummaries[exercise.code], !record.isEmpty {
                                 Text("PR: \(record)")
@@ -304,8 +319,9 @@ struct WorkoutParityGroupView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        .multilineTextAlignment(.leading)
                         .padding(.vertical, 4)
-                        .frame(minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -397,55 +413,73 @@ struct WorkoutParityGroupView: View {
         .overlay(alignment: .top) { separator }
     }
 
-    @ViewBuilder
     private func sectionHeading(round: Int, completed: Bool) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(round == 0 ? "Warm-up" : "\(unit) \(round)")
-                .font(WorkoutParityStyle.heading(17))
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 0)
-            if round == 0 {
-                Text("OPTIONAL · EXCLUDED FROM WORKING VOLUME")
-                    .font(WorkoutParityStyle.heading(10))
-                    .foregroundStyle(WorkoutParityStyle.muted)
-                    .multilineTextAlignment(.trailing)
-            } else {
-                HStack(spacing: 5) {
-                    if round > 1 {
-                        Button { actions.copyPrevious(round) } label: {
-                            Text("Copy last \(unit.lowercased())")
-                                .font(FWBFont.sized(10).weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 7)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(WorkoutParitySmallStyle())
-                        .disabled(completed)
-                    }
-                    Button { actions.copyPR(round) } label: {
-                        Text("Copy PR")
-                            .font(FWBFont.sized(11).weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(WorkoutParitySmallStyle())
-                    .disabled(completed || !canCopyPR)
-                    Button { prHelpPresented = true } label: {
-                        Image(systemName: "info.circle")
-                            .font(FWBFont.sized(15))
-                            .frame(width: 32, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(WorkoutParityStyle.muted)
-                    .accessibilityLabel("What does PR mean? Personal record details")
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                sectionTitle(round: round).fixedSize()
+                Spacer(minLength: 0)
+                sectionActions(round: round, completed: completed).fixedSize()
             }
+            VStack(alignment: .leading, spacing: 4) {
+                sectionTitle(round: round)
+                sectionActions(round: round, completed: completed)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 17)
         .padding(.trailing, 10)
         .padding(.vertical, 8)
         .frame(minHeight: 46)
         .overlay(alignment: .bottom) { separator }
+    }
+
+    private func sectionTitle(round: Int) -> some View {
+        Text(round == 0 ? "Warm-up" : "\(unit) \(round)")
+            .font(WorkoutParityStyle.heading(17))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func sectionActions(round: Int, completed: Bool) -> some View {
+        if round == 0 {
+            Text("OPTIONAL · EXCLUDED FROM WORKING VOLUME")
+                .font(WorkoutParityStyle.heading(10))
+                .foregroundStyle(WorkoutParityStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(spacing: 5) {
+                if round > 1 {
+                    Button { actions.copyPrevious(round) } label: {
+                        Text("Copy last \(unit.lowercased())")
+                            .font(FWBFont.sized(10).weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(WorkoutParitySmallStyle())
+                    .disabled(completed)
+                }
+                Button { actions.copyPR(round) } label: {
+                    Text("Copy PR")
+                        .font(FWBFont.sized(11).weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(WorkoutParitySmallStyle())
+                .disabled(completed || !canCopyPR)
+                Button { prHelpPresented = true } label: {
+                    Image(systemName: "info.circle")
+                        .font(FWBFont.sized(15))
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(WorkoutParityStyle.muted)
+                .accessibilityLabel("What does PR mean? Personal record details")
+            }
+        }
     }
 
     private func columnHeadings(rows: [WorkoutSetDraft]) -> some View {
@@ -606,13 +640,14 @@ private struct WorkoutParityNameEditor: View {
                 .font(FWBFont.sized(13).weight(.semibold))
                 .foregroundStyle(WorkoutParityStyle.muted)
             HStack(alignment: .top, spacing: 8) {
-                TextField("Input exercise name here", text: Binding(get: { exercise.name }, set: rename))
+                TextField("Input exercise name here", text: Binding(get: { exercise.name }, set: rename), axis: .vertical)
                     .font(WorkoutParityStyle.heading(16))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .focused($isFocused)
                     .padding(.horizontal, 10)
-                    .frame(minHeight: 49)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 49)
                     .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.ink, lineWidth: 1) }
                     .accessibilityLabel("Exercise \(label) name")

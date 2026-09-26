@@ -1111,11 +1111,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(exercise.name.isEmpty ? "Exercise" : exercise.name).font(FWBFont.title2.weight(.heavy))
-                    if !exercise.prescription.isEmpty { Text(exercise.prescription).font(FWBFont.headline) }
+                    Text(exercise.name.isEmpty ? "Exercise" : exercise.name)
+                        .font(FWBFont.title2.weight(.heavy))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !exercise.prescription.isEmpty {
+                        Text(exercise.prescription)
+                            .font(FWBFont.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     ExerciseDemoLink(exercise: exercise)
                     ForEach(Array(exercise.instructionSteps.enumerated()), id: \.offset) { index, step in
-                        Text("\(index + 1). \(step)").font(FWBFont.body)
+                        Text("\(index + 1). \(step)")
+                            .font(FWBFont.body)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Button("Substitute exercise") {
                         parityExercise = nil
@@ -3839,17 +3847,19 @@ private struct WorkoutExerciseLogCard: View {
                             }
                             Text(exercise.name.isEmpty ? "Exercise" : exercise.name.fwbTitleCased)
                                 .font(FWBFont.sized(17).weight(.semibold))
-
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !exercise.prescription.isEmpty {
                                 Text(exercise.prescription)
                                     .font(FWBFont.footnote)
                                     .foregroundStyle(Color.fwbMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             Text("\(completedSetCount) / \(workingDrafts.count) working sets completed")
                                 .font(FWBFont.footnote.weight(.semibold))
                                 .foregroundStyle(Color.fwbLime)
+                                .fixedSize(horizontal: false, vertical: true)
 
                         }
 
@@ -3956,8 +3966,12 @@ private struct WorkoutExerciseLogCard: View {
                     VStack(alignment: .leading, spacing: 7) {
                         ForEach(Array(exercise.instructionSteps.prefix(5).enumerated()), id: \.offset) { index, step in
                             Text("\(index + 1). \(step)")
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !exercise.rest.isEmpty { Text("Rest: \(exercise.rest)") }
+                        if !exercise.rest.isEmpty {
+                            Text("Rest: \(exercise.rest)")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .font(FWBFont.sized(12))
                     .foregroundStyle(Color.fwbMuted)

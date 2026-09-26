@@ -29,13 +29,15 @@ struct WorkoutParityAuditRootView: View {
             }
             .id(selection)
         }
+        .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("--parity-narrow") ? 320 : .infinity)
         .background(Color.fwbBackground)
         .preferredColorScheme(.light)
+        .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--parity-large-text") ? .accessibility3 : .large)
     }
 }
 
 private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
-    case straight, superset, circuit, assigned
+    case straight, superset, circuit, assigned, overflow
 
     var id: String { rawValue }
 
@@ -55,6 +57,7 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
         case .superset: "Superset"
         case .circuit: "Circuit"
         case .assigned: "Assigned"
+        case .overflow: "Long text"
         }
     }
 
@@ -63,7 +66,7 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
         case .straight: .single
         case .superset: .superset
         case .circuit: .circuit
-        case .assigned: nil
+        case .assigned, .overflow: nil
         }
     }
 
@@ -97,6 +100,27 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
                     exercise("C1", "Goblet Squat", sets: 3, reps: "10"),
                     exercise("C2", "Push-Up", sets: 3, reps: "8–12"),
                     exercise("C3", "One-Arm Dumbbell Row", sets: 3, reps: "10/side")
+                ]
+            )
+        case .overflow:
+            Workout(
+                id: UUID(uuidString: "38DCE5B9-DC5B-4430-AB0B-52531F312105")!,
+                title: "Recovery mobility", focus: "Long exercise text", format: "straight",
+                exercises: [
+                    Exercise(
+                        code: "A1", name: "Supine Figure-Four Stretch with a Comfortable Range of Motion",
+                        prescription: "2 × 20–30 seconds per side, moving slowly and keeping the crossed knee relaxed",
+                        rest: "20–30 seconds, then repeat on the other side",
+                        instructions: [
+                            "Lie on your back with knees bent. Rest one ankle above the other knee, then gently bring the support leg toward your chest if comfortable. Keep the crossed knee relaxed and repeat on both sides.",
+                            "Breathe slowly throughout the stretch. Use only a small range that feels easy and stop if you feel pain."
+                        ],
+                        video: "https://example.com/exercise-demo"
+                    ),
+                    Exercise(
+                        code: "B1", name: "Shoulder Circles", prescription: "2 × 8–10 reps",
+                        instructions: ["Stand or sit comfortably. Make slow, relaxed shoulder circles using a small range that feels easy. Change direction partway through."]
+                    )
                 ]
             )
         case .assigned:
