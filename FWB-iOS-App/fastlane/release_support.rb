@@ -15,9 +15,9 @@ module FWBRelease
   TEAM_ID = "5Q4FU299QH".freeze
   APP_GROUP = "group.com.benjaminbenz.fwbcoach".freeze
   PROFILES = [
-    {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true},
-    {target: "FWBWatch", app_id: "#{APP_ID}.watchkitapp", secret: "IOS_WATCH_PROVISIONING_PROFILE_BASE64", filename: "watch.mobileprovision", healthkit: true, app_group: false},
-    {target: "FWBWidgets", app_id: "#{APP_ID}.widgets", secret: "IOS_WIDGETS_PROVISIONING_PROFILE_BASE64", filename: "widgets.mobileprovision", healthkit: false, app_group: true}
+    {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true, push: true},
+    {target: "FWBWatch", app_id: "#{APP_ID}.watchkitapp", secret: "IOS_WATCH_PROVISIONING_PROFILE_BASE64", filename: "watch.mobileprovision", healthkit: true, app_group: false, push: false},
+    {target: "FWBWidgets", app_id: "#{APP_ID}.widgets", secret: "IOS_WIDGETS_PROVISIONING_PROFILE_BASE64", filename: "widgets.mobileprovision", healthkit: false, app_group: true, push: false}
   ].map(&:freeze).freeze
   REQUIRED = %w[
     ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY_P8_BASE64
@@ -174,6 +174,9 @@ module FWBRelease
       end
       if spec.fetch(:app_group) && !Array(entitlements["com.apple.security.application-groups"]).include?(APP_GROUP)
         raise "The distribution profile must enable the FWB App Group for #{spec.fetch(:target)}."
+      end
+      if spec.fetch(:push) && entitlements["aps-environment"] != "production"
+        raise "The distribution profile must enable production Push Notifications for #{spec.fetch(:target)}."
       end
       expiration = profile["ExpirationDate"]
       expiration = expiration.to_time if expiration.respond_to?(:to_time)

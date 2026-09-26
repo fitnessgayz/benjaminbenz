@@ -82,7 +82,7 @@ class ReleaseSupportTest < Minitest::Test
       assert_raises(RuntimeError) { signing.validate_profile!(profile.merge("TeamIdentifier" => ["WRONGTEAM"])) }
       assert_raises(RuntimeError) { signing.validate_profile!(profile.merge("ExpirationDate" => Time.now - 1)) }
       assert_raises(RuntimeError) { signing.validate_profile!(profile.merge("ProvisionedDevices" => ["device-id"])) }
-      ["application-identifier", "get-task-allow", "com.apple.developer.healthkit", "com.apple.security.application-groups"].each do |key|
+      ["application-identifier", "get-task-allow", "com.apple.developer.healthkit", "com.apple.security.application-groups", "aps-environment"].each do |key|
         entitlements = profile.fetch("Entitlements").reject { |name, _| name == key }
         assert_raises(RuntimeError) { signing.validate_profile!(profile.merge("Entitlements" => entitlements)) }
       end
@@ -106,7 +106,7 @@ class ReleaseSupportTest < Minitest::Test
       FWBRelease::PROFILES.each do |spec|
         profile = profile_for(spec)
         signing.validate_profile!(profile, spec)
-        ["com.apple.developer.healthkit", "com.apple.security.application-groups"].each do |key|
+        ["com.apple.developer.healthkit", "com.apple.security.application-groups", "aps-environment"].each do |key|
           entitlements = profile.fetch("Entitlements").reject { |name, _| name == key }
           next if entitlements == profile.fetch("Entitlements")
           assert_raises(RuntimeError) { signing.validate_profile!(profile.merge("Entitlements" => entitlements), spec) }
@@ -367,6 +367,7 @@ class ReleaseSupportTest < Minitest::Test
     }
     entitlements["com.apple.developer.healthkit"] = true if spec.fetch(:healthkit)
     entitlements["com.apple.security.application-groups"] = [FWBRelease::APP_GROUP] if spec.fetch(:app_group)
+    entitlements["aps-environment"] = "production" if spec.fetch(:push)
     {
       "UUID" => "00000000-0000-0000-0000-00000000000#{FWBRelease::PROFILES.index(spec) + 1}",
       "DeveloperCertificates" => ["shared-certificate"], "TeamIdentifier" => [FWBRelease::TEAM_ID],
