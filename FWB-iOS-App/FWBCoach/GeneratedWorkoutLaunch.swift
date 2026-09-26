@@ -7,6 +7,10 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     let createdAt: Date
     let estimatedMinutes: Int
     let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
+    // Optional keeps launch files written before archiving readable.
+    var archivedAt: Date? = nil
+
+    var isArchived: Bool { archivedAt != nil }
 
     init(plan: GeneratedWorkoutPlan, createdAt: Date = Date(), id: UUID = UUID()) {
         self.id = id
@@ -54,6 +58,31 @@ struct GeneratedWorkoutLaunchStore {
         var launches = try load(clientEmail: clientEmail)
         launches.removeAll { $0.id == launch.id }
         launches.insert(launch, at: 0)
+        try write(launches, clientEmail: clientEmail)
+    }
+
+    /// Only changes this saved launch. Logged sets and recovery drafts use
+    /// separate stores and are deliberately untouched by archive or deletion.
+    @discardableResult
+    func setArchived(_ archived: Bool, id: UUID, clientEmail: String) throws -> [GeneratedWorkoutLaunch] {
+        var launches = try load(clientEmail: clientEmail)
+        guard let index = launches.firstIndex(where: { $0.id == id }),
+              launches[index].isArchived != archived else { return launches }
+        launches[index].archivedAt = archived ? Date() : nil
+        try write(launches, clientEmail: clientEmail)
+        return launches
+    }
+
+    @discardableResult
+    func delete(id: UUID, clientEmail: String) throws -> [GeneratedWorkoutLaunch] {
+        var launches = try load(clientEmail: clientEmail)
+        guard launches.contains(where: { $0.id == id }) else { return launches }
+        launches.removeAll { $0.id == id }
+        try write(launches, clientEmail: clientEmail)
+        return launches
+    }
+
+    private func write(_ launches: [GeneratedWorkoutLaunch], clientEmail: String) throws {
         let url = try fileURL(clientEmail: clientEmail)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -74,7 +103,7 @@ struct GeneratedWorkoutLaunchStore {
         case missingClient, unavailable
         var errorDescription: String? {
             switch self {
-            case .missingClient: "Sign in before saving a generated workout."
+            case .missingClient: "Sign in to manage your saved generated workouts."
             case .unavailable: "Saved generated workouts could not be opened or updated. Your existing workouts are still on this device. Try again."
             }
         }

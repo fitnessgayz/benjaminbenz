@@ -134,6 +134,146 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), corrupt)
     }
 
+    func testLegacyLaunchJSONWithoutArchiveFieldStillDecodesAsActive() throws {
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), createdAt: Date(timeIntervalSince1970: 100))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(launch)) as? [String: Any])
+        json.removeValue(forKey: "archivedAt")
+        let legacy = try JSONSerialization.data(withJSONObject: json)
+        let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: legacy)
+        XCTAssertEqual(restored, launch)
+        XCTAssertNil(restored.archivedAt)
+        XCTAssertFalse(restored.isArchived)
+        XCTAssertEqual(restored.workout, launch.workout)
+    }
+
+    func testArchiveRestoreRoundTripPreservesTheSavedWorkoutAndItsIdentity() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), createdAt: Date(timeIntervalSince1970: 100))
+        try store.save(launch, clientEmail: "client@example.com")
+        let archived = try XCTUnwrap(store.setArchived(true, id: launch.id, clientEmail: " CLIENT@example.com ").first)
+        XCTAssertTrue(archived.isArchived)
+        XCTAssertNotNil(archived.archivedAt)
+        XCTAssertEqual(archived.id, launch.id)
+        XCTAssertEqual(archived.title, launch.title)
+        XCTAssertEqual(archived.createdAt, launch.createdAt)
+        XCTAssertEqual(archived.estimatedMinutes, launch.estimatedMinutes)
+        XCTAssertEqual(archived.exercises, launch.exercises)
+        XCTAssertEqual(archived.workout, launch.workout)
+        let reopened = GeneratedWorkoutLaunchStore(directory: directory)
+        XCTAssertEqual(try reopened.load(clientEmail: "client@example.com"), [archived])
+        // A repeated archive preserves the original archive timestamp.
+        XCTAssertEqual(try reopened.setArchived(true, id: launch.id, clientEmail: "client@example.com"), [archived])
+        XCTAssertEqual(try reopened.setArchived(false, id: launch.id, clientEmail: "client@example.com"), [launch])
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), [launch])
+        XCTAssertFalse(try XCTUnwrap(store.load(clientEmail: "client@example.com").first).isArchived)
+    }
+
+    func testArchivingOneLaunchPreservesOtherLaunchesAndTheirOrder() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let plan = try fixturePlan()
+        let older = GeneratedWorkoutLaunch(plan: plan, createdAt: Date(timeIntervalSince1970: 100))
+        let newer = GeneratedWorkoutLaunch(plan: plan, createdAt: Date(timeIntervalSince1970: 200))
+        try store.save(older, clientEmail: "client@example.com")
+        try store.save(newer, clientEmail: "client@example.com")
+        let result = try store.setArchived(true, id: older.id, clientEmail: "client@example.com")
+        XCTAssertEqual(result.map(\.id), [newer.id, older.id])
+        XCTAssertEqual(result.first, newer)
+        XCTAssertTrue(result.last?.isArchived == true)
+        // Loading remains inclusive; the UI owns its active/archived filter.
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), result)
+        XCTAssertEqual(result.filter { !$0.isArchived }, [newer])
+    }
+
+    func testDeleteRemovesOnlyTheExactLaunchAndLeavesOtherAccountUntouched() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let plan = try fixturePlan()
+        let first = GeneratedWorkoutLaunch(plan: plan, createdAt: Date(timeIntervalSince1970: 100))
+        let second = GeneratedWorkoutLaunch(plan: plan, createdAt: Date(timeIntervalSince1970: 200))
+        try store.save(first, clientEmail: "client@example.com")
+        try store.save(second, clientEmail: "client@example.com")
+        try store.save(first, clientEmail: "other@example.com")
+        try store.setArchived(true, id: first.id, clientEmail: "client@example.com")
+        XCTAssertEqual(try store.delete(id: first.id, clientEmail: "CLIENT@example.com"), [second])
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), [second])
+        XCTAssertEqual(try store.load(clientEmail: "other@example.com"), [first])
+        XCTAssertEqual(try store.delete(id: first.id, clientEmail: "client@example.com"), [second])
+        XCTAssertEqual(try store.delete(id: second.id, clientEmail: "client@example.com"), [])
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), [])
+        XCTAssertEqual(try store.load(clientEmail: "other@example.com"), [first])
+    }
+
+    func testMissingIDsAreNoOpsAndMissingAccountIsRejected() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let id = UUID()
+        XCTAssertEqual(try store.setArchived(true, id: id, clientEmail: "client@example.com"), [])
+        XCTAssertEqual(try store.delete(id: id, clientEmail: "client@example.com"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())
+        try store.save(launch, clientEmail: "client@example.com")
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let before = try Data(contentsOf: file)
+        XCTAssertEqual(try store.setArchived(true, id: id, clientEmail: "client@example.com"), [launch])
+        XCTAssertEqual(try store.setArchived(false, id: id, clientEmail: "client@example.com"), [launch])
+        XCTAssertEqual(try store.delete(id: id, clientEmail: "client@example.com"), [launch])
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        for operation in [
+            { try store.setArchived(true, id: launch.id, clientEmail: "  ") },
+            { try store.delete(id: launch.id, clientEmail: "  ") }
+        ] {
+            XCTAssertThrowsError(try operation()) { error in
+                guard case GeneratedWorkoutLaunchStore.StoreError.missingClient = error else {
+                    return XCTFail("Expected missing-client failure")
+                }
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: file), before)
+    }
+
+    func testCorruptArchiveStoreIsNotOverwrittenByArchiveRestoreOrDelete() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())
+        try store.save(launch, clientEmail: "client@example.com")
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let corrupt = Data("invalid-json".utf8)
+        try corrupt.write(to: file)
+        XCTAssertThrowsError(try store.setArchived(true, id: launch.id, clientEmail: "client@example.com"))
+        XCTAssertThrowsError(try store.setArchived(false, id: launch.id, clientEmail: "client@example.com"))
+        XCTAssertThrowsError(try store.delete(id: launch.id, clientEmail: "client@example.com"))
+        XCTAssertEqual(try Data(contentsOf: file), corrupt)
+    }
+
+    func testArchiveAndDeleteWriteFailuresLeaveTheOriginalFileIntact() throws {
+        let directory = temporaryDirectory()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())
+        try store.save(launch, clientEmail: "client@example.com")
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let before = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        XCTAssertThrowsError(try store.setArchived(true, id: launch.id, clientEmail: "client@example.com"))
+        XCTAssertThrowsError(try store.delete(id: launch.id, clientEmail: "client@example.com"))
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), [launch])
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("generated-archive-\(UUID().uuidString)")
+    }
+
     private func fixturePlan() throws -> GeneratedWorkoutPlan {
         try WorkoutGenerator.generate(library: [ApprovedExercise(
             id: UUID(), name: "Dumbbell Floor Press", aliases: [], primaryMuscle: "chest", secondaryMuscles: [],

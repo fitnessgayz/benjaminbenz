@@ -36,10 +36,19 @@ struct WorkoutGeneratorAuditRootView: View {
 
     var body: some View {
         NavigationStack {
-            WorkoutGeneratorView(previewLibrary: Self.library, initialPreferences: initialPreferences)
+            WorkoutGeneratorView(previewLibrary: Self.library, previewSavedLaunches: savedLaunches, initialPreferences: initialPreferences)
         }
         .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--workout-generator-dark") ? .dark : .light)
         .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--workout-generator-large-text") ? .accessibility3 : .large)
+    }
+
+    private var savedLaunches: [GeneratedWorkoutLaunch] {
+        guard ProcessInfo.processInfo.arguments.contains("--saved-workout-management-audit") else { return [] }
+        return [WorkoutGenerationFocus.fullBody, .upperBody].compactMap { focus in
+            guard let plan = try? WorkoutGenerator.generate(library: Self.library, history: [], preferences: .init(focus: focus), seed: 42) else { return nil }
+            return GeneratedWorkoutLaunch(plan: plan, createdAt: Date(timeIntervalSince1970: 1_790_377_200),
+                id: ContinuitySync.stableUUID(namespace: "saved-workout-management-audit", name: focus.rawValue))
+        }
     }
 
     static let library: [ApprovedExercise] = [

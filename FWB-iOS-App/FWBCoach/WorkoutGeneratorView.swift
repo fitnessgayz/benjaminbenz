@@ -17,6 +17,8 @@ struct WorkoutGeneratorView: View {
     @State private var savedLaunches: [GeneratedWorkoutLaunch] = []
     @State private var savedLaunchError: String?
     @State private var savedLaunchesExpanded = false
+    @State private var archivedLaunchesExpanded = false
+    @State private var launchToDelete: GeneratedWorkoutLaunch?
     @State private var selectedLaunch: GeneratedWorkoutLaunch?
     @State private var preparedLaunch: GeneratedWorkoutLaunch?
     @State private var launchError: String?
@@ -41,11 +43,13 @@ struct WorkoutGeneratorView: View {
     }
 
     #if DEBUG
-    init(previewLibrary: [ApprovedExercise], previewHistory: [WorkoutHistorySession] = [], initialPreferences: WorkoutGenerationPreferences = .init(), clientEmail: String = "workout-generator-preview@example.com") {
+    init(previewLibrary: [ApprovedExercise], previewHistory: [WorkoutHistorySession] = [], previewSavedLaunches: [GeneratedWorkoutLaunch] = [], initialPreferences: WorkoutGenerationPreferences = .init(), clientEmail: String = "workout-generator-preview@example.com") {
         self.clientEmail = clientEmail
         suggestedExercises = []
         self.previewLibrary = previewLibrary
         self.previewHistory = previewHistory
+        _savedLaunches = State(initialValue: previewSavedLaunches)
+        _savedLaunchesExpanded = State(initialValue: !previewSavedLaunches.isEmpty)
         _preferences = State(initialValue: initialPreferences.normalized)
         _strengthIntensity = State(initialValue: initialPreferences.intensity)
     }
@@ -166,6 +170,15 @@ struct WorkoutGeneratorView: View {
             WorkoutFocusSelectionSheet(preferences: $preferences, strengthIntensity: $strengthIntensity)
                 .dynamicTypeSize(dynamicTypeSize)
         }
+        .alert("Delete saved workout?", isPresented: Binding(
+            get: { launchToDelete != nil },
+            set: { if !$0 { launchToDelete = nil } }
+        ), presenting: launchToDelete) { launch in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { deleteSavedWorkout(launch) }
+        } message: { launch in
+            Text("Delete “\(launch.title)” from your saved generated workouts? This cannot be undone. Completed workout logs will be kept.")
+        }
         .task { await load() }
         .onChange(of: preferences) { _ in
             plan = nil
@@ -225,43 +238,110 @@ struct WorkoutGeneratorView: View {
             }
             .fwbCard()
         }
-        if !savedLaunches.isEmpty {
-            DisclosureGroup(isExpanded: $savedLaunchesExpanded) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(savedLaunches) { launch in
-                        Button {
-                            selectedLaunch = launch
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(launch.title)
-                                        .font(FWBFont.subheadline.weight(.bold))
-                                        .foregroundStyle(Color.fwbWarmWhite)
-                                    Text(launch.createdAt, style: .date)
-                                        .font(FWBFont.caption)
-                                        .foregroundStyle(Color.fwbMuted)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(FWBFont.caption.weight(.bold))
-                            }
-                            .frame(minHeight: 52)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open \(launch.title), \(launch.createdAt.formatted(date: .abbreviated, time: .omitted))")
-                        .accessibilityIdentifier("workout.generator.saved.\(launch.id.uuidString)")
-                    }
+        let active = savedLaunches.filter { !$0.isArchived }
+        let archived = savedLaunches.filter(\.isArchived)
+        if !active.isEmpty {
+            savedWorkoutSection("Saved generated workouts", launches: active, expanded: $savedLaunchesExpanded, identifier: "workout.generator.saved")
+        }
+        if !archived.isEmpty {
+            savedWorkoutSection("Archived generated workouts", launches: archived, expanded: $archivedLaunchesExpanded, identifier: "workout.generator.archived")
+        }
+    }
+
+    private func savedWorkoutSection(_ title: String, launches: [GeneratedWorkoutLaunch], expanded: Binding<Bool>, identifier: String) -> some View {
+        DisclosureGroup(isExpanded: expanded) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(launches) { launch in
+                    savedWorkoutRow(launch)
                 }
-                .padding(.top, 8)
-            } label: {
-                Label("Saved generated workouts (\(savedLaunches.count))", systemImage: "clock.arrow.circlepath")
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
             }
-            .tint(Color.fwbLime)
-            .fwbCard()
-            .accessibilityIdentifier("workout.generator.saved")
+            .padding(.top, 8)
+        } label: {
+            Label("\(title) (\(launches.count))", systemImage: title.hasPrefix("Archived") ? "archivebox" : "clock.arrow.circlepath")
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+        }
+        .tint(Color.fwbLime)
+        .fwbCard()
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func savedWorkoutRow(_ launch: GeneratedWorkoutLaunch) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                selectedLaunch = launch
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(launch.title)
+                            .font(FWBFont.subheadline.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Text(launch.createdAt, style: .date)
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.caption.weight(.bold))
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(launch.title), \(launch.createdAt.formatted(date: .abbreviated, time: .omitted))")
+            .accessibilityIdentifier("workout.generator.saved.\(launch.id.uuidString)")
+            Menu {
+                Button {
+                    setSavedWorkoutArchived(!launch.isArchived, launch: launch)
+                } label: {
+                    Label(launch.isArchived ? "Restore workout" : "Archive workout", systemImage: launch.isArchived ? "arrow.uturn.backward" : "archivebox")
+                }
+                Button(role: .destructive) {
+                    launchToDelete = launch
+                } label: {
+                    Label("Delete saved workout", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(FWBFont.title3)
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Options for \(launch.title), \(launch.createdAt.formatted(date: .abbreviated, time: .omitted))")
+            .accessibilityIdentifier("workout.generator.saved.options.\(launch.id.uuidString)")
+        }
+    }
+
+    private func setSavedWorkoutArchived(_ archived: Bool, launch: GeneratedWorkoutLaunch) {
+        do {
+            if isPreview {
+                if let index = savedLaunches.firstIndex(where: { $0.id == launch.id }) {
+                    savedLaunches[index].archivedAt = archived ? Date() : nil
+                }
+            } else {
+                savedLaunches = try GeneratedWorkoutLaunchStore().setArchived(archived, id: launch.id, clientEmail: clientEmail)
+            }
+            savedLaunchError = nil
+        } catch {
+            savedLaunchError = archived
+                ? "This saved workout couldn’t be archived. Please try again."
+                : "This saved workout couldn’t be restored. Please try again."
+        }
+    }
+
+    private func deleteSavedWorkout(_ launch: GeneratedWorkoutLaunch) {
+        do {
+            if isPreview {
+                savedLaunches.removeAll { $0.id == launch.id }
+            } else {
+                savedLaunches = try GeneratedWorkoutLaunchStore().delete(id: launch.id, clientEmail: clientEmail)
+            }
+            if preparedLaunch?.id == launch.id { preparedLaunch = nil }
+            if selectedLaunch?.id == launch.id { selectedLaunch = nil }
+            savedLaunchError = nil
+        } catch {
+            savedLaunchError = "This saved workout couldn’t be deleted. Please try again."
         }
     }
 
