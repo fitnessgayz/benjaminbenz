@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum CoachWorkspaceTab: String, CaseIterable, Identifiable {
-    case home, clients, exercises, account
+    case home, clients, inbox, exercises, account
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var icon: String {
         switch self {
         case .home: "house"
         case .clients: "person.2"
+        case .inbox: "tray"
         case .exercises: "dumbbell"
         case .account: "person.crop.circle"
         }
@@ -16,11 +17,13 @@ enum CoachWorkspaceTab: String, CaseIterable, Identifiable {
 }
 
 struct CoachRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var sessionStore: SessionStore
     let account: SignedInAccount
     private let previewMode: Bool
     @StateObject private var store: CoachWorkspaceStore
     @StateObject private var notificationStore: NotificationInboxStore
+    @StateObject private var messagingStore: MessagingInboxStore
     @State private var selectedTab: CoachWorkspaceTab
     @State private var showingPushInbox = false
 
@@ -29,13 +32,15 @@ struct CoachRootView: View {
         account: SignedInAccount,
         store: CoachWorkspaceStore? = nil,
         previewMode: Bool = false,
-        initialTab: CoachWorkspaceTab = .home
+        initialTab: CoachWorkspaceTab = .home,
+        messagingStore: MessagingInboxStore? = nil
     ) {
         self.sessionStore = sessionStore
         self.account = account
         self.previewMode = previewMode
         _store = StateObject(wrappedValue: store ?? CoachWorkspaceStore())
         _notificationStore = StateObject(wrappedValue: NotificationInboxStore(accountID: account.id))
+        _messagingStore = StateObject(wrappedValue: messagingStore ?? MessagingInboxStore(account: account))
         _selectedTab = State(initialValue: initialTab)
     }
 
@@ -44,16 +49,26 @@ struct CoachRootView: View {
             NavigationStack {
                 CoachHomeView(store: store, notificationStore: notificationStore, previewMode: previewMode)
             }
+            .environment(\.clientNavigationTabIsSelected, selectedTab == .home)
             .tabItem { Label("Home", systemImage: "house") }
             .tag(CoachWorkspaceTab.home)
 
             NavigationStack { CoachClientsView(store: store) }
+                .environment(\.clientNavigationTabIsSelected, selectedTab == .clients)
                 .tabItem { Label("Clients", systemImage: "person.2") }
                 .tag(CoachWorkspaceTab.clients)
 
             NavigationStack { CoachExerciseLibraryView(store: store) }
                 .tabItem { Label("Exercises", systemImage: "dumbbell") }
                 .tag(CoachWorkspaceTab.exercises)
+
+            if !previewMode {
+                NavigationStack { CoachMessageInboxView(inbox: messagingStore) }
+                    .environment(\.clientNavigationTabIsSelected, selectedTab == .inbox)
+                    .tabItem { Label("Inbox", systemImage: "tray") }
+                    .badge(messagingStore.unreadCount)
+                    .tag(CoachWorkspaceTab.inbox)
+            }
 
             NavigationStack {
                 CoachAccountView(sessionStore: sessionStore, account: account, previewMode: previewMode)
@@ -63,6 +78,17 @@ struct CoachRootView: View {
         }
         .tint(Color.fwbLime)
         .environment(\.coachAccountID, account.id)
+        .environment(\.messagingInbox, previewMode ? nil : messagingStore)
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !previewMode else { return }
+            while !Task.isCancelled {
+                await messagingStore.refresh()
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+            }
+        }
+        .onChange(of: sessionStore.state) { state in
+            if state != .signedIn(account) { messagingStore.invalidate() }
+        }
         .task {
             await store.load()
             if !previewMode {
@@ -83,7 +109,7 @@ struct CoachRootView: View {
             NavigationStack {
                 CoachNotificationInboxView(store: notificationStore, workspace: store)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showingPushInbox = false } } }
-            }.environment(\.coachAccountID, account.id)
+            }.environment(\.coachAccountID, account.id).environment(\.messagingInbox, messagingStore)
         }
     }
 }

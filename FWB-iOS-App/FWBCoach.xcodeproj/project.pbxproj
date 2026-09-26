@@ -136,6 +136,10 @@
 		924BD9B15A5ECBA3C669E89E /* ActiveWorkoutSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */; };
 		2702BF13DD6782C38517B7E1 /* ResumeWorkoutCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C3835A4E5461A24E7433A5 /* ResumeWorkoutCard.swift */; };
 		9B389997FD6E5F430BAE2DE0 /* ActiveWorkoutSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */; };
+		2DC5F99FE70567528B1FF907 /* MessagingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF557A997CF8254A84B63A4 /* MessagingStore.swift */; };
+		594600D8F832B2305E8EAEF1 /* MessagingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954D1D7CD17E745997672C0E /* MessagingViews.swift */; };
+		250EC11C4F7CBF239FAF5B38 /* MessagingAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46C3C544EF611EB71A56467 /* MessagingAudit.swift */; };
+		D06CAF0122CA9F90DE945283 /* MessagingStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFFBA6CFDF50EC8C964C6CD9 /* MessagingStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -275,6 +279,10 @@
 		CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutSession.swift; sourceTree = "<group>"; };
 		10C3835A4E5461A24E7433A5 /* ResumeWorkoutCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResumeWorkoutCard.swift; sourceTree = "<group>"; };
 		EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutSessionTests.swift; sourceTree = "<group>"; };
+		CEF557A997CF8254A84B63A4 /* MessagingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingStore.swift; sourceTree = "<group>"; };
+		954D1D7CD17E745997672C0E /* MessagingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingViews.swift; sourceTree = "<group>"; };
+		E46C3C544EF611EB71A56467 /* MessagingAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingAudit.swift; sourceTree = "<group>"; };
+		EFFBA6CFDF50EC8C964C6CD9 /* MessagingStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingStoreTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -328,6 +336,7 @@
 		T50000000000000000000001 /* FWBCoachTests */ = {
 			isa = PBXGroup;
 			children = (
+				EFFBA6CFDF50EC8C964C6CD9 /* MessagingStoreTests.swift */,
 				C87419DDF8F2E1EC6299CF7C /* WatchCompanionTests.swift */,
 				5BED573E83CC0D6E70E9A285 /* SystemFeatureTests.swift */,
 				A1926CB144F2F8FC3AD88045 /* AppleHealthImportTests.swift */,
@@ -370,6 +379,9 @@
 		A40000000000000000000002 /* FWBCoach */ = {
 			isa = PBXGroup;
 			children = (
+				E46C3C544EF611EB71A56467 /* MessagingAudit.swift */,
+				954D1D7CD17E745997672C0E /* MessagingViews.swift */,
+				CEF557A997CF8254A84B63A4 /* MessagingStore.swift */,
 				AD6A8CF92E481264BC1F3ADB /* WorkoutSystemFeatures.swift */,
 				FCF4481FEBAAF51EBB7052D9 /* WatchCompanionBridge.swift */,
 				791D277374B28108497AD07B /* FWBAppIntents.swift */,
@@ -603,6 +615,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				250EC11C4F7CBF239FAF5B38 /* MessagingAudit.swift in Sources */,
+				594600D8F832B2305E8EAEF1 /* MessagingViews.swift in Sources */,
+				2DC5F99FE70567528B1FF907 /* MessagingStore.swift in Sources */,
 				0B5CE39AF549E92E3729AF90 /* FWBWatchModels.swift in Sources */,
 				250CF79BFA3013B19F15CBFE /* FWBActivityModels.swift in Sources */,
 				30FFB20FA77EAE490AE4F336 /* WorkoutSystemFeatures.swift in Sources */,
@@ -684,6 +699,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D06CAF0122CA9F90DE945283 /* MessagingStoreTests.swift in Sources */,
 				796F74A76CEFBBA9F7FF639A /* WatchCompanionTests.swift in Sources */,
 				0D6B641C250600BE49952426 /* SystemFeatureTests.swift in Sources */,
 				6F2D28FB9F659D19C0EC8F52 /* AppleHealthImportTests.swift in Sources */,

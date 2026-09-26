@@ -37,7 +37,9 @@ struct CoachAppView: View {
     var body: some View {
         Group {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
+                MessagingAuditRootView()
+            } else if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
                 AppleFeaturesAuditView()
             } else if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
                 WorkoutInputAuditRootView()
@@ -65,7 +67,8 @@ struct CoachAppView: View {
         }
         .task {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") { return }
+            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
+                || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
             await sessionStore.restoreSession()
             await activateAccountServices()
@@ -79,7 +82,8 @@ struct CoachAppView: View {
         }
         .onChange(of: scenePhase) { phase in
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") { return }
+            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
+                || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
             guard phase == .active else { return }
             appearanceDate = Date()

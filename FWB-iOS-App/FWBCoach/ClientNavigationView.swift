@@ -81,6 +81,7 @@ struct ClientRootView: View {
     @StateObject private var companion = AppleCompanionCoordinator.shared
     @StateObject private var programStore: ClientProgramStore
     @StateObject private var notificationStore: NotificationInboxStore
+    @StateObject private var messagingStore: MessagingInboxStore
     @StateObject private var profilePhotoStore: ProfilePhotoStore
     @StateObject private var activeWorkout: ActiveWorkoutSessionStore
     @StateObject private var dailyReadiness: DailyReadinessStore
@@ -110,11 +111,13 @@ struct ClientRootView: View {
         sessionStore: SessionStore,
         account: SignedInAccount,
         programStore: ClientProgramStore,
-        initialTab: ClientRootTab = .today
+        initialTab: ClientRootTab = .today,
+        messagingStore: MessagingInboxStore? = nil
     ) {
         self.sessionStore = sessionStore
         self.account = account
         _programStore = StateObject(wrappedValue: programStore)
+        _messagingStore = StateObject(wrappedValue: messagingStore ?? MessagingInboxStore(account: account))
         _activeWorkout = StateObject(wrappedValue: ActiveWorkoutSessionStore(clientEmail: account.email, previewMode: programStore.isPreview))
         _profilePhotoStore = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
         _dailyReadiness = StateObject(wrappedValue: programStore.isPreview
@@ -186,6 +189,16 @@ struct ClientRootView: View {
         .environment(\.activeWorkoutSessionStore, activeWorkout)
         .font(FWBFont.body)
         .tint(.fwbLime)
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !programStore.isPreview else { return }
+            while !Task.isCancelled {
+                await messagingStore.refresh()
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+            }
+        }
+        .onChange(of: sessionStore.state) { state in
+            if state != .signedIn(account) { messagingStore.invalidate() }
+        }
         .task(id: account.id) {
             AppleCompanionCoordinator.shared.activate(account: account)
             handleSystemRoute()
@@ -272,6 +285,7 @@ struct ClientRootView: View {
         case .today:
             ClientDashboardView(
                 store: programStore, notificationStore: notificationStore, account: account,
+                messagingStore: messagingStore,
                 profilePhotoStore: profilePhotoStore, openProfile: { selectTab(.notifications) },
                 dailyReadiness: dailyReadiness, openDailyCheckIn: { entry in
                     guard dailyReadiness.state == .loaded, modal == nil else { return }

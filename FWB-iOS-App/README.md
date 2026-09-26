@@ -15,6 +15,7 @@ This is an independent app with the bundle identifier `com.benjaminbenz.fwbcoach
 - First-visit daily mood prompt with Check in / Skip, followed by a planned, shorter, or recovery workout recommendation
 - Home gym check-in and weekly attendance shared with the web app through `client_gym_checkins`
 - Native coach workspace: client management, program and workout editing, exercise library, food logs and targets, progress, private photos and DEXA reports, shared Apple Health and workout attachments, notes, workout history and analysis, sessions, calendar, and notification preferences
+- Client **Home → Message coach** and coach **Inbox**, with shared web/iOS conversation history, unread badges, and safe send retries
 - Existing web app remains available at `benjaminbenz.com` for non-iPhone users
 
 The Supabase Swift package is pinned to version `2.55.1`. Only the publishable client key is included in the app. Database authorization remains enforced by the existing Row Level Security policies; no service-role key is present in the iOS project. Sessions use Keychain on real devices and a simulator-only local store in development because unsigned Simulator builds do not receive Keychain entitlements.
@@ -24,6 +25,16 @@ The Supabase Swift package is pinned to version `2.55.1`. Only the publishable c
 In **Workouts → Generate today’s workout → Focus**, open **Mobility / flexibility / recovery** and choose **Upper body recovery**, **Lower body recovery**, or **Full body recovery**. Recovery sessions use Easy intensity and approved beginner bodyweight mobility/stretching movements, with at most two sets and short rests. Low-recovery daily check-ins start the generator with full-body recovery selected. Clients can review, swap, and open the generated session in the existing logger; timed holds keep their duration targets.
 
 Exercise library requests opt into the existing recovery catalog with the request-scoped `x-fwb-recovery-catalog: 1` header. Approval and active filters remain in place, and unrelated requests do not receive the header. Strength generation continues to exclude recovery movements.
+
+## Client and coach messages
+
+Clients start a conversation from **Home → Message coach**. Coaches reply from **Inbox** or **Clients → View messages**. The same thread appears on the website, and unread status is tracked separately for each signed-in person. Starting a thread requires an active, nonarchived client program. Coaches reply after the client starts the conversation.
+
+Messages are plain text up to 4,000 Unicode characters. Active conversations refresh every 10 seconds and inbox badges every 15 seconds; background or hidden conversations pause. Read receipts only advance through visible, fetched history. Failed sends keep an immutable request UUID until delivery is confirmed or the user explicitly abandons the retry. Drafts and history are held in account-owned memory and cleared on sign-out; requests use a captured token so an account switch cannot submit another account's draft. This version does not send messaging push notifications or attachments.
+
+The web repository owns the shared `20260926064420_add_client_coach_messaging.sql` migration. The four authenticated RPCs are `messaging_inbox`, `messaging_history`, `messaging_send`, and `messaging_mark_read`. Server policies independently verify the live Auth identity and coach access.
+
+DEBUG-only audit routes use an in-memory repository without live writes: `--messaging-audit=client`, `coach`, `client-chat`, `coach-chat`, `client-empty`, or `coach-empty`. `MessagingStoreTests` covers retries, rejected sends, history gaps, pagination, unread boundaries, validation, and sign-out isolation.
 
 ## iPhone compatibility
 

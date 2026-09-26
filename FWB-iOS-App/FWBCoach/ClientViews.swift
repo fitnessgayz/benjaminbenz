@@ -4,6 +4,7 @@ struct ClientDashboardView: View {
     @ObservedObject var store: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
+    @ObservedObject var messagingStore: MessagingInboxStore
     @ObservedObject var profilePhotoStore: ProfilePhotoStore
     let openProfile: () -> Void
     var dailyReadiness: DailyReadinessStore? = nil
@@ -17,6 +18,7 @@ struct ClientDashboardView: View {
             switch store.state {
             case .idle, .loading:
                 VStack {
+                    messageCoachCard.padding(.horizontal, 16)
                     ResumeWorkoutCard().padding(.horizontal, 16)
                     DashboardPlaceholder()
                 }
@@ -26,6 +28,7 @@ struct ClientDashboardView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
+                            messageCoachCard
                             ResumeWorkoutCard()
                             dailyCards
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
@@ -35,6 +38,7 @@ struct ClientDashboardView: View {
                 }
             case .failed(let message):
                 VStack(spacing: 16) {
+                    messageCoachCard
                     ResumeWorkoutCard()
                     FWBErrorState(message: message) {
                         Task { await store.reload() }
@@ -70,6 +74,7 @@ struct ClientDashboardView: View {
         .refreshable {
             await store.reload()
             await notificationStore.reload()
+            await messagingStore.refresh()
         }
     }
 
@@ -77,6 +82,7 @@ struct ClientDashboardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
+                messageCoachCard
                 ResumeWorkoutCard()
                 dailyCards
                 WeeklyCoachCheckInCard(clientEmail: account.email)
@@ -105,6 +111,10 @@ struct ClientDashboardView: View {
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    @ViewBuilder private var messageCoachCard: some View {
+        if !store.isPreview { MessageCoachCard(inbox: messagingStore) }
     }
 
     @ViewBuilder private var dailyCards: some View {

@@ -11,6 +11,7 @@ extension EnvironmentValues {
 }
 
 struct CoachClientDetailView: View {
+    @Environment(\.messagingInbox) private var messagingInbox
     let program: CoachClientProgram
     @ObservedObject var store: CoachWorkspaceStore
     @State private var action: String?
@@ -31,6 +32,12 @@ struct CoachClientDetailView: View {
                 }.padding(.vertical, 8)
             }
             Section("Client workspace") {
+                if let messagingInbox {
+                    NavigationLink {
+                        MessageConversationView(store: messagingInbox.conversation(clientEmail: current.email, clientName: current.name))
+                    } label: { Label("View messages", systemImage: "bubble.left.and.bubble.right") }
+                    .accessibilityIdentifier("coach.client.messages")
+                }
                 NavigationLink { CoachProfileEditor(program: current, store: store, section: .profile) } label: { Label("Profile", systemImage: "person.crop.circle") }
                 NavigationLink { CoachTrainingBlocksView(program: current, store: store) } label: { Label("Program", systemImage: "calendar") }
                 NavigationLink { CoachClientWorkoutsView(program: current, store: store) } label: { Label("Workouts & logging", systemImage: "dumbbell") }
