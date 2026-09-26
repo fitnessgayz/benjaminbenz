@@ -623,6 +623,20 @@ struct WorkoutLibraryView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.quickStart.generate")
+
+            NavigationLink {
+                CardioLoggingView(clientEmail: clientEmail) { EmptyView() }
+                    .navigationTitle("Cardio")
+                    .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                WorkoutTrainingChoiceCard(
+                    title: "Log cardio",
+                    description: "Record a walk, run, ride, swim, or machine session.",
+                    icon: "figure.run"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.quickStart.cardio")
         }
     }
 
@@ -633,16 +647,6 @@ struct WorkoutLibraryView: View {
                 : [GridItem(.adaptive(minimum: 96), spacing: 10)],
             spacing: 10
         ) {
-            NavigationLink {
-                CardioLoggingView(clientEmail: clientEmail) { EmptyView() }
-                    .navigationTitle("Cardio")
-                    .navigationBarTitleDisplayMode(.inline)
-            } label: {
-                WorkoutQuickStartCard(title: "Cardio", subtitle: "Log a walk, run, ride, swim, or machine session", icon: "figure.run")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.cardio")
-
             NavigationLink {
                 WorkoutLoggingView(
                     workout: Self.mobilityWorkout,
