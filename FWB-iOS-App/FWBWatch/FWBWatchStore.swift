@@ -1,0 +1,357 @@
+import Foundation
+import SwiftUI
+import WatchConnectivity
+import WatchKit
+import UserNotifications
+
+@MainActor
+final class FWBWatchStore: NSObject, ObservableObject {
+    static let shared = FWBWatchStore()
+    @Published private(set) var context = FWBWatchContext()
+    @Published private(set) var timer: FWBWatchRestSnapshot?
+    @Published private(set) var remainingSeconds = 0
+    @Published private(set) var pending: [FWBWatchCommand] = []
+    @Published private(set) var message = "Open a workout in FWB on iPhone to begin."
+    @Published private(set) var isReachable = false
+    @Published private(set) var alertsEnabled = false
+    @Published var hapticsEnabled = true { didSet { defaults.set(hapticsEnabled, forKey: "fwb.watch.haptics") } }
+    private let defaults = UserDefaults.standard
+    private let center = UNUserNotificationCenter.current()
+    private let session: WCSession? = WCSession.isSupported() ? .default : nil
+    private var isForeground = false
+    private var clockTask: Task<Void, Never>?
+    private var notificationTask: Task<Void, Never>?
+    private var notificationGeneration = 0
+    private var completedAlertIDs: [UUID] = []
+    private var scheduledTimerID: UUID?
+    private let notificationID = "fwb.watch.rest.complete"
+    private var isAudit = false
+
+    override init() {
+        super.init()
+        context = FWBWatchWire.decode(FWBWatchContext.self, from: defaults.data(forKey: "fwb.watch.context")) ?? FWBWatchContext()
+        timer = FWBWatchWire.decode(FWBWatchRestSnapshot.self, from: defaults.data(forKey: "fwb.watch.timer"))
+        pending = FWBWatchWire.decode([FWBWatchCommand].self, from: defaults.data(forKey: "fwb.watch.pending")) ?? []
+        completedAlertIDs = FWBWatchWire.decode([UUID].self, from: defaults.data(forKey: "fwb.watch.completedAlerts")) ?? []
+        alertsEnabled = defaults.bool(forKey: "fwb.watch.alerts")
+        hapticsEnabled = defaults.object(forKey: "fwb.watch.haptics") as? Bool ?? true
+        session?.delegate = self
+        center.delegate = self
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--watch-audit") {
+            isAudit = true
+            let workout = FWBWatchWorkoutSnapshot(accountID: "audit", sessionID: "audit-session", title: "Upper body", exerciseID: "press", exerciseName: "Dumbbell shoulder press", setID: "set-2", setNumber: 2, totalSets: 4, suggestedWeight: 35, suggestedReps: 10, weightUnit: "lb")
+            context = FWBWatchContext(accountID: "audit", workout: workout)
+            timer = nil
+            pending = []
+            message = "Preview · no account data is changed"
+        }
+        #endif
+        if !isAudit { session?.activate() }
+        tick(allowHaptic: false)
+        scheduleAlert()
+    }
+
+    var pendingCurrentSet: Bool {
+        pending.contains { $0.kind == .completeSet && $0.setID == context.workout?.setID }
+    }
+
+    func setForeground(_ active: Bool) {
+        isForeground = active
+        clockTask?.cancel()
+        tick(allowHaptic: false)
+        guard active else { return }
+        reconnect()
+        clockTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                self?.tick(allowHaptic: true)
+            }
+        }
+    }
+
+    func reconnect() {
+        guard !isAudit else { return }
+        session?.activate()
+        sendPending()
+        if session?.isReachable == true {
+            session?.sendMessage([FWBWatchWire.refreshKey: true], replyHandler: nil, errorHandler: { _ in })
+        }
+    }
+
+    func completeSet(weight: Double, reps: Int, durationSeconds: Double? = nil) {
+        guard let workout = context.workout, !pendingCurrentSet else { return }
+        let command = FWBWatchCommand(kind: .completeSet, accountID: workout.accountID, sessionID: workout.sessionID, exerciseID: workout.exerciseID, setID: workout.setID, weight: weight, reps: reps, durationSeconds: durationSeconds, connectionID: context.connectionID)
+        if let reason = command.rejectionReason(accountID: context.accountID, workout: workout, rest: timer) {
+            message = reason
+            return
+        }
+        #if DEBUG
+        if isAudit { message = "Preview: set ready to sync"; return }
+        #endif
+        queue(command)
+        message = "Set queued. Waiting for iPhone to save it."
+    }
+
+    func startStandaloneTimer(seconds: Int) {
+        timer = FWBWatchRestSnapshot(accountID: nil, sessionID: nil, exerciseName: "Next set", durationSeconds: seconds, deadline: Date().addingTimeInterval(TimeInterval(seconds)), pausedRemainingSeconds: seconds, phase: .running)
+        timerChanged()
+    }
+
+    func pauseOrResume() {
+        guard var value = timer else { return }
+        let kind: FWBWatchCommand.Kind
+        if value.phase == .running { value.pause(at: Date()); kind = .pauseRest }
+        else if value.phase == .paused { value.resume(at: Date()); kind = .resumeRest }
+        else { return }
+        timer = value
+        timerChanged()
+        if value.phase != .complete { queueTimer(kind) }
+    }
+
+    func restartTimer() {
+        guard var value = timer else { return }
+        value.restart(at: Date())
+        timer = value
+        timerChanged()
+        queueTimer(.restartRest)
+    }
+
+    func stopTimer() {
+        guard var value = timer else { return }
+        value.phase = .idle
+        value.deadline = nil
+        value.updatedAt = Date()
+        timer = value
+        timerChanged()
+        queueTimer(.stopRest)
+    }
+
+    func setAlertsEnabled(_ enabled: Bool) async {
+        do {
+            if enabled {
+                let allowed = try await center.requestAuthorization(options: [.alert, .sound])
+                alertsEnabled = allowed
+                if !allowed { message = "Allow FWB notifications in Watch Settings for background rest alerts." }
+            } else { alertsEnabled = false }
+        } catch { alertsEnabled = false; message = "Couldn’t enable timer alerts. Try again in Watch Settings." }
+        defaults.set(alertsEnabled, forKey: "fwb.watch.alerts")
+        scheduleAlert()
+    }
+
+    private func queueTimer(_ kind: FWBWatchCommand.Kind) {
+        guard let timer, let accountID = timer.accountID, let sessionID = timer.sessionID else { return }
+        queue(.init(kind: kind, accountID: accountID, sessionID: sessionID,
+                    connectionID: context.connectionID, baseRestID: context.rest?.id ?? timer.id, rest: timer))
+    }
+
+    private func queue(_ command: FWBWatchCommand) {
+        guard !isAudit else { return }
+        // Keep the newest timer control; set commands remain independently durable.
+        if command.kind != .completeSet {
+            pending.removeAll { $0.kind != .completeSet && $0.sessionID == command.sessionID }
+        }
+        guard pending.count < 128 else { message = "Open FWB on iPhone to finish syncing your sets."; return }
+        pending.append(command)
+        persist()
+        sendPending()
+    }
+
+    private func sendPending() {
+        guard let session, session.activationState == .activated, !isAudit else { return }
+        for command in pending {
+            guard let data = FWBWatchWire.encode(command) else { continue }
+            let message = [FWBWatchWire.commandKey: data]
+            let alreadyTransferred = session.outstandingUserInfoTransfers.contains {
+                FWBWatchWire.decode(FWBWatchCommand.self, from: $0.userInfo[FWBWatchWire.commandKey])?.id == command.id
+            }
+            if !alreadyTransferred { session.transferUserInfo(message) }
+            if session.isReachable {
+                session.sendMessage(message, replyHandler: { reply in
+                    Task { @MainActor in self.receive(reply) }
+                }, errorHandler: { _ in })
+            }
+        }
+    }
+
+    private func receive(_ message: [String: Any]) {
+        if let receipt = FWBWatchWire.decode(FWBWatchReceipt.self, from: message[FWBWatchWire.receiptKey]) {
+            apply(receipt)
+        }
+        guard let next = FWBWatchWire.decode(FWBWatchContext.self, from: message[FWBWatchWire.contextKey]),
+              next.updatedAt >= context.updatedAt else { return }
+        let accountChanged = next.accountID != context.accountID || next.connectionID != context.connectionID
+        if accountChanged {
+            session?.outstandingUserInfoTransfers.forEach { $0.cancel() }
+            pending.removeAll()
+            timer = nil
+            completedAlertIDs = []
+            WatchHeartRateStore.shared.stop()
+        }
+        context = next
+        for receipt in next.receipts { apply(receipt) }
+        if var remote = next.rest {
+            if remote.phase == .complete, let local = timer, local.id == remote.id {
+                // The phone clears its deadline on completion. Keep the Watch
+                // deadline so its already-scheduled background alert can fire.
+                remote.deadline = local.deadline
+                if local.phase == .running {
+                    if local.remainingSeconds(at: Date()) > 0 { remote.phase = .running }
+                    else { completeAlert(id: local.id, allowHaptic: isForeground) }
+                }
+            }
+            // A newer local pause/resume must not be overwritten by an old context.
+            if timer == nil || remote.updatedAt >= timer!.updatedAt || accountChanged {
+                timer = remote
+                timerChanged()
+            }
+        }
+        if accountChanged { timerChanged() }
+        if next.accountID == nil { self.message = "Sign in to FWB on iPhone to sync workouts." }
+        else if next.workout == nil && pending.isEmpty { self.message = "Open a workout in FWB on iPhone to begin." }
+        persist()
+        sendPending()
+    }
+
+    private func apply(_ receipt: FWBWatchReceipt) {
+        guard pending.contains(where: { $0.id == receipt.commandID }) else { return }
+        if receipt.outcome.status != .deferred {
+            let command = pending.first { $0.id == receipt.commandID }
+            pending.removeAll { $0.id == receipt.commandID }
+            if receipt.outcome.status == .accepted && command?.kind == .completeSet { message = "Set saved on iPhone." }
+            else if let text = receipt.outcome.message { message = text }
+            if receipt.outcome.status == .rejected && command?.kind != .completeSet {
+                timer = context.rest
+                timerChanged()
+            }
+        } else if let text = receipt.outcome.message { message = text }
+        persist()
+    }
+
+    private func persist() {
+        guard !isAudit else { return }
+        defaults.set(FWBWatchWire.encode(context), forKey: "fwb.watch.context")
+        defaults.set(FWBWatchWire.encode(timer), forKey: "fwb.watch.timer")
+        defaults.set(FWBWatchWire.encode(pending), forKey: "fwb.watch.pending")
+        defaults.set(FWBWatchWire.encode(completedAlertIDs), forKey: "fwb.watch.completedAlerts")
+    }
+
+    private func timerChanged() {
+        tick(allowHaptic: false)
+        persist()
+        scheduleAlert()
+    }
+
+    private func tick(allowHaptic: Bool) {
+        remainingSeconds = timer?.remainingSeconds(at: Date()) ?? 0
+        guard var value = timer, value.phase == .running, remainingSeconds == 0 else { return }
+        value.phase = .complete
+        timer = value
+        completeAlert(id: value.id, allowHaptic: allowHaptic && isForeground)
+        persist()
+    }
+
+    private func completeAlert(id: UUID, allowHaptic: Bool) {
+        guard !completedAlertIDs.contains(id) else { return }
+        completedAlertIDs.append(id)
+        completedAlertIDs = Array(completedAlertIDs.suffix(64))
+        // In the foreground, use a single wrist tap rather than a notification
+        // plus a tap. In the background, the OS owns notification delivery.
+        if allowHaptic {
+            center.removePendingNotificationRequests(withIdentifiers: [notificationID])
+            if hapticsEnabled { WKInterfaceDevice.current().play(.notification) }
+        }
+        persist()
+    }
+
+    private func acknowledgeAlert(_ value: FWBWatchRestSnapshot, scheduled: Bool) {
+        guard let accountID = value.accountID, let deadline = value.deadline,
+              let session, session.activationState == .activated, !isAudit else { return }
+        let message: [String: Any] = ["fwb.watchAlertID": value.id.uuidString,
+            "accountID": accountID, "deadline": deadline.timeIntervalSince1970,
+            "updatedAt": value.updatedAt.timeIntervalSince1970, "scheduled": scheduled]
+        session.transferUserInfo(message)
+        if session.isReachable { session.sendMessage(message, replyHandler: nil, errorHandler: { _ in }) }
+    }
+
+    private func scheduleAlert() {
+        // A completion context from iPhone can precede OS delivery by a fraction
+        // of a second. Leave the existing Watch alert to the OS in background.
+        if timer?.phase == .complete, timer?.id == scheduledTimerID, !isForeground { return }
+        notificationGeneration += 1
+        let generation = notificationGeneration
+        let preceding = notificationTask
+        let requested = timer
+        center.removePendingNotificationRequests(withIdentifiers: [notificationID])
+        notificationTask = Task { [weak self] in
+            await preceding?.value
+            guard let self, self.notificationGeneration == generation else { return }
+            self.center.removePendingNotificationRequests(withIdentifiers: [self.notificationID])
+            guard let value = requested, value.phase == .running, let deadline = value.deadline,
+                  deadline > Date(), self.alertsEnabled, !self.isAudit else {
+                if let value = requested { self.acknowledgeAlert(value, scheduled: false) }
+                return
+            }
+            let settings = await self.center.notificationSettings()
+            guard self.notificationGeneration == generation,
+                  settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+                self.acknowledgeAlert(value, scheduled: false)
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "Rest complete"
+            content.body = "Your next set of \(value.exerciseName) is ready."
+            content.sound = .default
+            content.userInfo = ["timerID": value.id.uuidString]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, deadline.timeIntervalSinceNow), repeats: false)
+            do {
+                try await self.center.add(.init(identifier: self.notificationID, content: content, trigger: trigger))
+                guard self.notificationGeneration == generation else {
+                    self.center.removePendingNotificationRequests(withIdentifiers: [self.notificationID]); return
+                }
+                self.scheduledTimerID = value.id
+                self.acknowledgeAlert(value, scheduled: true)
+            } catch {
+                self.message = "Timer running. Its background alert couldn’t be scheduled."
+                self.acknowledgeAlert(value, scheduled: false)
+            }
+        }
+    }
+}
+
+extension FWBWatchStore: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in
+            self.isReachable = session.isReachable
+            self.receive(session.receivedApplicationContext)
+            self.sendPending()
+            self.scheduleAlert()
+        }
+    }
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.isReachable = session.isReachable; self.reconnect() }
+    }
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        Task { @MainActor in self.receive(applicationContext) }
+    }
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        Task { @MainActor in self.receive(message) }
+    }
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        Task { @MainActor in self.receive(userInfo) }
+    }
+}
+
+extension FWBWatchStore: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        Task { @MainActor in
+            if let rawID = notification.request.content.userInfo["timerID"] as? String,
+               let id = UUID(uuidString: rawID), id == self.timer?.id {
+                self.completeAlert(id: id, allowHaptic: self.isForeground)
+                self.tick(allowHaptic: false)
+            }
+            completionHandler([])
+        }
+    }
+}

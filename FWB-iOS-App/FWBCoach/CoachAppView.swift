@@ -37,7 +37,9 @@ struct CoachAppView: View {
     var body: some View {
         Group {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
+            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
+                AppleFeaturesAuditView()
+            } else if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
                 WorkoutInputAuditRootView()
             } else if ProcessInfo.processInfo.environment["FWB_NOTIFICATIONS_PREVIEW"] == "1" {
                 NotificationFeatureDebugRootView()
@@ -51,6 +53,7 @@ struct CoachAppView: View {
             authenticatedContent
 #endif
         }
+        .onOpenURL { url in FWBSystemRouter.shared.receive(url: url) }
         .preferredColorScheme(effectiveColorScheme)
         .task(id: appearanceTaskID) {
             appearanceDate = Date()
@@ -61,19 +64,32 @@ struct CoachAppView: View {
             }
         }
         .task {
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") { return }
+#endif
             await sessionStore.restoreSession()
             await activateAccountServices()
         }
         .onChange(of: sessionStore.state) { state in
-            guard case .signedIn = state else { return }
+            guard case .signedIn = state else {
+                if case .signedOut = state { AppleCompanionCoordinator.shared.clearAccount() }
+                return
+            }
             Task { await activateAccountServices() }
         }
         .onChange(of: scenePhase) { phase in
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") { return }
+#endif
             guard phase == .active else { return }
             appearanceDate = Date()
             Task {
                 await sessionStore.refreshSession()
                 await activateAccountServices()
+                if case .signedIn(let account) = sessionStore.state, !account.isCoach {
+                    await AppleHealthImportStore.shared.refresh()
+                    WorkoutSystemFeatures.shared.restoreActivities()
+                }
                 NotificationCenter.default.post(name: .fwbForegroundRefresh, object: nil)
             }
         }
@@ -82,6 +98,7 @@ struct CoachAppView: View {
     private func activateAccountServices() async {
         guard case .signedIn(let account) = sessionStore.state else { return }
         if account.isCoach {
+            AppleCompanionCoordinator.shared.clearAccount()
             await WorkoutOfflineSyncStore.coachStore(accountID: account.id).retryPending()
         } else {
             await workoutSyncStore.retryPending()

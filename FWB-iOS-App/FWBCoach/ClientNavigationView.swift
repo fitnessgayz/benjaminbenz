@@ -74,6 +74,7 @@ struct ClientRootView: View {
     @ObservedObject var sessionStore: SessionStore
     let account: SignedInAccount
 
+    @StateObject private var companion = AppleCompanionCoordinator.shared
     @StateObject private var programStore: ClientProgramStore
     @StateObject private var notificationStore: NotificationInboxStore
     @StateObject private var profilePhotoStore: ProfilePhotoStore
@@ -149,10 +150,17 @@ struct ClientRootView: View {
                 .padding(.bottom, 6)
             }
         }
+        .safeAreaInset(edge: .top) {
+            if let timer = companion.standaloneTimer, timer.isVisible {
+                RestTimerBanner(store: timer).padding(.horizontal, 12)
+            }
+        }
         .background(Color.fwbBackground.ignoresSafeArea())
         .font(FWBFont.body)
         .tint(.fwbLime)
         .task(id: account.id) {
+            AppleCompanionCoordinator.shared.activate(account: account)
+            handleSystemRoute()
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
             await programStore.loadIfNeeded()
@@ -169,6 +177,9 @@ struct ClientRootView: View {
                 await notificationStore.reload()
                 await profilePhotoStore.load()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSystemRouteRequested)) { _ in
+            handleSystemRoute()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbRestTimerShouldOpen"))) { _ in
             visitedTabs.insert(.workouts)
@@ -232,6 +243,15 @@ struct ClientRootView: View {
             ClientSessionsView(store: programStore, account: account)
         case .notifications:
             AccountView(account: account, sessionStore: sessionStore, programStore: programStore, profilePhotoStore: profilePhotoStore)
+        }
+    }
+
+    private func handleSystemRoute() {
+        guard let route = FWBSystemRouter.shared.consumePendingRoute() else { return }
+        visitedTabs.insert(.workouts)
+        selectedTab = .workouts
+        if case .startRestTimer(let seconds) = route {
+            AppleCompanionCoordinator.shared.startStandaloneRest(seconds: seconds)
         }
     }
 

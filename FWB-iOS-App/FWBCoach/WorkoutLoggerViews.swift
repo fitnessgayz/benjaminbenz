@@ -456,10 +456,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prepareParitySession()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
+            if !previewMode { publishWatchWorkout() }
+        }
+        .task(id: draftPersistenceTaskID) {
+            guard !previewMode, didLoadSession else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            publishWatchWorkout()
         }
         .task(id: commentContext) {
             guard !previewMode, coachAccountID == nil else { return }
             await commentStore.refresh(context: commentContext)
+        }
+        .task(id: "\(isAutosaving)-\(isSyncing)-\(paritySavingGroup ?? "")") {
+            guard !previewMode, didLoadSession, !isAutosaving, !isSyncing,
+                  paritySavingGroup == nil else { return }
+            publishWatchWorkout()
         }
         .task(id: draftPersistenceTaskID) {
             guard !previewMode, didLoadSession,
@@ -514,13 +526,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             await achievementHistoryStore.loadIfNeeded(email: clientEmail)
         }
         .onAppear {
+            if !previewMode, didLoadSession { publishWatchWorkout() }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
         }
         .onDisappear {
+            if !previewMode { AppleCompanionCoordinator.shared.detachLogger(sessionID: sessionID.uuidString.lowercased()) }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": false, "tab": clientNavigationTabID])
         }
         .onChange(of: clientNavigationTabIsSelected) { selected in
             if selected {
+                if !previewMode, didLoadSession { publishWatchWorkout() }
                 NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
             }
         }
@@ -1139,6 +1154,77 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             }
         }
+    }
+
+    private func publishWatchWorkout() {
+        guard !previewMode, didLoadSession,
+              let account = AppleCompanionCoordinator.shared.account,
+              account.email.lowercased() == clientEmail.lowercased() else { return }
+        let session = sessionID.uuidString.lowercased()
+        restTimerStore.companionSessionID = session
+        AppleCompanionCoordinator.shared.attachLogger(sessionID: session,
+            refresh: { publishWatchWorkout() }, logSet: { command in await saveWatchSet(command) })
+        guard parityFinishedAt == nil, let step = guidedStep,
+              let exercise = exercises.first(where: { $0.id == step.exerciseID }),
+              let draft = drafts.first(where: { matches($0, exercise) && !$0.isWarmUp && $0.setNumber == step.round && !$0.isCompleted }) else {
+            WatchCompanionBridge.shared.publish(workout: nil)
+            return
+        }
+        let snapshot = FWBWatchWorkoutSnapshot(
+            accountID: account.id.uuidString.lowercased(), sessionID: session,
+            title: workout.title, exerciseID: exercise.id, exerciseName: exercise.name,
+            setID: draft.id.uuidString.lowercased(), setNumber: draft.setNumber,
+            totalSets: drafts.filter { matches($0, exercise) && !$0.isWarmUp }.count,
+            suggestedWeight: Double(draft.weight), suggestedReps: Int(draft.reps), weightUnit: "lb",
+            setType: draft.setType.rawValue, suggestedDurationSeconds: Double(draft.duration)
+        )
+        WatchCompanionBridge.shared.publish(workout: snapshot)
+        WorkoutSystemFeatures.shared.updateAssignedWorkout(title: workout.title, scheduledDate: entryDate)
+    }
+
+    private func saveWatchSet(_ command: FWBWatchCommand) async -> FWBWatchCommandOutcome {
+        guard !previewMode, didLoadSession, parityFinishedAt == nil,
+              sessionID.uuidString.lowercased() == command.sessionID else { return .rejected("This workout is no longer open.") }
+        guard !isSyncing, !isAutosaving, paritySavingGroup == nil else { return .deferred("Finishing an earlier save. Keep this workout open on iPhone.") }
+        guard let index = drafts.firstIndex(where: { $0.id.uuidString.lowercased() == command.setID }),
+              let exercise = exercises.first(where: { $0.id == command.exerciseID }),
+              matches(drafts[index], exercise), !drafts[index].isWarmUp else { return .rejected("This set changed on iPhone.") }
+        if drafts[index].isCompleted { return .accepted }
+        guard let step = guidedStep, step.exerciseID == exercise.id, step.round == drafts[index].setNumber else {
+            return .rejected("A different set is now active. Refresh your Watch.")
+        }
+        var edited = drafts[index]
+        edited.weight = Self.numberString(command.weight ?? 0)
+        if edited.setType == .timed {
+            guard let seconds = command.durationSeconds, seconds.isFinite, seconds > 0, seconds <= 86_400 else { return .rejected("Enter a valid duration.") }
+            edited.duration = Self.numberString(seconds)
+            edited.reps = ""
+        } else {
+            guard let reps = command.reps, reps > 0, let weight = command.weight, weight.isFinite, weight >= 0 else { return .rejected("Enter a valid weight and rep count.") }
+            edited.reps = String(reps)
+        }
+        if let message = WorkoutParityModel.validationMessage(for: edited) { return .rejected(message) }
+        edited.isCompleted = true
+        drafts[index] = edited
+        parityStart()
+        paritySavingGroup = "watch"
+        let savedSessionID = sessionID
+        let token = draftPersistenceToken
+        let result = await offlineSyncStore.save(email: clientEmail, sessionID: savedSessionID,
+            workoutTemplateID: workout.id, workoutTitle: workout.title, entryDate: dateString,
+            exercises: exercises, drafts: drafts, groupAssignments: groupAssignments,
+            baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true)
+        paritySavingGroup = nil
+        guard result == .synced || result == .queued else {
+            if let current = drafts.firstIndex(where: { $0.id == edited.id }) { drafts[current].isCompleted = false }
+            return .deferred("Your set could not be saved yet. Open FWB on iPhone to retry.")
+        }
+        guard sessionID == savedSessionID else { return .accepted }
+        lastAutosavedPersistenceToken = token
+        lastSuccessfulSave = .progress
+        handleSetCompletion(for: exercise, draft: edited, isCompleted: true)
+        publishWatchWorkout()
+        return .accepted
     }
 
     private var guidedStep: GuidedWorkoutStep? {
@@ -1857,6 +1943,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if intent == .finish {
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
+                WatchCompanionBridge.shared.publish(workout: nil)
                 parityResumeRestAfterFeedback = false
                 let celebration = WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail,

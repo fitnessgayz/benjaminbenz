@@ -966,6 +966,24 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
+                            AppleHealthImportSettingsView(account: account)
+                        } label: {
+                            SettingsRow(title: "Apple Health imports", icon: "heart.fill", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
+                            AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? [])
+                        } label: {
+                            SettingsRow(title: "Apple Watch & widgets", icon: "applewatch", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
                             NotificationPreferencesView(account: account)
                         } label: {
                             SettingsRow(title: "Notifications", icon: "bell.badge", trailingIcon: "chevron.right")
@@ -1089,7 +1107,7 @@ private struct PrivacyPolicyView: View {
                     privacyParagraph("The app processes assigned programs, exercise and cardio logs, workout history, daily readiness and weekly coach check-ins, progress measurements, DEXA reports, profile and progress photos you choose to upload, and calorie and macro targets to provide its training and progress features. Authentication and coaching records are handled through Fitness with Benjamin’s Supabase project.")
                     privacyParagraph("DEXA reports you upload are stored privately and sent to OpenAI as a service provider to extract proposed measurements. This is optional; you can enter measurements manually instead. Review and confirm the extracted values before saving them to your progress history. Your authenticated account and authorized coach can access your reports.")
                     privacyParagraph("Limited preferences and unfinished workout data may be stored on your device to support timers, settings, and offline continuity. FWB Training does not use this data for advertising and does not track you across other companies’ apps or websites.")
-                    privacyParagraph("If you choose to connect Apple Health, FWB Training writes completed workout type, start and end time, duration, and any distance or calories you entered. The app does not read information from Apple Health or use Health data for advertising or marketing.")
+                    privacyParagraph("If you choose to connect Apple Health, FWB Training writes completed workout type, start and end time, duration, and any distance or calories you entered. You can separately allow FWB to read workouts, steps, sleep, heart-rate trends, and body weight. Selected information is shared with your FWB account and coach only when you enable sharing. Health data is never used for advertising or marketing.")
                     privacyParagraph("Exercise demo links may open YouTube. Your use of YouTube is governed by YouTube’s terms and privacy practices.")
                     privacyParagraph("Records are retained while needed to provide coaching services and meet applicable business or legal obligations. You may request access, correction, export, or deletion of your account and associated data through the Settings tab or by contacting FWB support.")
 

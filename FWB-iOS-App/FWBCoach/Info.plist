@@ -18,22 +18,39 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.benjaminbenz.fwbcoach</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fwb</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.healthcare-fitness</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>FWB Training does not read your Apple Health data. This description is required because you can choose to save completed workouts to Apple Health.</string>
+	<string>With your permission, FWB reads your workouts, steps, sleep, heart-rate trends, and body weight to show your fitness history. You choose separately whether to share selected data with your FWB account and coach.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>FWB Training saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>SentryDSN</key>
 	<string>$(SENTRY_DSN)</string>
 	<key>SentryEnvironment</key>
 	<string>$(SENTRY_ENVIRONMENT)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiresFullScreen</key>
@@ -41,10 +58,6 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-	</array>
-	<key>UIAppFonts</key>
-	<array>
-		<string>Inter.ttf</string>
 	</array>
 </dict>
 </plist>

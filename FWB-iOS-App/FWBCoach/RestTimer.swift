@@ -194,12 +194,18 @@ final class RestTimerStore: ObservableObject {
     private var foregroundSubscription: AnyCancellable?
     private var hapticsEnabled = true
     private var endDate: Date?
+    var companionSessionID: String?
+    private var appleTimerID = UUID()
+    private var appleDurationSeconds = 60
+    private var appleUpdatedAt = Date()
+    private let integratesAppleFeatures: Bool
 
     init(
         notificationScheduler: (any RestTimerNotificationScheduling)? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.notificationScheduler = notificationScheduler ?? RestTimerNotificationManager.shared
+        integratesAppleFeatures = notificationScheduler == nil
         self.now = now
         foregroundSubscription = NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
@@ -215,7 +221,9 @@ final class RestTimerStore: ObservableObject {
 
     func start(seconds: Int, exerciseName: String, hapticsEnabled: Bool) {
         countdownTask?.cancel()
-        remainingSeconds = max(seconds, 1)
+        remainingSeconds = min(max(seconds, 1), 86_400)
+        appleTimerID = UUID()
+        appleDurationSeconds = remainingSeconds
         self.exerciseName = exerciseName
         self.hapticsEnabled = hapticsEnabled
         endDate = now().addingTimeInterval(TimeInterval(remainingSeconds))
@@ -223,6 +231,7 @@ final class RestTimerStore: ObservableObject {
         scheduleNotification()
         WorkoutHaptics.selection(isEnabled: hapticsEnabled)
         runCountdown()
+        publishAppleState()
     }
 
     func togglePause() {
@@ -243,6 +252,7 @@ final class RestTimerStore: ObservableObject {
         case .idle, .complete:
             break
         }
+        publishAppleState()
     }
 
     /// Move an active deadline without accumulating rounding errors. Paused
@@ -263,6 +273,8 @@ final class RestTimerStore: ObservableObject {
             if remainingSeconds == 0 { complete() }
         case .complete:
             guard seconds > 0 else { return }
+            appleTimerID = UUID()
+            appleDurationSeconds = seconds
             remainingSeconds = seconds
             endDate = now().addingTimeInterval(TimeInterval(seconds))
             phase = .running
@@ -272,6 +284,7 @@ final class RestTimerStore: ObservableObject {
             break
         }
         WorkoutHaptics.selection(isEnabled: hapticsEnabled)
+        publishAppleState()
     }
 
     func addThirtySeconds() {
@@ -285,6 +298,7 @@ final class RestTimerStore: ObservableObject {
         remainingSeconds = 0
         exerciseName = ""
         notificationScheduler.cancel(ownerID: notificationOwnerID)
+        publishAppleState()
     }
 
     /// Recompute from the original deadline after suspension; never count ticks.
@@ -296,7 +310,51 @@ final class RestTimerStore: ObservableObject {
 
     private func scheduleNotification() {
         guard let endDate, phase == .running else { return }
+        if integratesAppleFeatures && WatchCompanionBridge.shared.watchOwnsRestAlert(for: appleTimerID) {
+            notificationScheduler.cancel(ownerID: notificationOwnerID)
+            return
+        }
         notificationScheduler.replace(with: RestTimerNotificationPlan(deadline: endDate, exerciseName: exerciseName, ownerID: notificationOwnerID))
+    }
+
+    private func publishAppleState() {
+        guard integratesAppleFeatures else { return }
+        appleUpdatedAt = now()
+        AppleCompanionCoordinator.shared.restChanged(self)
+    }
+
+    func watchSnapshot(accountID: String, sessionID: String) -> FWBWatchRestSnapshot {
+        FWBWatchRestSnapshot(id: appleTimerID, accountID: accountID, sessionID: sessionID,
+            exerciseName: exerciseName, durationSeconds: appleDurationSeconds, deadline: endDate,
+            pausedRemainingSeconds: remainingSeconds,
+            phase: FWBWatchRestSnapshot.Phase(rawValue: String(describing: phase)) ?? .idle,
+            updatedAt: appleUpdatedAt)
+    }
+
+    func refreshAppleAlertOwnership() {
+        guard integratesAppleFeatures, phase == .running else { return }
+        scheduleNotification()
+    }
+
+    func applyWatchSnapshot(_ snapshot: FWBWatchRestSnapshot) {
+        countdownTask?.cancel()
+        appleTimerID = snapshot.id
+        appleDurationSeconds = snapshot.durationSeconds
+        appleUpdatedAt = snapshot.updatedAt
+        exerciseName = snapshot.exerciseName
+        companionSessionID = snapshot.sessionID
+        endDate = snapshot.deadline
+        remainingSeconds = snapshot.remainingSeconds(at: now())
+        switch snapshot.phase {
+        case .idle: phase = .idle
+        case .running: phase = remainingSeconds > 0 ? .running : .complete
+        case .paused: phase = .paused
+        case .complete: phase = .complete
+        }
+        if phase == .running { scheduleNotification(); runCountdown() }
+        else { notificationScheduler.cancel(ownerID: notificationOwnerID) }
+        // Preserve the Watch's revision, rather than echoing a newer synthetic edit.
+        AppleCompanionCoordinator.shared.restChanged(self)
     }
 
     private func runCountdown() {
@@ -315,6 +373,7 @@ final class RestTimerStore: ObservableObject {
         endDate = nil
         remainingSeconds = 0
         phase = .complete
+        publishAppleState()
         // Let the already-scheduled alert fire at its deadline. Canceling here
         // could race the OS delivery if a final tick runs while backgrounded.
         WorkoutHaptics.success(isEnabled: hapticsEnabled)
