@@ -419,6 +419,200 @@ final class WorkoutGeneratorTests: XCTestCase {
         }
     }
 
+    func testSelectableMusclesHaveStableNamingOrderAndExcludePresets() {
+        XCTAssertEqual(WorkoutGenerationFocus.selectableMuscles, [
+            .chest, .back, .shoulders, .glutes, .core, .quads, .hamstrings,
+            .calves, .biceps, .triceps, .lats, .adductors
+        ])
+        XCTAssertEqual(Set(WorkoutGenerationFocus.selectableMuscles).count, 12)
+        XCTAssertFalse(WorkoutGenerationFocus.selectableMuscles.contains { $0.isRecovery })
+        XCTAssertFalse(WorkoutGenerationFocus.selectableMuscles.contains(.arms))
+    }
+
+    func testMuscleSelectionsNormalizeInvalidValuesAndOverrideStrengthPresets() {
+        let input = WorkoutGenerationPreferences(focus: .lowerBody, selectedMuscles: [.triceps, .shoulders, .chest, .fullBody, .arms, .recoveryFull])
+        let normalized = input.normalized
+        XCTAssertEqual(normalized.selectedMuscles, [.chest, .shoulders, .triceps])
+        XCTAssertEqual(normalized.focus, .lowerBody)
+        XCTAssertEqual(normalized.focusTitle, "Chest, Shoulders & Triceps")
+        XCTAssertEqual(input.focusTitle, normalized.focusTitle)
+        XCTAssertEqual(normalized.targetMuscles, ["chest", "shoulders", "triceps"])
+        XCTAssertEqual(normalized.requiredMuscleGroups, [["chest"], ["shoulders"], ["triceps"]])
+        XCTAssertFalse(normalized.isRecovery)
+        XCTAssertEqual(normalized.normalized, normalized)
+        let invalidOnly = WorkoutGenerationPreferences(focus: .arms, selectedMuscles: [.fullBody, .recoveryLower]).normalized
+        XCTAssertTrue(invalidOnly.selectedMuscles.isEmpty)
+        XCTAssertEqual(invalidOnly.focusTitle, "Arms")
+        XCTAssertEqual(invalidOnly.requiredMuscleGroups, [["biceps"], ["triceps"]])
+    }
+
+    func testRecoveryClearsMuscleSelectionsAndRetainsItsGentleCoverageContract() throws {
+        let input = WorkoutGenerationPreferences(focus: .recoveryFull, intensity: .challenging, selectedMuscles: [.chest, .quads, .lats])
+        let normalized = input.normalized
+        XCTAssertTrue(input.isRecovery)
+        XCTAssertEqual(input.focusTitle, "Full body recovery")
+        XCTAssertEqual(input.requiredMuscleGroups, WorkoutGenerationPreferences(focus: .recoveryFull).requiredMuscleGroups)
+        XCTAssertTrue(normalized.selectedMuscles.isEmpty)
+        XCTAssertEqual(normalized.intensity, .easy)
+        let plan = try generate(recoveryLibrary() + library(), input)
+        XCTAssertEqual(plan.title, "Full body recovery")
+        XCTAssertTrue(plan.preferences.selectedMuscles.isEmpty)
+        XCTAssertTrue(plan.exercises.allSatisfy { ["mobility", "stretching"].contains($0.source.movementPattern) })
+    }
+
+    func testMultipleMusclesAreAllCoveredForEveryDurationIntensityAndSeed() throws {
+        let selection: Set<WorkoutGenerationFocus> = [.chest, .shoulders, .triceps]
+        for minutes in WorkoutGenerator.durations {
+            for intensity in WorkoutGenerationIntensity.allCases {
+                for seed in UInt64(0)..<8 {
+                    let preferences = WorkoutGenerationPreferences(minutes: minutes, intensity: intensity, selectedMuscles: selection)
+                    let plan = try generate(library(), preferences, seed: seed)
+                    XCTAssertEqual(plan.title, "Chest, Shoulders & Triceps workout")
+                    XCTAssertEqual(Set(plan.exercises.map { $0.source.primaryMuscle }), ["chest", "shoulders", "triceps"])
+                    XCTAssertEqual(plan.preferences.selectedMuscles, selection)
+                    XCTAssertEqual(Set(plan.exercises.map(\.id)).count, plan.exercises.count)
+                    XCTAssertLessThanOrEqual(plan.estimatedMinutes, minutes)
+                    XCTAssertTrue(plan.exercises.allSatisfy { $0.sets <= (intensity == .easy ? 2 : intensity == .moderate ? 3 : 4) })
+                }
+            }
+        }
+    }
+
+    func testBackAndExplicitLatsShareOneStrictRequirementWithoutDoubleReservation() throws {
+        let preferences = WorkoutGenerationPreferences(minutes: 20, selectedMuscles: [.back, .lats, .chest])
+        XCTAssertEqual(preferences.focusTitle, "Chest, Back & Lats")
+        XCTAssertEqual(preferences.targetMuscles, ["chest", "back", "lats"])
+        XCTAssertEqual(preferences.requiredMuscleGroups, [["chest"], ["lats"]])
+        let plan = try generate([
+            entry("Long Chest Hold", reps: "120 sec each", rest: 180),
+            entry("Long Lat Pull", muscle: "lats", reps: "120 sec each", rest: 180)
+        ], preferences)
+        XCTAssertEqual(Set(plan.exercises.map { $0.source.primaryMuscle }), ["chest", "lats"])
+        XCTAssertLessThanOrEqual(plan.estimatedMinutes, 20)
+        XCTAssertThrowsError(try generate([entry("Push-Up"), entry("Row", muscle: "back")], preferences))
+        let broadBack = try generate([entry("Lat Pull", muscle: "lats")], WorkoutGenerationPreferences(selectedMuscles: [.back]))
+        XCTAssertEqual(broadBack.exercises.first?.source.primaryMuscle, "lats")
+    }
+
+    func testSingleExplicitMusclePreservesLegacySingleFocusBehavior() throws {
+        let exercises = (1...7).map { entry("Press \($0)") }
+        let old = try generate(exercises, WorkoutGenerationPreferences(focus: .chest, minutes: 60), seed: 4)
+        let selected = try generate(exercises, WorkoutGenerationPreferences(minutes: 60, selectedMuscles: [.chest]), seed: 4)
+        XCTAssertEqual(selected.exercises, old.exercises)
+        XCTAssertEqual(selected.estimatedMinutes, old.estimatedMinutes)
+        XCTAssertEqual(selected.title, old.title)
+        XCTAssertEqual(selected.exercises.count, 4)
+        let existing = try generate(library(), WorkoutGenerationPreferences(focus: .chestBack))
+        XCTAssertTrue(existing.preferences.selectedMuscles.isEmpty)
+        XCTAssertEqual(existing.title, "Chest & back workout")
+    }
+
+    func testUnavailableSelectedMusclesFailWithEquipmentAndSelectionRemedies() {
+        let selection: Set<WorkoutGenerationFocus> = [.chest, .shoulders, .triceps]
+        XCTAssertThrowsError(try generate(library(), WorkoutGenerationPreferences(equipment: [.bodyweight], selectedMuscles: selection))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Chest, Shoulders & Triceps"))
+            XCTAssertTrue(error.localizedDescription.contains("equipment and intensity"))
+            XCTAssertTrue(error.localizedDescription.contains("choose fewer muscles"))
+        }
+        XCTAssertThrowsError(try generate([
+            entry("Press"), entry("Intermediate Curl", muscle: "biceps", difficulty: "intermediate")
+        ], WorkoutGenerationPreferences(intensity: .easy, selectedMuscles: [.chest, .biceps])))
+        XCTAssertThrowsError(try generate([
+            entry("Press"), entry("Triceps Stretch", muscle: "triceps", movement: "stretching", reps: "30 sec")
+        ], WorkoutGenerationPreferences(selectedMuscles: [.chest, .triceps])))
+    }
+
+    func testMoreSelectedGroupsThanWorkoutSlotsFailInsteadOfDroppingAMuscle() throws {
+        let selection: Set<WorkoutGenerationFocus> = [.chest, .back, .shoulders, .glutes, .core]
+        XCTAssertThrowsError(try generate(library(), WorkoutGenerationPreferences(minutes: 20, selectedMuscles: selection))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("20 minutes"))
+            XCTAssertTrue(error.localizedDescription.contains("fewer muscles"))
+            XCTAssertTrue(error.localizedDescription.contains("longer workout"))
+        }
+        let plan = try generate(library(), WorkoutGenerationPreferences(minutes: 30, selectedMuscles: selection))
+        XCTAssertEqual(plan.exercises.count, 5)
+        for group in plan.preferences.requiredMuscleGroups {
+            XCTAssertTrue(plan.exercises.contains { group.contains($0.source.primaryMuscle) })
+        }
+        XCTAssertThrowsError(try generate(library(), WorkoutGenerationPreferences(minutes: 60, selectedMuscles: Set(WorkoutGenerationFocus.selectableMuscles)))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Select fewer muscles"))
+            XCTAssertFalse(error.localizedDescription.contains("longer workout"))
+        }
+    }
+
+    func testFourFastGroupsFitTwentyMinutesAndEightGroupsFitSixtyButNineDoNot() throws {
+        let four: Set<WorkoutGenerationFocus> = [.chest, .shoulders, .biceps, .triceps]
+        let short = try generate(library(), WorkoutGenerationPreferences(minutes: 20, selectedMuscles: four))
+        XCTAssertEqual(short.exercises.count, 4)
+        XCTAssertEqual(Set(short.exercises.map { $0.source.primaryMuscle }), Set(four.map(\.rawValue)))
+        XCTAssertLessThanOrEqual(short.estimatedMinutes, 20)
+        let eight = Set(WorkoutGenerationFocus.selectableMuscles.prefix(8))
+        let long = try generate(library(), WorkoutGenerationPreferences(minutes: 60, selectedMuscles: eight))
+        XCTAssertEqual(long.exercises.count, 8)
+        XCTAssertLessThanOrEqual(long.estimatedMinutes, 60)
+        for group in long.preferences.requiredMuscleGroups {
+            XCTAssertTrue(long.exercises.contains { group.contains($0.source.primaryMuscle) })
+        }
+        let nine = Set(WorkoutGenerationFocus.selectableMuscles.prefix(9))
+        XCTAssertThrowsError(try generate(library(), WorkoutGenerationPreferences(minutes: 60, selectedMuscles: nine))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Select fewer muscles"))
+        }
+    }
+
+    func testMultipleMusclesCannotExceedDurationEvenWhenEveryMuscleHasAnExercise() throws {
+        let selection: Set<WorkoutGenerationFocus> = [.chest, .shoulders, .biceps, .triceps]
+        let exercises = selection.map { entry("Long \($0.title) Exercise", muscle: $0.rawValue, reps: "120 sec each", sets: 4, rest: 180) }
+        XCTAssertThrowsError(try generate(exercises, WorkoutGenerationPreferences(minutes: 20, selectedMuscles: selection))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("20 minutes"))
+        }
+        let longer = try generate(exercises, WorkoutGenerationPreferences(minutes: 30, selectedMuscles: selection))
+        XCTAssertEqual(longer.exercises.count, 4)
+        XCTAssertLessThanOrEqual(longer.estimatedMinutes, 30)
+    }
+
+    func testMultiMuscleSwapOptionsAndManualReplacementCannotDropExplicitLats() throws {
+        let preferences = WorkoutGenerationPreferences(equipment: [.bodyweight], selectedMuscles: [.chest, .back, .lats])
+        let original = entry("Lat Pull", muscle: "lats")
+        let plan = try generate([entry("Press"), original], preferences)
+        let index = try XCTUnwrap(plan.exercises.firstIndex { $0.source.primaryMuscle == "lats" })
+        let alternate = entry("Another Lat Pull", muscle: "lats")
+        let back = entry("Back Row", muscle: "back")
+        let alternatives = WorkoutGenerator.alternatives(for: plan.exercises[index], in: plan, library: [
+            alternate, back, entry("Cable Lat Pull", muscle: "lats", equipment: "cable"),
+            entry("Lat Stretch", muscle: "lats", movement: "stretching", reps: "30 sec")
+        ], history: [], now: now)
+        XCTAssertEqual(alternatives.map(\.id), [alternate.id])
+        let updated = try WorkoutGenerator.replacing(at: index, with: XCTUnwrap(alternatives.first), in: plan)
+        XCTAssertEqual(updated.preferences.selectedMuscles, preferences.selectedMuscles)
+        XCTAssertEqual(Set(updated.exercises.map { $0.source.primaryMuscle }), ["chest", "lats"])
+        XCTAssertThrowsError(try WorkoutGenerator.replacing(at: index,
+            with: GeneratedWorkoutExercise(source: back, sets: 1, reps: "10", restSeconds: 60), in: plan))
+    }
+
+    func testMultipleMuscleSelectionStillUsesRecentHistoryToVaryExercises() throws {
+        let recent = entry("Familiar Press", aliases: ["Old Press Name"])
+        let exercises = [recent, entry("Triceps Press", muscle: "triceps")] + (1...4).map { entry("Fresh Press \($0)") }
+        let preferences = WorkoutGenerationPreferences(minutes: 60, selectedMuscles: [.chest, .triceps])
+        let plan = try WorkoutGenerator.generate(library: exercises, history: [record("Old Press Name", date: "2026-09-25")],
+            preferences: preferences, seed: 42, now: now)
+        XCTAssertFalse(plan.exercises.contains { $0.id == recent.id })
+        XCTAssertTrue(plan.recentHistoryUsed)
+        XCTAssertEqual(Set(plan.exercises.map { $0.source.primaryMuscle }), ["chest", "triceps"])
+        XCTAssertTrue(plan.exercises.allSatisfy { !$0.prescription.contains("999") })
+    }
+
+    func testMultiMuscleLaunchRoundTripKeepsHumanTitleExercisesAndUniqueIdentity() throws {
+        let plan = try generate(library(), WorkoutGenerationPreferences(selectedMuscles: [.chest, .shoulders, .triceps]))
+        let launch = GeneratedWorkoutLaunch(plan: plan, createdAt: now)
+        let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: JSONEncoder().encode(launch))
+        XCTAssertEqual(restored, launch)
+        XCTAssertEqual(restored.title, "Chest, Shoulders & Triceps workout")
+        XCTAssertEqual(restored.workout.title.fwbWorkoutDisplayTitle, restored.title)
+        XCTAssertEqual(restored.workout.exercises.map(\.name), plan.exercises.map { $0.source.name })
+        XCTAssertEqual(restored.workout.id, launch.id)
+        XCTAssertNotEqual(GeneratedWorkoutLaunch(plan: plan).workout.title, launch.workout.title)
+    }
+
     private func generate(_ exercises: [ApprovedExercise], _ preferences: WorkoutGenerationPreferences, seed: UInt64 = 42) throws -> GeneratedWorkoutPlan {
         try WorkoutGenerator.generate(library: exercises, history: [], preferences: preferences, seed: seed, now: now)
     }

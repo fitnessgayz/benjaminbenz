@@ -6,6 +6,12 @@ enum WorkoutGenerationFocus: String, CaseIterable, Identifiable {
     case quads, hamstrings, calves, biceps, triceps, lats, adductors
     case recoveryUpper = "recovery_upper", recoveryLower = "recovery_lower", recoveryFull = "recovery_full"
 
+    /// Stable UI and naming order; presets and recovery regions are not muscles.
+    static let selectableMuscles: [Self] = [
+        .chest, .back, .shoulders, .glutes, .core, .quads, .hamstrings,
+        .calves, .biceps, .triceps, .lats, .adductors
+    ]
+
     var id: String { rawValue }
     var isRecovery: Bool { [.recoveryUpper, .recoveryLower, .recoveryFull].contains(self) }
     var title: String {
@@ -89,10 +95,51 @@ struct WorkoutGenerationPreferences: Equatable {
     var equipment: Set<WorkoutGenerationEquipment> = [.fullGym]
     var minutes: Int = 30
     var intensity: WorkoutGenerationIntensity = .moderate
+    // Empty preserves existing presets and single-focus callers.
+    var selectedMuscles: Set<WorkoutGenerationFocus> = []
+
+    var isRecovery: Bool { focus.isRecovery }
+
+    private var orderedMuscles: [WorkoutGenerationFocus] {
+        guard !isRecovery else { return [] }
+        return WorkoutGenerationFocus.selectableMuscles.filter { selectedMuscles.contains($0) }
+    }
+
+    var focusTitle: String {
+        let titles = orderedMuscles.map(\.title)
+        guard let last = titles.last else { return focus.title }
+        guard titles.count > 1 else { return last }
+        return titles.dropLast().joined(separator: ", ") + " & " + last
+    }
+
+    var targetMuscles: [String] {
+        guard !orderedMuscles.isEmpty else { return focus.muscles }
+        return orderedMuscles.flatMap(\.muscles).reduce(into: []) { result, muscle in
+            if !result.contains(muscle) { result.append(muscle) }
+        }
+    }
+
+    var requiredMuscleGroups: [[String]] {
+        guard !orderedMuscles.isEmpty else { return focus.requiredGroups }
+        let groups = orderedMuscles.map(\.muscles)
+        // Lats satisfies an explicit Back selection too. Keep the stricter Lats
+        // requirement, so reservation does not demand two pull exercises.
+        return groups.enumerated().compactMap { index, group in
+            let set = Set(group)
+            guard !groups.enumerated().contains(where: { otherIndex, other in
+                Set(other).isStrictSubset(of: set) || (otherIndex < index && Set(other) == set)
+            }) else { return nil }
+            return group
+        }
+    }
 
     var normalized: Self {
         var preferences = self
-        if focus.isRecovery { preferences.intensity = .easy }
+        preferences.selectedMuscles.formIntersection(WorkoutGenerationFocus.selectableMuscles)
+        if isRecovery {
+            preferences.selectedMuscles = []
+            preferences.intensity = .easy
+        }
         return preferences
     }
 }
@@ -134,7 +181,9 @@ struct GeneratedWorkoutPlan: Equatable {
 }
 
 enum WorkoutGenerationError: LocalizedError {
-    case invalidDuration, unavailable(WorkoutGenerationFocus), invalidReplacement, duplicateReplacement, replacementDoesNotFit
+    case invalidDuration, unavailable(WorkoutGenerationFocus), unavailableMuscles(String)
+    case musclesDoNotFit(String, Int)
+    case invalidReplacement, duplicateReplacement, replacementDoesNotFit
     var errorDescription: String? {
         switch self {
         case .invalidDuration: "Choose a 20, 30, 45, or 60 minute workout."
@@ -142,6 +191,12 @@ enum WorkoutGenerationError: LocalizedError {
             focus.isRecovery
                 ? "There aren't enough approved mobility or stretching exercises for \(focus.title.lowercased()). Ask your coach to add recovery movements for this area to the exercise library."
                 : "There aren't enough approved exercises for \(focus.title.lowercased()) with this equipment and intensity. Try another focus, add available equipment, or ask your coach to expand the library."
+        case .unavailableMuscles(let title):
+            "The approved library cannot cover \(title) with this equipment and intensity. Add available equipment, choose fewer muscles, or ask your coach to expand the library."
+        case .musclesDoNotFit(let title, let minutes):
+            minutes < 60
+                ? "\(title) cannot all fit in \(minutes) minutes. Select fewer muscles or choose a longer workout."
+                : "\(title) cannot all fit in this workout. Select fewer muscles and generate again."
         case .invalidReplacement: "Choose an available replacement that matches your focus, intensity, and equipment."
         case .duplicateReplacement: "That exercise is already in this workout. Choose a different replacement."
         case .replacementDoesNotFit: "That replacement does not fit this workout. Choose another exercise."
@@ -162,16 +217,19 @@ enum WorkoutGenerator {
         let preferences = preferences.normalized
         guard durations.contains(preferences.minutes) else { throw WorkoutGenerationError.invalidDuration }
         let pool = candidates(library, preferences: preferences)
-        guard !pool.isEmpty, missingGroups(preferences.focus, sources: pool).isEmpty else {
-            throw WorkoutGenerationError.unavailable(preferences.focus)
+        guard !pool.isEmpty, missingGroups(preferences, sources: pool).isEmpty else {
+            throw unavailableError(preferences)
         }
         let recent = recentHistory(history, now: now)
         let limit = min([20: 4, 30: 5, 45: 6, 60: 8][preferences.minutes] ?? 5,
-                        preferences.focus.muscles.count <= 2 ? 4 : 8)
+                        preferences.targetMuscles.count <= 2 ? 4 : 8)
+        if preferences.requiredMuscleGroups.count > limit {
+            throw fitError(preferences)
+        }
         var chosen: [GeneratedWorkoutExercise] = []
         var remaining = pool
         while !remaining.isEmpty, chosen.count < limit {
-            let missing = missingGroups(preferences.focus, sources: chosen.map(\.source))
+            let missing = missingGroups(preferences, sources: chosen.map(\.source))
             let ranked = remaining.sorted {
                 score($0, chosen: chosen, missing: missing, recent: recent, seed: seed)
                     > score($1, chosen: chosen, missing: missing, recent: recent, seed: seed)
@@ -179,7 +237,7 @@ enum WorkoutGenerator {
             var next: GeneratedWorkoutExercise?
             for entry in ranked {
                 var exercise = makeExercise(entry, preferences: preferences)
-                let stillMissing = missingGroups(preferences.focus, sources: chosen.map(\.source) + [entry])
+                let stillMissing = missingGroups(preferences, sources: chosen.map(\.source) + [entry])
                 // Reserve the cheapest remaining mandatory group before allocating extra sets.
                 let reserve = stillMissing.reduce(0) { sum, group in
                     let minimum = remaining.filter { $0.id != entry.id && group.contains($0.primaryMuscle) }
@@ -199,8 +257,8 @@ enum WorkoutGenerator {
             chosen.append(next)
             remaining.removeAll { $0.id == next.id }
         }
-        guard !chosen.isEmpty, missingGroups(preferences.focus, sources: chosen.map(\.source)).isEmpty else {
-            throw WorkoutGenerationError.unavailable(preferences.focus)
+        guard !chosen.isEmpty, missingGroups(preferences, sources: chosen.map(\.source)).isEmpty else {
+            throw fitError(preferences)
         }
         return finalize(preferences: preferences, exercises: chosen,
                         recentHistoryUsed: pool.contains { historyPenalty($0, recent: recent) > 0 })
@@ -233,7 +291,9 @@ enum WorkoutGenerator {
                 while replacement.sets > 1, totalSeconds(others + [replacement]) > plan.preferences.minutes * 60 {
                     replacement = replacement.withSets(replacement.sets - 1)
                 }
-                return totalSeconds(others + [replacement]) <= plan.preferences.minutes * 60 ? replacement : nil
+                guard missingGroups(plan.preferences, sources: (others + [replacement]).map(\.source)).isEmpty,
+                      totalSeconds(others + [replacement]) <= plan.preferences.minutes * 60 else { return nil }
+                return replacement
             }
     }
 
@@ -244,7 +304,7 @@ enum WorkoutGenerator {
               (1...4).contains(replacement.sets), (0...180).contains(replacement.restSeconds),
               repInfo(replacement.reps) != nil,
               !candidates([replacement.source], preferences: plan.preferences.normalized).isEmpty,
-              plan.preferences.focus.isRecovery
+              plan.preferences.isRecovery
                 ? (gentleRecoveryEntry(replacement.source, reps: replacement.reps)
                     && replacement.sets <= 2 && replacement.restSeconds <= 60)
                 : replacement.restSeconds >= 45 else {
@@ -256,7 +316,7 @@ enum WorkoutGenerator {
               Set(exercises.map { nameKey($0.source.name) }).count == exercises.count else {
             throw WorkoutGenerationError.duplicateReplacement
         }
-        guard missingGroups(plan.preferences.focus, sources: exercises.map(\.source)).isEmpty,
+        guard missingGroups(plan.preferences, sources: exercises.map(\.source)).isEmpty,
               totalSeconds(exercises) <= plan.preferences.minutes * 60 else {
             throw WorkoutGenerationError.replacementDoesNotFit
         }
@@ -320,9 +380,9 @@ enum WorkoutGenerator {
                   ["beginner", "intermediate"].contains(entry.difficulty),
                   !entry.movementPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   // Recovery entries stay separate from strength and must have gentle targets.
-                  preferences.focus.isRecovery ? gentleRecoveryEntry(entry) : !isRecoveryMovement(entry),
+                  preferences.isRecovery ? gentleRecoveryEntry(entry) : !isRecoveryMovement(entry),
                   (1...10).contains(entry.defaultSets), (0...600).contains(entry.defaultRestSeconds),
-                  repInfo(entry.defaultReps) != nil, preferences.focus.muscles.contains(entry.primaryMuscle),
+                  repInfo(entry.defaultReps) != nil, preferences.targetMuscles.contains(entry.primaryMuscle),
                   preferences.intensity != .easy || entry.difficulty == "beginner",
                   hasEquipment(entry, available: preferences.equipment),
                   !names.contains(nameKey(name)), !ids.contains(entry.id) else { return false }
@@ -365,9 +425,9 @@ enum WorkoutGenerator {
         let delta = intensity == .easy ? -1 : intensity == .challenging ? 1 : 0
         let cap = intensity == .easy ? 2 : intensity == .challenging ? 4 : 3
         return GeneratedWorkoutExercise(source: source,
-                                        sets: preferences.focus.isRecovery ? min(2, source.defaultSets) : min(cap, max(1, source.defaultSets + delta)),
+                                        sets: preferences.isRecovery ? min(2, source.defaultSets) : min(cap, max(1, source.defaultSets + delta)),
                                         reps: source.defaultReps.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        restSeconds: preferences.focus.isRecovery ? min(60, source.defaultRestSeconds) : max(45, min(180, source.defaultRestSeconds)))
+                                        restSeconds: preferences.isRecovery ? min(60, source.defaultRestSeconds) : max(45, min(180, source.defaultRestSeconds)))
     }
     private static func exerciseSeconds(_ exercise: GeneratedWorkoutExercise) -> Int {
         exercise.sets * (repInfo(exercise.reps)?.seconds ?? 0) + max(0, exercise.sets - 1) * exercise.restSeconds + 60
@@ -375,8 +435,14 @@ enum WorkoutGenerator {
     private static func totalSeconds(_ exercises: [GeneratedWorkoutExercise]) -> Int {
         180 + exercises.reduce(0) { $0 + exerciseSeconds($1) }
     }
-    private static func missingGroups(_ focus: WorkoutGenerationFocus, sources: [ApprovedExercise]) -> [[String]] {
-        focus.requiredGroups.filter { group in !sources.contains { group.contains($0.primaryMuscle) } }
+    private static func missingGroups(_ preferences: WorkoutGenerationPreferences, sources: [ApprovedExercise]) -> [[String]] {
+        preferences.requiredMuscleGroups.filter { group in !sources.contains { group.contains($0.primaryMuscle) } }
+    }
+    private static func unavailableError(_ preferences: WorkoutGenerationPreferences) -> WorkoutGenerationError {
+        preferences.selectedMuscles.isEmpty ? .unavailable(preferences.focus) : .unavailableMuscles(preferences.focusTitle)
+    }
+    private static func fitError(_ preferences: WorkoutGenerationPreferences) -> WorkoutGenerationError {
+        preferences.selectedMuscles.isEmpty ? .unavailable(preferences.focus) : .musclesDoNotFit(preferences.focusTitle, preferences.minutes)
     }
     private static func recentHistory(_ history: [WorkoutHistoryRecord], now: Date) -> [String: Double] {
         guard now.timeIntervalSince1970.isFinite else { return [:] }
@@ -418,17 +484,17 @@ enum WorkoutGenerator {
     ) -> GeneratedWorkoutPlan {
         let preferences = preferences.normalized
         let estimate = Int(ceil(Double(totalSeconds(exercises)) / 60))
-        var notes = preferences.focus.isRecovery
+        var notes = preferences.isRecovery
             ? ["Gentle mobility, flexibility, and recovery. Move slowly within a comfortable range and breathe naturally.",
                "Time estimate includes 3 minutes to ease into movement, rests, and transitions."]
             : ["Time estimate includes a 3-minute warm-up, rests between sets, and equipment transitions.", preferences.intensity.guidance]
         if Double(estimate) < Double(preferences.minutes) * 0.8 {
-            notes.append(preferences.focus.isRecovery
+            notes.append(preferences.isRecovery
                 ? "This selection provides about \(estimate) minutes of gentle recovery. There is no need to add extra work to fill the time."
                 : "This library and equipment combination provides about \(estimate) minutes of training. Choose more equipment or another focus for a longer session.")
         }
         if recentHistoryUsed { notes.append("Recent exercise history helped vary the selection; it does not determine recovery readiness.") }
-        return GeneratedWorkoutPlan(title: preferences.focus.isRecovery ? preferences.focus.title : "\(preferences.focus.title) workout", preferences: preferences,
+        return GeneratedWorkoutPlan(title: preferences.isRecovery ? preferences.focusTitle : "\(preferences.focusTitle) workout", preferences: preferences,
                                     estimatedMinutes: estimate, exercises: exercises, notes: notes,
                                     recentHistoryUsed: recentHistoryUsed)
     }

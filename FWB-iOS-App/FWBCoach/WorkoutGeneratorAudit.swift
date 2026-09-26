@@ -38,7 +38,7 @@ struct WorkoutGeneratorAuditRootView: View {
         NavigationStack {
             WorkoutGeneratorView(previewLibrary: Self.library, initialPreferences: initialPreferences)
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--workout-generator-dark") ? .dark : .light)
         .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--workout-generator-large-text") ? .accessibility3 : .large)
     }
 
@@ -51,6 +51,7 @@ struct WorkoutGeneratorAuditRootView: View {
         exercise("Bodyweight Squat", muscle: "quads", equipment: "bodyweight", movement: "squat"),
         exercise("Dumbbell Romanian Deadlift", muscle: "hamstrings", equipment: "dumbbell", movement: "hinge"),
         exercise("Glute Bridge", muscle: "glutes", equipment: "bodyweight", movement: "hinge"),
+        exercise("Dumbbell Shoulder Press", muscle: "shoulders", equipment: "dumbbell", movement: "vertical_push"),
         exercise("Dumbbell Curl", muscle: "biceps", equipment: "dumbbell", movement: "curl"),
         exercise("Cable Triceps Pushdown", muscle: "triceps", equipment: "cable", movement: "extension"),
         exercise("Plank", muscle: "core", equipment: "bodyweight", movement: "hold", reps: "30 sec"),

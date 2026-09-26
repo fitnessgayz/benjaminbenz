@@ -21,6 +21,12 @@ struct WorkoutGeneratorView: View {
     @State private var preparedLaunch: GeneratedWorkoutLaunch?
     @State private var launchError: String?
     @State private var generationVersion = 0
+    @State private var presentedFocusPicker: FocusPickerDestination?
+
+    private enum FocusPickerDestination: String, Identifiable {
+        case focus
+        var id: String { rawValue }
+    }
 
     #if DEBUG
     private var previewLibrary: [ApprovedExercise]?
@@ -156,6 +162,10 @@ struct WorkoutGeneratorView: View {
                 }
             }
         }
+        .sheet(item: $presentedFocusPicker) { _ in
+            WorkoutFocusSelectionSheet(preferences: $preferences, strengthIntensity: $strengthIntensity)
+                .dynamicTypeSize(dynamicTypeSize)
+        }
         .task { await load() }
         .onChange(of: preferences) { _ in
             plan = nil
@@ -260,20 +270,11 @@ struct WorkoutGeneratorView: View {
             Text("Today’s session")
                 .font(FWBFont.headline.weight(.bold))
             preferenceRow("Focus") {
-                Menu {
-                    Section("Mobility / flexibility / recovery") {
-                        ForEach(WorkoutGenerationFocus.allCases.filter(\.isRecovery)) { focus in
-                            focusOption(focus)
-                        }
-                    }
-                    Section("Strength") {
-                        ForEach(WorkoutGenerationFocus.allCases.filter { !$0.isRecovery }) { focus in
-                            focusOption(focus)
-                        }
-                    }
+                Button {
+                    presentedFocusPicker = .focus
                 } label: {
                     HStack(spacing: 6) {
-                        Text(preferences.focus.title)
+                        Text(preferences.focusTitle)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Image(systemName: "chevron.up.chevron.down")
@@ -282,17 +283,18 @@ struct WorkoutGeneratorView: View {
                     .foregroundStyle(Color.fwbLime)
                 }
                 .accessibilityLabel("Focus")
-                .accessibilityValue(preferences.focus.title)
+                .accessibilityValue(preferences.focusTitle)
+                .accessibilityHint("Choose a quick focus or select multiple muscles")
                 .accessibilityIdentifier("workout.generator.focus")
             }
-            if preferences.focus.isRecovery {
+            if preferences.isRecovery {
                 Text("Gentle mobility and stretching for your selected area. Recovery sessions use easy intensity.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("workout.generator.recoveryHint")
             } else {
-                Text("For mobility or stretching, choose a recovery option in Focus.")
+                Text("Choose one or more muscles in Focus, or pick a recovery session for mobility and stretching.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
@@ -314,7 +316,7 @@ struct WorkoutGeneratorView: View {
                     }
                 }
                 .labelsHidden()
-                .disabled(preferences.focus.isRecovery)
+                .disabled(preferences.isRecovery)
                 .accessibilityIdentifier("workout.generator.intensity")
             }
         }
@@ -322,32 +324,6 @@ struct WorkoutGeneratorView: View {
         .pickerStyle(.menu)
         .tint(Color.fwbLime)
         .fwbCard()
-    }
-
-    private func focusOption(_ focus: WorkoutGenerationFocus) -> some View {
-        Button {
-            focusSelection.wrappedValue = focus
-        } label: {
-            if preferences.focus == focus {
-                Label(focus.title, systemImage: "checkmark")
-            } else {
-                Text(focus.title)
-            }
-        }
-    }
-
-    private var focusSelection: Binding<WorkoutGenerationFocus> {
-        Binding(get: { preferences.focus }, set: { focus in
-            var updated = preferences
-            if focus.isRecovery && !preferences.focus.isRecovery {
-                strengthIntensity = preferences.intensity
-                updated.intensity = .easy
-            } else if !focus.isRecovery && preferences.focus.isRecovery {
-                updated.intensity = strengthIntensity
-            }
-            updated.focus = focus
-            preferences = updated.normalized
-        })
     }
 
     /// Stack controls at accessibility sizes so long focus labels remain readable on iPhone.
@@ -620,5 +596,162 @@ struct WorkoutGeneratorView: View {
         }
         guard !Task.isCancelled else { return }
         didLoad = true
+    }
+}
+
+
+/// Keeps muscle selection visible while clients combine or remove target areas.
+private struct WorkoutFocusSelectionSheet: View {
+    @Binding var preferences: WorkoutGenerationPreferences
+    @Binding var strengthIntensity: WorkoutGenerationIntensity
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private let quickFocuses: [WorkoutGenerationFocus] = [.fullBody, .upperBody, .lowerBody, .chestBack, .arms]
+    private var columns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 140), spacing: 8)]
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text("Choose a quick focus or combine the muscles you want to train.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionTitle("Quick focus")
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(quickFocuses) { focus in
+                                choice(focus, selected: preferences.selectedMuscles.isEmpty && preferences.focus == focus, multiple: false) {
+                                    selectPreset(focus)
+                                }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionTitle("Choose muscles")
+                        Text("Select as many as you like. Tap a selected muscle to remove it.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(WorkoutGenerationFocus.selectableMuscles) { muscle in
+                                choice(muscle, selected: muscleIsSelected(muscle), multiple: true) {
+                                    toggleMuscle(muscle)
+                                }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionTitle("Mobility & recovery")
+                        Text("Gentle mobility and stretching at easy intensity.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                        ForEach(WorkoutGenerationFocus.allCases.filter(\.isRecovery)) { focus in
+                            choice(focus, selected: preferences.selectedMuscles.isEmpty && preferences.focus == focus, multiple: false) {
+                                selectPreset(focus)
+                            }
+                        }
+                    }
+                }
+                .padding(FWBLayout.pagePadding)
+            }
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .foregroundStyle(Color.fwbWarmWhite)
+            .navigationTitle("Workout focus")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("workout.generator.focus.done")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    FWBRule()
+                    Text("Selected: \(preferences.focusTitle)")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, FWBLayout.pagePadding)
+                        .padding(.vertical, 12)
+                        .accessibilityIdentifier("workout.generator.focus.selection")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.fwbBackground)
+            }
+            .tint(Color.fwbLime)
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(FWBFont.headline.weight(.bold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func choice(_ focus: WorkoutGenerationFocus, selected: Bool, multiple: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? (multiple ? "checkmark.square.fill" : "checkmark.circle.fill") : (multiple ? "square" : "circle"))
+                Text(focus.title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .foregroundStyle(selected ? Color.fwbLime : Color.fwbWarmWhite)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
+                    .stroke(selected ? Color.fwbLime : Color.fwbLine, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(focus.title)
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier("workout.generator.\(multiple ? "muscle" : "preset").\(focus.rawValue)")
+    }
+
+    private func muscleIsSelected(_ muscle: WorkoutGenerationFocus) -> Bool {
+        preferences.selectedMuscles.contains(muscle) ||
+            (preferences.selectedMuscles.isEmpty && preferences.focus == muscle)
+    }
+
+    private func selectPreset(_ focus: WorkoutGenerationFocus) {
+        var updated = preferences
+        if focus.isRecovery && !preferences.isRecovery {
+            strengthIntensity = preferences.intensity
+            updated.intensity = .easy
+        } else if !focus.isRecovery && preferences.isRecovery {
+            updated.intensity = strengthIntensity
+        }
+        updated.focus = focus
+        updated.selectedMuscles = []
+        preferences = updated.normalized
+    }
+
+    private func toggleMuscle(_ muscle: WorkoutGenerationFocus) {
+        var updated = preferences
+        if preferences.isRecovery {
+            updated.intensity = strengthIntensity
+        }
+        if updated.selectedMuscles.isEmpty && WorkoutGenerationFocus.selectableMuscles.contains(updated.focus) {
+            updated.selectedMuscles = [updated.focus]
+        }
+        if updated.selectedMuscles.contains(muscle) {
+            updated.selectedMuscles.remove(muscle)
+        } else {
+            updated.selectedMuscles.insert(muscle)
+        }
+        updated.focus = .fullBody
+        preferences = updated.normalized
     }
 }
