@@ -62,28 +62,30 @@ struct CoachAppView: View {
         }
         .task {
             await sessionStore.restoreSession()
-            await workoutSyncStore.retryPending()
-            if case .signedIn(let account) = sessionStore.state {
-                await readinessSyncStore.activate(clientEmail: account.email)
-            }
+            await activateAccountServices()
         }
         .onChange(of: sessionStore.state) { state in
-            guard case .signedIn(let account) = state else { return }
-            Task {
-                await readinessSyncStore.activate(clientEmail: account.email)
-            }
+            guard case .signedIn = state else { return }
+            Task { await activateAccountServices() }
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
             appearanceDate = Date()
             Task {
                 await sessionStore.refreshSession()
-                await workoutSyncStore.retryPending()
-                if case .signedIn(let account) = sessionStore.state {
-                    await readinessSyncStore.retryPending(clientEmail: account.email)
-                }
+                await activateAccountServices()
                 NotificationCenter.default.post(name: .fwbForegroundRefresh, object: nil)
             }
+        }
+    }
+
+    private func activateAccountServices() async {
+        guard case .signedIn(let account) = sessionStore.state else { return }
+        if account.isCoach {
+            await WorkoutOfflineSyncStore.coachStore(accountID: account.id).retryPending()
+        } else {
+            await workoutSyncStore.retryPending()
+            await readinessSyncStore.activate(clientEmail: account.email)
         }
     }
 
@@ -95,8 +97,13 @@ struct CoachAppView: View {
         case .signedOut:
             LoginView(sessionStore: sessionStore)
         case .signedIn(let account):
-            ClientRootView(sessionStore: sessionStore, account: account)
-                .id(account.id)
+            if account.isCoach {
+                CoachRootView(sessionStore: sessionStore, account: account)
+                    .id(account.id)
+            } else {
+                ClientRootView(sessionStore: sessionStore, account: account)
+                    .id(account.id)
+            }
         }
     }
 }

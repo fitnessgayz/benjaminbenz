@@ -188,6 +188,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
     let isGeneratedWorkout: Bool
+    let coachAccountID: UUID?
 
     @StateObject private var logStore = WorkoutLogStore()
     @StateObject private var suggestionStore = ExerciseSuggestionStore()
@@ -267,6 +268,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         previewFormat: CustomWorkoutFormat? = nil,
         initialDate: Date? = nil,
         isGeneratedWorkout: Bool = false,
+        coachAccountID: UUID? = nil,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
@@ -277,8 +279,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
         self.isGeneratedWorkout = isGeneratedWorkout
+        self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: initialDate ?? Date())
-        _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore() : .shared)
+        _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
+            : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
         if previewMode { _restTimerStore = StateObject(wrappedValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
 #endif
@@ -337,12 +341,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
 
                     HStack(spacing: 6) {
-                        Button { commentsExpanded.toggle() } label: {
-                            Label("Comments", systemImage: "bubble.left")
+                        if coachAccountID == nil {
+                            Button { commentsExpanded.toggle() } label: {
+                                Label("Comments", systemImage: "bubble.left")
+                            }
+                            .buttonStyle(LoggerCompactButtonStyle())
+                            .accessibilityIdentifier("workout.commentsToggle")
+                            .disabled(previewMode)
                         }
-                        .buttonStyle(LoggerCompactButtonStyle())
-                        .accessibilityIdentifier("workout.commentsToggle")
-                        .disabled(previewMode)
                         Spacer(minLength: 0)
                         Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
                             Label("Exercises & groups", systemImage: "list.bullet")
@@ -351,7 +357,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .disabled(exercises.isEmpty)
                         .accessibilityIdentifier("workout.editSequence")
                     }
-                    if commentsExpanded {
+                    if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
 
@@ -452,7 +458,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             didLoadSession = true
         }
         .task(id: commentContext) {
-            guard !previewMode else { return }
+            guard !previewMode, coachAccountID == nil else { return }
             await commentStore.refresh(context: commentContext)
         }
         .task(id: draftPersistenceTaskID) {
@@ -522,7 +528,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             guard phase == .active, !previewMode else { return }
             Task {
                 await offlineSyncStore.retryPending()
-                await commentStore.refresh(context: commentContext)
+                if coachAccountID == nil { await commentStore.refresh(context: commentContext) }
             }
         }
         .onChange(of: achievementHistoryStore.state) { state in
@@ -980,6 +986,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             return
         }
+        if coachAccountID != nil {
+            saveWorkout(intent: .finish)
+            return
+        }
         parityResumeRestAfterFeedback = restTimerStore.phase == .running
         if parityResumeRestAfterFeedback { restTimerStore.togglePause() }
         difficultyPrompt = WorkoutDifficultyPromptRequest(workoutTitle: workout.title)
@@ -1028,6 +1038,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             parityExercise = nil
                         }.buttonStyle(FWBSecondaryButtonStyle())
                     }
+                    if coachAccountID == nil {
                     Button("Send form check") {
                         parityExercise = nil
                         Task { @MainActor in
@@ -1035,6 +1046,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             formCheckContext = FormCheckContext(exerciseCode: exercise.code, exerciseName: exercise.name, workoutTitle: workout.title)
                         }
                     }.buttonStyle(FWBSecondaryButtonStyle()).disabled(previewMode)
+                    }
                     ForEach([WorkoutCalculatorKind.plates, .warmUp]) { kind in
                         Button(kind == .plates ? "Plate calculator" : "Warm-up calculator") {
                             parityCalculatorExercise = exercise
@@ -1211,12 +1223,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 saveExerciseProgress(for: exercise)
             },
             onSendFormCheck: {
+                guard coachAccountID == nil else { return }
                 formCheckContext = FormCheckContext(
                     exerciseCode: exercise.code,
                     exerciseName: exercise.name,
                     workoutTitle: workout.title
                 )
-            }
+            },
+            allowsClientActions: coachAccountID == nil
         )
         .id("workout.exercise.\(exercise.id)")
     }
@@ -1856,12 +1870,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 completionCelebration = celebration
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
 
-                await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
-                    title: workout.title,
-                    entryDate: entryDate,
-                    startedAt: startedAt,
-                    endedAt: Date()
-                )
+                if coachAccountID == nil {
+                    await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
+                        title: workout.title,
+                        entryDate: entryDate,
+                        startedAt: startedAt,
+                        endedAt: Date()
+                    )
+                }
             }
 
             if let exerciseID {
@@ -3584,6 +3600,7 @@ private struct WorkoutExerciseLogCard: View {
     let onDeleteExercise: () -> Void
     let onSaveProgress: () -> Void
     let onSendFormCheck: () -> Void
+    let allowsClientActions: Bool
 
     @State private var isExpanded: Bool
     @State private var areInstructionsExpanded = false
@@ -3626,7 +3643,8 @@ private struct WorkoutExerciseLogCard: View {
         onRevertSubstitution: @escaping () -> Void,
         onDeleteExercise: @escaping () -> Void,
         onSaveProgress: @escaping () -> Void,
-        onSendFormCheck: @escaping () -> Void
+        onSendFormCheck: @escaping () -> Void,
+        allowsClientActions: Bool = true
     ) {
         self.exercise = exercise
         self.groupedSummary = groupedSummary
@@ -3663,6 +3681,7 @@ private struct WorkoutExerciseLogCard: View {
         self.onDeleteExercise = onDeleteExercise
         self.onSaveProgress = onSaveProgress
         self.onSendFormCheck = onSendFormCheck
+        self.allowsClientActions = allowsClientActions
         _isExpanded = State(initialValue: initiallyExpanded)
     }
 
@@ -3740,10 +3759,12 @@ private struct WorkoutExerciseLogCard: View {
                         .accessibilityIdentifier("workout.revertSubstitution.\(accessibilityExerciseID)")
                     }
 
-                    Button(action: onSendFormCheck) {
-                        Label("Send form check", systemImage: "video.badge.plus")
+                    if allowsClientActions {
+                        Button(action: onSendFormCheck) {
+                            Label("Send form check", systemImage: "video.badge.plus")
+                        }
+                        .accessibilityIdentifier("formCheck.open.\(accessibilityExerciseID)")
                     }
-                    .accessibilityIdentifier("formCheck.open.\(accessibilityExerciseID)")
                     if entryStyle == .strength && exercise.supportsBarbellCalculators {
                         Button { calculatorRequest = .plates } label: {
                             Label("Plate calculator", systemImage: "circle.grid.cross")

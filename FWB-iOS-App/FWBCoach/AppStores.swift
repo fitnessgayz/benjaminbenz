@@ -1,16 +1,66 @@
 import Foundation
 import Supabase
 
-/// Authentication stays in Supabase's Keychain-backed storage. This boundary
-/// makes restoration and auth-event races testable without real credentials.
+/// Identity comes from Supabase Auth. Editable profile metadata is deliberately absent.
+struct SessionAuthIdentity: Equatable {
+    let id: UUID
+    let email: String?
+}
+
 @MainActor
 protocol SessionAuthenticating {
     var currentSession: Session? { get }
     var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> { get }
-    func validSession() async throws -> Session
-    func signIn(email: String, password: String) async throws -> Session
+    func restore() async throws -> SessionAuthIdentity
+    func signIn(email: String, password: String) async throws -> SessionAuthIdentity
+    func refresh() async throws -> SessionAuthIdentity
+    func role(for identity: SessionAuthIdentity) async throws -> AccountRole
     func resetPassword(email: String) async throws
     func signOut() async throws
+}
+
+extension SessionAuthenticating {
+    var currentSession: Session? { nil }
+    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
+        AsyncStream { $0.finish() }
+    }
+}
+
+/// This receipt permits only a previously verified client shell during a network outage.
+/// It never stores coach access and is unrelated to the display-only remembered profile.
+@MainActor
+final class VerifiedClientSessionStore {
+    private struct Receipt: Codable {
+        let accountID: UUID
+        let email: String
+    }
+    private static let key = "fwb.verified-client-session.v1"
+    private let defaults: UserDefaults?
+    private var receipt: Receipt?
+
+    init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        receipt = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Receipt.self, from: $0) }
+    }
+    func remember(_ account: SignedInAccount) {
+        guard !account.isCoach else { clear(); return }
+        let saved = Receipt(accountID: account.id, email: ContinuitySync.normalize(email: account.email))
+        receipt = saved
+        if let data = try? JSONEncoder().encode(saved) { defaults?.set(data, forKey: Self.key) }
+    }
+    func verifiedClient(for session: Session?) -> SignedInAccount? {
+        guard let session, let email = session.user.email.map({ ContinuitySync.normalize(email: $0) }),
+              let receipt, receipt.accountID == session.user.id, receipt.email == email else { return nil }
+        return SignedInAccount(id: receipt.accountID, email: email, role: .client)
+    }
+    func clear() { receipt = nil; defaults?.removeObject(forKey: Self.key) }
+}
+
+private enum SessionAccessError: Error {
+    case authentication(Error)
+    case roleResolution(Error)
+    case invalidIdentity
+    case coachRequired
 }
 
 @MainActor
@@ -18,21 +68,49 @@ private struct SupabaseSessionAuthentication: SessionAuthenticating {
     let client: SupabaseClient
 
     var currentSession: Session? { client.auth.currentSession }
-    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
-        client.auth.authStateChanges
+    var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> { client.auth.authStateChanges }
+
+    func restore() async throws -> SessionAuthIdentity {
+        guard client.auth.currentSession != nil else { throw AuthError.sessionMissing }
+        return identity(try await client.auth.session)
     }
 
-    func validSession() async throws -> Session { try await client.auth.session }
-    func signIn(email: String, password: String) async throws -> Session {
-        try await client.auth.signIn(email: email, password: password)
+    func signIn(email: String, password: String) async throws -> SessionAuthIdentity {
+        identity(try await client.auth.signIn(email: email, password: password))
     }
+
+    func refresh() async throws -> SessionAuthIdentity {
+        // Supabase refreshes expired tokens here; avoid forced rotation on every foreground.
+        identity(try await client.auth.session)
+    }
+
+    func role(for identity: SessionAuthIdentity) async throws -> AccountRole {
+        // Verify the session identity with Auth, then ask the same server policy that
+        // protects the coach tables. No email constant, selector, or metadata grants access.
+        let user = try await client.auth.user()
+        guard user.id == identity.id,
+              user.email?.lowercased() == identity.email?.lowercased(),
+              client.auth.currentSession?.user.id == identity.id else {
+            throw SessionAccessError.invalidIdentity
+        }
+        let isCoach: Bool = try await client.rpc("is_coach_admin").execute().value
+        guard client.auth.currentSession?.user.id == identity.id else {
+            throw SessionAccessError.invalidIdentity
+        }
+        return isCoach ? .coach : .client
+    }
+
     func resetPassword(email: String) async throws {
         try await client.auth.resetPasswordForEmail(email, redirectTo: AppConfiguration.passwordResetURL)
     }
+
     func signOut() async throws {
-        // Signing out of this phone should not sign the client out of the web app.
-        // The SDK removes local credentials before it makes the logout request.
+        // The SDK removes persisted local credentials before attempting the network request.
         try await client.auth.signOut(scope: .local)
+    }
+
+    private func identity(_ session: Session) -> SessionAuthIdentity {
+        SessionAuthIdentity(id: session.user.id, email: session.user.email)
     }
 }
 
@@ -46,159 +124,160 @@ final class SessionStore: ObservableObject {
 
     @Published private(set) var state: State = .restoring
     @Published private(set) var isSubmitting = false
+    @Published private(set) var canRetryAccess = false
     @Published var message: String?
 
-    private let authentication: any SessionAuthenticating
-    private let prepareForSignOut: () async -> Void
-    private var didRestore = false
-    private var authObservationTask: Task<Void, Never>?
-    private var generation = 0
-    private var acceptsSessionEvents = true
-    private var isSigningIn = false
-    private var isRefreshing = false
-    private var pendingSessionCleanups = 0
-
-    convenience init(client: SupabaseClient = AppConfiguration.supabase) {
-        self.init(authentication: SupabaseSessionAuthentication(client: client), prepareForSignOut: {
-            RestTimerNotificationManager.shared.cancel()
-            await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
-        })
+    private enum Operation {
+        case restore, refresh, signIn(email: String, password: String)
     }
 
-    init(authentication: any SessionAuthenticating, prepareForSignOut: @escaping () async -> Void = {}) {
+    private let authentication: any SessionAuthenticating
+    private let prepareForSignOut: @MainActor () async -> Void
+    private let verifiedClients: VerifiedClientSessionStore
+    private var didRestore = false
+    private var operationVersion = 0
+    private var accessTask: Task<SignedInAccount, Error>?
+    private var authEventsTask: Task<Void, Never>?
+    private var isSigningOut = false
+    private var retryIntent: AccountRole = .client
+    private var acceptsSessionEvents = true
+    private var pendingSessionCleanups = 0
+
+    init(client: SupabaseClient = AppConfiguration.supabase) {
+        authentication = SupabaseSessionAuthentication(client: client)
+        verifiedClients = VerifiedClientSessionStore(defaults: .standard)
+        prepareForSignOut = {
+            RestTimerNotificationManager.shared.cancel()
+            await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
+        }
+    }
+
+    init(authentication: any SessionAuthenticating, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}) {
         self.authentication = authentication
+        self.verifiedClients = verifiedClients ?? VerifiedClientSessionStore()
         self.prepareForSignOut = prepareForSignOut
     }
 
 #if DEBUG
-    convenience init(previewAccount: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
-        self.init(client: client)
+    init(previewAccount: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
+        authentication = SupabaseSessionAuthentication(client: client)
+        verifiedClients = VerifiedClientSessionStore()
+        prepareForSignOut = {}
         state = .signedIn(previewAccount)
         didRestore = true
     }
 #endif
 
     deinit {
-        authObservationTask?.cancel()
+        accessTask?.cancel()
+        authEventsTask?.cancel()
     }
 
     func restoreSession() async {
         guard !didRestore else { return }
         didRestore = true
         observeAuthentication()
-
-        // Restore the account shell from the SDK's secure storage immediately.
-        // An expired access token is refreshed for requests; a temporary loss of
-        // connectivity must not turn a remembered session into a signed-out UI.
-        guard let storedSession = authentication.currentSession else {
-            state = .signedOut
-            return
-        }
-        apply(session: storedSession)
-        await refreshSession()
+        await resolve(.restore)
     }
 
     func refreshSession() async {
-        guard case .signedIn = state, !isRefreshing, acceptsSessionEvents else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        let requestGeneration = generation
-
-        do {
-            // Supabase refreshes only when needed and already runs auto-refresh.
-            // Avoid rotating refresh tokens every time the app becomes active.
-            let session = try await authentication.validSession()
-            guard requestGeneration == generation, !Task.isCancelled else { return }
-            apply(session: session)
-        } catch {
-            guard requestGeneration == generation, !Task.isCancelled else { return }
-            if Self.requiresSignIn(error) {
-                invalidateSession()
-                try? await clearStoredSession()
-            }
-            // Other failures leave the local account available. Network requests
-            // still require valid server authentication and can be retried later.
-        }
+        guard case .signedIn = state else { return }
+        await resolve(.refresh)
     }
 
-    func signIn(email: String, password: String) async {
-        guard !isSubmitting else { return }
-        guard !isRefreshing, pendingSessionCleanups == 0 else {
-            message = "Finishing your previous session. Please try again in a moment."
-            return
-        }
+    func retryAccess() async {
+        guard canRetryAccess else { return }
+        await resolve(.restore, intent: retryIntent)
+    }
+
+    func signIn(email: String, password: String, intent: AccountRole = .client) async {
+        guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
             message = "Enter your email and password."
             return
         }
-
+        didRestore = true
+        acceptsSessionEvents = true
         observeAuthentication()
-        generation += 1
-        let requestGeneration = generation
-        acceptsSessionEvents = false
-        isSigningIn = true
-        isSubmitting = true
-        message = nil
-        defer {
-            isSigningIn = false
-            isSubmitting = false
-        }
-
-        do {
-            let session = try await authentication.signIn(email: normalizedEmail, password: password)
-            guard requestGeneration == generation, !Task.isCancelled else { return }
-            acceptsSessionEvents = true
-            apply(session: session)
-        } catch {
-            guard requestGeneration == generation, !Task.isCancelled else { return }
-            message = "That email or password did not work. Please try again."
-        }
+        await resolve(.signIn(email: normalizedEmail, password: password), intent: intent)
     }
 
     func sendPasswordReset(email: String) async {
-        guard !isSubmitting else { return }
+        guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty else {
             message = "Enter your email first, then request a reset link."
             return
         }
-
         isSubmitting = true
         message = nil
-        defer { isSubmitting = false }
-
+        operationVersion += 1
+        let version = operationVersion
         do {
             try await authentication.resetPassword(email: normalizedEmail)
+            guard version == operationVersion else { return }
             message = "If that account exists, a password reset link was sent."
         } catch {
+            guard version == operationVersion else { return }
             message = "The reset link could not be sent. Please try again."
         }
+        isSubmitting = false
     }
 
     func signOut() async {
-        guard !isSubmitting else { return }
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        acceptsSessionEvents = false
+        verifiedClients.clear()
+        operationVersion += 1
+        let version = operationVersion
+        let pending = accessTask
+        pending?.cancel()
+        state = .signedOut
+        canRetryAccess = false
         isSubmitting = true
         message = nil
-        generation += 1
-        acceptsSessionEvents = false
-        state = .signedOut
-        defer { isSubmitting = false }
-
+        // A late sign-in/refresh response must finish before clearing SDK storage.
+        // Cancellation alone does not guarantee that a transport stops its response.
+        _ = await pending?.result
         await prepareForSignOut()
         do {
             try await clearStoredSession()
         } catch {
-            message = "You were signed out on this device."
+            if version == operationVersion { message = "You were signed out on this device." }
         }
+        guard version == operationVersion else { return }
+        accessTask = nil
+        isSigningOut = false
+        isSubmitting = false
+    }
+
+    /// Supabase sends this when a session expires or is revoked outside this screen.
+    func sessionWasRevoked() {
+        guard !isSigningOut else { return }
+        acceptsSessionEvents = false
+        verifiedClients.clear()
+        operationVersion += 1
+        accessTask?.cancel()
+        accessTask = nil
+        state = .signedOut
+        isSubmitting = false
+        canRetryAccess = false
+        message = "Your session has ended. Please sign in again."
+    }
+
+    private func revalidateAccess() async {
+        guard case .signedIn = state else { return }
+        await resolve(.restore)
     }
 
     private func observeAuthentication() {
-        guard authObservationTask == nil else { return }
-        let events = authentication.authStateChanges
-        authObservationTask = Task { [weak self] in
-            for await change in events {
-                guard !Task.isCancelled else { break }
+        guard authEventsTask == nil else { return }
+        let changes = authentication.authStateChanges
+        authEventsTask = Task { [weak self] in
+            for await change in changes {
+                guard !Task.isCancelled else { return }
                 await self?.handleAuthChange(change.event)
             }
         }
@@ -207,40 +286,26 @@ final class SessionStore: ObservableObject {
     private func handleAuthChange(_ event: AuthChangeEvent) async {
         switch event {
         case .initialSession:
-            // restoreSession reads currentSession directly. A delayed initial
-            // event must not overwrite a more recent sign-in or sign-out.
-            return
+            return // A buffered initial event must not undo a later explicit sign-out.
         case .signedOut, .userDeleted:
-            // Auth events are buffered. Ignore an old sign-out if a newer
-            // authenticated session has already replaced it in secure storage.
             guard authentication.currentSession == nil || event == .userDeleted else { return }
-            if acceptsSessionEvents {
-                invalidateSession()
-            }
-            if event == .userDeleted, authentication.currentSession != nil {
-                try? await clearStoredSession()
-            }
+            if acceptsSessionEvents { sessionWasRevoked() }
+            if event == .userDeleted, authentication.currentSession != nil { try? await clearStoredSession() }
         case .signedIn, .tokenRefreshed, .userUpdated, .passwordRecovery, .mfaChallengeVerified:
-            guard !isSigningIn else { return }
+            guard accessTask == nil, !isSigningOut else { return }
             guard acceptsSessionEvents else {
-                // An SDK refresh can finish after explicit sign-out. Remove its
-                // late credentials so a relaunch cannot resurrect that session.
-                if authentication.currentSession != nil {
-                    try? await clearStoredSession()
-                }
+                // Clear a late SDK refresh rather than letting it resurrect credentials.
+                if authentication.currentSession != nil { try? await clearStoredSession() }
                 return
             }
-            // Use the latest stored session, not the possibly stale event value.
-            if let session = authentication.currentSession {
-                if case .signedIn(let account) = state, account.id != session.user.id {
-                    // A refresh for an old account must never switch the open UI
-                    // to another client's data after an account change.
-                    invalidateSession()
-                    try? await clearStoredSession()
-                    return
-                }
-                apply(session: session)
+            if case .signedIn(let account) = state,
+               let session = authentication.currentSession, account.id != session.user.id {
+                // An old refresh must not switch the open workspace to another account.
+                sessionWasRevoked()
+                try? await clearStoredSession()
+                return
             }
+            await revalidateAccess() // Read the latest session and verify its server role.
         }
     }
 
@@ -250,37 +315,131 @@ final class SessionStore: ObservableObject {
         try await authentication.signOut()
     }
 
-    private func invalidateSession() {
-        generation += 1
+    private func resolve(_ operation: Operation, intent: AccountRole = .client) async {
+        guard accessTask == nil, !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
+        let previousState = state
+        operationVersion += 1
+        let version = operationVersion
+        isSubmitting = true
+        canRetryAccess = false
+        message = nil
+        retryIntent = intent
+        let authentication = self.authentication
+        let request = Task<SignedInAccount, Error> {
+            let identity: SessionAuthIdentity
+            do {
+                switch operation {
+                case .restore: identity = try await authentication.restore()
+                case .refresh: identity = try await authentication.refresh()
+                case .signIn(let email, let password): identity = try await authentication.signIn(email: email, password: password)
+                }
+            } catch { throw SessionAccessError.authentication(error) }
+            try Task.checkCancellation()
+            guard let email = identity.email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty else {
+                throw SessionAccessError.invalidIdentity
+            }
+            let role: AccountRole
+            do { role = try await authentication.role(for: identity) }
+            catch { throw SessionAccessError.roleResolution(error) }
+            try Task.checkCancellation()
+            guard intent != .coach || role == .coach else { throw SessionAccessError.coachRequired }
+            return SignedInAccount(id: identity.id, email: email, role: role)
+        }
+        accessTask = request
+        defer {
+            if version == operationVersion {
+                accessTask = nil
+                isSubmitting = false
+            }
+        }
+        do {
+            let account = try await withTaskCancellationHandler {
+                try await request.value
+            } onCancel: { request.cancel() }
+            guard version == operationVersion, !Task.isCancelled else { return }
+            verifiedClients.remember(account)
+            acceptsSessionEvents = true
+            state = .signedIn(account)
+        } catch {
+            guard version == operationVersion else { return }
+            if error is CancellationError || Task.isCancelled {
+                state = previousState == .restoring ? .signedOut : previousState
+                return
+            }
+            if case .restore = operation, previousState == .restoring,
+               case SessionAccessError.authentication(let underlying) = error,
+               let authError = underlying as? AuthError, authError.errorCode == .sessionNotFound,
+               authentication.currentSession == nil {
+                verifiedClients.clear()
+                state = .signedOut
+                return
+            }
+            if case SessionAccessError.coachRequired = error {
+                await clearRejectedSession(message: "This account does not have coach access. Choose Client to sign in to your training.", version: version)
+                return
+            }
+            if Self.requiresSignIn(error) {
+                await clearRejectedSession(message: "Your session has ended. Please sign in again.", version: version)
+                return
+            }
+            if case SessionAccessError.invalidIdentity = error {
+                await clearRejectedSession(message: "We couldn't verify this account. Please sign in again.", version: version)
+                return
+            }
+            if case .signIn = operation, case SessionAccessError.authentication(let underlying) = error {
+                state = .signedOut
+                message = Self.isCredentialError(underlying)
+                    ? "That email or password did not work. Please try again."
+                    : "We couldn't reach sign-in. Check your connection and try again."
+                return
+            }
+            // Only transient transport failures permit an offline client shell. A matching
+            // SDK session plus a prior server-verification receipt is required on relaunch.
+            if intent != .coach, Self.isTransientNetworkFailure(error),
+               let account = verifiedClients.verifiedClient(for: authentication.currentSession) {
+                acceptsSessionEvents = true
+                state = .signedIn(account)
+            } else {
+                if !Self.isTransientNetworkFailure(error) { verifiedClients.clear() }
+                state = .signedOut
+            }
+            canRetryAccess = true
+            message = "We couldn't confirm your account access. Check your connection and tap Retry access."
+        }
+    }
+
+    private func clearRejectedSession(message: String, version: Int) async {
+        verifiedClients.clear()
         acceptsSessionEvents = false
         state = .signedOut
-        message = "Please sign in again to continue."
+        canRetryAccess = false
+        isSigningOut = true
+        try? await clearStoredSession()
+        guard version == operationVersion else { return }
+        isSigningOut = false
+        self.message = message
     }
 
     private static func requiresSignIn(_ error: Error) -> Bool {
-        guard let authError = error as? AuthError else { return false }
-        return [
-            ErrorCode.sessionNotFound, .sessionExpired, .refreshTokenNotFound,
-            .refreshTokenAlreadyUsed, .userNotFound, .userBanned
-        ].contains(authError.errorCode)
+        if case SessionAccessError.authentication(let error) = error { return requiresSignIn(error) }
+        if case SessionAccessError.roleResolution(let error) = error { return requiresSignIn(error) }
+        if case SessionAccessError.invalidIdentity = error { return true }
+        guard let error = error as? AuthError else { return false }
+        return ["session_not_found", "session_expired", "refresh_token_not_found", "refresh_token_already_used",
+                "bad_jwt", "invalid_jwt", "user_not_found", "user_banned"].contains(error.errorCode.rawValue)
     }
 
-    private func apply(session: Session) {
-        guard let email = session.user.email?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !email.isEmpty else {
-            state = .signedOut
-            message = "This account does not have an email address."
-            return
-        }
+    private static func isTransientNetworkFailure(_ error: Error) -> Bool {
+        if case SessionAccessError.authentication(let error) = error { return isTransientNetworkFailure(error) }
+        if case SessionAccessError.roleResolution(let error) = error { return isTransientNetworkFailure(error) }
+        guard let error = error as? URLError else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
+                .cannotConnectToHost, .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains(error.code)
+    }
 
-        guard email.caseInsensitiveCompare(AppConfiguration.coachEmail) != .orderedSame else {
-            state = .signedOut
-            message = "Coach administration is available on the website. Sign in here with a client account."
-            return
-        }
-
-        state = .signedIn(SignedInAccount(id: session.user.id, email: email))
-        message = nil
+    private static func isCredentialError(_ error: Error) -> Bool {
+        guard let error = error as? AuthError else { return false }
+        return ["invalid_credentials", "email_not_confirmed", "user_banned"].contains(error.errorCode.rawValue)
     }
 }
 
@@ -1002,7 +1161,7 @@ final class WorkoutHistoryStore: ObservableObject {
         }
     }
 
-    private static func makeSessions(from records: [WorkoutHistoryRecord]) -> [WorkoutHistorySession] {
+    static func makeSessions(from records: [WorkoutHistoryRecord]) -> [WorkoutHistorySession] {
         struct SessionKey: Hashable {
             let sessionID: UUID?
             let entryDate: String

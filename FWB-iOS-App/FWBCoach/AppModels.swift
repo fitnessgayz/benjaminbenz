@@ -1,9 +1,25 @@
 import Foundation
 import JavaScriptCore
 
+enum AccountRole: String, CaseIterable, Identifiable {
+    case client, coach
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
 struct SignedInAccount: Equatable {
     let id: UUID
     let email: String
+    let role: AccountRole
+
+    var isCoach: Bool { role == .coach }
+
+    init(id: UUID, email: String, role: AccountRole = .client) {
+        self.id = id
+        self.email = email
+        self.role = role
+    }
 }
 
 struct ClientProgram: Decodable, Identifiable, Equatable {

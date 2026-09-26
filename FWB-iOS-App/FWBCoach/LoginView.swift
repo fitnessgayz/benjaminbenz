@@ -113,6 +113,20 @@ struct LoginView: View {
                             .multilineTextAlignment(.center)
                     }
 
+                    if destination == nil, let message = sessionStore.message {
+                        Text(message)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                            .multilineTextAlignment(.center)
+                    }
+                    if sessionStore.canRetryAccess {
+                        Button("Retry access") { Task { await sessionStore.retryAccess() } }
+                            .font(FWBFont.subheadline.weight(.bold))
+                            .foregroundStyle(Color.fwbLime)
+                            .disabled(sessionStore.isSubmitting)
+                            .accessibilityIdentifier("login.retry-access")
+                    }
+
                     Link(destination: AppConfiguration.clientWebPortalURL) {
                         Label("Use FWB Training on the web", systemImage: "globe")
                             .font(FWBFont.footnote.weight(.semibold))
@@ -149,6 +163,7 @@ private struct CredentialsLoginView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var password = ""
+    @State private var signInIntent: AccountRole = .client
     @FocusState private var focusedField: Field?
 
     init(sessionStore: SessionStore, initialEmail: String) {
@@ -217,10 +232,17 @@ private struct CredentialsLoginView: View {
                 Text("Welcome back")
                     .font(FWBFont.title2.weight(.black))
 
-                Text("Use the same client account as the web app.")
+                Text("Use the same email and password as the web app.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
+
+            Picker("Sign in as", selection: $signInIntent) {
+                ForEach(AccountRole.allCases) { role in Text(role.title).tag(role) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(sessionStore.isSubmitting)
+            .accessibilityIdentifier("login.role")
 
             VStack(spacing: 12) {
                 TextField("Email", text: $email)
@@ -249,6 +271,13 @@ private struct CredentialsLoginView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(message.contains("sent") ? Color.fwbLime : Color.fwbRed)
                     .accessibilityIdentifier("login.message")
+            }
+
+            if sessionStore.canRetryAccess {
+                Button("Retry access") { Task { await sessionStore.retryAccess() } }
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .disabled(sessionStore.isSubmitting)
+                    .accessibilityIdentifier("login.retry-access")
             }
 
             Button(action: signIn) {
@@ -288,7 +317,7 @@ private struct CredentialsLoginView: View {
             }
 
             Link(destination: AppConfiguration.coachWebPortalURL) {
-                Label("Coach administration on the website", systemImage: "arrow.up.right.square")
+                Label("Open the coach website", systemImage: "arrow.up.right.square")
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
             }
@@ -298,7 +327,7 @@ private struct CredentialsLoginView: View {
     private func signIn() {
         guard !sessionStore.isSubmitting else { return }
         focusedField = nil
-        Task { await sessionStore.signIn(email: email, password: password) }
+        Task { await sessionStore.signIn(email: email, password: password, intent: signInIntent) }
     }
 }
 

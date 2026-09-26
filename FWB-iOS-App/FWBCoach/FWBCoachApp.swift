@@ -17,7 +17,9 @@ struct FWBCoachApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--workout-options-audit") {
+        if ProcessInfo.processInfo.arguments.contains("--coach-workspace-audit") {
+            CoachWorkspaceAuditRootView()
+        } else if ProcessInfo.processInfo.arguments.contains("--workout-options-audit") {
             WorkoutOptionsAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-generator-audit") {
             WorkoutGeneratorAuditRootView()

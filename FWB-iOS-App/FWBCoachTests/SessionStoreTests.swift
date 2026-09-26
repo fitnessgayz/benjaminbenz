@@ -8,28 +8,28 @@ final class SessionStoreTests: XCTestCase {
         let session = makeSession(expired: true)
         let auth = SessionAuthenticationStub(session: session)
         auth.validSessionResult = .failure(URLError(.notConnectedToInternet))
-        let store = SessionStore(authentication: auth)
+        let store = SessionStore(authentication: auth, verifiedClients: verifiedReceipt(for: session))
 
         await store.restoreSession()
 
         XCTAssertEqual(store.state, signedIn(session))
         XCTAssertEqual(auth.currentSession, session)
-        XCTAssertNil(store.message)
+        XCTAssertTrue(store.canRetryAccess)
         XCTAssertEqual(auth.signOutCalls, 0)
     }
 
-    func testStoredAccountAppearsBeforeTokenRefreshFinishes() async {
+    func testVerifiedReceiptRestoresClientOnlyAfterTransientFailureIsConfirmed() async {
         let session = makeSession(expired: true)
         let auth = SessionAuthenticationStub(session: session)
         var continuation: CheckedContinuation<Session, Error>?
         auth.validSessionOperation = {
             try await withCheckedThrowingContinuation { continuation = $0 }
         }
-        let store = SessionStore(authentication: auth)
+        let store = SessionStore(authentication: auth, verifiedClients: verifiedReceipt(for: session))
         let restore = Task { await store.restoreSession() }
         await waitUntil { continuation != nil }
 
-        XCTAssertEqual(store.state, signedIn(session))
+        XCTAssertEqual(store.state, .restoring, "A receipt is not an unconditional authorization grant.")
         continuation?.resume(throwing: URLError(.timedOut))
         await restore.value
         XCTAssertEqual(store.state, signedIn(session))
@@ -79,7 +79,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .signedOut)
         XCTAssertNil(auth.currentSession)
         XCTAssertEqual(auth.signOutCalls, 1)
-        XCTAssertEqual(store.message, "Please sign in again to continue.")
+        XCTAssertEqual(store.message, "Your session has ended. Please sign in again.")
     }
 
     func testSDKRevocationEventSignsOutAnOpenApp() async {
@@ -91,7 +91,7 @@ final class SessionStoreTests: XCTestCase {
         auth.send(.signedOut)
         await waitUntil { store.state == .signedOut }
 
-        XCTAssertEqual(store.message, "Please sign in again to continue.")
+        XCTAssertEqual(store.message, "Your session has ended. Please sign in again.")
     }
 
     func testTokenRefreshUsesLatestStoredIdentityNotBufferedEventValue() async {
@@ -132,7 +132,8 @@ final class SessionStoreTests: XCTestCase {
         let store = SessionStore(authentication: auth)
         let restore = Task { await store.restoreSession() }
         await waitUntil { continuation != nil }
-        await store.signOut()
+        let signingOut = Task { await store.signOut() }
+        await waitUntil { store.state == .signedOut }
 
         // Match the SDK: an in-flight refresh can save tokens and emit an event
         // before its awaiting call resumes, even after a local sign-out.
@@ -140,6 +141,10 @@ final class SessionStoreTests: XCTestCase {
         auth.send(.tokenRefreshed, session: session)
         continuation?.resume(returning: session)
         await restore.value
+        await signingOut.value
+        // A later, independent buffered refresh is also cleared rather than accepted.
+        auth.currentSession = session
+        auth.send(.tokenRefreshed, session: session)
         await waitUntil { auth.currentSession == nil }
 
         XCTAssertEqual(store.state, .signedOut)
@@ -147,21 +152,21 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(auth.signOutCalls, 2)
     }
 
-    func testCancelledRestoreDoesNotReplaceTheStoredAccount() async {
+    func testCancelledRestoreDoesNotGrantAccessToAnUnverifiedStoredAccount() async {
         let session = makeSession()
         let auth = SessionAuthenticationStub(session: session)
         var continuation: CheckedContinuation<Session, Error>?
         auth.validSessionOperation = {
             try await withCheckedThrowingContinuation { continuation = $0 }
         }
-        let store = SessionStore(authentication: auth)
+        let store = SessionStore(authentication: auth, verifiedClients: verifiedReceipt(for: session))
         let restore = Task { await store.restoreSession() }
         await waitUntil { continuation != nil }
         restore.cancel()
         continuation?.resume(returning: makeSession(email: "stale@example.com"))
         await restore.value
 
-        XCTAssertEqual(store.state, signedIn(session))
+        XCTAssertEqual(store.state, .signedOut)
     }
 
     func testSignOutCompletesWhenServerLogoutFails() async {
@@ -206,15 +211,126 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.message, "Enter your email and password.")
     }
 
-    func testCoachAccountStillCannotEnterClientApp() async {
+    func testServerVerifiedCoachAccountEntersCoachRoleRatherThanClientRole() async {
         let auth = SessionAuthenticationStub(session: makeSession(email: AppConfiguration.coachEmail))
+        auth.resolvedRole = .coach
         let store = SessionStore(authentication: auth)
 
         await store.restoreSession()
 
+        guard case .signedIn(let account) = store.state else { return XCTFail("Expected verified coach access") }
+        XCTAssertTrue(account.isCoach)
+        XCTAssertEqual(auth.validSessionCalls, 1)
+        XCTAssertEqual(auth.roleChecks, 1)
+    }
+
+    func testServerVerifiedClientReceiptPersistsAndRestoresMatchingSessionOffline() async throws {
+        let suite = "VerifiedClientSessionTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        let first = SessionStore(authentication: auth, verifiedClients: VerifiedClientSessionStore(defaults: defaults))
+        await first.restoreSession()
+        XCTAssertEqual(auth.roleChecks, 1)
+        let relaunchedReceipt = VerifiedClientSessionStore(defaults: defaults)
+        let offline = SessionAuthenticationStub(session: session)
+        offline.validSessionResult = .failure(URLError(.notConnectedToInternet))
+        let relaunched = SessionStore(authentication: offline, verifiedClients: relaunchedReceipt)
+        await relaunched.restoreSession()
+        XCTAssertEqual(relaunched.state, signedIn(session))
+        XCTAssertEqual(offline.roleChecks, 0, "The network failure occurs before role verification; only a matching client receipt permits the shell.")
+    }
+
+    func testUnverifiedPersistedSessionCannotRestoreOffline() async {
+        let auth = SessionAuthenticationStub(session: makeSession())
+        auth.validSessionResult = .failure(URLError(.notConnectedToInternet))
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
         XCTAssertEqual(store.state, .signedOut)
-        XCTAssertEqual(auth.validSessionCalls, 0)
-        XCTAssertEqual(store.message, "Coach administration is available on the website. Sign in here with a client account.")
+        XCTAssertTrue(store.canRetryAccess)
+        XCTAssertEqual(auth.signOutCalls, 0)
+    }
+
+    func testReceiptRequiresBothMatchingSDKUserIDAndEmail() async {
+        let verified = makeSession()
+        for different in [makeSession(email: "changed@example.com", id: verified.user.id), makeSession(email: verified.user.email!)] {
+            let auth = SessionAuthenticationStub(session: different)
+            auth.validSessionResult = .failure(URLError(.timedOut))
+            let store = SessionStore(authentication: auth, verifiedClients: verifiedReceipt(for: verified))
+            await store.restoreSession()
+            XCTAssertEqual(store.state, .signedOut)
+        }
+    }
+
+    func testCoachIntentCannotUseAClientReceiptWhenRoleCheckIsOffline() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        auth.signInResult = .success(session)
+        auth.roleError = URLError(.notConnectedToInternet)
+        let store = SessionStore(authentication: auth, verifiedClients: verifiedReceipt(for: session))
+        await store.signIn(email: session.user.email!, password: "synthetic-password", intent: .coach)
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertTrue(store.canRetryAccess)
+    }
+
+    func testPermissionFailureCannotUseReceiptAndInvalidatesIt() async {
+        let session = makeSession()
+        let receipt = verifiedReceipt(for: session)
+        let auth = SessionAuthenticationStub(session: session)
+        auth.roleError = PostgrestError(code: "42501", message: "Permission denied")
+        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        await store.restoreSession()
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertNil(receipt.verifiedClient(for: session))
+    }
+
+    func testCoachClassificationNeverPersistsAnOfflineGrant() async {
+        let session = makeSession()
+        let receipt = verifiedReceipt(for: session)
+        let auth = SessionAuthenticationStub(session: session)
+        auth.resolvedRole = .coach
+        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        await store.restoreSession()
+        guard case .signedIn(let account) = store.state else { return XCTFail("Expected verified coach") }
+        XCTAssertTrue(account.isCoach)
+        XCTAssertNil(receipt.verifiedClient(for: session))
+        auth.roleError = URLError(.notConnectedToInternet)
+        await store.refreshSession()
+        XCTAssertEqual(store.state, .signedOut)
+    }
+
+    func testExplicitLogoutAndRevocationClearVerifiedClientReceipt() async {
+        for revoked in [false, true] {
+            let session = makeSession()
+            let receipt = VerifiedClientSessionStore()
+            let auth = SessionAuthenticationStub(session: session)
+            let store = SessionStore(authentication: auth, verifiedClients: receipt)
+            await store.restoreSession()
+            XCTAssertNotNil(receipt.verifiedClient(for: session))
+            if revoked {
+                auth.currentSession = nil
+                auth.send(.signedOut)
+                await waitUntil { store.state == .signedOut }
+            } else {
+                await store.signOut()
+            }
+            XCTAssertNil(receipt.verifiedClient(for: session))
+        }
+    }
+
+    func testRememberedProfileAloneNeverAuthorizesOfflineAccess() async {
+        let session = makeSession()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("profile-auth-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let profile = RememberedProfileStore(fileURL: file)
+        profile.remember(account: SignedInAccount(id: session.user.id, email: session.user.email!), displayName: "Remembered client")
+        let auth = SessionAuthenticationStub(session: session)
+        auth.validSessionResult = .failure(URLError(.notConnectedToInternet))
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+        XCTAssertNotNil(profile.profile)
+        XCTAssertEqual(store.state, .signedOut)
     }
 
     func testAuthObservationDoesNotRetainSessionStore() async {
@@ -240,7 +356,8 @@ final class SessionStoreTests: XCTestCase {
         let store = SessionStore(authentication: auth)
         let restore = Task { await store.restoreSession() }
         await waitUntil { continuation != nil }
-        await store.signOut()
+        let signingOut = Task { await store.signOut() }
+        await waitUntil { store.state == .signedOut }
         auth.signInResult = .success(makeSession(email: "second@example.com"))
 
         await store.signIn(email: "second@example.com", password: "synthetic-password")
@@ -249,6 +366,7 @@ final class SessionStoreTests: XCTestCase {
 
         continuation?.resume(throwing: URLError(.cancelled))
         await restore.value
+        await signingOut.value
         await store.signIn(email: "second@example.com", password: "synthetic-password")
         XCTAssertEqual(auth.signInCalls, 1)
         if case .signedIn(let account) = store.state {
@@ -269,6 +387,12 @@ final class SessionStoreTests: XCTestCase {
 
     private func signedIn(_ session: Session) -> SessionStore.State {
         .signedIn(SignedInAccount(id: session.user.id, email: session.user.email!))
+    }
+
+    private func verifiedReceipt(for session: Session) -> VerifiedClientSessionStore {
+        let receipt = VerifiedClientSessionStore()
+        receipt.remember(SignedInAccount(id: session.user.id, email: session.user.email!))
+        return receipt
     }
 
     private func makeSession(
@@ -308,6 +432,9 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     var validSessionResult: Result<Session, Error>?
     var signInResult: Result<Session, Error>?
     var signOutError: Error?
+    var roleError: Error?
+    var resolvedRole: AccountRole = .client
+    private(set) var roleChecks = 0
     private(set) var validSessionCalls = 0
     private(set) var signInCalls = 0
     private(set) var signOutCalls = 0
@@ -328,14 +455,27 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
         return currentSession
     }
 
-    func signIn(email: String, password: String) async throws -> Session {
+    func restore() async throws -> SessionAuthIdentity {
+        guard currentSession != nil else { throw AuthError.sessionMissing }
+        return identity(try await validSession())
+    }
+
+    func refresh() async throws -> SessionAuthIdentity { identity(try await validSession()) }
+
+    func role(for identity: SessionAuthIdentity) async throws -> AccountRole {
+        roleChecks += 1
+        if let roleError { throw roleError }
+        return resolvedRole
+    }
+
+    func signIn(email: String, password: String) async throws -> SessionAuthIdentity {
         signInCalls += 1
         signedInEmail = email
         guard let signInResult else { throw AuthError.sessionMissing }
         let session = try signInResult.get()
         currentSession = session
         send(.signedIn, session: session)
-        return session
+        return identity(session)
     }
 
     func resetPassword(email: String) async throws {}
@@ -349,5 +489,9 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
 
     func send(_ event: AuthChangeEvent, session: Session? = nil) {
         continuation.yield((event, session))
+    }
+
+    private func identity(_ session: Session) -> SessionAuthIdentity {
+        SessionAuthIdentity(id: session.user.id, email: session.user.email)
     }
 }

@@ -8,11 +8,11 @@ This is an independent app with the bundle identifier `com.benjaminbenz.fwbcoach
 
 - Native email/password login and password reset using the existing Supabase accounts
 - Persistent Supabase session restoration
-- Client-only native experience; coach administration stays on the website
+- Role-aware Client / Coach login, with coach access verified by the authenticated `is_coach_admin` server policy
 - Native dashboard, workout library, exercise logging, history, charts, records, substitutions, reminders, and rest timer
 - Offline workout recovery plus automatic workout and readiness synchronization
 - Daily readiness check-ins shared through the existing `client_check_ins` data used by the coach website
-- Existing web Coach Admin retained as the coaching surface
+- Native coach workspace: client management, program and workout editing, exercise library, food logs and targets, progress, private photos and DEXA reports, shared Apple Health and workout attachments, notes, workout history and analysis, sessions, calendar, and notification preferences
 - Existing web app remains available at `benjaminbenz.com` for non-iPhone users
 
 The Supabase Swift package is pinned to version `2.55.1`. Only the publishable client key is included in the app. Database authorization remains enforced by the existing Row Level Security policies; no service-role key is present in the iOS project. Sessions use Keychain on real devices and a simulator-only local store in development because unsigned Simulator builds do not receive Keychain entitlements.
@@ -24,7 +24,11 @@ The Supabase Swift package is pinned to version `2.55.1`. Only the publishable c
 3. Choose a development team for device builds if Xcode requests one.
 4. Run.
 
-Clients use the same credentials as the web app. The coach account is intentionally rejected by the iOS app and continues to use Coach Admin on the website. Authenticated clients can only access their own rows as permitted by Supabase RLS.
+Clients and coaches use the same credentials as the web app. The login role selector expresses intent; only a successful server role check opens coach tools. Client accounts retain their existing native screens and RLS restrictions. Coach saves use the same authenticated Edge Functions and database policies as the web coach app.
+
+Coach workout drafts use a separate, per-coach local queue. They do not upload to the client remote-draft table or write client workouts to the coach’s Apple Health account. Network failures retain drafts; a resumed queue requires the same signed-in coach and a fresh server access check.
+
+The DEBUG-only `--coach-workspace-audit` launch argument opens sample coach data without live account writes. Optional `--coach-audit-tab=clients`, `--coach-audit-tab=exercises`, and `--coach-audit-tab=account` select audit tabs. Coach auth, save contracts, revision conflicts, draft preservation, and preference mappings have automated coverage. Remote APNs delivery still requires the existing Apple push capability and server credentials; in-app alerts and a local test alert are available independently.
 
 ## TestFlight releases and error reporting
 

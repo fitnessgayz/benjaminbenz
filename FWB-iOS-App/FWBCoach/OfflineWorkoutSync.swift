@@ -589,6 +589,17 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     static let shared = WorkoutOfflineSyncStore()
+    private static var coachStores: [UUID: WorkoutOfflineSyncStore] = [:]
+
+    /// Coach drafts are isolated from the device owner's personal workouts.
+    static func coachStore(accountID: UUID) -> WorkoutOfflineSyncStore {
+        if let store = coachStores[accountID] { return store }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let file = base.appendingPathComponent("FWBTraining/coach-\(accountID.uuidString)/offline-workouts.json")
+        let store = WorkoutOfflineSyncStore(repository: OfflineWorkoutRepository(fileURL: file), coachAccountID: accountID)
+        coachStores[accountID] = store
+        return store
+    }
 
     /// An isolated, disconnected store for visual previews. It never starts the
     /// network monitor or reads the user's queued workouts from disk.
@@ -601,6 +612,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
     private let client: SupabaseClient
     private let repository: OfflineWorkoutRepository
+    private let coachAccountID: UUID?
     private let monitor: NWPathMonitor
     private let monitorQueue = DispatchQueue(label: "com.benjaminbenz.fwbcoach.workout-network")
     private var isNetworkAvailable = true
@@ -610,9 +622,11 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         client: SupabaseClient = AppConfiguration.supabase,
         repository: OfflineWorkoutRepository = .shared,
         monitor: NWPathMonitor = NWPathMonitor(),
-        startMonitoring: Bool = true
+        startMonitoring: Bool = true,
+        coachAccountID: UUID? = nil
     ) {
         self.client = client
+        self.coachAccountID = coachAccountID
         self.repository = repository
         self.monitor = monitor
         isNetworkAvailable = startMonitoring
@@ -846,6 +860,14 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         for session in queued {
             if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) { continue }
             do {
+                let identity = try await client.auth.session.user
+                if let coachAccountID {
+                    guard identity.id == coachAccountID else { break }
+                    let allowed: Bool = try await client.rpc("is_coach_admin").execute().value
+                    guard allowed, client.auth.currentSession?.user.id == coachAccountID else { break }
+                } else {
+                    guard identity.email?.lowercased() == session.clientEmail.lowercased() else { continue }
+                }
                 remoteWins += try await reconcile(session)
                 try await repository.removeQueuedSession(
                     sessionID: session.stableSessionID,
@@ -1058,7 +1080,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     private func upsertDifficultyFeedback(for session: OfflineWorkoutSession) async throws {
-        guard session.isFinished, let difficultyRating = session.difficultyRating else { return }
+        // Coach logs do not impersonate a client's subjective feedback.
+        guard coachAccountID == nil, session.isFinished, let difficultyRating = session.difficultyRating else { return }
         try await client
             .from("workout_session_feedback")
             .upsert(
@@ -1069,6 +1092,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     private func loadRemoteDraft(email: String, workoutKey: String) async -> OfflineWorkoutSession? {
+        guard coachAccountID == nil else { return nil }
         guard isNetworkAvailable else { return nil }
         do {
             let rows: [RemoteWorkoutDraftRecord] = try await client
@@ -1089,6 +1113,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     private func uploadRemoteDraft(_ session: OfflineWorkoutSession) async {
+        guard coachAccountID == nil else { return }
         guard !session.isFinished,
               let currentDraft = await repository.draft(id: session.id),
               currentDraft.stableSessionID == session.stableSessionID,
@@ -1100,6 +1125,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     private func removeRemoteDraft(sessionID: UUID) async {
+        guard coachAccountID == nil else { return }
         _ = try? await client
             .from("client_workout_drafts")
             .delete()

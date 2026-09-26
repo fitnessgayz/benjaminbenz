@@ -12,6 +12,13 @@ struct ClientNotification: Codable, Identifiable, Equatable {
     let body: String
     let createdAt: String
     var readAt: String?
+    let webURL: String?
+
+    init(id: UUID, userID: UUID, kind: String, title: String, body: String, createdAt: String, readAt: String?, webURL: String? = nil) {
+        self.id = id; self.userID = userID; self.kind = kind
+        self.title = title; self.body = body; self.createdAt = createdAt
+        self.readAt = readAt; self.webURL = webURL
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -21,6 +28,7 @@ struct ClientNotification: Codable, Identifiable, Equatable {
         case body
         case createdAt = "created_at"
         case readAt = "read_at"
+        case webURL = "web_url"
     }
 
     var isUnread: Bool { readAt == nil }
@@ -138,7 +146,7 @@ final class NotificationInboxStore: ObservableObject {
         do {
             var records: [ClientNotification] = try await client
                 .from("client_notifications")
-                .select("id,user_id,kind,title,body,created_at,read_at")
+                .select("id,user_id,kind,title,body,created_at,read_at,web_url")
                 .eq("user_id", value: accountID.uuidString)
                 .order("created_at", ascending: false)
                 .limit(100)
