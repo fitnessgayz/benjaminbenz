@@ -1,14 +1,14 @@
-# FWB Coach for iOS
+# FWB Training for iOS
 
 Native SwiftUI app for Fitness with Benjamin. It connects to the same Supabase project as the existing web app, so iPhone, Android-browser, and desktop users share accounts, programs, and training data.
 
-This is an independent app with the bundle identifier `com.benjaminbenz.fwbcoach`. It installs alongside Kwestly/FindSpottr instead of replacing it. The display name is **FWB Coach**.
+This is the client-native **FWB Training** app. It currently retains the existing bundle identifier `com.benjaminbenz.fwbcoach` for update continuity; the installed display name is **FWB Training**. Restricted coach-only functionality remains role-gated in this codebase, but client sign-in and client-facing copy do not present FWB Coach or admin language.
 
 ## Native milestone
 
 - Native email/password login and password reset using the existing Supabase accounts
 - Persistent Supabase session restoration
-- Role-aware Client / Coach login, with coach access verified by the authenticated `is_coach_admin` server policy
+- Client login with server-verified account access; restricted coach-only surfaces remain protected by the authenticated `is_coach_admin` server policy
 - Native dashboard, workout library, exercise logging, history, charts, records, substitutions, reminders, and rest timer
 - Offline workout recovery plus automatic workout and readiness synchronization
 - Daily readiness check-ins shared through the existing `client_check_ins` data used by the coach website

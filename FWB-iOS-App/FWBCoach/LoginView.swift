@@ -26,11 +26,11 @@ struct LoginView: View {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
                         FWBMark(size: 60)
-                        Text("FWB TRAINING")
+                        Text("FWB Training")
                             .font(FWBFont.title2.weight(.black))
                             .tracking(0.6)
                             .foregroundStyle(Color.fwbWarmWhite)
-                        Text("Your training. Wherever you are.")
+                        Text("Train with intention. Feel your progress.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                     }
@@ -261,7 +261,6 @@ private struct CredentialsLoginView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var password = ""
-    @State private var signInIntent: AccountRole = .client
     @FocusState private var focusedField: Field?
 
     init(sessionStore: SessionStore, initialEmail: String) {
@@ -309,13 +308,13 @@ private struct CredentialsLoginView: View {
                     .tracking(1.8)
                     .foregroundStyle(Color.fwbMuted)
 
-                Text("FWB TRAINING")
+                Text("FWB Training")
                     .font(FWBFont.largeTitle.weight(.black))
 
                     .tracking(0.6)
                     .foregroundStyle(Color.fwbWarmWhite)
 
-                Text("Your training. Wherever you are.")
+                Text("Train with intention. Feel your progress.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
@@ -334,13 +333,6 @@ private struct CredentialsLoginView: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
-
-            Picker("Sign in as", selection: $signInIntent) {
-                ForEach(AccountRole.allCases) { role in Text(role.title).tag(role) }
-            }
-            .pickerStyle(.segmented)
-            .disabled(sessionStore.isSubmitting)
-            .accessibilityIdentifier("login.role")
 
             VStack(spacing: 12) {
                 TextField("Email", text: $email)
@@ -407,25 +399,17 @@ private struct CredentialsLoginView: View {
     }
 
     private var webAccess: some View {
-        VStack(spacing: 14) {
-            Link(destination: URL(string: "https://benjaminbenz.com/client-login.html")!) {
-                Label("Use FWB Training on the web", systemImage: "globe")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-            }
-
-            Link(destination: AppConfiguration.coachWebPortalURL) {
-                Label("Open the coach website", systemImage: "arrow.up.right.square")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbMuted)
-            }
+        Link(destination: AppConfiguration.clientWebPortalURL) {
+            Label("Use FWB Training on the web", systemImage: "globe")
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbWarmWhite)
         }
     }
 
     private func signIn() {
         guard !sessionStore.isSubmitting else { return }
         focusedField = nil
-        Task { await sessionStore.signIn(email: email, password: password, intent: signInIntent) }
+        Task { await sessionStore.signIn(email: email, password: password, intent: .client) }
     }
 }
 

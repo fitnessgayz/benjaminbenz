@@ -56,8 +56,24 @@ extension String {
 }
 
 extension Color {
-    // Shared with css/fwb-design-system.css; semantic variants preserve dark mode.
-    static let fwbAccentFill = Color(red: 214 / 255, green: 1, blue: 53 / 255)
+    // Canonical cross-platform brand roles. Values live in Assets.xcassets so
+    // launch, SwiftUI, UIKit, widgets, and future extensions share one source.
+    static let fwbBrandPrimary = Color("BrandPrimary")
+    static let fwbBrandPrimaryInk = Color("BrandPrimaryInk")
+    static let fwbInk = Color("Ink")
+    static let fwbInkDeep = Color("InkDeep")
+    static let fwbCanvas = Color("Canvas")
+    static let fwbSurfaceSoft = Color("SurfaceSoft")
+    static let fwbSurfaceRaised = Color("Surface")
+    static let fwbTextMuted = Color("TextMuted")
+    static let fwbBorder = Color("Border")
+    static let fwbFocus = Color("Focus")
+
+    // Compatibility aliases keep the existing UI stable while feature views
+    // migrate to the semantic roles above. `fwbLime` is still widely used for
+    // small text, so its light value remains darker than the non-text focus
+    // token to preserve WCAG AA contrast on canvas and raised surfaces.
+    static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 214 / 255, green: 1, blue: 53 / 255, alpha: 1)
@@ -68,53 +84,24 @@ extension Color {
             ? UIColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1)
             : UIColor(red: 0.72, green: 0.08, blue: 0.06, alpha: 1)
     })
-    static let fwbBackground = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.090, green: 0.098, blue: 0.094, alpha: 1)
-            : UIColor(red: 242 / 255, green: 243 / 255, blue: 238 / 255, alpha: 1)
-    })
-    static let fwbCard = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.125, green: 0.137, blue: 0.125, alpha: 1)
-            : UIColor.white
-    })
-    static let fwbSurface = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.133, green: 0.145, blue: 0.133, alpha: 1)
-            : UIColor(red: 247 / 255, green: 248 / 255, blue: 244 / 255, alpha: 1)
-    })
-    static let fwbWarmWhite = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.969, green: 0.969, blue: 0.949, alpha: 1)
-            : UIColor(red: 23 / 255, green: 26 / 255, blue: 23 / 255, alpha: 1)
-    })
-    static let fwbMuted = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.62, green: 0.62, blue: 0.58, alpha: 1)
-            : UIColor(red: 102 / 255, green: 107 / 255, blue: 98 / 255, alpha: 1)
-    })
-    static let fwbLine = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.357, green: 0.376, blue: 0.357, alpha: 1)
-            : UIColor(red: 220 / 255, green: 222 / 255, blue: 215 / 255, alpha: 1)
-    })
+    static let fwbBackground = fwbCanvas
+    static let fwbCard = fwbSurfaceRaised
+    static let fwbSurface = fwbSurfaceSoft
+    static let fwbWarmWhite = fwbInk
+    static let fwbMuted = fwbTextMuted
+    static let fwbLine = fwbBorder
 }
 
 struct FWBMark: View {
     var size: CGFloat = 72
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.fwbAccentFill)
-
-            Text("FWB")
-                .font(.system(size: size * 0.34, weight: .black, design: .default))
-
-                .foregroundStyle(Color.black)
-        }
+        Image("BrandMark")
+            .resizable()
+            .scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
         .frame(width: size, height: size)
-        .accessibilityLabel("Fitness with Benjamin")
+        .accessibilityLabel("FWB Training")
     }
 }
 

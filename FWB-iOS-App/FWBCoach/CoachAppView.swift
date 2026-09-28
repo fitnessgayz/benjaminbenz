@@ -173,18 +173,24 @@ private struct ClientFeatureAuditRootView: View {
 private struct LaunchView: View {
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            Color.fwbInkDeep.ignoresSafeArea()
 
             VStack(spacing: 18) {
                 FWBMark(size: 76)
-                Text("FWB TRAINING")
-                    .font(.title.weight(.black))
-                    .fontWidth(.condensed)
+                Text("FWB Training")
+                    .font(FWBFont.title2.weight(.black))
                     .tracking(0.8)
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.white)
+                Text("Train with intention. Feel your progress.")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
+                    .multilineTextAlignment(.center)
                 ProgressView()
-                    .tint(.fwbLime)
+                    .tint(.fwbBrandPrimary)
             }
+            .padding(32)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("FWB Training. Preparing your training.")
         }
     }
 }
