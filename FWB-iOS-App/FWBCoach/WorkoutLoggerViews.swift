@@ -394,6 +394,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .accessibilityIdentifier("workout.parity.message")
                     }
 
+                    if coachAccountID == nil && !previewMode {
+                        Button {
+                            finishWorkoutLater()
+                        } label: {
+                            Label("Finish Later", systemImage: "tray.and.arrow.down")
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                        .accessibilityIdentifier("workout.finishLater")
+                    }
+
                     Button {
                         parityRequestFinish()
                     } label: {
@@ -1098,6 +1109,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             activeWorkoutStore.start(activeWorkoutSnapshot)
             activeWorkoutStore.claim(owner: activeWorkoutOwner)
         }
+    }
+
+    private func finishWorkoutLater() {
+        focusedField = nil
+        parityStart()
+        persistActiveWorkout()
+        dismiss()
     }
 
     private func parityRequestFinish() {
@@ -2854,7 +2872,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private static func makeDrafts(for exercises: [Exercise], isGeneratedWorkout: Bool = false) -> [WorkoutSetDraft] {
-        exercises.flatMap { exercise in
+        let drafts = exercises.flatMap { exercise in
             (1...setCount(from: exercise.prescription)).map {
                 WorkoutSetDraft(
                     exercise: exercise,
@@ -2863,6 +2881,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             }
         }
+        return WorkoutProgressionIntegration.prefillingPlannedReps(exercises: exercises, drafts: drafts)
     }
 
     private static func setCount(from prescription: String) -> Int {

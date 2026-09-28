@@ -31,6 +31,39 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), drafts.map(\.id))
     }
 
+    func testPlannedRepsPrefillEditableWorkingSetsWithoutGuessingWeight() {
+        let exercise = exercise()
+        let other = Exercise(code: "B1", name: "Plank", prescription: "3 x 30 sec")
+        let drafts = [
+            WorkoutSetDraft(exercise: exercise, setNumber: 1),
+            WorkoutSetDraft(exercise: exercise, setNumber: 2, reps: "10"),
+            WorkoutSetDraft(exercise: exercise, setNumber: 3, weight: "25"),
+            WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp),
+            WorkoutSetDraft(exercise: other, setNumber: 1)
+        ]
+
+        let result = WorkoutProgressionIntegration.prefillingPlannedReps(
+            exercises: [exercise, other], drafts: drafts
+        )
+
+        XCTAssertEqual(result[0].reps, "8")
+        XCTAssertEqual(result[1].reps, "10")
+        XCTAssertEqual(result[2].reps, "8")
+        XCTAssertEqual(result[2].weight, "25")
+        XCTAssertEqual(result[3].reps, "")
+        XCTAssertEqual(result[4].reps, "")
+        XCTAssertEqual(result.map(\.id), drafts.map(\.id))
+    }
+
+    func testDisabledProgressionDoesNotPrefillPlannedReps() {
+        let disabled = exercise(enabled: false)
+        let drafts = [WorkoutSetDraft(exercise: disabled, setNumber: 1)]
+        XCTAssertEqual(
+            WorkoutProgressionIntegration.prefillingPlannedReps(exercises: [disabled], drafts: drafts),
+            drafts
+        )
+    }
+
     func testFrozenPlanAndConfigurationSurviveOfflineAndActiveSessionRoundTrip() throws {
         let exercise = exercise()
         let drafts = WorkoutProgressionIntegration.freeze(exercises: [exercise],

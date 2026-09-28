@@ -150,6 +150,7 @@ struct WorkoutHistoryView: View {
     private var historyContent: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
+                ResumeWorkoutCard()
                 WorkoutHistoryHeading(
                     sessionCount: filteredSessions.count
                 )
