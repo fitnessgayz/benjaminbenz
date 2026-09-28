@@ -369,7 +369,11 @@ final class WorkoutHistoryReadinessTests: XCTestCase {
         XCTAssertEqual(store.state, .loaded)
         XCTAssertEqual(store.sessions.count, 1)
         XCTAssertFalse(store.hasCompleteHistory)
-        XCTAssertEqual(fixture.transport.requests.count, 2)
+        XCTAssertEqual(fixture.transport.requests.count, 3)
+        let preProgressionFallback = fixture.transport.requests[1]
+        let preProgressionQuery = HistoryReadinessHTTPTransport.query(preProgressionFallback)
+        XCTAssertFalse(preProgressionQuery["select"]?.contains("progression_target") == true)
+        XCTAssertTrue(preProgressionQuery["select"]?.contains("set_type") == true)
         let fallback = try XCTUnwrap(fixture.transport.requests.last)
         let query = HistoryReadinessHTTPTransport.query(fallback)
         XCTAssertFalse(query["select"]?.contains("set_type") == true)
@@ -518,8 +522,14 @@ private final class HistoryReadinessHTTPTransport: @unchecked Sendable {
                                  rowCount: Int, mode: Mode) throws -> (Int, Data) {
         guard request.url?.path == "/rest/v1/client_workout_logs" else { throw URLError(.unsupportedURL) }
         let selected = Set((fields["select"] ?? "").split(separator: ",").map(String.init))
-        if mode == .failed || (mode == .missingFullSchema && selected.contains("set_type")) {
+        if mode == .failed {
             return (400, Data("{\"message\":\"Synthetic history schema failure\",\"code\":\"42703\"}".utf8))
+        }
+        if mode == .missingFullSchema, selected.contains("progression_target") {
+            return (400, Data("{\"message\":\"column client_workout_logs.progression_target does not exist\",\"code\":\"42703\"}".utf8))
+        }
+        if mode == .missingFullSchema, selected.contains("set_type") {
+            return (400, Data("{\"message\":\"column client_workout_logs.set_type does not exist\",\"code\":\"42703\"}".utf8))
         }
         let start = Int(fields["offset"] ?? "0") ?? 0
         let limit = Int(fields["limit"] ?? "500") ?? 500
