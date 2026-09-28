@@ -328,7 +328,13 @@ struct ClientRootView: View {
         case .sessions:
             ClientSessionsView(store: programStore, account: account)
         case .notifications:
-            AccountView(account: account, sessionStore: sessionStore, programStore: programStore, profilePhotoStore: profilePhotoStore)
+            AccountView(
+                account: account,
+                sessionStore: sessionStore,
+                programStore: programStore,
+                notificationStore: notificationStore,
+                profilePhotoStore: profilePhotoStore
+            )
         }
     }
 

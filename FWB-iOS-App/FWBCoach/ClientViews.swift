@@ -970,6 +970,7 @@ struct AccountView: View {
     let account: SignedInAccount
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
+    @ObservedObject var notificationStore: NotificationInboxStore
     private let profilePhotoStore: ProfilePhotoStore?
     @State private var isShowingFood: Bool
 
@@ -977,12 +978,14 @@ struct AccountView: View {
         account: SignedInAccount,
         sessionStore: SessionStore,
         programStore: ClientProgramStore,
+        notificationStore: NotificationInboxStore,
         initiallyShowFood: Bool = false,
         profilePhotoStore: ProfilePhotoStore? = nil
     ) {
         self.account = account
         self.sessionStore = sessionStore
         self.programStore = programStore
+        self.notificationStore = notificationStore
         self.profilePhotoStore = profilePhotoStore
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
@@ -994,6 +997,21 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeading(kicker: "Your app", title: "Settings")
+
+                    if notificationStore.unreadCount > 0,
+                       let latestUnread = notificationStore.notifications.first(where: \.isUnread) {
+                        NavigationLink {
+                            NotificationInboxView(store: notificationStore)
+                        } label: {
+                            SettingsUnreadUpdatesCard(
+                                notification: latestUnread,
+                                unreadCount: notificationStore.unreadCount
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.unreadUpdates")
+                    }
+
                     ProfilePhotoAccountCard(account: account, store: profilePhotoStore)
                         .id(account.id)
 
@@ -1233,6 +1251,56 @@ private struct SettingsRow: View {
                 .foregroundStyle(Color.fwbMuted)
         }
         .padding(17)
+    }
+}
+
+private struct SettingsUnreadUpdatesCard: View {
+    let notification: ClientNotification
+    let unreadCount: Int
+
+    private var countLabel: String {
+        unreadCount == 1 ? "1 unread update" : "\(unreadCount) unread updates"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: notification.category.icon)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Color.black)
+                .frame(width: 46, height: 46)
+                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(countLabel.uppercased())
+                    .font(FWBFont.footnote.bold())
+                    .tracking(0.8)
+                    .foregroundStyle(Color.fwbLime)
+                Text(notification.title)
+                    .font(FWBFont.headline.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .lineLimit(2)
+                Text("Review your updates to clear the Settings badge.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.right")
+                .font(FWBFont.footnote.bold())
+                .foregroundStyle(Color.fwbMuted)
+                .padding(.top, 4)
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
+                .stroke(Color.fwbLime.opacity(0.55), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(countLabel). Latest: \(notification.title). Review updates to clear the Settings badge.")
     }
 }
 
