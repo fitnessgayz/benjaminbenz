@@ -131,7 +131,7 @@ A failed upload may have updated earlier settings; rerun the selected component 
 
 After provisioning, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, or push a relevant iOS/pipeline change to `main`. Pull requests run unsigned checks. Signed uploads run only for the private repository's trusted `main` branch after tests pass and the release job verifies that the repository is still private.
 
-CI derives a unique increasing build number from the run/attempt and the latest uploaded build. It does not rely on the local Xcode build number `8`; the archive gets a valid dotted Apple build number. Avoid manually uploading the same build number while CI is running.
+CI derives a unique increasing build number from the run/attempt and the latest uploaded build. It does not rely on the local Xcode build number; the archive gets a valid dotted Apple build number. Avoid manually uploading the same build number while CI is running.
 
 In App Store Connect, open the existing app → **TestFlight** and wait for Apple's processing. Address any export-compliance or account-agreement questions there. A successful upload does not itself invite every tester.
 
