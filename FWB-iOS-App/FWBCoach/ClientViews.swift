@@ -1009,6 +1009,26 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
+                            ClientQuestionnaireView(account: account)
+                        } label: {
+                            SettingsRow(title: "PAR-Q fitness questionnaire", icon: "list.clipboard", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.questionnaire")
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
+                            ClientSessionsView(store: programStore, account: account)
+                        } label: {
+                            SettingsRow(title: "Sessions", icon: "calendar.badge.clock", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.sessions")
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
                             ClientStatsView(account: account)
                         } label: {
                             SettingsRow(title: "Stats & measurements", icon: "ruler", trailingIcon: "chevron.right")
@@ -1054,11 +1074,12 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
-                            AppearanceSettingsView()
+                            PasswordChangeView(sessionStore: sessionStore)
                         } label: {
-                            SettingsRow(title: "Appearance", icon: "circle.lefthalf.filled", trailingIcon: "chevron.right")
+                            SettingsRow(title: "Change password", icon: "key.fill", trailingIcon: "chevron.right")
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.changePassword")
 
                         Divider().overlay(Color.fwbLine)
 

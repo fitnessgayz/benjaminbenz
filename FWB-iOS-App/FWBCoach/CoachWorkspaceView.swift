@@ -715,7 +715,6 @@ private struct CoachAccountView: View {
             }
             Section("Settings") {
                 NavigationLink { CoachNotificationSettingsView(account: account, previewMode: previewMode) } label: { Label("Notifications", systemImage: "bell") }
-                NavigationLink { AppearanceSettingsView() } label: { Label("Appearance", systemImage: "circle.lefthalf.filled") }
             }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }

@@ -8,9 +8,15 @@ enum AppConfiguration {
 
     static let clientWebPortalURL = URL(string: "https://benjaminbenz.com/client-dashboard.html")!
     static let coachWebPortalURL = URL(string: "https://benjaminbenz.com/coach-admin.html")!
-    static let passwordResetURL = URL(string: "https://benjaminbenz.com/client-invite.html")!
+    static let passwordResetURL = URL(string: "fwb://auth/password-reset")!
     static let supportURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=FWB%20Training%20support")!
     static let accountDeletionRequestURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=FWB%20Training%20account%20deletion%20request")!
+
+    static func isPasswordResetURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "fwb"
+            && url.host?.lowercased() == "auth"
+            && url.path == "/password-reset"
+    }
 
     static let supabase = SupabaseClient(
         supabaseURL: supabaseURL,

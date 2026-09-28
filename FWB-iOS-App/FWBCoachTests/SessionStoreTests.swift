@@ -4,6 +4,77 @@ import XCTest
 
 @MainActor
 final class SessionStoreTests: XCTestCase {
+    func testRecoveryLinkRequiresPasswordChangeInsteadOfGrantingAppAccess() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        auth.recoverySession = session
+        let store = SessionStore(authentication: auth)
+
+        let handled = await store.handleIncomingURL(URL(string: "fwb://auth/password-reset?code=valid")!)
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(store.state, .passwordRecovery)
+        XCTAssertEqual(auth.roleChecks, 0)
+    }
+
+    func testCompletingRecoveryUpdatesPasswordAndReturnsToSignIn() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        auth.recoverySession = session
+        let store = SessionStore(authentication: auth)
+        _ = await store.handleIncomingURL(URL(string: "fwb://auth/password-reset?code=valid")!)
+
+        let updated = await store.changePassword("new-password", confirmation: "new-password", isRecovery: true)
+
+        XCTAssertTrue(updated)
+        XCTAssertEqual(auth.updatedPasswords, ["new-password"])
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertNil(auth.currentSession)
+        XCTAssertEqual(store.message, "Password updated. Sign in with your new password.")
+    }
+
+    func testPasswordRecoveryEventCannotSignClientIn() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+
+        auth.currentSession = session
+        auth.send(.passwordRecovery, session: session)
+        await waitUntil { store.state == .passwordRecovery }
+
+        XCTAssertEqual(auth.roleChecks, 0)
+    }
+
+    func testSignedInClientCanChangePasswordWithoutSigningOut() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+
+        let updated = await store.changePassword("new-password", confirmation: "new-password")
+
+        XCTAssertTrue(updated)
+        XCTAssertEqual(auth.updatedPasswords, ["new-password"])
+        XCTAssertEqual(store.state, signedIn(session))
+        XCTAssertEqual(auth.signOutCalls, 0)
+    }
+
+    func testPasswordValidationRejectsShortAndMismatchedValues() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        let store = SessionStore(authentication: auth)
+        await store.restoreSession()
+
+        let shortPasswordAccepted = await store.changePassword("short", confirmation: "short")
+        XCTAssertFalse(shortPasswordAccepted)
+        XCTAssertEqual(store.passwordMessage, "Use at least 8 characters.")
+        let mismatchedPasswordAccepted = await store.changePassword("long-enough", confirmation: "different")
+        XCTAssertFalse(mismatchedPasswordAccepted)
+        XCTAssertEqual(store.passwordMessage, "The passwords do not match.")
+        XCTAssertTrue(auth.updatedPasswords.isEmpty)
+    }
+
     func testSavedExpiredSessionRestoresWhileOffline() async {
         let session = makeSession(expired: true)
         let auth = SessionAuthenticationStub(session: session)
@@ -526,12 +597,14 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     var roleOperation: (() async throws -> AccountRole)?
     var signOutError: Error?
     var roleError: Error?
+    var recoverySession: Session?
     var resolvedRole: AccountRole = .client
     private(set) var roleChecks = 0
     private(set) var validSessionCalls = 0
     private(set) var signInCalls = 0
     private(set) var signOutCalls = 0
     private(set) var signedInEmail: String?
+    private(set) var updatedPasswords: [String] = []
 
     init(session: Session?) {
         currentSession = session
@@ -572,6 +645,17 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     }
 
     func resetPassword(email: String) async throws {}
+
+    func recoverPassword(from url: URL) async throws {
+        guard let recoverySession else { throw AuthError.sessionMissing }
+        currentSession = recoverySession
+        send(.signedIn, session: recoverySession)
+    }
+
+    func updatePassword(_ password: String) async throws {
+        updatedPasswords.append(password)
+        send(.userUpdated, session: currentSession)
+    }
 
     func signOut() async throws {
         signOutCalls += 1

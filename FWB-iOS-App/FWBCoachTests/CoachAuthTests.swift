@@ -237,7 +237,7 @@ final class CoachAuthTests: XCTestCase {
         XCTAssertEqual(auth.signInCount, 0)
         await store.sendPasswordReset(email: " CLIENT@example.com ")
         XCTAssertEqual(auth.resetEmail, "client@example.com")
-        XCTAssertEqual(store.message, "If that account exists, a password reset link was sent.")
+        XCTAssertEqual(store.message, "If that account exists, a reset link was sent. Open it on this iPhone to choose a new password.")
         XCTAssertFalse(store.isSubmitting)
     }
 

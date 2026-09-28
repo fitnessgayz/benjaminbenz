@@ -2,6 +2,12 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testClientDockKeepsQuestionnaireAndSessionsInSettings() {
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.questionnaire))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.sessions))
+        XCTAssertTrue(ClientRootTab.dockTabs.contains(.notifications))
+    }
+
     private let programID = UUID(uuidString: "A6875577-72B1-4EB5-85F1-85A856CA93F0")!
     private var source: [[String: Any]] {
         [

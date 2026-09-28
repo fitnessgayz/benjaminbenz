@@ -153,6 +153,104 @@ struct LoginView: View {
     }
 }
 
+struct PasswordChangeView: View {
+    @ObservedObject var sessionStore: SessionStore
+    let isRecovery: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var confirmation = ""
+    @FocusState private var focusedField: Field?
+
+    private enum Field { case password, confirmation }
+
+    init(sessionStore: SessionStore, isRecovery: Bool = false) {
+        self.sessionStore = sessionStore
+        self.isRecovery = isRecovery
+    }
+
+    var body: some View {
+        ZStack {
+            Color.fwbBackground.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 24) {
+                    VStack(spacing: 10) {
+                        Image(systemName: "key.fill")
+                            .font(.system(size: 32, weight: .bold))
+                            .foregroundStyle(Color.black)
+                            .frame(width: 64, height: 64)
+                            .background(Color.fwbAccentFill, in: Circle())
+                        Text(isRecovery ? "Choose a new password" : "Change your password")
+                            .font(FWBFont.title2.weight(.black))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Text(isRecovery
+                             ? "Create a new password before returning to your account."
+                             : "Your new password will work in both the app and on the web.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    VStack(spacing: 16) {
+                        SecureField("New password", text: $password)
+                            .textContentType(.newPassword)
+                            .focused($focusedField, equals: .password)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .confirmation }
+                            .accessibilityIdentifier("password.new")
+                        SecureField("Confirm new password", text: $confirmation)
+                            .textContentType(.newPassword)
+                            .focused($focusedField, equals: .confirmation)
+                            .submitLabel(.done)
+                            .onSubmit { updatePassword() }
+                            .accessibilityIdentifier("password.confirmation")
+                    }
+                    .textFieldStyle(FWBTextFieldStyle())
+
+                    if let message = sessionStore.passwordMessage {
+                        Text(message)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(message.contains("updated") ? Color.fwbLime : Color.fwbRed)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("password.message")
+                    }
+
+                    Button(action: updatePassword) {
+                        HStack {
+                            if sessionStore.isSubmitting { ProgressView().tint(.black) }
+                            Text(sessionStore.isSubmitting ? "Updating…" : "Update password")
+                        }
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(sessionStore.isSubmitting)
+                    .accessibilityIdentifier("password.submit")
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 36)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .navigationTitle(isRecovery ? "Reset password" : "Password")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .interactiveDismissDisabled(sessionStore.isSubmitting)
+        .onAppear { sessionStore.clearPasswordMessage() }
+    }
+
+    private func updatePassword() {
+        focusedField = nil
+        Task {
+            let didUpdate = await sessionStore.changePassword(
+                password,
+                confirmation: confirmation,
+                isRecovery: isRecovery
+            )
+            if didUpdate, !isRecovery { dismiss() }
+        }
+    }
+}
+
 private struct CredentialsLoginView: View {
     private enum Field: Hashable {
         case email

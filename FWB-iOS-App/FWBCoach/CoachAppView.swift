@@ -5,34 +5,6 @@ struct CoachAppView: View {
     @StateObject private var sessionStore = SessionStore()
     @StateObject private var workoutSyncStore = WorkoutOfflineSyncStore.shared
     @StateObject private var readinessSyncStore = ReadinessSyncStore.shared
-    @AppStorage(AppAppearancePreference.modeKey) private var storedAppearanceMode = AppAppearanceMode.light.rawValue
-    @AppStorage(AppAppearancePreference.lightStartKey) private var lightStartMinute = AppAppearancePreference.defaultLightStart
-    @AppStorage(AppAppearancePreference.darkStartKey) private var darkStartMinute = AppAppearancePreference.defaultDarkStart
-    @State private var appearanceDate = Date()
-
-    private var appearancePreference: AppAppearancePreference {
-        AppAppearancePreference(
-            mode: AppAppearanceMode(rawValue: storedAppearanceMode) ?? .light,
-            lightStartMinute: lightStartMinute,
-            darkStartMinute: darkStartMinute
-        )
-    }
-
-    private var appearanceTaskID: String {
-        "\(storedAppearanceMode)|\(lightStartMinute)|\(darkStartMinute)"
-    }
-
-    private var effectiveColorScheme: ColorScheme {
-#if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--force-dark-audit") {
-            return .dark
-        }
-        if ProcessInfo.processInfo.arguments.contains("--force-light-audit") {
-            return .light
-        }
-#endif
-        return appearancePreference.colorScheme(at: appearanceDate)
-    }
 
     var body: some View {
         Group {
@@ -55,16 +27,14 @@ struct CoachAppView: View {
             authenticatedContent
 #endif
         }
-        .onOpenURL { url in FWBSystemRouter.shared.receive(url: url) }
-        .preferredColorScheme(effectiveColorScheme)
-        .task(id: appearanceTaskID) {
-            appearanceDate = Date()
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                guard !Task.isCancelled else { return }
-                appearanceDate = Date()
+        .onOpenURL { url in
+            Task {
+                if !(await sessionStore.handleIncomingURL(url)) {
+                    FWBSystemRouter.shared.receive(url: url)
+                }
             }
         }
+        .preferredColorScheme(.light)
         .task {
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
@@ -90,7 +60,6 @@ struct CoachAppView: View {
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
             guard phase == .active else { return }
-            appearanceDate = Date()
             Task {
                 await sessionStore.refreshSession()
                 await activateAccountServices()
@@ -121,6 +90,8 @@ struct CoachAppView: View {
             LaunchView()
         case .signedOut:
             LoginView(sessionStore: sessionStore)
+        case .passwordRecovery:
+            PasswordChangeView(sessionStore: sessionStore, isRecovery: true)
         case .signedIn(let account):
             if account.isCoach {
                 CoachRootView(sessionStore: sessionStore, account: account)

@@ -16,6 +16,8 @@ protocol SessionAuthenticating {
     func refresh() async throws -> SessionAuthIdentity
     func role(for identity: SessionAuthIdentity) async throws -> AccountRole
     func resetPassword(email: String) async throws
+    func recoverPassword(from url: URL) async throws
+    func updatePassword(_ password: String) async throws
     func signOut() async throws
 }
 
@@ -24,6 +26,8 @@ extension SessionAuthenticating {
     var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
         AsyncStream { $0.finish() }
     }
+    func recoverPassword(from url: URL) async throws { throw AuthError.sessionMissing }
+    func updatePassword(_ password: String) async throws { throw AuthError.sessionMissing }
 }
 
 /// This receipt permits only a previously verified client shell during a network outage.
@@ -104,6 +108,14 @@ private struct SupabaseSessionAuthentication: SessionAuthenticating {
         try await client.auth.resetPasswordForEmail(email, redirectTo: AppConfiguration.passwordResetURL)
     }
 
+    func recoverPassword(from url: URL) async throws {
+        _ = try await client.auth.session(from: url)
+    }
+
+    func updatePassword(_ password: String) async throws {
+        try await client.auth.update(user: UserAttributes(password: password))
+    }
+
     func signOut() async throws {
         // The SDK removes persisted local credentials before attempting the network request.
         try await client.auth.signOut(scope: .local)
@@ -119,12 +131,14 @@ final class SessionStore: ObservableObject {
     enum State: Equatable {
         case restoring
         case signedOut
+        case passwordRecovery
         case signedIn(SignedInAccount)
     }
 
     @Published private(set) var state: State = .restoring
     @Published private(set) var isSubmitting = false
     @Published private(set) var canRetryAccess = false
+    @Published private(set) var passwordMessage: String?
     @Published var message: String?
 
     private enum Operation {
@@ -190,6 +204,10 @@ final class SessionStore: ObservableObject {
         await resolve(.restore, intent: retryIntent)
     }
 
+    func clearPasswordMessage() {
+        passwordMessage = nil
+    }
+
     func signIn(email: String, password: String, intent: AccountRole = .client) async {
         guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -219,12 +237,77 @@ final class SessionStore: ObservableObject {
         do {
             try await authentication.resetPassword(email: normalizedEmail)
             guard version == operationVersion else { return }
-            message = "If that account exists, a password reset link was sent."
+            message = "If that account exists, a reset link was sent. Open it on this iPhone to choose a new password."
         } catch {
             guard version == operationVersion else { return }
             message = "The reset link could not be sent. Please try again."
         }
         isSubmitting = false
+    }
+
+    func handleIncomingURL(_ url: URL) async -> Bool {
+        guard AppConfiguration.isPasswordResetURL(url) else { return false }
+        guard !isSigningOut, pendingSessionCleanups == 0 else { return true }
+        didRestore = true
+        observeAuthentication()
+        operationVersion += 1
+        accessTask?.cancel()
+        accessTask = nil
+        acceptsSessionEvents = true
+        canRetryAccess = false
+        isSubmitting = true
+        message = nil
+        passwordMessage = nil
+        state = .restoring
+        do {
+            try await authentication.recoverPassword(from: url)
+            state = .passwordRecovery
+        } catch {
+            state = .signedOut
+            message = "That reset link is invalid or has expired. Request a new link and open it on this iPhone."
+            if authentication.currentSession != nil { try? await clearStoredSession() }
+        }
+        isSubmitting = false
+        return true
+    }
+
+    @discardableResult
+    func changePassword(_ password: String, confirmation: String, isRecovery: Bool = false) async -> Bool {
+        guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return false }
+        guard password.count >= 8 else {
+            passwordMessage = "Use at least 8 characters."
+            return false
+        }
+        guard password == confirmation else {
+            passwordMessage = "The passwords do not match."
+            return false
+        }
+        if isRecovery {
+            guard state == .passwordRecovery else { return false }
+        } else {
+            guard case .signedIn = state else { return false }
+        }
+
+        isSubmitting = true
+        passwordMessage = nil
+        do {
+            try await authentication.updatePassword(password)
+            if isRecovery {
+                acceptsSessionEvents = false
+                verifiedClients.clear()
+                try? await clearStoredSession()
+                state = .signedOut
+                message = "Password updated. Sign in with your new password."
+            } else {
+                passwordMessage = "Your password has been updated."
+            }
+            isSubmitting = false
+            return true
+        } catch {
+            passwordMessage = "We couldn't update your password. Please try again."
+            isSubmitting = false
+            return false
+        }
     }
 
     func signOut() async {
@@ -293,13 +376,24 @@ final class SessionStore: ObservableObject {
             guard authentication.currentSession == nil || event == .userDeleted else { return }
             if acceptsSessionEvents { sessionWasRevoked() }
             if event == .userDeleted, authentication.currentSession != nil { try? await clearStoredSession() }
-        case .signedIn, .tokenRefreshed, .userUpdated, .passwordRecovery, .mfaChallengeVerified:
+        case .passwordRecovery:
+            guard !isSigningOut, acceptsSessionEvents else { return }
+            operationVersion += 1
+            accessTask?.cancel()
+            accessTask = nil
+            canRetryAccess = false
+            isSubmitting = false
+            message = nil
+            passwordMessage = nil
+            state = .passwordRecovery
+        case .signedIn, .tokenRefreshed, .userUpdated, .mfaChallengeVerified:
             guard accessTask == nil, !isSigningOut else { return }
             guard acceptsSessionEvents else {
                 // Clear a late SDK refresh rather than letting it resurrect credentials.
                 if authentication.currentSession != nil { try? await clearStoredSession() }
                 return
             }
+            if state == .passwordRecovery { return }
             if case .signedIn(let account) = state,
                let session = authentication.currentSession, account.id != session.user.id {
                 // An old refresh must not switch the open workspace to another account.

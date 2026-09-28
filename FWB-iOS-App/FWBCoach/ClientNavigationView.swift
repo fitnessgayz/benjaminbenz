@@ -16,6 +16,10 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     static var macros: Self { .nutrition }
     static var account: Self { .notifications }
 
+    static let dockTabs: [Self] = [
+        .today, .workouts, .logs, .progress, .stats, .nutrition, .notifications
+    ]
+
     var id: String { rawValue }
 
     var title: String {
@@ -394,10 +398,11 @@ struct ClientRootView: View {
 }
 
 private enum ClientDockStyle {
-    static let surface = Color(red: 28 / 255, green: 31 / 255, blue: 27 / 255)
-    static let border = Color(red: 53 / 255, green: 58 / 255, blue: 49 / 255)
-    static let inactive = Color(red: 228 / 255, green: 230 / 255, blue: 223 / 255)
-    static let accent = Color.fwbAccentFill
+    static let surface = Color(red: 250 / 255, green: 251 / 255, blue: 247 / 255)
+    static let border = Color(red: 211 / 255, green: 215 / 255, blue: 205 / 255)
+    static let inactive = Color(red: 62 / 255, green: 67 / 255, blue: 60 / 255)
+    static let accentFill = Color.fwbAccentFill
+    static let accent = Color.fwbLime
 }
 
 private struct ClientNavigationDock: View {
@@ -414,8 +419,8 @@ private struct ClientNavigationDock: View {
     private var itemWidth: CGFloat { max(78, labelSize * 7.1) }
     private var itemHeight: CGFloat { max(76, 40 + labelSize * 1.2 + 21) }
     private var contentWidth: CGFloat {
-        CGFloat(ClientRootTab.allCases.count) * itemWidth
-            + CGFloat(ClientRootTab.allCases.count - 1) * 4 + 16
+        CGFloat(ClientRootTab.dockTabs.count) * itemWidth
+            + CGFloat(ClientRootTab.dockTabs.count - 1) * 4 + 16
     }
 
     var body: some View {
@@ -439,7 +444,7 @@ private struct ClientNavigationDock: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(ClientRootTab.allCases) { tab in
+                        ForEach(ClientRootTab.dockTabs) { tab in
                             tabButton(tab).id(tab)
                         }
                     }
@@ -476,7 +481,7 @@ private struct ClientNavigationDock: View {
                         scrollCue
                     }
                 }
-                .shadow(color: .black.opacity(0.15), radius: 12, y: 5)
+                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
             }
         }
         .frame(height: itemHeight + 12)
@@ -498,7 +503,7 @@ private struct ClientNavigationDock: View {
                         .padding(isSelected ? 7 : 1)
                         .frame(width: isSelected ? 40 : 27, height: isSelected ? 40 : 27)
                         .foregroundStyle(isSelected ? Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255) : ClientDockStyle.inactive)
-                        .background(isSelected ? ClientDockStyle.accent : .clear, in: Circle())
+                        .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))
@@ -555,7 +560,7 @@ private struct ClientNavigationDock: View {
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 { unreadBadge }
                 }
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open navigation, \(selection.title) selected")
@@ -578,10 +583,11 @@ private struct ClientNavigationDock: View {
             Spacer(minLength: 0)
             Text("›")
                 .font(.system(size: 24, weight: .black))
-                .foregroundStyle(ClientDockStyle.accent)
+                .foregroundStyle(ClientDockStyle.inactive)
                 .frame(width: 28, height: 46)
-                .background(Color(red: 39 / 255, green: 42 / 255, blue: 38 / 255), in: Capsule())
-                .overlay { Capsule().stroke(Color(red: 105 / 255, green: 112 / 255, blue: 95 / 255), lineWidth: 1) }
+                .background(ClientDockStyle.surface, in: Capsule())
+                .overlay { Capsule().stroke(ClientDockStyle.border, lineWidth: 1) }
+                .shadow(color: .black.opacity(0.06), radius: 5, y: 2)
                 .padding(.trailing, 7)
         }
         .frame(width: 72)
