@@ -161,7 +161,9 @@ enum GeneratedWorkoutLoggerPreparation {
                 prescription: original?.prescription ?? "Custom",
                 rest: original?.rest ?? "",
                 instructions: original?.instructions ?? [],
-                video: original?.video ?? ""
+                video: original?.video ?? "",
+                progression: original?.progression ?? record.progressionTarget,
+                hasInvalidProgression: original?.hasInvalidProgression ?? false
             )
             if let index = exercises.firstIndex(where: { $0.code == record.exerciseCode }) {
                 exercises[index] = restored
@@ -208,6 +210,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
+    @State private var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     @State private var drafts: [WorkoutSetDraft]
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -249,6 +252,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityRestRound: Int?
     @State private var parityMessage: String?
     @State private var parityExercise: Exercise?
+    @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityRemovePicker = false
     @State private var parityResetPrompt = false
@@ -293,6 +297,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 #endif
         _exercises = State(initialValue: workout.exercises)
         _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout))
+#if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
+            var entries = Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout)
+            if let first = entries.firstIndex(where: { $0.setType == .working }) { entries[first].weight = "41" }
+            _drafts = State(initialValue: entries)
+        }
+#endif
         _groupAssignments = State(initialValue: WorkoutSequencePlanner.inferredAssignments(for: workout))
         _customWorkoutFormat = State(
             initialValue: previewFormat ?? (seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single)
@@ -424,6 +435,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .onChange(of: suggestionStore.historyNames) { _ in refreshEntryReferenceData() }
         .onChange(of: achievementHistoryStore.sessions) { _ in refreshEntryReferenceData() }
         .onAppear { refreshEntryReferenceData() }
+        .onChange(of: progressionReferenceToken) { _ in refreshProgressionRecommendations() }
+        .onChange(of: achievementHistoryStore.hasCompleteHistory) { _ in refreshProgressionRecommendations() }
     }
 
     var body: some View {
@@ -463,6 +476,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prepareParitySession()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
+            refreshProgressionRecommendations()
             if !previewMode { publishWatchWorkout() }
         }
         .task(id: "resume|\(draftPersistenceTaskID)|\(customWorkoutFormat.rawValue)|\(parityEnergyBefore ?? -1)|\(parityEnergyAfter ?? -1)") {
@@ -648,6 +662,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .presentationDragIndicator(.hidden)
         }
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
+        .sheet(item: $progressionExercise) { exercise in
+            WorkoutProgressionSettings(exercise: exercise,
+                plannedSets: drafts.filter { matches($0, exercise) && $0.setType == .working }.count) { config in
+                guard let index = exercises.firstIndex(where: { $0.id == exercise.id }) else { return }
+                exercises[index] = Exercise(code: exercise.code, name: exercise.name,
+                    prescription: "\(config.plannedSets) × \(config.repMin)–\(config.repMax)",
+                    rest: exercise.rest, instructions: exercise.instructions, video: exercise.video,
+                    progression: config)
+                refreshProgressionRecommendations()
+            }
+        }
         .sheet(item: $parityCalculator) { kind in
             WorkoutCalculatorSheet(kind: kind, exerciseName: parityCalculatorExercise?.name ?? "Exercise", suggestedWorkingWeight: 0) { weights in
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
@@ -790,6 +815,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var parityHistory: [WorkoutHistorySession] {
 #if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
+            return WorkoutProgressionAudit.history(exercises: exercises)
+        }
         if previewMode { return WorkoutParityAuditData.history }
 #endif
         return achievementHistoryStore.sessions
@@ -855,6 +883,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
             copiedRounds: Set((0...max(1, WorkoutParityModel.roundCount(group: group, drafts: drafts))).filter { parityCopies["\(group.id)|\($0)"] != nil }),
             showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
+            progressionRecommendations: progressionRecommendations,
+            applyProgression: applyProgressionTargets,
+            canEditProgression: isCustomWorkout && !paritySessionStarted && drafts.allSatisfy { $0.progressionTarget == nil },
+            editProgression: { progressionExercise = $0 },
             personalRecordSummaries: Dictionary(group.exercises.compactMap { exercise -> (String, String)? in
                 guard let record = parityRecord(for: exercise) else { return nil }
                 let metrics = record.resolvedSetType == .timed
@@ -1056,7 +1088,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityStart() {
-        guard didLoadSession, !paritySessionStarted else { return }
+        guard didLoadSession else { return }
+        drafts = WorkoutProgressionIntegration.freeze(exercises: exercises, drafts: drafts)
+        guard !paritySessionStarted else { return }
         startedAt = Date()
         paritySessionStarted = true
         parityFinishedAt = nil
@@ -1208,6 +1242,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var suggestionNames: [String] { entryReferenceData.suggestionNames }
 
     private func refreshEntryReferenceData() {
+        refreshProgressionRecommendations()
         entryReferenceData = WorkoutEntryReferenceData.make(
             exercises: exercises,
             suggestedExercises: suggestedExercises,
@@ -1215,6 +1250,39 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             historyNames: suggestionStore.historyNames,
             history: parityHistory
         )
+    }
+
+    private var progressionReferenceToken: String {
+        drafts.map { "\($0.exerciseCode)|\($0.exerciseName)|\($0.setNumber)|\($0.setType.rawValue)|\(WorkoutProgressionIntegration.token($0.progressionTarget))" }.joined(separator: ";")
+    }
+
+    private func refreshProgressionRecommendations() {
+        let history = parityHistory.flatMap(\.records)
+        var recommendations: [String: WorkoutProgressionRecommendation] = [:]
+        for exercise in exercises where !exercise.name.isEmpty {
+            guard let config = WorkoutProgressionIntegration.config(for: exercise, drafts: drafts) else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "Add a reps-per-set target to this exercise to build comparable progression history.", targets: [])
+                continue
+            }
+            guard config.enabled else { continue }
+            // Native workout-entry weights currently use pounds. Never apply kilogram targets as pounds.
+            guard config.unit == "lb" else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "This plan uses kilograms. Review its targets with your coach before entering weights in this pounds-based logger.", targets: [])
+                continue
+            }
+            recommendations[exercise.code] = WorkoutProgression.recommend(config: config, history: history,
+                now: Date(), excludedSessionID: sessionID, historyComplete: previewMode || achievementHistoryStore.hasCompleteHistory)
+        }
+        progressionRecommendations = recommendations
+    }
+
+    private func applyProgressionTargets(_ exercise: Exercise) {
+        guard didLoadSession, let suggestion = progressionRecommendations[exercise.code], !suggestion.targets.isEmpty else { return }
+        drafts = WorkoutProgressionIntegration.freeze(exercises: [exercise], drafts: drafts)
+        drafts = WorkoutProgressionIntegration.applying(suggestion.targets, to: exercise, drafts: drafts)
+        parityMessage = "Suggested targets filled the empty working-set fields. Adjust any value before logging."
+        refreshProgressionRecommendations()
+        persistActiveWorkout()
     }
 
     private var sequenceSections: [WorkoutSequenceSection] {
@@ -1289,6 +1357,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             edited.reps = String(reps)
         }
         if let message = WorkoutParityModel.validationMessage(for: edited) { return .rejected(message) }
+        parityStart()
+        edited.progressionTarget = drafts[index].progressionTarget
         edited.isCompleted = true
         drafts[index] = edited
         parityStart()
@@ -1769,6 +1839,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
               drafts[index].effortValidationMessage == nil else { return }
 
         focusedField = nil
+        parityStart()
         drafts[index].isCompleted = true
         let completedDraft = drafts[index]
         handleSetCompletion(for: exercise, draft: completedDraft, isCompleted: true)
@@ -1902,7 +1973,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 $0.prescription,
                 $0.rest,
                 $0.instructions.joined(separator: "\u{1C}"),
-                $0.video
+                $0.video,
+                WorkoutProgressionIntegration.token($0.progression)
             ].joined(separator: "\u{1F}")
         }.joined(separator: "\u{1E}")
         let setPart = drafts.map {
@@ -1917,7 +1989,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 $0.effortScale?.rawValue ?? "",
                 $0.effort,
                 String($0.isCompleted),
-                $0.setType.rawValue
+                $0.setType.rawValue,
+                WorkoutProgressionIntegration.token($0.progressionTarget)
             ].joined(separator: "\u{1F}")
         }.joined(separator: "\u{1E}")
         let groupPart = groupAssignments
@@ -2084,6 +2157,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func saveExerciseProgress(for exercise: Exercise) {
+        parityStart()
         for index in drafts.indices where matches(drafts[index], exercise) && drafts[index].containsEntry {
             drafts[index].isCompleted = true
         }
@@ -2097,6 +2171,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     ) {
         guard let draftIndex = drafts.firstIndex(where: { $0.id == draft.id }),
               !isCompleted || WorkoutRoundLayout.canComplete(drafts[draftIndex]) else { return }
+        if isCompleted && !draft.isWarmUp { parityStart() }
         drafts[draftIndex].isCompleted = isCompleted
         guard isCompleted else { return }
         let exerciseDrafts = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
@@ -2355,7 +2430,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prescription: template?.prescription ?? "Custom sets",
             rest: template?.rest ?? "",
             instructions: template?.instructions ?? [],
-            video: template?.video ?? ""
+            video: template?.video ?? "",
+            progression: template?.progression,
+            hasInvalidProgression: template?.hasInvalidProgression ?? false
         )
         exercises.append(exercise)
         drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
@@ -2505,6 +2582,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             exercises[exerciseIndex] = replacement
             for draftIndex in drafts.indices where matches(drafts[draftIndex], exercise) {
                 drafts[draftIndex].exerciseName = replacement.name
+                drafts[draftIndex].progressionTarget = nil
             }
         }
     }
@@ -2547,6 +2625,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             exercises[exerciseIndex] = original
             for draftIndex in drafts.indices where matches(drafts[draftIndex], exercise) {
                 drafts[draftIndex].exerciseName = original.name
+                drafts[draftIndex].progressionTarget = nil
             }
             substitutionOriginals.removeValue(forKey: exercise.code)
         }
@@ -2577,11 +2656,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prescription: current.prescription,
             rest: current.rest,
             instructions: changedIdentity ? template?.instructions ?? [] : current.instructions,
-            video: changedIdentity ? template?.video ?? "" : current.video
+            video: changedIdentity ? template?.video ?? "" : current.video,
+            progression: changedIdentity ? nil : current.progression,
+            hasInvalidProgression: changedIdentity ? false : current.hasInvalidProgression
         )
 
         for draftIndex in drafts.indices where drafts[draftIndex].exerciseCode == code {
             drafts[draftIndex].exerciseName = nextName
+            if changedIdentity { drafts[draftIndex].progressionTarget = nil }
         }
     }
 
@@ -2692,7 +2774,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     effortScale: record.effortScale,
                     effort: record.effortValue.map(Self.numberString) ?? "",
                     isCompleted: true,
-                    setType: record.resolvedSetType
+                    setType: record.resolvedSetType,
+                    progressionTarget: record.progressionTarget
                 )
             } else {
                 drafts.append(
@@ -2707,7 +2790,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         effortScale: record.effortScale,
                         effort: record.effortValue.map(Self.numberString) ?? "",
                         isCompleted: true,
-                        setType: record.resolvedSetType
+                        setType: record.resolvedSetType,
+                        progressionTarget: record.progressionTarget
                     )
                 )
             }
@@ -5795,7 +5879,8 @@ struct WorkoutHistoryCopyPlan: Identifiable {
                 code: String(format: "CW%02d", index + 1),
                 name: source.name,
                 prescription: "\(source.records.filter { !$0.isWarmUp }.count) sets",
-                rest: ""
+                rest: "",
+                progression: source.records.compactMap(\.progressionTarget).first
             )
         }
         workout = Workout(

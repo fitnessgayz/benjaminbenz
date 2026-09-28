@@ -1405,7 +1405,9 @@ private struct WorkoutPreviewEditor: View {
                         let updated = Exercise(code: original.code, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                                                prescription: prescription, rest: rest,
                                                instructions: request.substitution ? (replacement?.name == name ? replacement?.instructions ?? [] : []) : original.instructions,
-                                               video: request.substitution ? (replacement?.name == name ? replacement?.video ?? "" : "") : original.video)
+                                               video: request.substitution ? (replacement?.name == name ? replacement?.video ?? "" : "") : original.video,
+                                               progression: WorkoutProgressionIntegration.revisedConfig(from: original, name: name, prescription: prescription),
+                                               hasInvalidProgression: WorkoutProgression.exerciseKey(original.name) == WorkoutProgression.exerciseKey(name) && original.hasInvalidProgression)
                         var changed = exercises
                         guard changed.indices.contains(request.index) else { return }
                         changed[request.index] = updated

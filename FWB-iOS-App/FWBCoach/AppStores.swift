@@ -1144,7 +1144,7 @@ final class WorkoutHistoryStore: ObservableObject {
             return try await client
                 .from("client_workout_logs")
                 .select(
-                    "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
+                    "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target"
                 )
                 .eq("client_email", value: email)
                 .order("entry_date", ascending: false)
@@ -1154,13 +1154,12 @@ final class WorkoutHistoryStore: ObservableObject {
                 .execute()
                 .value
         } catch {
-            // Legacy fallback is useful for logs, but cannot prove achievement eligibility.
-            if loadRevision == revision { incompleteHistoryRevision = revision }
+            guard WorkoutProgressionIntegration.isMissingTargetColumn(error) else { throw error }
             do {
                 return try await client
                     .from("client_workout_logs")
                     .select(
-                        "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at"
+                        "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
                     )
                     .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
@@ -1170,18 +1169,35 @@ final class WorkoutHistoryStore: ObservableObject {
                     .execute()
                     .value
             } catch {
-                return try await client
-                    .from("client_workout_logs")
-                    .select("id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
-                    .eq("client_email", value: email)
-                    .order("entry_date", ascending: false)
-                    .order("workout_title", ascending: true)
-                    .order("exercise_code", ascending: true)
-                    .order("set_number", ascending: true)
-                    .order("id", ascending: true)
-                    .range(from: from, to: to)
-                    .execute()
-                    .value
+                // Legacy fallback is useful for logs, but cannot prove achievement eligibility.
+                if loadRevision == revision { incompleteHistoryRevision = revision }
+                do {
+                    return try await client
+                        .from("client_workout_logs")
+                        .select(
+                            "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at"
+                        )
+                        .eq("client_email", value: email)
+                        .order("entry_date", ascending: false)
+                        .order("updated_at", ascending: false)
+                        .order("id", ascending: true)
+                        .range(from: from, to: to)
+                        .execute()
+                        .value
+                } catch {
+                    return try await client
+                        .from("client_workout_logs")
+                        .select("id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
+                        .eq("client_email", value: email)
+                        .order("entry_date", ascending: false)
+                        .order("workout_title", ascending: true)
+                        .order("exercise_code", ascending: true)
+                        .order("set_number", ascending: true)
+                        .order("id", ascending: true)
+                        .range(from: from, to: to)
+                        .execute()
+                        .value
+                }
             }
         }
     }
@@ -1289,20 +1305,36 @@ final class WorkoutLogStore: ObservableObject {
         do {
             let normalizedEmail = ContinuitySync.normalize(email: email)
             let records: [WorkoutLogRecord]
+            var attemptedPreProgressionSchema = false
             do {
-                records = try await client
-                    .from("client_workout_logs")
-                    .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
-                    .eq("client_email", value: normalizedEmail)
-                    .eq("entry_date", value: entryDate)
-                    .eq("workout_title", value: workoutTitle)
-                    .order("updated_at", ascending: false)
-                    .execute()
-                    .value
+                do {
+                    records = try await client
+                        .from("client_workout_logs")
+                        .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
+                        .eq("client_email", value: normalizedEmail)
+                        .eq("entry_date", value: entryDate)
+                        .eq("workout_title", value: workoutTitle)
+                        .order("updated_at", ascending: false)
+                        .execute()
+                        .value
+                } catch {
+                    guard WorkoutProgressionIntegration.isMissingTargetColumn(error) else { throw error }
+                    attemptedPreProgressionSchema = true
+                    records = try await client
+                        .from("client_workout_logs")
+                        .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
+                        .eq("client_email", value: normalizedEmail)
+                        .eq("entry_date", value: entryDate)
+                        .eq("workout_title", value: workoutTitle)
+                        .order("updated_at", ascending: false)
+                        .execute()
+                        .value
+                }
                 supportsEffortColumns = true
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                guard attemptedPreProgressionSchema else { throw error }
                 do {
                     records = try await client
                         .from("client_workout_logs")

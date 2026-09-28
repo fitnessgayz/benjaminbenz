@@ -34,7 +34,7 @@ final class AppleCompanionCoordinator: ObservableObject {
         WorkoutSystemFeatures.shared.restoreActivities()
     }
 
-    func clearAccount() {
+    func clearAccount(preservingHealthWorkout: Bool = false) {
         activeTimer?.dismiss()
         activeTimer = nil
         standaloneTimer = nil
@@ -44,7 +44,7 @@ final class AppleCompanionCoordinator: ObservableObject {
         account = nil
         AppleHealthImportStore.shared.configure(account: nil)
         WatchCompanionBridge.shared.clearAccount()
-        WorkoutSystemFeatures.shared.clearAccount()
+        WorkoutSystemFeatures.shared.clearAccount(preservingHealthWorkout: preservingHealthWorkout)
     }
 
     func attachLogger(sessionID: String, refresh: @escaping () -> Void,

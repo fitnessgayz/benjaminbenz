@@ -73,9 +73,13 @@ struct CoachAppView: View {
             await sessionStore.restoreSession()
             await activateAccountServices()
         }
-        .onChange(of: sessionStore.state) { state in
+        .onChange(of: sessionStore.state) { previous, state in
             guard case .signedIn = state else {
-                if case .signedOut = state { AppleCompanionCoordinator.shared.clearAccount() }
+                if case .signedOut = state {
+                    // A cold notification tap may arrive before sign-in restoration.
+                    // Keep its opaque destination through the initial login screen.
+                    AppleCompanionCoordinator.shared.clearAccount(preservingHealthWorkout: previous == .restoring)
+                }
                 return
             }
             Task { await activateAccountServices() }

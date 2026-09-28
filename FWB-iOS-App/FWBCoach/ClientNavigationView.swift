@@ -70,11 +70,12 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, daily(DailyCheckInEntry)
+        case notifications, daily(DailyCheckInEntry), detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
             case .daily: "daily"
+            case .detectedWorkout(let id): "detected-workout-\(id.uuidString)"
             }
         }
     }
@@ -244,6 +245,15 @@ struct ClientRootView: View {
             } else { Task { await refreshDailyCheckIn() } }
         }) { destination in
             switch destination {
+            case .detectedWorkout(let id):
+                NavigationStack {
+                    AppleHealthDetectedWorkoutView(account: account, workoutID: id)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { modal = nil }
+                            }
+                        }
+                }.tint(Color.fwbLime)
             case .notifications:
                 NavigationStack {
                     NotificationInboxView(store: notificationStore)
@@ -333,6 +343,17 @@ struct ClientRootView: View {
     }
 
     private func handleSystemRoute() {
+        guard sessionStore.state == .signedIn(account) else { return }
+        if let detected = FWBSystemRouter.shared.consumeHealthWorkout(accountID: account.id) {
+            pendingNotificationInbox = false
+            visitedTabs.insert(.logs)
+            selectedTab = .logs
+            previousTabPress = nil
+            // Present the imported activity directly while preserving any retained
+            // navigation stack or unfinished workout underneath it.
+            modal = .detectedWorkout(detected.healthkitID)
+            return
+        }
         guard let route = FWBSystemRouter.shared.consumePendingRoute() else { return }
         visitedTabs.insert(.workouts)
         selectedTab = .workouts

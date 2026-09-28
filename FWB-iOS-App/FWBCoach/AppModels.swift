@@ -197,7 +197,8 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
                         "code": .string(exercise.code), "name": .string(exercise.name),
                         "prescription": .string(exercise.prescription), "rest": .string(exercise.rest),
                         "instructions": .array(exercise.instructions.map(WorkoutLayoutJSON.string)),
-                        "video": .string(exercise.video)
+                        "video": .string(exercise.video),
+                        "progression": WorkoutProgressionIntegration.json(exercise.progression)
                     ])
                 })
             ])
@@ -326,6 +327,9 @@ struct ClientWorkoutLayoutUpdate: Encodable {
             if previous?.video != exercise.video {
                 ["videoUrl", "video_url", "youtube_url"].forEach { fields.removeValue(forKey: $0) }
                 fields["video"] = .string(exercise.video)
+            }
+            if previous?.progression != exercise.progression {
+                fields["progression"] = WorkoutProgressionIntegration.json(exercise.progression)
             }
             return .object(fields)
         }
@@ -569,12 +573,15 @@ struct Exercise: Decodable, Identifiable, Equatable, Hashable {
     let rest: String
     let instructions: [String]
     let video: String
+    let progression: WorkoutProgressionConfig?
+    let hasInvalidProgression: Bool
 
     var id: String {
         code.isEmpty ? name : code
     }
 
     enum CodingKeys: String, CodingKey {
+        case progression
         case code
         case name
         case prescription
@@ -596,7 +603,9 @@ struct Exercise: Decodable, Identifiable, Equatable, Hashable {
         prescription: String = "",
         rest: String = "",
         instructions: [String] = [],
-        video: String = ""
+        video: String = "",
+        progression: WorkoutProgressionConfig? = nil,
+        hasInvalidProgression: Bool = false
     ) {
         self.code = code
         self.name = name
@@ -604,10 +613,14 @@ struct Exercise: Decodable, Identifiable, Equatable, Hashable {
         self.rest = rest
         self.instructions = instructions
         self.video = video
+        self.progression = progression
+        self.hasInvalidProgression = hasInvalidProgression
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        progression = try? container.decodeIfPresent(WorkoutProgressionConfig.self, forKey: .progression)
+        hasInvalidProgression = container.contains(.progression) && (try? container.decodeNil(forKey: .progression)) != true && progression == nil
         code = try container.decodeIfPresent(String.self, forKey: .code) ?? ""
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Exercise"
         prescription = try container.decodeIfPresent(String.self, forKey: .prescription) ?? ""
@@ -1329,6 +1342,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
     let effortValue: Double?
     let setType: WorkoutSetType?
     let durationSeconds: Double?
+    let progressionTarget: WorkoutProgressionConfig?
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -1348,6 +1362,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
         case effortValue = "effort_value"
         case setType = "set_type"
         case durationSeconds = "duration_seconds"
+        case progressionTarget = "progression_target"
     }
 
     init(from decoder: Decoder) throws {
@@ -1369,6 +1384,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
         effortValue = try container.decodeIfPresent(Double.self, forKey: .effortValue)
         setType = try container.decodeIfPresent(WorkoutSetType.self, forKey: .setType)
         durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        progressionTarget = try? container.decodeIfPresent(WorkoutProgressionConfig.self, forKey: .progressionTarget)
     }
 
     var key: WorkoutLogKey {
@@ -1406,7 +1422,9 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     let effortScale: WorkoutEffortScale?
     let effortValue: Double?
     let setType: WorkoutSetType?
+    let hasKnownSetType: Bool
     let durationSeconds: Double?
+    let progressionTarget: WorkoutProgressionConfig?
 
     enum CodingKeys: String, CodingKey {
         case rowID = "id"
@@ -1429,7 +1447,9 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         case effortScale = "effort_scale"
         case effortValue = "effort_value"
         case setType = "set_type"
+        case hasKnownSetType = "fwb_set_type_known"
         case durationSeconds = "duration_seconds"
+        case progressionTarget = "progression_target"
     }
 
     init(from decoder: Decoder) throws {
@@ -1454,8 +1474,11 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         completedAt = ContinuityDateCoding.date(from: try container.decodeIfPresent(String.self, forKey: .completedAt))
         effortScale = try container.decodeIfPresent(WorkoutEffortScale.self, forKey: .effortScale)
         effortValue = try container.decodeIfPresent(Double.self, forKey: .effortValue)
+        let rawSetType = try? container.decodeIfPresent(String.self, forKey: .setType)
+        hasKnownSetType = (try? container.decodeIfPresent(Bool.self, forKey: .hasKnownSetType)) ?? (rawSetType == nil || WorkoutSetType(rawValue: rawSetType!) != nil)
         setType = try container.decodeIfPresent(WorkoutSetType.self, forKey: .setType)
         durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        progressionTarget = try? container.decodeIfPresent(WorkoutProgressionConfig.self, forKey: .progressionTarget)
     }
 
     init(
@@ -1479,7 +1502,8 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         effortScale: WorkoutEffortScale? = nil,
         effortValue: Double? = nil,
         setType: WorkoutSetType? = nil,
-        durationSeconds: Double? = nil
+        durationSeconds: Double? = nil,
+        progressionTarget: WorkoutProgressionConfig? = nil
     ) {
         self.rowID = rowID
         self.hasSessionIdentity = hasSessionIdentity
@@ -1501,7 +1525,9 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         self.effortScale = effortScale
         self.effortValue = effortValue
         self.setType = setType
+        self.hasKnownSetType = true
         self.durationSeconds = durationSeconds
+        self.progressionTarget = progressionTarget
     }
 
     var isCardio: Bool {
@@ -1910,6 +1936,7 @@ struct WorkoutLogPayload: Encodable {
     let effortValue: Double?
     let setType: WorkoutSetType
     let durationSeconds: Double?
+    var progressionTarget: WorkoutProgressionConfig? = nil
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -1933,6 +1960,7 @@ struct WorkoutLogPayload: Encodable {
         case effortValue = "effort_value"
         case setType = "set_type"
         case durationSeconds = "duration_seconds"
+        case progressionTarget = "progression_target"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1956,6 +1984,7 @@ struct WorkoutLogPayload: Encodable {
         try container.encodeIfPresent(completedAt, forKey: .completedAt)
         try container.encode(setType, forKey: .setType)
         try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try container.encodeIfPresent(progressionTarget, forKey: .progressionTarget)
 
         if let effortScale, let effortValue {
             try container.encode(effortScale, forKey: .effortScale)
@@ -2033,6 +2062,7 @@ struct WorkoutSetDraft: Identifiable, Equatable {
     var effort: String
     var isCompleted: Bool
     var setType: WorkoutSetType
+    var progressionTarget: WorkoutProgressionConfig?
 
     init(
         id: UUID = UUID(),
@@ -2045,8 +2075,10 @@ struct WorkoutSetDraft: Identifiable, Equatable {
         effortScale: WorkoutEffortScale? = nil,
         effort: String = "",
         isCompleted: Bool = false,
-        setType: WorkoutSetType = .working
+        setType: WorkoutSetType = .working,
+        progressionTarget: WorkoutProgressionConfig? = nil
     ) {
+        self.progressionTarget = progressionTarget
         self.id = id
         exerciseCode = exercise.code
         exerciseName = exercise.name

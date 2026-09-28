@@ -19,7 +19,7 @@ struct AppleHealthImportSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionHeading(kicker: "Your health", title: "Apple Health")
-                Text("View the last 30 days of information you choose to allow. FWB refreshes when you open the app and when Apple Health reports changes while FWB is running.")
+                Text("View the last 30 days of information you choose to allow. Completed workouts from Apple Watch and apps that save to Apple Health appear in Logs.")
                     .foregroundStyle(Color.fwbMuted)
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Information to view").font(.headline)
@@ -44,6 +44,30 @@ struct AppleHealthImportSettingsView: View {
                         .font(.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Automatic workout import", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.headline)
+                    Toggle("Automatically sync workouts", isOn: Binding(
+                        get: { store.automaticWorkoutSyncEnabled },
+                        set: { enabled in Task { await store.setAutomaticWorkoutSync(enabled) } }))
+                        .disabled(store.isWorking || store.isUpdatingSharing || !store.isAvailable || !store.selectedCategories.contains(.workouts))
+                        .accessibilityIdentifier("appleHealth.automaticWorkoutSync")
+                    Text("Import completed workouts recorded by Apple Watch or other Apple Health apps. iOS controls when background updates arrive; FWB also checks when you open the app.")
+                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                    if !store.selectedCategories.contains(.workouts) {
+                        Text("Select Workouts & workout heart rate above to enable automatic import.")
+                            .font(.footnote).foregroundStyle(Color.fwbMuted)
+                    }
+                    Text(store.backgroundSyncMessage)
+                        .font(.footnote)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    Text("Sharing with your FWB account and coach is a separate choice below.")
+                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                }
+                .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+
+                WorkoutDetectionNotificationSettingsView(health: store)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Share with FWB & your coach", systemImage: "person.2")
@@ -83,7 +107,8 @@ struct AppleHealthImportSettingsView: View {
                     if store.isWorking { ProgressView() }
                     else {
                         Button { Task { await store.refresh(force: true) } } label: {
-                            Image(systemName: "arrow.clockwise").padding(8)
+                            Label("Sync now", systemImage: "arrow.clockwise")
+                                .font(.footnote).padding(8)
                         }.accessibilityLabel("Refresh Apple Health")
                             .disabled(store.selectedCategories.isEmpty)
                     }
@@ -192,12 +217,7 @@ struct AppleHealthSummaryView: View {
                         .font(.caption).foregroundStyle(Color.fwbMuted)
                     LazyVStack(spacing: 12) {
                         ForEach(snapshot.workouts) { workout in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(workout.activityType).font(.subheadline.bold())
-                                Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption)
-                                Text(workoutText(workout)).font(.footnote)
-                                Text(workout.sourceName).font(.caption2).foregroundStyle(Color.fwbMuted)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            AppleHealthWorkoutRow(workout: workout)
                             Divider()
                         }
                     }
@@ -220,7 +240,26 @@ struct AppleHealthSummaryView: View {
          day.bodyWeightKG.map { String(format: "%.1f %@", $0 * (showKilograms ? 1 : 2.2046226218), showKilograms ? "kg" : "lb") }]
             .compactMap { $0 }.joined(separator: " · ")
     }
-    private func workoutText(_ workout: AppleHealthImportedWorkout) -> String {
+}
+
+/// Shared by the Health preview and Logs; unavailable measurements stay absent.
+struct AppleHealthWorkoutRow: View {
+    let workout: AppleHealthImportedWorkout
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(workout.activityType).font(.subheadline.bold())
+            Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption).foregroundStyle(Color.fwbMuted)
+            Text(measurements).font(.footnote)
+            Label(workout.sourceName, systemImage: "heart.fill")
+                .font(.caption).foregroundStyle(Color.fwbMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var measurements: String {
         [String(format: "%.0f min", workout.durationSeconds / 60),
          workout.activeCalories.map { String(format: "%.0f active kcal", $0) },
          workout.distanceMeters.map { String(format: "%.2f mi", $0 / 1609.344) },
@@ -264,5 +303,90 @@ private struct AppleHealthDailyTrendView: View {
             Text("\(selected.rawValue) in \(selected.unit) · \(points.count) days with available readings")
                 .font(.caption).foregroundStyle(Color.fwbMuted)
         }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+
+private struct WorkoutDetectionNotificationSettingsView: View {
+    @ObservedObject var health: AppleHealthImportStore
+    @ObservedObject private var notifications: WorkoutDetectionNotificationStore
+
+    init(health: AppleHealthImportStore) {
+        self.health = health
+        self.notifications = health.detectionNotifications
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Workout detection alerts", systemImage: "bell.badge")
+                .font(.headline)
+            Toggle("Notify me when a workout is detected", isOn: Binding(
+                get: { notifications.isEnabled },
+                set: { enabled in
+                    Task { await notifications.setEnabled(enabled, knownWorkouts: health.snapshot?.workouts ?? []) }
+                }))
+                .disabled(notifications.isUpdatingAuthorization || health.isWorking
+                    || !health.selectedCategories.contains(.workouts))
+                .accessibilityIdentifier("appleHealth.detectionNotifications")
+            Text("Get an alert when FWB finds a newly completed Apple Health workout. Tap it to view the activity in Logs. Older workouts won't trigger alerts when you enable this.")
+                .font(.footnote).foregroundStyle(Color.fwbMuted)
+            Text(notifications.message).font(.footnote)
+                .accessibilityAddTraits(.updatesFrequently)
+            if !health.automaticWorkoutSyncEnabled {
+                Text("Enable automatic workout sync above to receive alerts when iOS delivers updates in the background. Otherwise, FWB checks when you open the app.")
+                    .font(.footnote).foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+struct AppleHealthDetectedWorkoutView: View {
+    let account: SignedInAccount
+    let workoutID: UUID
+    @ObservedObject private var health: AppleHealthImportStore
+    @State private var hasChecked = false
+
+    @MainActor init(account: SignedInAccount, workoutID: UUID, health: AppleHealthImportStore? = nil) {
+        self.account = account
+        self.workoutID = workoutID
+        self.health = health ?? .shared
+    }
+
+    private var workout: AppleHealthImportedWorkout? {
+        guard health.account?.id == account.id, health.selectedCategories.contains(.workouts) else { return nil }
+        return health.snapshot?.workouts.first { $0.id == workoutID }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let workout {
+                    Label("Apple Health workout", systemImage: "heart.fill").font(.headline)
+                    AppleHealthWorkoutRow(workout: workout)
+                        .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                    Text("This activity is available under Logs → Apple Health workouts. Sharing with your coach follows your Apple Health sharing settings.")
+                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                } else if !hasChecked || health.isWorking {
+                    ProgressView("Loading detected workout…")
+                } else {
+                    Text("Workout unavailable").font(.headline)
+                    Text("The workout may have been removed, be outside the last 30 days, or no longer be readable. Check your workout access in Settings → Apple Health.")
+                        .foregroundStyle(Color.fwbMuted)
+                    Button("Try again") { Task { await refresh() } }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .background(Color.fwbBackground)
+        .navigationTitle("Detected workout")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: workoutID) { await refresh() }
+        .accessibilityIdentifier("appleHealth.detectedWorkout")
+    }
+
+    private func refresh() async {
+        guard health.account?.id == account.id else { hasChecked = true; return }
+        await health.refresh(force: true)
+        hasChecked = true
     }
 }

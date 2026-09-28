@@ -12,6 +12,18 @@ extension Notification.Name {
 final class FWBSystemRouter: ObservableObject {
     static let shared = FWBSystemRouter()
     @Published private(set) var pendingRoute: FWBSystemRoute?
+    @Published private(set) var pendingHealthWorkout: WorkoutDetectionNotificationPayload?
+
+    func enqueueHealthWorkout(_ payload: WorkoutDetectionNotificationPayload) {
+        pendingHealthWorkout = payload
+        NotificationCenter.default.post(name: .fwbSystemRouteRequested, object: nil)
+    }
+
+    func consumeHealthWorkout(accountID: UUID) -> WorkoutDetectionNotificationPayload? {
+        defer { pendingHealthWorkout = nil }
+        guard pendingHealthWorkout?.accountID == accountID else { return nil }
+        return pendingHealthWorkout
+    }
 
     func enqueue(_ route: FWBSystemRoute) {
         if case .startRestTimer(let seconds) = route, !(1...3_600).contains(seconds) { return }
@@ -31,7 +43,10 @@ final class FWBSystemRouter: ObservableObject {
         return pendingRoute
     }
 
-    func clear() { pendingRoute = nil }
+    func clear(preservingHealthWorkout: Bool = false) {
+        pendingRoute = nil
+        if !preservingHealthWorkout { pendingHealthWorkout = nil }
+    }
 }
 
 @MainActor
@@ -116,13 +131,13 @@ final class WorkoutSystemFeatures: ObservableObject {
         writeWidgetSnapshot()
     }
 
-    func clearAccount() {
+    func clearAccount(preservingHealthWorkout: Bool = false) {
         latestWorkout = nil
         widgetEnabled = false
         showExerciseOnLockScreen = false
         latestExerciseName = nil
         sharedDefaults?.removeObject(forKey: FWBSystemConstants.widgetSnapshotKey)
-        FWBSystemRouter.shared.clear()
+        FWBSystemRouter.shared.clear(preservingHealthWorkout: preservingHealthWorkout)
         endRestTimer()
         WidgetCenter.shared.reloadTimelines(ofKind: FWBSystemConstants.widgetKind)
     }

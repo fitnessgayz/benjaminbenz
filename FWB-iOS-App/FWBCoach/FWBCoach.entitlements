@@ -6,6 +6,8 @@
 	<string>$(APS_ENVIRONMENT)</string>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
+	<key>com.apple.developer.healthkit.background-delivery</key>
+	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.benjaminbenz.fwbcoach</string>

@@ -11,6 +11,7 @@ struct WorkoutHistoryView: View {
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
+    @ObservedObject private var healthStore: AppleHealthImportStore
     @State private var exerciseSearch = ""
     @State private var workoutSearch = ""
     @State private var selectedDate = Date()
@@ -29,9 +30,15 @@ struct WorkoutHistoryView: View {
     @State private var auditDeletionNotice: String?
 #endif
 
+    @MainActor init(clientEmail: String, healthStore: AppleHealthImportStore? = nil) {
+        self.clientEmail = clientEmail
+        self.healthStore = healthStore ?? .shared
+    }
+
     private var isAudit: Bool {
 #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--ui-audit")
+        ProcessInfo.processInfo.arguments.contains("--apple-health-history-audit")
+            || ProcessInfo.processInfo.arguments.contains("--ui-audit")
             || ProcessInfo.processInfo.environment["FWB_UI_AUDIT"] == "1"
 #else
         false
@@ -56,21 +63,7 @@ struct WorkoutHistoryView: View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
-            if isAudit {
-                historyContent
-            } else {
-                switch store.state {
-                case .idle, .loading:
-                    ProgressView("Loading workout history…")
-                        .tint(Color.fwbLime)
-                case .loaded:
-                    historyContent
-                case .failed(let message):
-                    FWBErrorState(message: message) {
-                        Task { await store.reload(email: clientEmail) }
-                    }
-                }
-            }
+            historyContent
         }
         .font(FWBFont.body)
         .navigationTitle("Logs")
@@ -80,7 +73,8 @@ struct WorkoutHistoryView: View {
             guard !isAudit else { return }
             async let historyLoad: Void = store.loadIfNeeded(email: clientEmail)
             async let libraryLoad: Void = exerciseLibraryStore.loadIfNeeded()
-            _ = await (historyLoad, libraryLoad)
+            async let healthLoad: Void = refreshAppleHealth()
+            _ = await (historyLoad, libraryLoad, healthLoad)
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             guard !isAudit else { return }
@@ -160,69 +154,183 @@ struct WorkoutHistoryView: View {
                     sessionCount: filteredSessions.count
                 )
                 historyFilters
-                if let notice = deletionNotice {
-                    Label(notice, systemImage: "checkmark.circle")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbLime)
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-                WorkoutExerciseSearchField(text: $exerciseSearch)
-
-                if sessions.isEmpty {
-                    FWBEmptyState(
-                        icon: "list.bullet.clipboard",
-                        title: "No workouts logged yet",
-                        message: "Saved workouts will appear here after you record your first set."
-                    )
-                } else if filteredSessions.isEmpty {
-                    FWBEmptyState(
-                        icon: "magnifyingglass",
-                        title: "No matching logs",
-                        message: "No workouts match that date or search. Clear the filters to see your saved logs."
-                    )
-                } else if normalizedExerciseSearch.isEmpty {
-                    WorkoutHistorySessionDeck(
-                        sessions: filteredSessions,
-                        deletingSessionID: store.deletingSessionID,
-                        allowsDeletion: true,
-                        copyWorkout: { session in
-                            copyPlan = WorkoutHistoryCopyPlan(session: session)
-                            isShowingCopiedWorkout = true
-                        },
-                        deleteWorkout: { session in
-                            deletionCandidate = session
-                            isConfirmingDeletion = true
-                        }
-                    )
-                } else if exerciseSearchResults.isEmpty {
-                    WorkoutExerciseSearchEmptyState(query: exerciseSearch)
-                } else {
-                    HStack {
-                        Text("Exercise results")
-                            .font(FWBFont.footnote.bold())
-                            .foregroundStyle(Color.fwbLime)
-                        Spacer()
-                        Text("\(exerciseSearchResults.count)")
-                            .font(FWBFont.footnote.bold())
-                            .foregroundStyle(Color.fwbMuted)
-                    }
-
-                    ForEach(exerciseSearchResults) { result in
-                        NavigationLink {
-                            WorkoutExerciseHistoryDetailView(result: result)
-                        } label: {
-                            WorkoutExerciseSearchResultCard(result: result)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                appleHealthWorkouts
+                manualHistory
             }
             .padding(16)
         }
         .refreshable {
             guard !isAudit else { return }
-            await store.reload(email: clientEmail)
+            async let historyLoad: Void = store.reload(email: clientEmail)
+            async let healthLoad: Void = refreshAppleHealth(force: true)
+            _ = await (historyLoad, healthLoad)
         }
+    }
+
+    @ViewBuilder
+    private var manualHistory: some View {
+        if isAudit {
+            savedWorkoutLogs
+        } else {
+            switch store.state {
+            case .idle, .loading:
+                ProgressView("Loading saved FWB logs…")
+                    .tint(Color.fwbLime)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+            case .loaded:
+                savedWorkoutLogs
+            case .failed(let message):
+                FWBErrorState(message: message) {
+                    Task { await store.reload(email: clientEmail) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var savedWorkoutLogs: some View {
+        if healthAccount != nil {
+            Text("Saved FWB logs")
+                .font(FWBFont.headline)
+                .padding(.top, 4)
+        }
+        if let notice = deletionNotice {
+            Label(notice, systemImage: "checkmark.circle")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
+        WorkoutExerciseSearchField(text: $exerciseSearch)
+
+        if sessions.isEmpty {
+            FWBEmptyState(
+                icon: "list.bullet.clipboard",
+                title: "No workouts logged yet",
+                message: "Saved workouts will appear here after you record your first set."
+            )
+        } else if filteredSessions.isEmpty {
+            FWBEmptyState(
+                icon: "magnifyingglass",
+                title: "No matching logs",
+                message: "No workouts match that date or search. Clear the filters to see your saved logs."
+            )
+        } else if normalizedExerciseSearch.isEmpty {
+            WorkoutHistorySessionDeck(
+                sessions: filteredSessions,
+                deletingSessionID: store.deletingSessionID,
+                allowsDeletion: true,
+                copyWorkout: { session in
+                    copyPlan = WorkoutHistoryCopyPlan(session: session)
+                    isShowingCopiedWorkout = true
+                },
+                deleteWorkout: { session in
+                    deletionCandidate = session
+                    isConfirmingDeletion = true
+                }
+            )
+        } else if exerciseSearchResults.isEmpty {
+            WorkoutExerciseSearchEmptyState(query: exerciseSearch)
+        } else {
+            HStack {
+                Text("Exercise results")
+                    .font(FWBFont.footnote.bold())
+                    .foregroundStyle(Color.fwbLime)
+                Spacer()
+                Text("\(exerciseSearchResults.count)")
+                    .font(FWBFont.footnote.bold())
+                    .foregroundStyle(Color.fwbMuted)
+            }
+
+            ForEach(exerciseSearchResults) { result in
+                NavigationLink {
+                    WorkoutExerciseHistoryDetailView(result: result)
+                } label: {
+                    WorkoutExerciseSearchResultCard(result: result)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Local Health data belongs only to the account using this device, never a
+    /// different client whose Logs a coach opens.
+    private var healthAccount: SignedInAccount? {
+        guard !isAudit || ProcessInfo.processInfo.arguments.contains("--apple-health-history-audit"),
+              let account = healthStore.account,
+              account.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                == clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        else { return nil }
+        return account
+    }
+
+    private var importedWorkouts: [AppleHealthImportedWorkout] {
+        guard healthAccount != nil, healthStore.selectedCategories.contains(.workouts) else { return [] }
+        return healthStore.snapshot?.workouts ?? []
+    }
+
+    private var filteredImportedWorkouts: [AppleHealthImportedWorkout] {
+        let search = workoutSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return importedWorkouts.filter { workout in
+            let matchesDate = !hasDateFilter || Calendar.current.isDate(workout.startedAt, inSameDayAs: selectedDate)
+            return matchesDate && (search.isEmpty
+                || workout.activityType.localizedStandardContains(search)
+                || workout.sourceName.localizedStandardContains(search))
+        }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    @ViewBuilder
+    private var appleHealthWorkouts: some View {
+        if let account = healthAccount {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("Apple Health workouts", systemImage: "heart.fill")
+                        .font(FWBFont.headline)
+                    Spacer()
+                    Text("\(filteredImportedWorkouts.count)")
+                        .font(FWBFont.footnote.bold())
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                Text("Completed workouts from the last 30 days. Only available measurements are shown.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+
+                if !healthStore.selectedCategories.contains(.workouts) {
+                    Text("Connect Apple Health to see workouts recorded by Apple Watch and other Health apps here.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                } else if healthStore.isWorking && importedWorkouts.isEmpty {
+                    ProgressView("Checking Apple Health…")
+                        .font(FWBFont.footnote).tint(Color.fwbLime)
+                } else if importedWorkouts.isEmpty {
+                    Text("No readable workouts yet. Record a workout in Apple Watch or a connected app and allow FWB to read workouts in Apple Health.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                } else if filteredImportedWorkouts.isEmpty {
+                    Text("No Apple Health workouts match this date or workout search.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                } else {
+                    ForEach(filteredImportedWorkouts) { workout in
+                        AppleHealthWorkoutRow(workout: workout)
+                        Divider()
+                    }
+                }
+
+                NavigationLink {
+                    AppleHealthImportSettingsView(account: account, store: healthStore)
+                } label: {
+                    Label("Apple Health settings", systemImage: "gearshape")
+                        .font(FWBFont.footnote.bold())
+                }
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("workoutHistory.appleHealthSettings")
+            }
+            .padding(16)
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityIdentifier("workoutHistory.appleHealthWorkouts")
+        }
+    }
+
+    private func refreshAppleHealth(force: Bool = false) async {
+        guard healthAccount != nil else { return }
+        await healthStore.refresh(force: force)
     }
 
     private func deleteWorkout(_ session: WorkoutHistorySession) {

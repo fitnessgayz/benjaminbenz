@@ -126,6 +126,10 @@ struct WorkoutParityGroupView: View {
     var canCopyPR = false
     var copiedRounds: Set<Int> = []
     var showInlineGrouping = true
+    var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
+    var applyProgression: (Exercise) -> Void = { _ in }
+    var canEditProgression = false
+    var editProgression: (Exercise) -> Void = { _ in }
     var personalRecordSummaries: [String: String] = [:]
 
     @State private var namesExpanded = true
@@ -336,11 +340,51 @@ struct WorkoutParityGroupView: View {
                     }
                 }
                 .padding(.vertical, 7)
+                if canEditProgression && !exercise.name.isEmpty {
+                    Button("Progression settings") { editProgression(exercise) }
+                        .font(FWBFont.sized(12).weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .accessibilityIdentifier("workout.progression.settings.\(exercise.code)")
+                }
+                if let recommendation = progressionRecommendations[exercise.code] {
+                    progressionCard(recommendation, exercise: exercise)
+                }
                 if exercise.id != group.exercises.last?.id { separator }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+
+    private func progressionCard(_ recommendation: WorkoutProgressionRecommendation, exercise: Exercise) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Suggested targets", systemImage: "chart.line.uptrend.xyaxis")
+                .font(FWBFont.sized(13).weight(.bold))
+            if !recommendation.targets.isEmpty {
+                Text(recommendation.targets.map { "Set \($0.setNumber): \(WorkoutProgressionIntegration.number($0.weight)) lb × \($0.reps)" }.joined(separator: " · "))
+                    .font(FWBFont.sized(13).weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(recommendation.reason)
+                .font(FWBFont.sized(12))
+                .foregroundStyle(WorkoutParityStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if !recommendation.targets.isEmpty {
+                Button { applyProgression(exercise) } label: {
+                    Text("Use suggested targets")
+                        .font(FWBFont.sized(13).weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                    .buttonStyle(WorkoutParityControlStyle(accented: true))
+                    .accessibilityIdentifier("workout.progression.apply.\(exercise.code)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.bottom, 10)
+        .accessibilityIdentifier("workout.progression.\(exercise.code)")
     }
 
     private func setSection(round: Int, rows: [WorkoutSetDraft]) -> some View {
@@ -749,9 +793,8 @@ private struct WorkoutParitySetRow: View {
                         .allowsHitTesting(false)
                 }
             }
-            .disabled(draft.isCompleted)
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
-            .accessibilityHint(draft.isCompleted ? "Reopen the set using its label to edit" : "")
+            .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" : "")
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }
 

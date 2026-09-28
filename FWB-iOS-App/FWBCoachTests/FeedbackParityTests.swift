@@ -119,6 +119,28 @@ final class FeedbackParityTests: XCTestCase {
         XCTAssertNil(session.saveValidationMessage)
     }
 
+    func testCorrectingLoggedSetKeepsStableIdentityAndLoggedState() {
+        let setID = UUID()
+        let original = WorkoutSetDraft(
+            id: setID, exercise: exercise, setNumber: 1,
+            weight: "50", reps: "8", isCompleted: true
+        )
+        let corrected = WorkoutSetDraft(
+            id: setID, exercise: exercise, setNumber: 1,
+            weight: "55", reps: "9", isCompleted: true
+        )
+
+        let originalSession = makeSession(drafts: [original], loggedSetsOnly: true)
+        let correctedSession = makeSession(drafts: [corrected], loggedSetsOnly: true)
+
+        XCTAssertEqual(originalSession.loggableSets.map(\.stableID), [setID])
+        XCTAssertEqual(correctedSession.loggableSets.map(\.stableID), [setID])
+        XCTAssertEqual(correctedSession.loggableSets.map(\.weight), ["55"])
+        XCTAssertEqual(correctedSession.loggableSets.map(\.reps), ["9"])
+        XCTAssertTrue(correctedSession.loggableSets.allSatisfy(\.isCompleted))
+        XCTAssertTrue(correctedSession.remoteDeletionCandidateIDs(from: [setID]).isEmpty)
+    }
+
     func testReopenedRemoteSetIsNotDeletedWhileEditing() {
         let reopened = WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: "60", reps: "8", isCompleted: false)
         let logged = WorkoutSetDraft(exercise: exercise, setNumber: 2, weight: "50", reps: "8", isCompleted: true)

@@ -16,6 +16,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
         let rest: String
         let instructions: [String]?
         let video: String
+        let progression: WorkoutProgressionConfig?
+        let hasInvalidProgression: Bool?
         let groupID: String?
         let groupKind: WorkoutGroupKind?
         let groupLabel: String?
@@ -27,6 +29,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
             rest = exercise.rest
             instructions = exercise.instructions
             video = exercise.video
+            progression = exercise.progression
+            hasInvalidProgression = exercise.hasInvalidProgression
             groupID = assignment?.id
             groupKind = assignment?.kind
             groupLabel = assignment?.label
@@ -39,7 +43,9 @@ struct OfflineWorkoutSession: Codable, Equatable {
                 prescription: prescription,
                 rest: rest,
                 instructions: instructions ?? [],
-                video: video
+                video: video,
+                progression: progression,
+                hasInvalidProgression: hasInvalidProgression ?? false
             )
         }
     }
@@ -57,6 +63,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         let effort: String?
         let isCompleted: Bool
         let setType: WorkoutSetType
+        let progressionTarget: WorkoutProgressionConfig?
 
         private enum CodingKeys: String, CodingKey {
             case id
@@ -71,6 +78,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
             case effort
             case isCompleted
             case setType
+            case progressionTarget
         }
 
         init(_ draft: WorkoutSetDraft) {
@@ -86,6 +94,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
             effort = draft.effort
             isCompleted = draft.isCompleted
             setType = draft.setType
+            progressionTarget = draft.progressionTarget
         }
 
         init(from decoder: Decoder) throws {
@@ -102,6 +111,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
             effort = try container.decodeIfPresent(String.self, forKey: .effort)
             isCompleted = try container.decode(Bool.self, forKey: .isCompleted)
             setType = try container.decodeIfPresent(WorkoutSetType.self, forKey: .setType) ?? .working
+            progressionTarget = try? container.decodeIfPresent(WorkoutProgressionConfig.self, forKey: .progressionTarget)
         }
 
         func draft(exercises: [Exercise]) -> WorkoutSetDraft {
@@ -120,7 +130,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
                 effortScale: effortScale,
                 effort: effort ?? "",
                 isCompleted: isCompleted,
-                setType: setType
+                setType: setType,
+                progressionTarget: progressionTarget
             )
         }
 
@@ -908,23 +919,34 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
     private func reconcile(_ session: OfflineWorkoutSession) async throws -> Int {
         let remoteRecords: [WorkoutLogRecord]
+        var supportsProgression = false
         do {
             remoteRecords = try await client
                 .from("client_workout_logs")
-                .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
+                .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
                 .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
-                .execute()
-                .value
+                .execute().value
+            supportsProgression = true
         } catch {
+            guard WorkoutProgressionIntegration.isMissingTargetColumn(error) else { throw error }
             do {
                 remoteRecords = try await client
                     .from("client_workout_logs")
-                    .select("session_id,set_id,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at")
+                    .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
                     .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
                     .execute()
                     .value
             } catch {
-                return try await reconcileLegacy(session)
+                do {
+                    remoteRecords = try await client
+                        .from("client_workout_logs")
+                        .select("session_id,set_id,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at")
+                        .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
+                        .execute()
+                        .value
+                } catch {
+                    return try await reconcileLegacy(session)
+                }
             }
         }
 
@@ -990,7 +1012,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 effortScale: effortValue == nil ? nil : set.effortScale,
                 effortValue: effortValue,
                 setType: set.setType,
-                durationSeconds: set.setType == .timed ? Double(set.duration) : nil
+                durationSeconds: set.setType == .timed ? Double(set.duration) : nil,
+                progressionTarget: supportsProgression ? set.progressionTarget : nil
             )
         }
 

@@ -34,6 +34,7 @@ struct CoachProgramEditingDraft: Equatable {
             }
             var codes = Set<String>()
             for exercise in workout.exercises {
+                if let message = exercise.progressionValidationMessage { return message }
                 if exercise.raw.string("name").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     return "Name each exercise in \(workout.raw.string("title"))."
                 }
@@ -106,7 +107,63 @@ struct CoachExerciseEditingDraft: Identifiable, Equatable {
         self.init(.object(fields))
     }
 
-    var value: CoachJSON { raw == original.objectValue ? original : .object(raw) }
+    var value: CoachJSON {
+        var result = raw
+        if let config = storedProgression,
+           config.exerciseKey != WorkoutProgression.exerciseKey(raw.string("name")) {
+            result["progression"] = .null
+        }
+        return result == original.objectValue ? original : .object(result)
+    }
+
+    private var storedProgression: WorkoutProgressionConfig? {
+        guard let value = raw["progression"], let data = try? JSONEncoder().encode(value) else { return nil }
+        return try? JSONDecoder().decode(WorkoutProgressionConfig.self, from: data)
+    }
+
+    var progression: WorkoutProgressionConfig {
+        get {
+            let name = raw.string("name")
+            if let stored = storedProgression, stored.exerciseKey == WorkoutProgression.exerciseKey(name) { return stored }
+            let exercise = Exercise(code: raw.string("code"), name: name, prescription: raw.string("prescription"))
+            return WorkoutProgression.defaultConfig(for: exercise, plannedSets: nil)
+                ?? WorkoutProgressionConfig(enabled: false, exerciseKey: WorkoutProgression.exerciseKey(name),
+                    repMin: 8, repMax: 12, plannedSets: 3, targetRIR: 2, increment: 2.5, unit: "lb", requiredSessions: 2)
+        }
+        set {
+            var config = newValue
+            config.exerciseKey = WorkoutProgression.exerciseKey(raw.string("name"))
+            raw["progression"] = WorkoutProgressionIntegration.json(config)
+            if config.enabled {
+                raw["prescription"] = .string("\(config.plannedSets) × \(config.repMin)–\(config.repMax)")
+            }
+        }
+    }
+
+    var prescription: String {
+        get { raw.string("prescription") }
+        set {
+            let previous = Exercise(code: raw.string("code"), name: raw.string("name"),
+                prescription: raw.string("prescription"), progression: storedProgression)
+            let updated = WorkoutProgressionIntegration.revisedConfig(from: previous,
+                name: previous.name, prescription: newValue)
+            raw["prescription"] = .string(newValue)
+            // A TextField emits partially typed ranges. Do not disable a configured
+            // plan while the coach is still entering it; validation blocks ambiguous saves.
+            if storedProgression != nil,
+               WorkoutProgression.defaultConfig(name: previous.name, prescription: newValue, plannedSets: nil) != nil {
+                raw["progression"] = WorkoutProgressionIntegration.json(updated)
+            }
+        }
+    }
+
+    var progressionValidationMessage: String? {
+        guard let config = storedProgression, config.enabled else { return nil }
+        guard WorkoutProgression.defaultConfig(name: raw.string("name"), prescription: raw.string("prescription"), plannedSets: nil) != nil else {
+            return "Add a clear sets-and-reps prescription, or turn off suggested targets."
+        }
+        return WorkoutProgression.normalizedConfig(config) == nil ? "Check the progression rep range, sets, RIR, and weight increment." : nil
+    }
 
     var instructionText: String {
         get {
@@ -349,8 +406,28 @@ private struct CoachExerciseEditor: View {
                 TextField("Muscles", text: text("muscles"))
             }
             Section("Prescription") {
-                TextField("Target (8–12 reps x 3 sets)", text: text("prescription"), axis: .vertical)
+                TextField("Target (8–12 reps x 3 sets)", text: $exercise.prescription, axis: .vertical)
                 TextField("Rest (60 sec)", text: text("rest"))
+            }
+            Section {
+                Toggle("Suggested targets", isOn: progression(\.enabled))
+                if exercise.progression.enabled {
+                    Stepper("Minimum reps: \(exercise.progression.repMin)", value: progression(\.repMin), in: 1...50)
+                    Stepper("Maximum reps: \(exercise.progression.repMax)", value: progression(\.repMax), in: 1...50)
+                    Stepper("Working sets: \(exercise.progression.plannedSets)", value: progression(\.plannedSets), in: 1...12)
+                    Stepper("Target RIR: \(WorkoutProgressionIntegration.number(exercise.progression.targetRIR))", value: progression(\.targetRIR), in: 0...5, step: 0.5)
+                    LabeledContent("Weight increase (\(exercise.progression.unit))") {
+                        TextField("Increment", value: progression(\.increment), format: .number)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("coach.exercise.progression.increment")
+                    }
+                    Stepper("Successful sessions: \(exercise.progression.requiredSessions)", value: progression(\.requiredSessions), in: 2...5)
+                    if let message = exercise.progressionValidationMessage {
+                        Text(message).foregroundStyle(.red).font(.footnote)
+                    }
+                }
+            } header: { Text("Progressive overload") } footer: {
+                Text("Build reps within this range before suggesting a weight increase. Targets remain editable and only completed comparable sessions count. Equipment must support the chosen increment.")
             }
             Section {
                 TextField("YouTube or uploaded video URL", text: $exercise.video, axis: .vertical)
@@ -367,6 +444,14 @@ private struct CoachExerciseEditor: View {
         .background(Color.fwbBackground)
         .navigationTitle("Exercise")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func progression<Value>(_ keyPath: WritableKeyPath<WorkoutProgressionConfig, Value>) -> Binding<Value> {
+        Binding(get: { exercise.progression[keyPath: keyPath] }, set: { value in
+            var config = exercise.progression
+            config[keyPath: keyPath] = value
+            exercise.progression = config
+        })
     }
 
     private func text(_ key: String) -> Binding<String> {

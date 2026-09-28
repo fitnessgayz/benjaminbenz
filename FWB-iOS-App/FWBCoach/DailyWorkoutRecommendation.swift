@@ -68,7 +68,9 @@ enum DailyWorkoutRecommendationEngine {
             changes.append("\(exercise.name): \(exercise.prescription) → \(adjusted)")
             return Exercise(
                 code: exercise.code, name: exercise.name, prescription: adjusted,
-                rest: exercise.rest, instructions: exercise.instructions, video: exercise.video
+                rest: exercise.rest, instructions: exercise.instructions, video: exercise.video,
+                progression: WorkoutProgressionIntegration.recoveryConfig(for: exercise),
+                hasInvalidProgression: exercise.hasInvalidProgression
             )
         }
         if selected.id != original.id {

@@ -6,11 +6,59 @@ protocol AppleHealthImportReading {
     var isAvailable: Bool { get }
     func requestAccess(to categories: Set<AppleHealthImportCategory>) async throws
     func read(categories: Set<AppleHealthImportCategory>, now: Date) async throws -> AppleHealthImportSnapshot
-    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () -> Void)
+    func setBackgroundWorkoutDelivery(enabled: Bool) async throws
+    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void)
     func stopObserving()
 }
 
-enum AppleHealthImportError: Error { case unavailable, tooManySamples, wrongAccount, invalidSelection }
+extension AppleHealthImportReading {
+    func setBackgroundWorkoutDelivery(enabled: Bool) async throws {}
+}
+
+enum AppleHealthImportError: Error { case unavailable, tooManySamples, wrongAccount, invalidSelection, backgroundDeliveryFailed }
+
+/// Finishes every HealthKit delivery once, including cancellation and a stalled sync.
+/// Pending sync state belongs to the store so a timed-out delivery can retry later.
+@MainActor
+final class AppleHealthObserverDelivery {
+    private var completion: (() -> Void)?
+    private let timeoutNanoseconds: UInt64
+    private var processingTask: Task<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
+
+    init(timeoutNanoseconds: UInt64 = 20_000_000_000, completion: @escaping () -> Void) {
+        self.timeoutNanoseconds = timeoutNanoseconds
+        self.completion = completion
+    }
+
+    func start(operation: @escaping @MainActor () async -> Void) {
+        guard completion != nil, processingTask == nil else { return }
+        processingTask = Task { @MainActor in
+            defer { self.finish() }
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+        timeoutTask = Task { @MainActor [timeoutNanoseconds] in
+            do { try await Task.sleep(nanoseconds: timeoutNanoseconds) }
+            catch { return }
+            self.cancel()
+        }
+    }
+
+    func cancel() {
+        processingTask?.cancel()
+        finish()
+    }
+
+    private func finish() {
+        guard let completion else { return }
+        self.completion = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        processingTask = nil
+        completion()
+    }
+}
 
 /// HealthKit never reveals read authorization status. An empty result means either
 /// no readable samples or permission was withheld; neither is rendered as zero.
@@ -18,6 +66,9 @@ enum AppleHealthImportError: Error { case unavailable, tooManySamples, wrongAcco
 final class AppleHealthImportReader: AppleHealthImportReading {
     private let healthStore: HKHealthStore
     private var observers: [HKObserverQuery] = []
+    private var observationGeneration = UUID()
+    private var deliveries: [UUID: AppleHealthObserverDelivery] = [:]
+    private var backgroundDeliveryTask: Task<Void, Error>?
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
     init(healthStore: HKHealthStore = HKHealthStore()) { self.healthStore = healthStore }
 
@@ -44,6 +95,7 @@ final class AppleHealthImportReader: AppleHealthImportReading {
                 !AppleHealthImportRules.isFWBWorkout(bundleIdentifier: $0.sourceRevision.source.bundleIdentifier,
                     syncIdentifier: $0.metadata?[HKMetadataKeySyncIdentifier] as? String)
             }.compactMap { workout in
+                guard workout.endDate <= now, workout.endDate >= workout.startDate else { return nil }
                 guard let duration = AppleHealthImportRules.valid(workout.duration, in: 1...604_800) else { return nil }
                 let hr = HKQuantityType(.heartRate)
                 let energy = HKQuantityType(.activeEnergyBurned)
@@ -95,21 +147,66 @@ final class AppleHealthImportReader: AppleHealthImportReading {
         return snapshot
     }
 
-    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () -> Void) {
+    func setBackgroundWorkoutDelivery(enabled: Bool) async throws {
+        guard isAvailable else {
+            if enabled { throw AppleHealthImportError.unavailable }
+            return
+        }
+        let previous = backgroundDeliveryTask
+        // HealthKit registration is asynchronous. Queue changes so a slow enable
+        // cannot finish after the disable requested by disconnect or sign-out.
+        let operation = Task { @MainActor [healthStore] in
+            if let previous { _ = await previous.result }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let completion: @Sendable (Bool, Error?) -> Void = { success, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else if success { continuation.resume() }
+                    else { continuation.resume(throwing: AppleHealthImportError.backgroundDeliveryFailed) }
+                }
+                if enabled {
+                    healthStore.enableBackgroundDelivery(for: HKWorkoutType.workoutType(), frequency: .immediate, withCompletion: completion)
+                } else {
+                    healthStore.disableBackgroundDelivery(for: HKWorkoutType.workoutType(), withCompletion: completion)
+                }
+            }
+        }
+        backgroundDeliveryTask = operation
+        try await operation.value
+    }
+
+    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void) {
         stopObserving()
         guard isAvailable else { return }
+        let generation = observationGeneration
         for type in types(for: categories) {
-            let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
-                // No background-delivery entitlement is assumed; refresh while the app runs.
-                completion()
-                guard error == nil else { return }
-                Task { @MainActor in changed() }
+            let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
+                guard error == nil else { completion(); return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.observationGeneration == generation else { completion(); return }
+                    let deliveryID = UUID()
+                    let delivery = AppleHealthObserverDelivery { [weak self] in
+                        self?.deliveries.removeValue(forKey: deliveryID)
+                        completion()
+                    }
+                    self.deliveries[deliveryID] = delivery
+                    delivery.start { [weak self] in
+                        guard self?.observationGeneration == generation, !Task.isCancelled else { return }
+                        await changed()
+                    }
+                }
             }
             observers.append(query)
             healthStore.execute(query)
         }
     }
-    func stopObserving() { observers.forEach(healthStore.stop); observers.removeAll() }
+    func stopObserving() {
+        observationGeneration = UUID()
+        observers.forEach(healthStore.stop)
+        observers.removeAll()
+        let pendingDeliveries = Array(deliveries.values)
+        deliveries.removeAll()
+        pendingDeliveries.forEach { $0.cancel() }
+    }
 
     private func types(for categories: Set<AppleHealthImportCategory>) -> [HKSampleType] {
         var result: [HKSampleType] = []

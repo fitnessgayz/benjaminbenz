@@ -53,6 +53,50 @@ final class SystemFeatureTests: XCTestCase {
     }
 
     @MainActor
+    func testDetectedWorkoutRouteSurvivesInitialLoginAndConsumesOnce() throws {
+        let accountID = UUID(), workoutID = UUID()
+        let payload = try XCTUnwrap(WorkoutDetectionNotificationPayload.parse([
+            "kind": "apple_health_workout", "account_id": accountID.uuidString,
+            "healthkit_id": workoutID.uuidString
+        ]))
+        let router = FWBSystemRouter()
+        router.enqueueHealthWorkout(payload)
+        router.clear(preservingHealthWorkout: true)
+        XCTAssertEqual(router.consumeHealthWorkout(accountID: accountID)?.healthkitID, workoutID)
+        XCTAssertNil(router.consumeHealthWorkout(accountID: accountID))
+    }
+
+    @MainActor
+    func testDetectedWorkoutRouteRejectsOtherAccountAndLogoutClearsIt() throws {
+        let accountID = UUID(), workoutID = UUID()
+        let payload = try XCTUnwrap(WorkoutDetectionNotificationPayload.parse([
+            "kind": "apple_health_workout", "account_id": accountID.uuidString,
+            "healthkit_id": workoutID.uuidString
+        ]))
+        let router = FWBSystemRouter()
+        router.enqueueHealthWorkout(payload)
+        XCTAssertNil(router.consumeHealthWorkout(accountID: UUID()))
+        XCTAssertNil(router.pendingHealthWorkout)
+        router.enqueueHealthWorkout(payload)
+        router.clear()
+        XCTAssertNil(router.consumeHealthWorkout(accountID: accountID))
+    }
+
+    @MainActor
+    func testDetectedWorkoutDoesNotReplacePendingTimerRoute() throws {
+        let accountID = UUID()
+        let payload = try XCTUnwrap(WorkoutDetectionNotificationPayload.parse([
+            "kind": "apple_health_workout", "account_id": accountID.uuidString,
+            "healthkit_id": UUID().uuidString
+        ]))
+        let router = FWBSystemRouter()
+        router.enqueue(.startRestTimer(seconds: 90))
+        router.enqueueHealthWorkout(payload)
+        XCTAssertNotNil(router.consumeHealthWorkout(accountID: accountID))
+        XCTAssertEqual(router.consumePendingRoute(), .startRestTimer(seconds: 90))
+    }
+
+    @MainActor
     func testWidgetOptInAndLogoutClearSharedData() throws {
         let suite = "SystemFeatureTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

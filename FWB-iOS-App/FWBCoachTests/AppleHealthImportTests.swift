@@ -60,6 +60,7 @@ final class AppleHealthImportTests: XCTestCase {
         store.select(.activity, enabled: true)
         await store.requestAccess()
         XCTAssertEqual(reader.requestCount, 1)
+        XCTAssertEqual(reader.observeCount, 3) // Configure, select, completed permission prompt.
         XCTAssertTrue(store.message.contains("No readable information"))
         XCTAssertFalse(store.message.contains("Connected"))
         XCTAssertEqual(store.snapshot?.daily.count, 0)
@@ -143,6 +144,139 @@ final class AppleHealthImportTests: XCTestCase {
         XCTAssertFalse(store.isWorking)
     }
 
+    func testAutomaticImportsDefaultOffAndRequireWorkoutSelection() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        await store.setAutomaticWorkoutSync(true)
+        XCTAssertFalse(store.automaticWorkoutSyncEnabled)
+        store.select(.workouts, enabled: true)
+        await store.setAutomaticWorkoutSync(true)
+        XCTAssertTrue(store.automaticWorkoutSyncEnabled)
+        XCTAssertEqual(reader.backgroundChanges.last, true)
+        XCTAssertEqual(reader.requestCount, 0) // Never invent Health or cloud consent.
+        XCTAssertTrue(store.sharedCategories.isEmpty)
+    }
+
+    func testAutomaticChoiceIsAccountScopedAndClearedWithWorkoutSelection() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        await store.setAutomaticWorkoutSync(true)
+        store.configure(account: second)
+        XCTAssertFalse(store.automaticWorkoutSyncEnabled)
+        store.configure(account: first)
+        XCTAssertTrue(store.automaticWorkoutSyncEnabled)
+        store.select(.workouts, enabled: false)
+        XCTAssertFalse(store.automaticWorkoutSyncEnabled)
+        await store.setAutomaticWorkoutSync(false)
+        XCTAssertEqual(reader.backgroundChanges.last, false)
+        store.configure(account: second)
+        store.configure(account: first)
+        XCTAssertFalse(store.automaticWorkoutSyncEnabled)
+    }
+
+    func testBackgroundFailureKeepsForegroundImportAvailable() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        reader.backgroundFailure = true
+        await store.setAutomaticWorkoutSync(true)
+        XCTAssertTrue(store.backgroundSyncMessage.contains("unavailable"))
+        XCTAssertEqual(reader.readCount, 1)
+        XCTAssertNotNil(store.snapshot)
+    }
+
+    func testObserverWaitsForReadAndDrainsChangeArrivingDuringRead() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        reader.shouldSuspend = true
+        let firstRead = Task { await store.refresh(force: true, now: date) }
+        while reader.continuation == nil { await Task.yield() }
+        var completed = false
+        let delivery = Task { await reader.onChanged?(); completed = true }
+        // Let the delivery join the in-flight read.
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertFalse(completed)
+        reader.shouldSuspend = false
+        reader.continuation?.resume(returning: reader.result)
+        await firstRead.value
+        await delivery.value
+        XCTAssertEqual(reader.readCount, 2)
+        XCTAssertGreaterThan(reader.readDates[1], reader.readDates[0])
+        XCTAssertTrue(completed)
+        XCTAssertFalse(store.isWorking)
+    }
+
+    func testFailedReadRetriesOnForegroundWithoutThrottle() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        reader.failure = true
+        await store.refresh(now: date)
+        reader.failure = false
+        await store.refresh(now: date.addingTimeInterval(1))
+        XCTAssertEqual(reader.readCount, 2)
+        XCTAssertNotNil(store.snapshot)
+    }
+
+    func testStaleObserverCannotReadForAnotherAccount() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        let stale = reader.onChanged
+        store.configure(account: second)
+        store.select(.workouts, enabled: true)
+        await stale?()
+        XCTAssertEqual(reader.readCount, 0)
+    }
+
+    func testCancelledDeliveryLeavesRetryAndRejectsLateRead() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        reader.shouldSuspend = true
+        let delivery = Task { await reader.onChanged?() }
+        while reader.continuation == nil { await Task.yield() }
+        delivery.cancel()
+        while store.isWorking { await Task.yield() }
+        reader.shouldSuspend = false
+        reader.continuation?.resume(returning: reader.result)
+        await delivery.value
+        XCTAssertNil(store.snapshot)
+        await store.refresh()
+        XCTAssertEqual(reader.readCount, 2)
+        XCTAssertNotNil(store.snapshot)
+    }
+
+    func testCoachAccountNeverReadsDeviceHealth() async {
+        let (store, reader) = makeStore()
+        store.configure(account: SignedInAccount(id: first.id, email: first.email, role: .coach))
+        store.select(.workouts, enabled: true)
+        await store.refresh(force: true)
+        XCTAssertNil(store.account)
+        XCTAssertEqual(reader.readCount, 0)
+    }
+
+    func testDisablingWorkoutReadsAlsoDisablesDetectionNotifications() async {
+        let (store, _) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        await store.detectionNotifications.setEnabled(true)
+        XCTAssertTrue(store.detectionNotifications.isEnabled)
+        store.select(.workouts, enabled: false)
+        XCTAssertFalse(store.detectionNotifications.isEnabled)
+    }
+
+    func testClearingHealthPreviewDisablesDetectionNotifications() async {
+        let (store, _) = makeStore()
+        store.configure(account: first)
+        store.select(.workouts, enabled: true)
+        await store.detectionNotifications.setEnabled(true)
+        store.clearLocalData()
+        XCTAssertFalse(store.detectionNotifications.isEnabled)
+    }
+
     private func makeStore() -> (AppleHealthImportStore, FakeHealthReader) {
         let defaults = UserDefaults(suiteName: "AppleHealthImportTests.\(UUID())")!
         let reader = FakeHealthReader()
@@ -154,21 +288,30 @@ final class AppleHealthImportTests: XCTestCase {
 private final class FakeHealthReader: AppleHealthImportReading {
     var isAvailable = true
     var readCount = 0
+    var readDates: [Date] = []
+    var observeCount = 0
+    var backgroundChanges: [Bool] = []
+    var backgroundFailure = false
     var requestCount = 0
     var failure = false
     var shouldSuspend = false
     var result = AppleHealthImportSnapshot(since: Date())
-    var onChanged: (@MainActor () -> Void)?
+    var onChanged: (@MainActor () async -> Void)?
     var continuation: CheckedContinuation<AppleHealthImportSnapshot, Error>?
     func requestAccess(to categories: Set<AppleHealthImportCategory>) async throws { requestCount += 1 }
     func read(categories: Set<AppleHealthImportCategory>, now: Date) async throws -> AppleHealthImportSnapshot {
         readCount += 1
+        readDates.append(now)
         if failure { throw AppleHealthImportError.unavailable }
         if shouldSuspend { return try await withCheckedThrowingContinuation { continuation = $0 } }
         return result
     }
-    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () -> Void) { onChanged = changed }
+    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void) { observeCount += 1; onChanged = changed }
     func stopObserving() { onChanged = nil }
+    func setBackgroundWorkoutDelivery(enabled: Bool) async throws {
+        backgroundChanges.append(enabled)
+        if backgroundFailure { throw AppleHealthImportError.unavailable }
+    }
 }
 
 @MainActor
@@ -239,6 +382,19 @@ final class AppleHealthSharingTests: XCTestCase {
         XCTAssertFalse(store.isUpdatingSharing)
         XCTAssertTrue(store.sharingLoaded)
     }
+    func testFailedCloudUploadRetriesWithoutWaitingForThrottle() async {
+        let (store, _, repo) = makeStore()
+        store.select(.activity, enabled: true)
+        await store.loadSharing()
+        await store.setSharing([.activity])
+        let before = repo.uploads.count
+        repo.failSync = true
+        await store.refresh(force: true)
+        repo.failSync = false
+        await store.refresh()
+        XCTAssertEqual(repo.uploads.count, before + 1)
+    }
+
     func testAccountChangeDiscardsLateConsentLoad() async {
         let (store, _, repo) = makeStore()
         repo.suspendLoad = true
@@ -260,7 +416,7 @@ private final class SharingReader: AppleHealthImportReading {
         readCount += 1
         return AppleHealthImportSnapshot(since: now.addingTimeInterval(-86400), daily: [AppleHealthDailySummary(date: AppleHealthImportRules.day(now), steps: 1000, bodyWeightKG: 80)])
     }
-    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () -> Void) {}
+    func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void) {}
     func stopObserving() {}
 }
 @MainActor
@@ -271,6 +427,7 @@ private final class SharingRepository: AppleHealthImportRepository {
     var failLoad = false
     var failAfterWrite = false
     var suspendLoad = false
+    var failSync = false
     var continuation: CheckedContinuation<Set<AppleHealthImportCategory>, Error>?
     func sharedCategories(account: SignedInAccount) async throws -> Set<AppleHealthImportCategory> {
         if failLoad { throw AppleHealthImportError.unavailable }
@@ -282,6 +439,45 @@ private final class SharingRepository: AppleHealthImportRepository {
         if failAfterWrite { throw AppleHealthImportError.unavailable }
     }
     func sync(_ snapshot: AppleHealthImportSnapshot, categories: Set<AppleHealthImportCategory>, account: SignedInAccount) async throws {
+        if failSync { throw AppleHealthImportError.unavailable }
         uploads.append(snapshot.filtered(to: categories))
+    }
+}
+
+@MainActor
+final class AppleHealthObserverDeliveryTests: XCTestCase {
+    func testCompletionWaitsForProcessingAndFiresOnlyOnce() async {
+        var finishCount = 0
+        var continuation: CheckedContinuation<Void, Never>?
+        let delivery = AppleHealthObserverDelivery { finishCount += 1 }
+        delivery.start { await withCheckedContinuation { continuation = $0 } }
+        while continuation == nil { await Task.yield() }
+        XCTAssertEqual(finishCount, 0)
+        continuation?.resume()
+        while finishCount == 0 { await Task.yield() }
+        delivery.cancel()
+        XCTAssertEqual(finishCount, 1)
+    }
+
+    func testTimeoutCompletesAndLateProcessingCannotCompleteTwice() async {
+        var finishCount = 0
+        var continuation: CheckedContinuation<Void, Never>?
+        let delivery = AppleHealthObserverDelivery(timeoutNanoseconds: 1_000_000) { finishCount += 1 }
+        delivery.start { await withCheckedContinuation { continuation = $0 } }
+        while continuation == nil || finishCount == 0 { await Task.yield() }
+        XCTAssertEqual(finishCount, 1)
+        continuation?.resume()
+        for _ in 0..<10 { await Task.yield() }
+        delivery.cancel()
+        XCTAssertEqual(finishCount, 1)
+    }
+
+    func testStopBeforeProcessingStillAcknowledgesOnce() {
+        var finishCount = 0
+        let delivery = AppleHealthObserverDelivery { finishCount += 1 }
+        delivery.cancel()
+        delivery.start { XCTFail("Cancelled delivery must not start") }
+        delivery.cancel()
+        XCTAssertEqual(finishCount, 1)
     }
 }
