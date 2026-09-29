@@ -905,6 +905,8 @@ struct ApprovedExercise: Decodable, Identifiable, Equatable {
     let defaultRestSeconds: Int
     let substitutionGroup: String
     let demoURL: String?
+    var imageURL: String? = nil
+    var motionURL: String? = nil
     let instructions: String
 
     enum CodingKeys: String, CodingKey {
@@ -921,6 +923,8 @@ struct ApprovedExercise: Decodable, Identifiable, Equatable {
         case defaultRestSeconds = "default_rest_seconds"
         case substitutionGroup = "substitution_group"
         case demoURL = "demo_url"
+        case imageURL = "image_url"
+        case motionURL = "motion_url"
         case instructions
     }
 }

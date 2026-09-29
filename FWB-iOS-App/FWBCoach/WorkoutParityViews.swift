@@ -10,12 +10,14 @@ struct WorkoutParityActions {
     var removeRound: () -> Void
     var logRound: (Int) -> Void
     var copyPR: (Int) -> Void
+    var estimateOneRepMax: (Int, Bool) -> Void
     var copyPrevious: (Int) -> Void
     var undoCopy: (Int) -> Void
     var showPR: (Int) -> Void
     var editDraft: (UUID) -> Void
     var reopenDraft: (UUID) -> Void
     var showExercise: (Exercise) -> Void
+    var showMedia: (Exercise) -> Void
 }
 
 private enum WorkoutParityStyle {
@@ -116,6 +118,7 @@ struct WorkoutParityGroupView: View {
     let group: WorkoutParityGroup
     @Binding var drafts: [WorkoutSetDraft]
     let labels: [String: String]
+    let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
     let suggestions: [String]
     let isSaving: Bool
@@ -300,11 +303,30 @@ struct WorkoutParityGroupView: View {
     private var exerciseKey: some View {
         VStack(spacing: 0) {
             ForEach(group.exercises) { exercise in
+                let media = mediaByCode[exercise.code]
                 HStack(alignment: .top, spacing: 9) {
                     Text(labels[exercise.code] ?? "1")
                         .font(WorkoutParityStyle.heading(19).italic())
                         .frame(width: 36, alignment: .center)
                         .padding(.top, 3)
+                    if let media, media.imageURL != nil {
+                        Button { actions.showMedia(exercise) } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                ExerciseRemoteImage(urls: media.thumbnailURLs, animated: false)
+                                    .frame(width: 106, height: 74)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                Image(systemName: "play.fill")
+                                    .font(FWBFont.sized(9).weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 25, height: 25)
+                                    .background(WorkoutParityStyle.ink, in: RoundedRectangle(cornerRadius: 7))
+                                    .overlay { RoundedRectangle(cornerRadius: 7).stroke(.white, lineWidth: 1.3) }
+                                    .padding(5)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("View start and end demonstration for \(exercise.name)")
+                    }
                     Button { actions.showExercise(exercise) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(exercise.name.isEmpty ? "EXERCISE \(labels[exercise.code] ?? "1")" : exercise.name.uppercased())
@@ -316,6 +338,17 @@ struct WorkoutParityGroupView: View {
                                     .font(FWBFont.sized(12).weight(.semibold))
                                     .foregroundStyle(WorkoutParityStyle.muted)
                                     .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let media {
+                                let metadata = [media.primaryMuscle, media.equipment]
+                                    .filter { !$0.isEmpty }
+                                    .joined(separator: " · ")
+                                if !metadata.isEmpty {
+                                    Text(metadata)
+                                        .font(FWBFont.sized(11).weight(.medium))
+                                        .foregroundStyle(WorkoutParityStyle.muted)
+                                        .lineLimit(1)
+                                }
                             }
                             if let record = personalRecordSummaries[exercise.code], !record.isEmpty {
                                 Text("PR: \(record)")
@@ -331,7 +364,15 @@ struct WorkoutParityGroupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(exercise.name.isEmpty ? "Exercise" : exercise.name), details and options")
-                    if let url = exercise.demoURL {
+                    if let media, media.hasVisual, media.imageURL == nil {
+                        Button { actions.showMedia(exercise) } label: {
+                            Image(systemName: "play.rectangle")
+                                .font(FWBFont.sized(19).weight(.semibold))
+                                .frame(width: 36, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open \(exercise.name) demonstration")
+                    } else if let url = exercise.demoURL {
                         Link(destination: url) {
                             Image(systemName: "play.rectangle")
                                 .font(FWBFont.sized(19).weight(.semibold))
@@ -515,6 +556,15 @@ struct WorkoutParityGroupView: View {
                 }
                 .buttonStyle(WorkoutParitySmallStyle())
                 .disabled(completed || !canCopyPR)
+                Button { actions.estimateOneRepMax(round, true) } label: {
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(FWBFont.sized(15).weight(.semibold))
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(WorkoutParityStyle.green)
+                .disabled(!canCopyPR)
+                .accessibilityLabel("Estimate one rep max from personal record")
                 Button { prHelpPresented = true } label: {
                     Image(systemName: "info.circle")
                         .font(FWBFont.sized(15))
@@ -534,7 +584,15 @@ struct WorkoutParityGroupView: View {
         let effortLabel = hasRPE ? hasRIR ? "RIR / RPE" : "RPE" : "RIR"
         return HStack(spacing: 7) {
             Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
-            Text("WEIGHT").frame(maxWidth: .infinity)
+            Button { actions.estimateOneRepMax(rows.first?.setNumber ?? 1, false) } label: {
+                HStack(spacing: 3) {
+                    Text("WEIGHT")
+                    Image(systemName: "gauge.with.dots.needle.67percent").font(FWBFont.sized(11))
+                }
+                .frame(maxWidth: .infinity, minHeight: 38)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open one rep max calculator using this \(unit.lowercased())")
             Text(timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
             Button { rirHelpPresented = true } label: {
                 HStack(spacing: 3) {

@@ -2,6 +2,24 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutCalculatorsTests: XCTestCase {
+    func testOneRepMaxUsesEpleyFormula() throws {
+        let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
+
+        XCTAssertEqual(estimate, 262.5, accuracy: 0.001)
+        XCTAssertEqual(OneRepMaxCalculator.roundedToNearestFive(estimate), 265)
+    }
+
+    func testOneRepMaxPreservesTrueSingleAndRejectsInvalidInputs() {
+        XCTAssertEqual(OneRepMaxCalculator.estimate(weight: 315, reps: 1), 315)
+        XCTAssertNil(OneRepMaxCalculator.estimate(weight: 0, reps: 5))
+        XCTAssertNil(OneRepMaxCalculator.estimate(weight: 225, reps: 0))
+    }
+
+    func testOneRepMaxTrainingLoadsRoundToNearestFive() {
+        XCTAssertEqual(OneRepMaxCalculator.trainingWeight(oneRepMax: 265, percentage: 70), 185)
+        XCTAssertEqual(OneRepMaxCalculator.trainingWeight(oneRepMax: 265, percentage: 90), 240)
+    }
+
     func testPoundPlateBreakdownIsPerSideAndExact() {
         let result = PlateCalculator.calculate(
             targetWeight: 225,
@@ -579,5 +597,108 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
             notes: "Controlled tempo", completedAt: Date(), effortScale: .rir, effortValue: 2,
             setType: setType, durationSeconds: duration
         )
+    }
+}
+
+final class ExerciseMediaTests: XCTestCase {
+    func testApprovedExerciseDecodesAliasesAndBrandedMedia() throws {
+        let id = UUID()
+        let json = """
+        {
+          "id": "\(id.uuidString)",
+          "name": "Dumbbell Bench Press",
+          "aliases": ["Flat Dumbbell Press", "DB Bench Press"],
+          "primary_muscle": "Chest",
+          "secondary_muscles": ["Triceps", "Front Delts"],
+          "equipment": "Dumbbells",
+          "difficulty": "Intermediate",
+          "movement_pattern": "Push",
+          "default_sets": 3,
+          "default_reps": "8-12",
+          "default_rest_seconds": 90,
+          "substitution_group": "horizontal-press",
+          "demo_url": "https://example.com/demo",
+          "image_url": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-768/dumbbell-bench-press.webp",
+          "motion_url": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/motion/dumbbell-bench-press.webp",
+          "instructions": "Press the dumbbells above the chest."
+        }
+        """
+
+        let exercise = try JSONDecoder().decode(ApprovedExercise.self, from: Data(json.utf8))
+
+        XCTAssertEqual(exercise.id, id)
+        XCTAssertEqual(exercise.aliases, ["Flat Dumbbell Press", "DB Bench Press"])
+        XCTAssertTrue(exercise.imageURL?.contains("/webp-768/dumbbell-bench-press.webp") == true)
+        XCTAssertTrue(exercise.motionURL?.contains("/motion/dumbbell-bench-press.webp") == true)
+        XCTAssertEqual(
+            ExerciseNameIdentity.canonicalName(for: "flat dumbbell press", approvedExercises: [exercise]),
+            "Dumbbell Bench Press"
+        )
+        XCTAssertEqual(
+            ExerciseNameIdentity.canonicalName(for: "DB bench press", approvedExercises: [exercise]),
+            "Dumbbell Bench Press"
+        )
+    }
+
+    func testApprovedExerciseAllowsMissingOptionalMedia() throws {
+        let json = """
+        {
+          "id": "\(UUID().uuidString)",
+          "name": "Bodyweight Squat",
+          "aliases": [],
+          "primary_muscle": "Quadriceps",
+          "secondary_muscles": [],
+          "equipment": "Bodyweight",
+          "difficulty": "Beginner",
+          "movement_pattern": "Squat",
+          "default_sets": 3,
+          "default_reps": "10-12",
+          "default_rest_seconds": 60,
+          "substitution_group": "squat",
+          "demo_url": null,
+          "instructions": "Squat with control."
+        }
+        """
+
+        let exercise = try JSONDecoder().decode(ApprovedExercise.self, from: Data(json.utf8))
+
+        XCTAssertNil(exercise.imageURL)
+        XCTAssertNil(exercise.motionURL)
+    }
+
+    func testExerciseThumbnailUsesApproved480WebPVariant() throws {
+        let full = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-768/dumbbell-bench-press.webp"))
+
+        let thumbnail = try XCTUnwrap(ExerciseMediaURL.thumbnail(for: full))
+
+        XCTAssertEqual(
+            thumbnail.absoluteString,
+            "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-480/dumbbell-bench-press.webp"
+        )
+    }
+
+    func testExerciseThumbnailDoesNotRewriteUnapprovedOrNonWebPMedia() throws {
+        let unapproved = try XCTUnwrap(URL(string: "https://example.com/webp-768/dumbbell-bench-press.webp"))
+        let png = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/png/dumbbell-bench-press.png"))
+
+        XCTAssertEqual(ExerciseMediaURL.thumbnail(for: unapproved), unapproved)
+        XCTAssertEqual(ExerciseMediaURL.thumbnail(for: png), png)
+    }
+
+    func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
+        let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
+        let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))
+        let motion = try XCTUnwrap(URL(string: "https://example.com/card-motion.webp"))
+        let media = ExerciseMedia(
+            imageURL: full,
+            thumbnailURL: thumbnail,
+            motionURL: motion,
+            primaryMuscle: "Chest",
+            equipment: "Dumbbells",
+            fallbackDemoURL: nil
+        )
+
+        XCTAssertTrue(media.hasVisual)
+        XCTAssertEqual(media.thumbnailURLs, [thumbnail, full])
     }
 }

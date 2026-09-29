@@ -1,5 +1,41 @@
 import SwiftUI
 import UIKit
+import ImageIO
+
+enum ExerciseMediaURL {
+    static func thumbnail(for imageURL: URL?) -> URL? {
+        guard let imageURL,
+              var components = URLComponents(url: imageURL, resolvingAgainstBaseURL: false),
+              components.path.contains("/exercise-images/approved/"),
+              components.path.contains("/webp-768/"),
+              components.path.hasSuffix(".webp") else { return imageURL }
+        components.path = components.path.replacingOccurrences(of: "/webp-768/", with: "/webp-480/")
+        return components.url ?? imageURL
+    }
+}
+
+struct ExerciseMedia: Equatable {
+    let imageURL: URL?
+    let thumbnailURL: URL?
+    let motionURL: URL?
+    let primaryMuscle: String
+    let equipment: String
+    let fallbackDemoURL: URL?
+
+    var hasVisual: Bool { imageURL != nil || motionURL != nil }
+
+    var thumbnailURLs: [URL] {
+        [thumbnailURL, imageURL].compactMap { $0 }.reduce(into: []) { urls, url in
+            if !urls.contains(url) { urls.append(url) }
+        }
+    }
+}
+
+struct ExerciseMediaViewerRequest: Identifiable {
+    let id = UUID()
+    let exerciseName: String
+    let media: ExerciseMedia
+}
 
 private enum WorkoutEntryDateFormatter {
     static let day: DateFormatter = {
@@ -252,6 +288,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityRestRound: Int?
     @State private var parityMessage: String?
     @State private var parityExercise: Exercise?
+    @State private var parityMediaRequest: ExerciseMediaViewerRequest?
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityRemovePicker = false
@@ -263,6 +300,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityEnergyAfter: Int?
     @State private var parityCalculator: WorkoutCalculatorKind?
     @State private var parityCalculatorExercise: Exercise?
+    @State private var parityCalculatorSources: [OneRepMaxSource] = []
     @FocusState private var focusedField: WorkoutLogFocus?
 
     init(
@@ -673,6 +711,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .presentationDragIndicator(.hidden)
         }
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
+        .sheet(item: $parityMediaRequest) { request in
+            ExerciseMediaViewer(request: request)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(item: $progressionExercise) { exercise in
             WorkoutProgressionSettings(exercise: exercise,
                 plannedSets: drafts.filter { matches($0, exercise) && $0.setType == .working }.count) { config in
@@ -685,7 +728,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .sheet(item: $parityCalculator) { kind in
-            WorkoutCalculatorSheet(kind: kind, exerciseName: parityCalculatorExercise?.name ?? "Exercise", suggestedWorkingWeight: 0) { weights in
+            WorkoutCalculatorSheet(
+                kind: kind,
+                exerciseName: parityCalculatorExercise?.name ?? "Exercise",
+                suggestedWorkingWeight: parityCalculatorSources.first?.weight ?? 0,
+                suggestedReps: parityCalculatorSources.first?.reps ?? 0,
+                oneRepMaxSources: parityCalculatorSources
+            ) { weights in
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
             }
         }
@@ -860,6 +909,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityGroupView(
             group: group, drafts: $drafts,
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
+            mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout, suggestions: suggestionNames,
             isSaving: isWorkoutEntryLocked, isSyncing: isSyncing,
             validationMessage: parityValidation[group.id],
@@ -873,6 +923,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 removeRound: { parityRemoveRound(group) },
                 logRound: { parityLogRound(group, round: $0) },
                 copyPR: { parityCopy(group, round: $0, previous: false) },
+                estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
                 copyPrevious: { parityCopy(group, round: $0, previous: true) },
                 undoCopy: { round in
                     if let copy = parityCopies.removeValue(forKey: "\(group.id)|\(round)") {
@@ -889,7 +940,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         if parityRestGroup == group.id { restTimerStore.dismiss() }
                     }
                 },
-                showExercise: { parityExercise = $0 }
+                showExercise: { parityExercise = $0 },
+                showMedia: { exercise in
+                    let exerciseMedia = media(for: exercise)
+                    guard exerciseMedia.hasVisual else {
+                        parityExercise = exercise
+                        return
+                    }
+                    parityMediaRequest = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: exerciseMedia)
+                }
             ),
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
             copiedRounds: Set((0...max(1, WorkoutParityModel.roundCount(group: group, drafts: drafts))).filter { parityCopies["\(group.id)|\($0)"] != nil }),
@@ -989,6 +1048,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return "\(exercise.name): \(Self.numberString(record.weightUsed)) lb × \(Self.numberString(record.reps ?? 0)) reps (\(record.entryDate))"
         }
         parityMessage = summaries.isEmpty ? "No working-set PR is available for these exercises yet." : summaries.joined(separator: "\n")
+    }
+
+    private func parityOpenOneRepMax(_ group: WorkoutParityGroup, round: Int, usePR: Bool) {
+        let sources: [OneRepMaxSource]
+        if usePR {
+            sources = group.exercises.compactMap { exercise in
+                guard let record = parityRecord(for: exercise),
+                      record.weightUsed > 0,
+                      let reps = record.reps.map({ Int($0.rounded()) }), reps > 0 else { return nil }
+                return OneRepMaxSource(exerciseName: exercise.name, weight: record.weightUsed, reps: reps)
+            }
+        } else {
+            sources = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts).compactMap { draft in
+                guard draft.weightValue > 0, draft.repsValue > 0 else { return nil }
+                return OneRepMaxSource(
+                    exerciseName: draft.exerciseName,
+                    weight: draft.weightValue,
+                    reps: Int(draft.repsValue.rounded())
+                )
+            }
+        }
+        parityCalculatorSources = sources
+        parityCalculatorExercise = group.exercises.first
+        Task { @MainActor in
+            await Task.yield()
+            parityCalculator = .oneRepMax
+        }
     }
 
     private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
@@ -1199,9 +1285,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                     }.buttonStyle(FWBSecondaryButtonStyle()).disabled(previewMode)
                     }
-                    ForEach([WorkoutCalculatorKind.plates, .warmUp]) { kind in
-                        Button(kind == .plates ? "Plate calculator" : "Warm-up calculator") {
+                    ForEach([WorkoutCalculatorKind.plates, .warmUp, .oneRepMax]) { kind in
+                        Button(kind == .plates ? "Plate calculator" : kind == .warmUp ? "Warm-up calculator" : "1RM calculator") {
                             parityCalculatorExercise = exercise
+                            parityCalculatorSources = []
                             parityExercise = nil
                             Task { @MainActor in
                                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -1402,6 +1489,26 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var guidedStep: GuidedWorkoutStep? {
         WorkoutSequencePlanner.guidedStep(sections: sequenceSections, drafts: drafts.filter { !$0.isWarmUp })
+    }
+
+    private func media(for exercise: Exercise) -> ExerciseMedia {
+        let approved = approvedExercise(matching: exercise.name)
+
+        func url(_ value: String?) -> URL? {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.isEmpty else { return nil }
+            return URL(string: value)
+        }
+
+        let imageURL = url(approved?.imageURL)
+        return ExerciseMedia(
+            imageURL: imageURL,
+            thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
+            motionURL: url(approved?.motionURL),
+            primaryMuscle: approved?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            fallbackDemoURL: exercise.demoURL
+        )
     }
 
     @ViewBuilder
@@ -3805,6 +3912,191 @@ private struct WorkoutHistoryCopyPromptView: View {
     }
 }
 
+@MainActor
+final class ExerciseRemoteImageLoader: ObservableObject {
+    @Published private(set) var image: UIImage?
+    @Published private(set) var isLoading = false
+
+    private static let cache = NSCache<NSString, UIImage>()
+
+    func load(urls: [URL], animated: Bool) async {
+        guard !urls.isEmpty else { return }
+        let key = NSString(string: "\(animated ? "motion" : "still")|\(urls.map(\.absoluteString).joined(separator: "|"))")
+        if let cached = Self.cache.object(forKey: key) {
+            image = cached
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+        for url in urls {
+            guard !Task.isCancelled else { return }
+            do {
+                let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard !Task.isCancelled,
+                      let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let decoded = Self.decode(data: data, animated: animated) else { continue }
+                Self.cache.setObject(decoded, forKey: key, cost: data.count)
+                image = decoded
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                continue
+            }
+        }
+    }
+
+    private static func decode(data: Data, animated: Bool) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return UIImage(data: data)
+        }
+        let frameCount = CGImageSourceGetCount(source)
+        guard animated, frameCount > 1 else { return thumbnail(from: source, at: 0) }
+
+        var images: [UIImage] = []
+        var duration: TimeInterval = 0
+        images.reserveCapacity(frameCount)
+        for index in 0..<frameCount {
+            guard let image = thumbnail(from: source, at: index) else { continue }
+            images.append(image)
+            duration += frameDuration(source: source, index: index)
+        }
+        guard !images.isEmpty else { return nil }
+        return UIImage.animatedImage(with: images, duration: max(duration, Double(images.count) * 0.08))
+    }
+
+    private static func thumbnail(from source: CGImageSource, at index: Int) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1_200,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
+    private static func frameDuration(source: CGImageSource, index: Int) -> TimeInterval {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any] else { return 0.1 }
+        let delay = recursiveDelay(in: properties)
+        return delay >= 0.02 ? delay : 0.1
+    }
+
+    private static func recursiveDelay(in dictionary: [String: Any]) -> TimeInterval {
+        for key in ["UnclampedDelayTime", "DelayTime"] {
+            if let number = dictionary[key] as? NSNumber { return number.doubleValue }
+        }
+        for value in dictionary.values {
+            if let nested = value as? [String: Any] {
+                let delay = recursiveDelay(in: nested)
+                if delay > 0 { return delay }
+            }
+        }
+        return 0
+    }
+}
+
+struct ExerciseRemoteImage: View {
+    @StateObject private var loader = ExerciseRemoteImageLoader()
+    let urls: [URL]
+    let animated: Bool
+
+    init(url: URL?, animated: Bool) {
+        urls = url.map { [$0] } ?? []
+        self.animated = animated
+    }
+
+    init(urls: [URL], animated: Bool) {
+        self.urls = urls
+        self.animated = animated
+    }
+
+    var body: some View {
+        ZStack {
+            Color.fwbSurface
+            if let image = loader.image {
+                ExerciseUIImageView(image: image)
+            } else if loader.isLoading {
+                ProgressView().tint(Color.fwbLime)
+            } else {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .font(FWBFont.sized(24))
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .clipped()
+        .task(id: cacheIdentity) { await loader.load(urls: urls, animated: animated) }
+    }
+
+    private var cacheIdentity: String {
+        "\(animated)|\(urls.map(\.absoluteString).joined(separator: "|"))"
+    }
+}
+
+private struct ExerciseUIImageView: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> UIImageView {
+        let imageView = UIImageView()
+        imageView.contentMode = .scaleAspectFit
+        imageView.clipsToBounds = true
+        return imageView
+    }
+
+    func updateUIView(_ imageView: UIImageView, context: Context) {
+        imageView.image = image
+        if image.images != nil { imageView.startAnimating() } else { imageView.stopAnimating() }
+    }
+}
+
+private struct ExerciseMediaViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let request: ExerciseMediaViewerRequest
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                ExerciseRemoteImage(urls: preferredURLs, animated: true)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+                    .accessibilityLabel("Animated demonstration for \(request.exerciseName)")
+
+                Text(request.exerciseName.fwbTitleCased)
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                Text(request.media.motionURL == nil
+                     ? "START / END FORM REFERENCE"
+                     : "MOVEMENT DEMONSTRATION · LOOPS AUTOMATICALLY")
+                    .font(FWBFont.caption.weight(.semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(Color.fwbMuted)
+
+                if let demoURL = request.media.fallbackDemoURL {
+                    Link(destination: demoURL) {
+                        Label("Open full exercise instructions", systemImage: "arrow.up.right.square")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .navigationTitle("Exercise demo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private var preferredURLs: [URL] {
+        [request.media.motionURL, request.media.imageURL].compactMap { $0 }
+    }
+}
+
 private struct WorkoutExerciseLogCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -4019,6 +4311,10 @@ private struct WorkoutExerciseLogCard: View {
                             Label("Warm-up sets", systemImage: "flame")
                         }
                         .accessibilityIdentifier("workout.warmUpCalculator.\(accessibilityExerciseID)")
+                        Button { calculatorRequest = .oneRepMax } label: {
+                            Label("1RM calculator", systemImage: "gauge.with.dots.needle.67percent")
+                        }
+                        .accessibilityIdentifier("workout.oneRepMaxCalculator.\(accessibilityExerciseID)")
                     }
                     Button(action: onSaveProgress) {
                         Label(didSaveProgress ? "Progress saved" : "Save progress", systemImage: "tray.and.arrow.down")
@@ -4087,7 +4383,9 @@ private struct WorkoutExerciseLogCard: View {
                 if !groupedSummary {
                 let matchingDrafts = exerciseDrafts
                 VStack(spacing: 6) {
-                    LoggerTableHeadings(entryStyle: entryStyle)
+                    LoggerTableHeadings(entryStyle: entryStyle) {
+                        calculatorRequest = .oneRepMax
+                    }
 
                     ForEach(matchingDrafts) { draft in
                         WorkoutSetLogRow(
@@ -4191,6 +4489,7 @@ private struct WorkoutExerciseLogCard: View {
                 kind: kind,
                 exerciseName: exercise.name,
                 suggestedWorkingWeight: suggestedWorkingWeight,
+                suggestedReps: suggestedReps,
                 onInsertWarmUps: onInsertWarmUps
             )
         }
@@ -4308,6 +4607,15 @@ private struct WorkoutExerciseLogCard: View {
             .buttonStyle(FWBSecondaryButtonStyle())
             .accessibilityLabel("Generate warm-up sets for \(exercise.name)")
             .accessibilityIdentifier("workout.warmUpCalculator.\(accessibilityExerciseID)")
+
+            Button {
+                calculatorRequest = .oneRepMax
+            } label: {
+                Label("1RM", systemImage: "gauge.with.dots.needle.67percent")
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .accessibilityLabel("Estimate one rep max for \(exercise.name)")
+            .accessibilityIdentifier("workout.oneRepMaxCalculator.\(accessibilityExerciseID)")
         }
 
         if dynamicTypeSize.isAccessibilitySize {
@@ -4333,6 +4641,13 @@ private struct WorkoutExerciseLogCard: View {
 
     private var suggestedWorkingWeight: Double {
         workingDrafts.map(\.weightValue).filter { $0 > 0 }.max() ?? 0
+    }
+
+    private var suggestedReps: Int {
+        guard let source = workingDrafts
+            .filter({ $0.weightValue > 0 && $0.repsValue > 0 })
+            .max(by: { $0.weightValue < $1.weightValue }) else { return 0 }
+        return Int(source.repsValue.rounded())
     }
 
     private var metricColumns: [GridItem] {
@@ -5794,13 +6109,26 @@ private struct LoggerCompactButtonStyle: ButtonStyle {
 private struct LoggerTableHeadings: View {
     let entryStyle: WorkoutEntryStyle
     var firstTitle = "Set"
+    var onEstimateOneRepMax: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 5) {
             Text(firstTitle)
                 .font(FWBFont.sized(firstTitle == "Exercise" ? 9 : 10).weight(.semibold))
                 .minimumScaleFactor(0.7)
                 .frame(width: 40)
-            Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
+            if entryStyle == .strength, let onEstimateOneRepMax {
+                Button(action: onEstimateOneRepMax) {
+                    HStack(spacing: 3) {
+                        Text("Weight")
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open one rep max calculator")
+            } else {
+                Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
+            }
             Text(entryStyle == .mobility ? "Rounds" : "Reps").frame(maxWidth: .infinity)
             Text("RIR").frame(width: 48)
             Image(systemName: "checkmark").frame(width: 44)
@@ -5809,7 +6137,7 @@ private struct LoggerTableHeadings: View {
         .foregroundStyle(Color.fwbMuted)
         .lineLimit(1)
         .padding(.vertical, 4)
-        .accessibilityHidden(true)
+        .accessibilityHidden(onEstimateOneRepMax == nil)
     }
 }
 
