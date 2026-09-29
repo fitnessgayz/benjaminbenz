@@ -1390,7 +1390,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         paritySavingGroup = nil
         guard result == .synced || result == .queued else {
             if let current = drafts.firstIndex(where: { $0.id == edited.id }) { drafts[current].isCompleted = false }
-            return .deferred("Your set could not be saved yet. Open FWB on iPhone to retry.")
+            return .deferred("Your set could not be saved yet. Open FWB Training on iPhone to retry.")
         }
         guard sessionID == savedSessionID else { return .accepted }
         lastAutosavedPersistenceToken = token
@@ -2972,7 +2972,7 @@ private struct EmbeddedWorkoutHeader: View {
                     Text("FOCUS")
                         .font(FWBFont.footnote.bold())
                         .tracking(0.7)
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
                         .frame(minHeight: 22)
@@ -4438,7 +4438,7 @@ private struct ExerciseInstructionsDisclosure: View {
                         HStack(alignment: .top, spacing: 10) {
                             Text("\(index + 1)")
                                 .font(FWBFont.footnote.weight(.semibold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(Color.fwbBrandPrimaryInk)
                                 .frame(width: 22, height: 22)
                                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
 
@@ -4472,7 +4472,7 @@ private struct WorkoutSubstitutionBanner: View {
         HStack(spacing: 12) {
             Image(systemName: "arrow.left.arrow.right")
                 .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .frame(width: 34, height: 34)
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
 
@@ -5439,7 +5439,7 @@ private struct ExercisePickerSheet: View {
                                             HStack(spacing: 12) {
                                                 Image(systemName: exerciseIcon(for: suggestion))
                                                     .font(FWBFont.subheadline.weight(.bold))
-                                                    .foregroundStyle(Color.black)
+                                                    .foregroundStyle(Color.fwbBrandPrimaryInk)
                                                     .frame(width: 34, height: 34)
                                                     .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
 

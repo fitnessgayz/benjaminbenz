@@ -17,7 +17,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     static var account: Self { .notifications }
 
     static let dockTabs: [Self] = [
-        .today, .workouts, .logs, .progress, .stats, .nutrition, .notifications
+        .today, .workouts, .logs, .progress, .notifications
     ]
 
     var id: String { rawValue }
@@ -404,11 +404,13 @@ struct ClientRootView: View {
 }
 
 private enum ClientDockStyle {
-    static let surface = Color(red: 250 / 255, green: 251 / 255, blue: 247 / 255)
-    static let border = Color(red: 211 / 255, green: 215 / 255, blue: 205 / 255)
-    static let inactive = Color(red: 62 / 255, green: 67 / 255, blue: 60 / 255)
-    static let accentFill = Color.fwbAccentFill
+    static let surface = Color.fwbSurfaceRaised
+    static let border = Color.fwbBorder
+    static let inactive = Color.fwbTextMuted
+    static let accentFill = Color.fwbBrandPrimary
     static let accent = Color.fwbLime
+    static let selectedIcon = Color.fwbBrandPrimaryInk
+    static let destructive = Color.fwbRed
 }
 
 private struct ClientNavigationDock: View {
@@ -442,7 +444,7 @@ private struct ClientNavigationDock: View {
         .frame(maxWidth: 720, alignment: .leading)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Client dashboard sections")
+        .accessibilityLabel("FWB Training sections")
     }
 
     private var expandedDock: some View {
@@ -508,7 +510,7 @@ private struct ClientNavigationDock: View {
                         .scaledToFit()
                         .padding(isSelected ? 7 : 1)
                         .frame(width: isSelected ? 40 : 27, height: isSelected ? 40 : 27)
-                        .foregroundStyle(isSelected ? Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255) : ClientDockStyle.inactive)
+                        .foregroundStyle(isSelected ? ClientDockStyle.selectedIcon : ClientDockStyle.inactive)
                         .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
@@ -580,7 +582,7 @@ private struct ClientNavigationDock: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
-            .background(Color(red: 0.72, green: 0.08, blue: 0.06), in: Capsule())
+            .background(ClientDockStyle.destructive, in: Capsule())
             .accessibilityHidden(true)
     }
 

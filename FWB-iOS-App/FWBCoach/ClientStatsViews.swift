@@ -806,7 +806,10 @@ struct ClientStatsView: View {
             Group {
                 switch store.state {
                 case .idle, .loading:
-                    ProgressView("Loading client stats…")
+                    FWBLoadingState(
+                        title: "Loading your stats",
+                        message: "Measurements and private progress records will appear here."
+                    )
                         .tint(.fwbLime)
                         .foregroundStyle(Color.fwbMuted)
                 case .offline(let message):

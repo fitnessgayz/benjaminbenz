@@ -12,8 +12,10 @@ struct ProgressDashboardView: View {
 
             switch store.state {
             case .idle, .loading:
-                ProgressView("Loading your progress…")
-                    .tint(Color.fwbLime)
+                FWBLoadingState(
+                    title: "Building your progress view",
+                    message: "Your completed training and personal bests will appear here."
+                )
             case .loaded:
                 ProgressDashboardContent(sessions: store.sessions, hasCompleteHistory: store.hasCompleteHistory)
             case .failed(let message):
@@ -151,7 +153,7 @@ private struct ProgressHero: View {
             Button(action: showBadges) {
                 Image(systemName: "trophy.fill")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .frame(width: 48, height: 48)
                     .background(Color.fwbAccentFill, in: Circle())
                     .overlay { Circle().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
@@ -521,7 +523,7 @@ private struct PersonalRecordCard: View {
         HStack(spacing: 14) {
             Image(systemName: "trophy.fill")
                 .font(FWBFont.headline.weight(.bold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .frame(width: 44, height: 44)
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 

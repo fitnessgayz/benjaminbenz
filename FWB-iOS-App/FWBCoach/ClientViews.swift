@@ -414,7 +414,10 @@ struct WorkoutLibraryView: View {
             case .idle, .loading:
                 VStack(spacing: 16) {
                     ResumeWorkoutCard()
-                    ProgressView("Loading workouts…")
+                    FWBLoadingState(
+                        title: "Preparing your workouts",
+                        message: "Your plan and saved progress stay connected across FWB Training."
+                    )
                 }.padding(16)
             case .loaded:
                 libraryContent
@@ -472,7 +475,7 @@ struct WorkoutLibraryView: View {
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Text("\(workouts.count) WORKOUTS")
                         .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
@@ -676,7 +679,7 @@ private struct WorkoutTrainingChoiceCard: View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: min(iconSize * 0.44, 27), weight: .semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .frame(width: min(iconSize, 64), height: min(iconSize, 64))
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
@@ -788,7 +791,7 @@ private struct WorkoutRoutineCard: View {
                         Text(exercise.prescription.isEmpty ? "—" : exercise.prescription)
                             .font(FWBFont.footnote.weight(.bold))
                             .multilineTextAlignment(.center)
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(Color.fwbBrandPrimaryInk)
                             .padding(.horizontal, 8).padding(.vertical, 9)
                             .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 10))
                         Menu {
@@ -917,7 +920,7 @@ struct WorkoutCard: View {
                 .tracking(0.8)
         }
         .frame(width: 48, height: 58)
-        .foregroundStyle(Color.black)
+        .foregroundStyle(Color.fwbBrandPrimaryInk)
         .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
     }
 
@@ -1132,6 +1135,9 @@ struct AccountView: View {
                             .stroke(Color.fwbLine, lineWidth: 1)
                     }
 
+                    FWBBrandPromise()
+                        .padding(.horizontal, 4)
+
                     Button(role: .destructive) {
                         Task { await sessionStore.signOut() }
                     } label: {
@@ -1168,7 +1174,7 @@ private struct NotificationInboxBadge: View {
             if unreadCount > 0 {
                 Text(badgeLabel)
                     .font(.system(size: 9, weight: .black, design: .rounded))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(minWidth: 17, minHeight: 17)
@@ -1200,7 +1206,9 @@ private struct PrivacyPolicyView: View {
                         .foregroundStyle(Color.fwbLime)
 
                     Text("FWB TRAINING\nPRIVACY NOTICE")
-                        .font(.system(size: 36, weight: .black))
+                        .font(FWBFont.largeTitle.weight(.black))
+                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(Color.fwbWarmWhite)
 
                     privacyParagraph("FWB Training is available to authorized Fitness with Benjamin clients. The app uses your email address to authenticate you and connect you to your assigned coaching account.")
@@ -1208,6 +1216,9 @@ private struct PrivacyPolicyView: View {
                     privacyParagraph("DEXA reports you upload are stored privately and sent to OpenAI as a service provider to extract proposed measurements. This is optional; you can enter measurements manually instead. Review and confirm the extracted values before saving them to your progress history. Your authenticated account and authorized coach can access your reports.")
                     privacyParagraph("Limited preferences and unfinished workout data may be stored on your device to support timers, settings, and offline continuity. FWB Training does not use this data for advertising and does not track you across other companies’ apps or websites.")
                     privacyParagraph("If you choose to connect Apple Health, FWB Training writes completed workout type, start and end time, duration, and any distance or calories you entered. You can separately allow FWB to read workouts, steps, sleep, heart-rate trends, and body weight. Selected information is shared with your FWB account and coach only when you enable sharing. Health data is never used for advertising or marketing.")
+
+                    FWBBrandPromise()
+                        .padding(.top, 8)
                     privacyParagraph("Exercise demo links may open YouTube. Your use of YouTube is governed by YouTube’s terms and privacy practices.")
                     privacyParagraph("Records are retained while needed to provide coaching services and meet applicable business or legal obligations. You may request access, correction, export, or deletion of your account and associated data through the Settings tab or by contacting FWB support.")
 
@@ -1266,7 +1277,7 @@ private struct SettingsUnreadUpdatesCard: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: notification.category.icon)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
@@ -1339,6 +1350,8 @@ struct FWBEmptyState: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title). \(message)")
     }
 }
 
@@ -1362,6 +1375,7 @@ struct FWBErrorState: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
     }
 }
 

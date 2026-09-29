@@ -1,6 +1,11 @@
 import SwiftUI
 import UIKit
 
+enum FWBBrand {
+    static let productName = "FWB Training"
+    static let promise = "Train with intention. Feel your progress."
+}
+
 extension String {
     /// Storage titles keep their original identifiers; presentation removes only
     /// the generated wrapper and a validated trailing UUID.
@@ -137,11 +142,12 @@ struct FWBCardModifier: ViewModifier {
 
 struct FWBPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Color.fwbBrandPrimaryInk)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .padding(.horizontal, 16)
@@ -151,13 +157,14 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
                     .stroke(Color.fwbAccentFill, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct FWBSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -172,13 +179,14 @@ struct FWBSecondaryButtonStyle: ButtonStyle {
                     .stroke(Color.fwbLime, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct FWBDestructiveButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -193,8 +201,8 @@ struct FWBDestructiveButtonStyle: ButtonStyle {
                     .stroke(Color.fwbRed.opacity(0.75), lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -215,6 +223,51 @@ struct FWBTextFieldStyle: TextFieldStyle {
 extension View {
     func fwbCard() -> some View {
         modifier(FWBCardModifier())
+    }
+}
+
+struct FWBLoadingState: View {
+    let title: String
+    var message: String = FWBBrand.promise
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(Color.fwbBrandPrimary)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbInk)
+                .multilineTextAlignment(.center)
+            Text(message)
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbTextMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title). \(message)")
+    }
+}
+
+struct FWBBrandPromise: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            FWBMark(size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(FWBBrand.productName)
+                    .font(FWBFont.footnote.weight(.bold))
+                    .foregroundStyle(Color.fwbInk)
+                Text(FWBBrand.promise)
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

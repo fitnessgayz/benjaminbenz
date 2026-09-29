@@ -19,13 +19,14 @@ struct WorkoutParityActions {
 }
 
 private enum WorkoutParityStyle {
-    static let ink = Color(red: 17 / 255, green: 20 / 255, blue: 17 / 255)
-    static let cream = Color(red: 248 / 255, green: 248 / 255, blue: 243 / 255)
-    static let paper = Color.white
-    static let line = Color(red: 215 / 255, green: 218 / 255, blue: 211 / 255)
-    static let muted = Color(red: 103 / 255, green: 107 / 255, blue: 101 / 255)
-    static let lime = Color(red: 214 / 255, green: 255 / 255, blue: 43 / 255)
-    static let green = Color(red: 73 / 255, green: 112 / 255, blue: 0)
+    static let ink = Color.fwbInk
+    static let cream = Color.fwbCanvas
+    static let paper = Color.fwbSurfaceRaised
+    static let line = Color.fwbBorder
+    static let muted = Color.fwbTextMuted
+    static let lime = Color.fwbBrandPrimary
+    static let green = Color.fwbFocus
+    static let buttonInk = Color.fwbBrandPrimaryInk
     static let gold = Color(red: 199 / 255, green: 147 / 255, blue: 43 / 255)
     static let warmUp = Color(red: 255 / 255, green: 252 / 255, blue: 241 / 255)
     static let blue = Color(red: 40 / 255, green: 120 / 255, blue: 255 / 255)
@@ -436,7 +437,7 @@ struct WorkoutParityGroupView: View {
                     actions.logRound(round)
                 } label: {
                     HStack(spacing: 5) {
-                        if isSaving { ProgressView().tint(WorkoutParityStyle.ink) }
+                        if isSaving { ProgressView().tint(WorkoutParityStyle.buttonInk) }
                         else if completed { Image(systemName: "checkmark") }
                         Text(logTitle(round: round, completed: completed))
                             .font(WorkoutParityStyle.heading(15))
@@ -815,9 +816,12 @@ private struct WorkoutParityControlStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(WorkoutParityStyle.ink)
+            .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
             .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 11))
-            .overlay { RoundedRectangle(cornerRadius: 11).stroke(WorkoutParityStyle.ink, lineWidth: 2) }
+            .overlay {
+                RoundedRectangle(cornerRadius: 11)
+                    .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink, lineWidth: 2)
+            }
             .opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.45)
     }
 }

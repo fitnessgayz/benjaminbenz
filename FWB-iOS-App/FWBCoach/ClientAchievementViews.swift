@@ -28,7 +28,10 @@ struct ClientBadgesView: View {
             Color.fwbBackground.ignoresSafeArea()
             switch history.state {
             case .idle, .loading:
-                ProgressView("Loading your badges…").tint(Color.fwbLime)
+                FWBLoadingState(
+                    title: "Loading your badges",
+                    message: "Your milestones grow with every completed workout."
+                )
             case .loaded:
                 if history.hasCompleteHistory {
                     ScrollView {
@@ -342,7 +345,12 @@ struct ClientWinsHomeCard: View {
                     }
                 }.buttonStyle(.plain).accessibilityIdentifier("home.achievements")
             } else if history.state == .idle || history.state == .loading {
-                ProgressView("Loading your wins…").tint(Color.fwbLime).frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+                FWBLoadingState(
+                    title: "Loading your wins",
+                    message: "Your latest FWB Training milestones will appear here."
+                )
+                .frame(minHeight: 220)
+                .fwbCard()
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Your wins", systemImage: "trophy.fill").font(FWBFont.headline)

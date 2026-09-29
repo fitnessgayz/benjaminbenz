@@ -199,7 +199,10 @@ struct ClientDexaReportsView: View {
                     .accessibilityLabel("Refresh DEXA reports")
             }
             if store.isLoading && store.reports.isEmpty {
-                ProgressView("Loading reports…").tint(.fwbLime)
+                FWBLoadingState(
+                    title: "Loading your reports",
+                    message: "Your private DEXA reports and confirmed measurements will appear here."
+                )
             } else if activeReports.isEmpty {
                 Text(store.errorMessage != nil ? "Refresh to load your uploaded reports." : (store.reports.isEmpty ? "No DEXA reports uploaded yet." : "No active reports. Archived reports stay available below."))
                     .font(FWBFont.subheadline)

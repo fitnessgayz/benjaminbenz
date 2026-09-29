@@ -1,5 +1,9 @@
 import SwiftUI
 
+private enum FWBWatchTheme {
+    static let primary = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
+}
+
 @main
 struct FWBWatchApp: App {
     @StateObject private var store = FWBWatchStore.shared
@@ -7,7 +11,7 @@ struct FWBWatchApp: App {
     var body: some Scene {
         WindowGroup {
             FWBWatchHomeView(store: store)
-                .tint(Color(red: 0.80, green: 1, blue: 0.12))
+                .tint(FWBWatchTheme.primary)
                 .transformEnvironment(\.dynamicTypeSize) { size in
 #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--watch-large-text-audit") { size = .accessibility3 }
@@ -30,6 +34,7 @@ struct FWBWatchApp: App {
 }
 
 struct FWBWatchHomeView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: FWBWatchStore
     @StateObject private var heartRate = WatchHeartRateStore.shared
     @State private var showSettings = false
@@ -84,11 +89,13 @@ struct FWBWatchHomeView: View {
             }
             .onChange(of: store.timer?.id) { _, _ in
                 if store.timer?.phase != .idle {
-                    withAnimation { proxy.scrollTo("watch.rest", anchor: .top) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        proxy.scrollTo("watch.rest", anchor: .top)
+                    }
                 }
             }
             }
-            .navigationTitle("FWB")
+            .navigationTitle("FWB Training")
             .sheet(isPresented: $showSettings) { WatchTimerSettings(store: store) }
         }
     }

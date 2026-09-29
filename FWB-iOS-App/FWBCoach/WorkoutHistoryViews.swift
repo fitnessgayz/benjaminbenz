@@ -175,10 +175,11 @@ struct WorkoutHistoryView: View {
         } else {
             switch store.state {
             case .idle, .loading:
-                ProgressView("Loading saved FWB logs…")
-                    .tint(Color.fwbLime)
-                    .frame(maxWidth: .infinity)
-                    .padding()
+                FWBLoadingState(
+                    title: "Loading your training logs",
+                    message: "Your saved sets and completed workouts will appear here."
+                )
+                .frame(minHeight: 220)
             case .loaded:
                 savedWorkoutLogs
             case .failed(let message):
@@ -192,7 +193,7 @@ struct WorkoutHistoryView: View {
     @ViewBuilder
     private var savedWorkoutLogs: some View {
         if healthAccount != nil {
-            Text("Saved FWB logs")
+            Text("Saved training logs")
                 .font(FWBFont.headline)
                 .padding(.top, 4)
         }

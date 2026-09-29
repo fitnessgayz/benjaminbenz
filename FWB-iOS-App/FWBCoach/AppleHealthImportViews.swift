@@ -144,7 +144,7 @@ struct AppleHealthImportSettingsView: View {
         }
         .confirmationDialog("Stop sharing and delete all imported FWB records?", isPresented: $showStopSharing) {
             Button("Stop sharing & delete imports", role: .destructive) { Task { await store.setSharing([]) } }
-        } message: { Text("Your Apple Health records, manual FWB logs and measurements remain unchanged.") }
+        } message: { Text("Your Apple Health records, manual training logs, and measurements remain unchanged.") }
     }
 }
 

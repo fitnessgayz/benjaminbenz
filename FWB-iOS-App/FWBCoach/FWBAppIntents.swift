@@ -3,7 +3,7 @@ import Foundation
 
 struct FWBOpenWorkoutIntent: AppIntent {
     static let title: LocalizedStringResource = "Open my workout"
-    static let description = IntentDescription("Open your assigned and custom workouts in FWB.")
+    static let description = IntentDescription("Open your assigned and custom workouts in FWB Training.")
     static let openAppWhenRun = true
 
     @MainActor
@@ -15,7 +15,7 @@ struct FWBOpenWorkoutIntent: AppIntent {
 
 struct FWBStartRestTimerIntent: AppIntent {
     static let title: LocalizedStringResource = "Start rest timer"
-    static let description = IntentDescription("Open FWB and start a rest timer. Choose between 1 and 3,600 seconds.")
+    static let description = IntentDescription("Open FWB Training and start a rest timer. Choose between 1 and 3,600 seconds.")
     static let openAppWhenRun = true
 
     @Parameter(title: "Seconds", default: 90, inclusiveRange: (1, 3_600))

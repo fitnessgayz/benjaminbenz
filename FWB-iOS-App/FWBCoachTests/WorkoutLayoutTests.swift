@@ -2,10 +2,24 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
-    func testClientDockKeepsQuestionnaireAndSessionsInSettings() {
+    func testClientDockUsesFiveStablePrimaryDestinations() {
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .notifications])
+        XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
+        XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
+    }
+
+    func testSecondaryDestinationsStayOutOfPrimaryDock() {
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.questionnaire))
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.sessions))
-        XCTAssertTrue(ClientRootTab.dockTabs.contains(.notifications))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.stats))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.nutrition))
+        XCTAssertTrue(ClientRootTab.allCases.contains(.stats))
+        XCTAssertTrue(ClientRootTab.allCases.contains(.nutrition))
+    }
+
+    func testCanonicalClientBrandCopy() {
+        XCTAssertEqual(FWBBrand.productName, "FWB Training")
+        XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")
     }
 
     private let programID = UUID(uuidString: "A6875577-72B1-4EB5-85F1-85A856CA93F0")!

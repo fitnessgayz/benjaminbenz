@@ -2,8 +2,10 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-private let fwbLime = Color(red: 0.80, green: 1, blue: 0.13)
-private let fwbInk = Color(red: 0.09, green: 0.11, blue: 0.08)
+private enum FWBWidgetTheme {
+    static let primary = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
+    static let deepInk = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
+}
 
 @main
 struct FWBWidgetBundle: WidgetBundle {
@@ -57,25 +59,25 @@ struct FWBTodayWorkoutWidget: Widget {
         StaticConfiguration(kind: kind, provider: FWBTodayWorkoutProvider()) { entry in
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Image(systemName: "dumbbell.fill").foregroundStyle(fwbLime)
-                    Text("FWB").fontWeight(.black)
+                    Image(systemName: "dumbbell.fill").foregroundStyle(FWBWidgetTheme.primary)
+                    Text("FWB Training").fontWeight(.black)
                     Spacer()
                 }
                 Spacer(minLength: 0)
                 Text(entry.workoutTitle == nil ? "Your next workout" : "Today’s workout")
                     .font(.caption).foregroundStyle(.white.opacity(0.72))
-                Text(entry.workoutTitle ?? "Open FWB")
+                Text(entry.workoutTitle ?? "Open FWB Training")
                     .font(.headline).lineLimit(3).privacySensitive(entry.workoutTitle != nil)
                 if !entry.isEnabled {
                     Text("Choose what to show in Settings.").font(.caption2).foregroundStyle(.white.opacity(0.72))
                 }
             }
             .foregroundStyle(.white)
-            .containerBackground(fwbInk, for: .widget)
+            .containerBackground(FWBWidgetTheme.deepInk, for: .widget)
             .widgetURL(FWBSystemRoute.workouts.url)
         }
-        .configurationDisplayName("FWB workout")
-        .description("Open your workouts or show today’s assigned workout after enabling it in FWB Settings.")
+        .configurationDisplayName("FWB Training workout")
+        .description("Open your workouts or show today’s assigned workout after enabling it in FWB Training Settings.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -85,9 +87,9 @@ struct FWBRestTimerLiveActivity: Widget {
         ActivityConfiguration(for: FWBRestActivityAttributes.self) { context in
             HStack(spacing: 16) {
                 Image(systemName: context.state.phase == .paused ? "pause.circle.fill" : "timer")
-                    .font(.largeTitle).foregroundStyle(fwbLime)
+                    .font(.largeTitle).foregroundStyle(FWBWidgetTheme.primary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("FWB • \(status(context))").font(.headline)
+                    Text("FWB Training • \(status(context))").font(.headline)
                     if let exerciseName = context.state.exerciseName {
                         Text(exerciseName).font(.caption).lineLimit(1).privacySensitive()
                     } else {
@@ -96,21 +98,21 @@ struct FWBRestTimerLiveActivity: Widget {
                 }
                 Spacer(minLength: 8)
                 countdown(context).font(.system(.title, design: .rounded, weight: .bold))
-                    .monospacedDigit().foregroundStyle(fwbLime)
+                    .monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
                     .frame(maxWidth: 115, alignment: .trailing)
             }
             .padding(18)
-            .activityBackgroundTint(fwbInk)
+            .activityBackgroundTint(FWBWidgetTheme.deepInk)
             .activitySystemActionForegroundColor(.white)
             .foregroundStyle(.white)
             .widgetURL(FWBSystemRoute.workouts.url)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("FWB", systemImage: "timer").font(.headline).foregroundStyle(fwbLime)
+                    Label("FWB Training", systemImage: "timer").font(.headline).foregroundStyle(FWBWidgetTheme.primary)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    countdown(context).font(.title2.bold()).monospacedDigit().foregroundStyle(fwbLime)
+                    countdown(context).font(.title2.bold()).monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
                         .frame(maxWidth: 110, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -118,24 +120,24 @@ struct FWBRestTimerLiveActivity: Widget {
                         Text(status(context)).font(.headline)
                         Spacer()
                         Link("Open workout", destination: FWBSystemRoute.workouts.url)
-                            .foregroundStyle(fwbLime)
+                            .foregroundStyle(FWBWidgetTheme.primary)
                     }.padding(.top, 6)
                 }
             } compactLeading: {
-                Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(fwbLime)
+                Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(FWBWidgetTheme.primary)
             } compactTrailing: {
-                countdown(context).monospacedDigit().font(.caption).frame(width: 48).foregroundStyle(fwbLime)
+                countdown(context).monospacedDigit().font(.caption).frame(width: 48).foregroundStyle(FWBWidgetTheme.primary)
             } minimal: {
-                Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(fwbLime)
+                Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(FWBWidgetTheme.primary)
             }
             .widgetURL(FWBSystemRoute.workouts.url)
-            .keylineTint(fwbLime)
+            .keylineTint(FWBWidgetTheme.primary)
         }
     }
 
     private func status(_ context: ActivityViewContext<FWBRestActivityAttributes>) -> String {
         if context.state.phase == .complete || (context.isStale && context.state.phase == .running) { return "Rest complete" }
-        if context.isStale { return "Open FWB to resume" }
+        if context.isStale { return "Open FWB Training to resume" }
         return context.state.phase == .paused ? "Rest paused" : "Rest timer"
     }
 

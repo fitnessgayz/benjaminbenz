@@ -11,7 +11,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
     @Published private(set) var timer: FWBWatchRestSnapshot?
     @Published private(set) var remainingSeconds = 0
     @Published private(set) var pending: [FWBWatchCommand] = []
-    @Published private(set) var message = "Open a workout in FWB on iPhone to begin."
+    @Published private(set) var message = "Open a workout in FWB Training on iPhone to begin."
     @Published private(set) var isReachable = false
     @Published private(set) var alertsEnabled = false
     @Published var hapticsEnabled = true { didSet { defaults.set(hapticsEnabled, forKey: "fwb.watch.haptics") } }
@@ -157,7 +157,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         if command.kind != .completeSet {
             pending.removeAll { $0.kind != .completeSet && $0.sessionID == command.sessionID }
         }
-        guard pending.count < 128 else { message = "Open FWB on iPhone to finish syncing your sets."; return }
+        guard pending.count < 128 else { message = "Open FWB Training on iPhone to finish syncing your sets."; return }
         pending.append(command)
         persist()
         sendPending()
@@ -214,7 +214,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         }
         if accountChanged { timerChanged() }
         if next.accountID == nil { self.message = "Sign in to FWB on iPhone to sync workouts." }
-        else if next.workout == nil && pending.isEmpty { self.message = "Open a workout in FWB on iPhone to begin." }
+        else if next.workout == nil && pending.isEmpty { self.message = "Open a workout in FWB Training on iPhone to begin." }
         persist()
         sendPending()
     }

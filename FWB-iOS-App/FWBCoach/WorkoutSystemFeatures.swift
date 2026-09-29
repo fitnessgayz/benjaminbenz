@@ -185,7 +185,7 @@ final class WorkoutSystemFeatures: ObservableObject {
                     _ = try Activity.request(attributes: FWBRestActivityAttributes(sessionID: UUID()), content: content, pushType: nil)
                     self.liveActivityMessage = ""
                 } catch {
-                    self.liveActivityMessage = "Couldn’t show the Lock Screen timer. The timer and rest alert still work in FWB."
+                    self.liveActivityMessage = "Couldn’t show the Lock Screen timer. The timer and rest alert still work in FWB Training."
                 }
             }
         }
