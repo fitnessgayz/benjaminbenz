@@ -382,6 +382,7 @@ private struct CoachNoteCard: View {
 
 struct WorkoutLibraryView: View {
     @State private var programSelected = false
+    @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var store: ClientProgramStore
     let clientEmail: String
@@ -454,7 +455,9 @@ struct WorkoutLibraryView: View {
         }
         .refreshable {
             await store.reload()
+            await exerciseLibraryStore.reload()
         }
+        .task { await exerciseLibraryStore.loadIfNeeded() }
     }
 
     @ViewBuilder
@@ -535,7 +538,8 @@ struct WorkoutLibraryView: View {
                             workout: workout,
                             index: index,
                             clientEmail: clientEmail,
-                            suggestedExercises: suggestedExercises
+                            suggestedExercises: suggestedExercises,
+                            approvedExercises: exerciseLibraryStore.exercises
                         )
                     }
                     WorkoutLayoutSaveStatus(store: store)
@@ -711,19 +715,23 @@ private struct WorkoutTrainingChoiceCard: View {
 private struct WorkoutRoutineCard: View {
     @ObservedObject var store: ClientProgramStore
     @State private var editor: WorkoutPreviewEditRequest?
+    @State private var mediaViewer: ExerciseMediaViewerRequest?
     @State private var draggedIndex: Int?
     let workout: Workout
     let index: Int
     let clientEmail: String
     let suggestedExercises: [Exercise]
+    let approvedExercises: [ApprovedExercise]
     @State private var isExpanded: Bool
 
-    init(store: ClientProgramStore, workout: Workout, index: Int, clientEmail: String, suggestedExercises: [Exercise]) {
+    init(store: ClientProgramStore, workout: Workout, index: Int, clientEmail: String,
+         suggestedExercises: [Exercise], approvedExercises: [ApprovedExercise]) {
         self.store = store
         self.workout = workout
         self.index = index
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
+        self.approvedExercises = approvedExercises
         _isExpanded = State(initialValue: index == 0)
     }
 
@@ -773,6 +781,7 @@ private struct WorkoutRoutineCard: View {
                 .foregroundStyle(Color.fwbMuted)
 
                 ForEach(Array(workout.exercises.enumerated()), id: \.offset) { exerciseIndex, exercise in
+                    let media = media(for: exercise)
                     HStack(spacing: 5) {
                         Image(systemName: "line.3.horizontal")
                             .font(FWBFont.footnote)
@@ -784,6 +793,30 @@ private struct WorkoutRoutineCard: View {
                                 return NSItemProvider(object: "\(workout.id):\(exerciseIndex)" as NSString)
                             }
                             .accessibilityLabel("Reorder \(exercise.name)")
+                        if media.imageURL != nil {
+                            Button {
+                                mediaViewer = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: media)
+                            } label: {
+                                ZStack(alignment: .bottomTrailing) {
+                                    ExerciseRemoteImage(
+                                        urls: media.thumbnailURLs,
+                                        animated: false,
+                                        cropLeadingFraction: media.cropsThumbnailToPhotoPanels ? 0.51 : nil
+                                    )
+                                    .frame(width: 76, height: media.cropsThumbnailToPhotoPanels ? 66 : 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Image(systemName: "play.fill")
+                                        .font(FWBFont.sized(7).weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 20, height: 20)
+                                        .background(Color.fwbInk, in: RoundedRectangle(cornerRadius: 6))
+                                        .overlay { RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 1) }
+                                        .padding(4)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("View start and end demonstration for \(exercise.name)")
+                        }
                         Text(exercise.name)
                             .font(FWBFont.footnote.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -844,6 +877,30 @@ private struct WorkoutRoutineCard: View {
             WorkoutPreviewEditor(store: store, workoutID: workout.id, exercises: workout.exercises,
                                  request: request, suggestions: suggestedExercises)
         }
+        .sheet(item: $mediaViewer) { request in ExerciseMediaViewer(request: request) }
+    }
+
+    private func media(for exercise: Exercise) -> ExerciseMedia {
+        let normalizedName = ExerciseNameIdentity.key(for: exercise.name)
+        let approved = approvedExercises.first { candidate in
+            ExerciseNameIdentity.key(for: candidate.name) == normalizedName
+                || candidate.aliases.contains { ExerciseNameIdentity.key(for: $0) == normalizedName }
+        }
+
+        func url(_ value: String?) -> URL? {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+            return URL(string: value)
+        }
+
+        let imageURL = url(approved?.imageURL)
+        return ExerciseMedia(
+            imageURL: imageURL,
+            thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
+            motionURL: url(approved?.motionURL),
+            primaryMuscle: approved?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            fallbackDemoURL: exercise.demoURL
+        )
     }
 
     private func moveExercise(from: Int, to: Int) {

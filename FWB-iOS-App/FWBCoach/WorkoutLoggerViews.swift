@@ -12,6 +12,13 @@ enum ExerciseMediaURL {
         components.path = components.path.replacingOccurrences(of: "/webp-768/", with: "/webp-480/")
         return components.url ?? imageURL
     }
+
+    static func isBrandedCard(_ imageURL: URL?) -> Bool {
+        guard let path = imageURL?.path.lowercased() else { return false }
+        return path.contains("/exercise-images/approved/")
+            && (path.contains("/webp-480/") || path.contains("/webp-768/"))
+            && path.hasSuffix(".webp")
+    }
 }
 
 struct ExerciseMedia: Equatable {
@@ -23,6 +30,7 @@ struct ExerciseMedia: Equatable {
     let fallbackDemoURL: URL?
 
     var hasVisual: Bool { imageURL != nil || motionURL != nil }
+    var cropsThumbnailToPhotoPanels: Bool { ExerciseMediaURL.isBrandedCard(imageURL) }
 
     var thumbnailURLs: [URL] {
         [thumbnailURL, imageURL].compactMap { $0 }.reduce(into: []) { urls, url in
@@ -4003,22 +4011,25 @@ struct ExerciseRemoteImage: View {
     @StateObject private var loader = ExerciseRemoteImageLoader()
     let urls: [URL]
     let animated: Bool
+    let cropLeadingFraction: CGFloat?
 
-    init(url: URL?, animated: Bool) {
+    init(url: URL?, animated: Bool, cropLeadingFraction: CGFloat? = nil) {
         urls = url.map { [$0] } ?? []
         self.animated = animated
+        self.cropLeadingFraction = cropLeadingFraction
     }
 
-    init(urls: [URL], animated: Bool) {
+    init(urls: [URL], animated: Bool, cropLeadingFraction: CGFloat? = nil) {
         self.urls = urls
         self.animated = animated
+        self.cropLeadingFraction = cropLeadingFraction
     }
 
     var body: some View {
         ZStack {
             Color.fwbSurface
             if let image = loader.image {
-                ExerciseUIImageView(image: image)
+                ExerciseUIImageView(image: image, cropLeadingFraction: cropLeadingFraction)
             } else if loader.isLoading {
                 ProgressView().tint(Color.fwbLime)
             } else {
@@ -4038,6 +4049,7 @@ struct ExerciseRemoteImage: View {
 
 private struct ExerciseUIImageView: UIViewRepresentable {
     let image: UIImage
+    let cropLeadingFraction: CGFloat?
 
     func makeUIView(context: Context) -> UIImageView {
         let imageView = UIImageView()
@@ -4047,20 +4059,42 @@ private struct ExerciseUIImageView: UIViewRepresentable {
     }
 
     func updateUIView(_ imageView: UIImageView, context: Context) {
-        imageView.image = image
-        if image.images != nil { imageView.startAnimating() } else { imageView.stopAnimating() }
+        let displayedImage = croppedImage ?? image
+        imageView.image = displayedImage
+        if displayedImage.images != nil { imageView.startAnimating() } else { imageView.stopAnimating() }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    private var croppedImage: UIImage? {
+        guard let fraction = cropLeadingFraction,
+              fraction > 0,
+              fraction < 1,
+              image.images == nil,
+              let cgImage = image.cgImage else { return nil }
+        let cropWidth = max(CGFloat(1), (CGFloat(cgImage.width) * fraction).rounded(.down))
+        let cropRect = CGRect(x: 0, y: 0, width: cropWidth, height: CGFloat(cgImage.height))
+        guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
     }
 }
 
-private struct ExerciseMediaViewer: View {
+struct ExerciseMediaViewer: View {
     @Environment(\.dismiss) private var dismiss
     let request: ExerciseMediaViewerRequest
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                ExerciseRemoteImage(urls: preferredURLs, animated: true)
-                    .aspectRatio(16 / 9, contentMode: .fit)
+                GeometryReader { proxy in
+                    ExerciseRemoteImage(urls: preferredURLs, animated: true)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+                    .aspectRatio(preferredAspectRatio, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                     .accessibilityLabel("Animated demonstration for \(request.exerciseName)")
@@ -4094,6 +4128,11 @@ private struct ExerciseMediaViewer: View {
 
     private var preferredURLs: [URL] {
         [request.media.motionURL, request.media.imageURL].compactMap { $0 }
+    }
+
+    private var preferredAspectRatio: CGFloat {
+        if request.media.motionURL != nil { return 16 / 9 }
+        return ExerciseMediaURL.isBrandedCard(request.media.imageURL) ? 1902 / 827 : 16 / 9
     }
 }
 

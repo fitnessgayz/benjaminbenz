@@ -306,14 +306,18 @@ struct WorkoutParityGroupView: View {
                 let media = mediaByCode[exercise.code]
                 HStack(alignment: .top, spacing: 9) {
                     Text(labels[exercise.code] ?? "1")
-                        .font(WorkoutParityStyle.heading(19).italic())
-                        .frame(width: 36, alignment: .center)
+                        .font(WorkoutParityStyle.heading(16).italic())
+                        .frame(width: 26, alignment: .center)
                         .padding(.top, 3)
                     if let media, media.imageURL != nil {
                         Button { actions.showMedia(exercise) } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                ExerciseRemoteImage(urls: media.thumbnailURLs, animated: false)
-                                    .frame(width: 106, height: 74)
+                                ExerciseRemoteImage(
+                                    urls: media.thumbnailURLs,
+                                    animated: false,
+                                    cropLeadingFraction: media.cropsThumbnailToPhotoPanels ? 0.51 : nil
+                                )
+                                    .frame(width: 112, height: media.cropsThumbnailToPhotoPanels ? 96 : 74)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 Image(systemName: "play.fill")
                                     .font(FWBFont.sized(9).weight(.bold))
@@ -387,9 +391,6 @@ struct WorkoutParityGroupView: View {
                         .font(FWBFont.sized(12).weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .accessibilityIdentifier("workout.progression.settings.\(exercise.code)")
-                }
-                if let recommendation = progressionRecommendations[exercise.code] {
-                    progressionCard(recommendation, exercise: exercise)
                 }
                 if exercise.id != group.exercises.last?.id { separator }
             }

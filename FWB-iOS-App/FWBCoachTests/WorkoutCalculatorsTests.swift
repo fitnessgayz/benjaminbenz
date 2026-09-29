@@ -685,6 +685,16 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertEqual(ExerciseMediaURL.thumbnail(for: png), png)
     }
 
+    func testOnlyApprovedBrandedWebPCardsUseThePhotoPanelCrop() throws {
+        let branded = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-768/dumbbell-bench-press.webp"))
+        let legacy = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/dumbbell-bench-press.png"))
+        let outside = try XCTUnwrap(URL(string: "https://example.com/webp-768/dumbbell-bench-press.webp"))
+
+        XCTAssertTrue(ExerciseMediaURL.isBrandedCard(branded))
+        XCTAssertFalse(ExerciseMediaURL.isBrandedCard(legacy))
+        XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
+    }
+
     func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
         let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
         let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))
@@ -700,5 +710,6 @@ final class ExerciseMediaTests: XCTestCase {
 
         XCTAssertTrue(media.hasVisual)
         XCTAssertEqual(media.thumbnailURLs, [thumbnail, full])
+        XCTAssertFalse(media.cropsThumbnailToPhotoPanels)
     }
 }
