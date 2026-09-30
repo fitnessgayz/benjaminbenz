@@ -31,7 +31,7 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), drafts.map(\.id))
     }
 
-    func testPlannedRepsPrefillEditableWorkingSetsWithoutGuessingWeight() {
+    func testRecommendedRepsArePresentedAsPlaceholderWithoutMutatingDrafts() {
         let exercise = exercise()
         let other = Exercise(code: "B1", name: "Plank", prescription: "3 x 30 sec")
         let drafts = [
@@ -42,26 +42,21 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
             WorkoutSetDraft(exercise: other, setNumber: 1)
         ]
 
-        let result = WorkoutProgressionIntegration.prefillingPlannedReps(
-            exercises: [exercise, other], drafts: drafts
+        XCTAssertEqual(
+            WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: exercise, drafts: drafts),
+            "8–12"
         )
-
-        XCTAssertEqual(result[0].reps, "8")
-        XCTAssertEqual(result[1].reps, "10")
-        XCTAssertEqual(result[2].reps, "8")
-        XCTAssertEqual(result[2].weight, "25")
-        XCTAssertEqual(result[3].reps, "")
-        XCTAssertEqual(result[4].reps, "")
-        XCTAssertEqual(result.map(\.id), drafts.map(\.id))
+        XCTAssertNil(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: other, drafts: drafts))
+        XCTAssertEqual(drafts[0].reps, "")
+        XCTAssertEqual(drafts[1].reps, "10")
+        XCTAssertEqual(drafts[2].reps, "")
+        XCTAssertEqual(drafts[2].weight, "25")
     }
 
-    func testDisabledProgressionDoesNotPrefillPlannedReps() {
+    func testDisabledProgressionDoesNotProvideRecommendedRepsPlaceholder() {
         let disabled = exercise(enabled: false)
         let drafts = [WorkoutSetDraft(exercise: disabled, setNumber: 1)]
-        XCTAssertEqual(
-            WorkoutProgressionIntegration.prefillingPlannedReps(exercises: [disabled], drafts: drafts),
-            drafts
-        )
+        XCTAssertNil(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: disabled, drafts: drafts))
     }
 
     func testFrozenPlanAndConfigurationSurviveOfflineAndActiveSessionRoundTrip() throws {

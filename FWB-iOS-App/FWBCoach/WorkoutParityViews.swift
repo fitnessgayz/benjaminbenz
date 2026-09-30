@@ -319,7 +319,7 @@ struct WorkoutParityGroupView: View {
                                 )
                                     .frame(width: 112, height: media.cropsThumbnailToPhotoPanels ? 96 : 74)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                Image(systemName: "play.fill")
+                                Image(systemName: "info")
                                     .font(FWBFont.sized(9).weight(.bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 25, height: 25)
@@ -329,7 +329,7 @@ struct WorkoutParityGroupView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("View start and end demonstration for \(exercise.name)")
+                        .accessibilityLabel("View exercise card and instructions for \(exercise.name)")
                     }
                     Button { actions.showExercise(exercise) } label: {
                         VStack(alignment: .leading, spacing: 6) {
@@ -368,15 +368,7 @@ struct WorkoutParityGroupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(exercise.name.isEmpty ? "Exercise" : exercise.name), details and options")
-                    if let media, media.hasVisual, media.imageURL == nil {
-                        Button { actions.showMedia(exercise) } label: {
-                            Image(systemName: "play.rectangle")
-                                .font(FWBFont.sized(19).weight(.semibold))
-                                .frame(width: 36, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open \(exercise.name) demonstration")
-                    } else if let url = exercise.demoURL {
+                    if media?.imageURL == nil, let url = media?.fallbackDemoURL ?? exercise.demoURL {
                         Link(destination: url) {
                             Image(systemName: "play.rectangle")
                                 .font(FWBFont.sized(19).weight(.semibold))

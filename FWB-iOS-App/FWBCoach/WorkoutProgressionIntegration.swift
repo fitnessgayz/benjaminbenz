@@ -3,20 +3,17 @@ import Supabase
 
 /// Planned targets belong to the session, not to the number of sets left after editing.
 enum WorkoutProgressionIntegration {
-    /// Give a new workout an editable starting point without inventing a load.
-    /// Weight remains empty until the client has comparable workout history.
-    static func prefillingPlannedReps(exercises: [Exercise], drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
-        var result = drafts
-        for exercise in exercises {
-            guard let config = config(for: exercise, drafts: result), config.enabled else { continue }
-            for index in result.indices where result[index].exerciseCode == exercise.code
-                && result[index].exerciseName == exercise.name && result[index].setType == .working
-                && !result[index].isCompleted
-                && result[index].reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                result[index].reps = String(config.repMin)
-            }
-        }
-        return result
+    static func recommendedRepRange(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> ClosedRange<Int>? {
+        guard let config = config(for: exercise, drafts: drafts), config.enabled else { return nil }
+        return config.repMin...config.repMax
+    }
+
+    /// Keep prescribed reps as guidance rather than treating them as logged data.
+    static func recommendedRepsPlaceholder(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> String? {
+        guard let range = recommendedRepRange(for: exercise, drafts: drafts) else { return nil }
+        return range.lowerBound == range.upperBound
+            ? String(range.lowerBound)
+            : "\(range.lowerBound)–\(range.upperBound)"
     }
 
     static func config(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> WorkoutProgressionConfig? {

@@ -20,6 +20,23 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertEqual(OneRepMaxCalculator.trainingWeight(oneRepMax: 265, percentage: 90), 240)
     }
 
+    func testEightToTwelveRepProgramStartsAtLighterEndOfRecommendedRange() throws {
+        let recommendation = try XCTUnwrap(
+            OneRepMaxCalculator.recommendation(oneRepMax: 265, repRange: 8...12)
+        )
+
+        XCTAssertEqual(recommendation.percentageRange.lowerBound, 0.70, accuracy: 0.001)
+        XCTAssertEqual(recommendation.percentageRange.upperBound, 0.80, accuracy: 0.001)
+        XCTAssertEqual(recommendation.startingWeight, 185)
+        XCTAssertEqual(recommendation.workingWeightRange.lowerBound, 185)
+        XCTAssertEqual(recommendation.workingWeightRange.upperBound, 210)
+    }
+
+    func testRepBasedRecommendationRejectsUnsupportedRanges() {
+        XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 0, repRange: 8...12))
+        XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 200, repRange: 31...35))
+    }
+
     func testPoundPlateBreakdownIsPerSideAndExact() {
         let result = PlateCalculator.calculate(
             targetWeight: 225,
@@ -687,10 +704,13 @@ final class ExerciseMediaTests: XCTestCase {
 
     func testOnlyApprovedBrandedWebPCardsUseThePhotoPanelCrop() throws {
         let branded = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-768/dumbbell-bench-press.webp"))
+        let branded480 = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-480/arnold-press.webp"))
         let legacy = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/dumbbell-bench-press.png"))
         let outside = try XCTUnwrap(URL(string: "https://example.com/webp-768/dumbbell-bench-press.webp"))
 
         XCTAssertTrue(ExerciseMediaURL.isBrandedCard(branded))
+        XCTAssertTrue(ExerciseMediaURL.isBrandedCard(branded480))
+        XCTAssertEqual(ExerciseMediaURL.thumbnail(for: branded480), branded480)
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(legacy))
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
     }
@@ -698,11 +718,10 @@ final class ExerciseMediaTests: XCTestCase {
     func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
         let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
         let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))
-        let motion = try XCTUnwrap(URL(string: "https://example.com/card-motion.webp"))
         let media = ExerciseMedia(
             imageURL: full,
             thumbnailURL: thumbnail,
-            motionURL: motion,
+            instructions: "Brace, lower with control, and press to the start position.",
             primaryMuscle: "Chest",
             equipment: "Dumbbells",
             fallbackDemoURL: nil
@@ -710,6 +729,40 @@ final class ExerciseMediaTests: XCTestCase {
 
         XCTAssertTrue(media.hasVisual)
         XCTAssertEqual(media.thumbnailURLs, [thumbnail, full])
+        XCTAssertFalse(media.instructions.isEmpty)
         XCTAssertFalse(media.cropsThumbnailToPhotoPanels)
+    }
+
+    func testUploadedLibraryVideoOverridesOlderAssignedDemo() {
+        let uploaded = "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-videos/squat/demo.mp4"
+        let exercise = Exercise(code: "A1", name: "Squat", video: "https://youtu.be/older-demo")
+
+        XCTAssertEqual(
+            ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: uploaded)?.absoluteString,
+            uploaded
+        )
+    }
+
+    func testAssignedDemoPrecedesLibraryYouTubeDemo() {
+        let assigned = "https://youtu.be/assigned-demo"
+        let exercise = Exercise(code: "A1", name: "Squat", video: assigned)
+
+        XCTAssertEqual(
+            ExerciseMediaURL.preferredDemoURL(
+                for: exercise,
+                approvedDemoURL: "https://youtu.be/library-demo"
+            )?.absoluteString,
+            assigned
+        )
+    }
+
+    func testLibraryDemoPrecedesSearchFallbackWhenPlanHasNoDemo() {
+        let library = "https://youtu.be/library-demo"
+        let exercise = Exercise(code: "A1", name: "Squat")
+
+        XCTAssertEqual(
+            ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: library)?.absoluteString,
+            library
+        )
     }
 }
