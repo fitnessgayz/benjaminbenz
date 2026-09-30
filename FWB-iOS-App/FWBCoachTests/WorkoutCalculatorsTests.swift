@@ -20,6 +20,23 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertEqual(OneRepMaxCalculator.trainingWeight(oneRepMax: 265, percentage: 90), 240)
     }
 
+    func testEightToTwelveRepProgramStartsAtLighterEndOfRecommendedRange() throws {
+        let recommendation = try XCTUnwrap(
+            OneRepMaxCalculator.recommendation(oneRepMax: 265, repRange: 8...12)
+        )
+
+        XCTAssertEqual(recommendation.percentageRange.lowerBound, 0.70, accuracy: 0.001)
+        XCTAssertEqual(recommendation.percentageRange.upperBound, 0.80, accuracy: 0.001)
+        XCTAssertEqual(recommendation.startingWeight, 185)
+        XCTAssertEqual(recommendation.workingWeightRange.lowerBound, 185)
+        XCTAssertEqual(recommendation.workingWeightRange.upperBound, 210)
+    }
+
+    func testRepBasedRecommendationRejectsUnsupportedRanges() {
+        XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 0, repRange: 8...12))
+        XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 200, repRange: 31...35))
+    }
+
     func testPoundPlateBreakdownIsPerSideAndExact() {
         let result = PlateCalculator.calculate(
             targetWeight: 225,
@@ -698,25 +715,13 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
     }
 
-    func testExerciseMediaVideoDetectionKeepsAnimatedWebPFallback() throws {
-        let mp4 = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.MP4?version=1"))
-        let mov = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.mov"))
-        let animatedWebP = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.webp"))
-
-        XCTAssertTrue(ExerciseMediaURL.isVideo(mp4))
-        XCTAssertTrue(ExerciseMediaURL.isVideo(mov))
-        XCTAssertFalse(ExerciseMediaURL.isVideo(animatedWebP))
-        XCTAssertFalse(ExerciseMediaURL.isVideo(nil))
-    }
-
     func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
         let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
         let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))
-        let motion = try XCTUnwrap(URL(string: "https://example.com/card-motion.webp"))
         let media = ExerciseMedia(
             imageURL: full,
             thumbnailURL: thumbnail,
-            motionURL: motion,
+            instructions: "Brace, lower with control, and press to the start position.",
             primaryMuscle: "Chest",
             equipment: "Dumbbells",
             fallbackDemoURL: nil
@@ -724,6 +729,7 @@ final class ExerciseMediaTests: XCTestCase {
 
         XCTAssertTrue(media.hasVisual)
         XCTAssertEqual(media.thumbnailURLs, [thumbnail, full])
+        XCTAssertFalse(media.instructions.isEmpty)
         XCTAssertFalse(media.cropsThumbnailToPhotoPanels)
     }
 }

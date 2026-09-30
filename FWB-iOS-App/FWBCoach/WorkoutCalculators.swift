@@ -310,17 +310,32 @@ struct OneRepMaxSource: Identifiable, Equatable {
     let exerciseName: String
     let weight: Double
     let reps: Int
+    let recommendedRepRange: ClosedRange<Int>?
 
-    init(exerciseName: String, weight: Double, reps: Int) {
+    init(exerciseName: String, weight: Double, reps: Int, recommendedRepRange: ClosedRange<Int>? = nil) {
         self.exerciseName = exerciseName
         self.weight = weight
         self.reps = reps
+        self.recommendedRepRange = recommendedRepRange
         id = "\(exerciseName)|\(weight)|\(reps)"
     }
 }
 
+struct OneRepMaxTrainingRecommendation: Equatable {
+    let repRange: ClosedRange<Int>
+    let startingWeight: Double
+    let workingWeightRange: ClosedRange<Double>
+    let percentageRange: ClosedRange<Double>
+}
+
 enum OneRepMaxCalculator {
     static let trainingPercentages = [70, 75, 80, 85, 90]
+
+    // NSCA load chart values through 12RM. Eleven reps is interpolated.
+    private static let repetitionPercentages: [Int: Double] = [
+        1: 1.00, 2: 0.95, 3: 0.93, 4: 0.90, 5: 0.87, 6: 0.85,
+        7: 0.83, 8: 0.80, 9: 0.77, 10: 0.75, 11: 0.725, 12: 0.70
+    ]
 
     static func estimate(weight: Double, reps: Int) -> Double? {
         guard weight > 0, reps > 0 else { return nil }
@@ -334,6 +349,32 @@ enum OneRepMaxCalculator {
 
     static func trainingWeight(oneRepMax: Double, percentage: Int) -> Double {
         roundedToNearestFive(oneRepMax * Double(percentage) / 100)
+    }
+
+    static func percentage(forTargetReps reps: Int) -> Double? {
+        guard (1...30).contains(reps) else { return nil }
+        if let percentage = repetitionPercentages[reps] { return percentage }
+        return 1 / (1 + Double(reps) / 30)
+    }
+
+    static func recommendation(
+        oneRepMax: Double,
+        repRange: ClosedRange<Int>
+    ) -> OneRepMaxTrainingRecommendation? {
+        guard oneRepMax > 0,
+              let highRepPercentage = percentage(forTargetReps: repRange.upperBound),
+              let lowRepPercentage = percentage(forTargetReps: repRange.lowerBound) else { return nil }
+
+        let lowerPercentage = min(highRepPercentage, lowRepPercentage)
+        let upperPercentage = max(highRepPercentage, lowRepPercentage)
+        let lowerWeight = roundedToNearestFive(oneRepMax * lowerPercentage)
+        let upperWeight = roundedToNearestFive(oneRepMax * upperPercentage)
+        return OneRepMaxTrainingRecommendation(
+            repRange: repRange,
+            startingWeight: lowerWeight,
+            workingWeightRange: min(lowerWeight, upperWeight)...max(lowerWeight, upperWeight),
+            percentageRange: lowerPercentage...upperPercentage
+        )
     }
 }
 
@@ -353,6 +394,8 @@ struct WorkoutCalculatorSheet: View {
     let suggestedWorkingWeight: Double
     var suggestedReps: Int = 0
     var oneRepMaxSources: [OneRepMaxSource] = []
+    var recommendedRepRange: ClosedRange<Int>? = nil
+    var onUseRecommendedWeight: ((Double, String) -> Void)? = nil
     let onInsertWarmUps: ([WarmUpSetPlan]) -> Void
 
     var body: some View {
@@ -371,9 +414,17 @@ struct WorkoutCalculatorSheet: View {
                     )
                 case .oneRepMax:
                     OneRepMaxCalculatorView(
+                        exerciseName: exerciseName,
                         initialWeight: suggestedWorkingWeight,
                         initialReps: suggestedReps,
-                        sources: oneRepMaxSources
+                        sources: oneRepMaxSources,
+                        recommendedRepRange: recommendedRepRange,
+                        onUseRecommendedWeight: onUseRecommendedWeight.map { action in
+                            { weight, exerciseName in
+                                action(weight, exerciseName)
+                                dismiss()
+                            }
+                        }
                     )
                 }
             }
@@ -406,10 +457,23 @@ private struct OneRepMaxCalculatorView: View {
     @State private var reps: String
     @State private var selectedSourceID: String?
 
+    let exerciseName: String
     let sources: [OneRepMaxSource]
+    let recommendedRepRange: ClosedRange<Int>?
+    let onUseRecommendedWeight: ((Double, String) -> Void)?
 
-    init(initialWeight: Double, initialReps: Int, sources: [OneRepMaxSource]) {
+    init(
+        exerciseName: String,
+        initialWeight: Double,
+        initialReps: Int,
+        sources: [OneRepMaxSource],
+        recommendedRepRange: ClosedRange<Int>?,
+        onUseRecommendedWeight: ((Double, String) -> Void)?
+    ) {
+        self.exerciseName = exerciseName
         self.sources = sources
+        self.recommendedRepRange = recommendedRepRange
+        self.onUseRecommendedWeight = onUseRecommendedWeight
         let source = sources.first
         let startingWeight = source?.weight ?? initialWeight
         let startingReps = source?.reps ?? initialReps
@@ -435,6 +499,10 @@ private struct OneRepMaxCalculatorView: View {
             .fwbCard()
 
             resultCard
+
+            if let recommendation {
+                recommendationCard(recommendation)
+            }
 
             if (Int(reps) ?? 0) > 10 {
                 Label("Estimates become less reliable above 10 reps. Use a heavier, lower-rep set when possible.", systemImage: "exclamationmark.triangle.fill")
@@ -478,6 +546,23 @@ private struct OneRepMaxCalculatorView: View {
         OneRepMaxCalculator.estimate(weight: Double(weight) ?? 0, reps: Int(reps) ?? 0)
     }
 
+    private var selectedSource: OneRepMaxSource? {
+        sources.first(where: { $0.id == selectedSourceID })
+    }
+
+    private var activeRepRange: ClosedRange<Int>? {
+        selectedSource?.recommendedRepRange ?? recommendedRepRange
+    }
+
+    private var recommendation: OneRepMaxTrainingRecommendation? {
+        guard let estimate, let activeRepRange else { return nil }
+        return OneRepMaxCalculator.recommendation(oneRepMax: estimate, repRange: activeRepRange)
+    }
+
+    private var activeExerciseName: String {
+        selectedSource?.exerciseName ?? exerciseName
+    }
+
     private var resultCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("ESTIMATED 1RM").calculatorSectionHeading()
@@ -508,6 +593,52 @@ private struct OneRepMaxCalculatorView: View {
             }
         }
         .fwbCard()
+    }
+
+    private func recommendationCard(_ recommendation: OneRepMaxTrainingRecommendation) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("PROGRAM STARTING WEIGHT").calculatorSectionHeading()
+
+            Text("\(PlateCalculator.formatted(recommendation.startingWeight)) LB")
+                .font(.system(size: 40, weight: .black, design: .rounded))
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("oneRepMax.recommendedStartingWeight")
+
+            Text("For \(recommendation.repRange.lowerBound)–\(recommendation.repRange.upperBound) reps")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+
+            Text(
+                "About \(percentage(recommendation.percentageRange.lowerBound))–\(percentage(recommendation.percentageRange.upperBound))% of estimated 1RM "
+                    + "(\(PlateCalculator.formatted(recommendation.workingWeightRange.lowerBound))–\(PlateCalculator.formatted(recommendation.workingWeightRange.upperBound)) lb). "
+                    + "Start at the lighter end, follow the program’s effort target, and adjust gradually while keeping good form."
+            )
+            .font(.subheadline)
+            .foregroundStyle(Color.fwbMuted)
+            .fixedSize(horizontal: false, vertical: true)
+
+            if let onUseRecommendedWeight {
+                Button {
+                    onUseRecommendedWeight(recommendation.startingWeight, activeExerciseName)
+                } label: {
+                    Text("USE \(PlateCalculator.formatted(recommendation.startingWeight)) LB FOR EMPTY SETS")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityHint("Fills incomplete working sets without changing completed sets")
+                .accessibilityIdentifier("oneRepMax.useRecommendedWeight")
+            }
+
+            Text("Estimate only. Exercise choice, equipment, fatigue, technique, and training experience can change the appropriate load. Stop if form breaks down or you feel pain.")
+                .font(.caption)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .fwbCard()
+    }
+
+    private func percentage(_ value: Double) -> String {
+        String(Int((value * 100).rounded()))
     }
 }
 

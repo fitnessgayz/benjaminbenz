@@ -805,8 +805,8 @@ private struct WorkoutRoutineCard: View {
                                     )
                                     .frame(width: 76, height: media.cropsThumbnailToPhotoPanels ? 66 : 54)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    Image(systemName: "play.fill")
-                                        .font(FWBFont.sized(7).weight(.bold))
+                                    Image(systemName: "info")
+                                        .font(FWBFont.sized(9).weight(.bold))
                                         .foregroundStyle(.white)
                                         .frame(width: 20, height: 20)
                                         .background(Color.fwbInk, in: RoundedRectangle(cornerRadius: 6))
@@ -815,7 +815,7 @@ private struct WorkoutRoutineCard: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("View start and end demonstration for \(exercise.name)")
+                            .accessibilityLabel("View exercise card and instructions for \(exercise.name)")
                         }
                         Text(exercise.name)
                             .font(FWBFont.footnote.weight(.semibold))
@@ -896,7 +896,7 @@ private struct WorkoutRoutineCard: View {
         return ExerciseMedia(
             imageURL: imageURL,
             thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
-            motionURL: url(approved?.motionURL),
+            instructions: approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             primaryMuscle: approved?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             fallbackDemoURL: exercise.demoURL

@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 import ImageIO
-import AVFoundation
-import AVKit
 
 enum ExerciseMediaURL {
     static func thumbnail(for imageURL: URL?) -> URL? {
@@ -22,21 +20,17 @@ enum ExerciseMediaURL {
             && path.hasSuffix(".webp")
     }
 
-    static func isVideo(_ url: URL?) -> Bool {
-        guard let fileExtension = url?.pathExtension.lowercased(), !fileExtension.isEmpty else { return false }
-        return ["mp4", "m4v", "mov"].contains(fileExtension)
-    }
 }
 
 struct ExerciseMedia: Equatable {
     let imageURL: URL?
     let thumbnailURL: URL?
-    let motionURL: URL?
+    let instructions: String
     let primaryMuscle: String
     let equipment: String
     let fallbackDemoURL: URL?
 
-    var hasVisual: Bool { imageURL != nil || motionURL != nil }
+    var hasVisual: Bool { imageURL != nil }
     var cropsThumbnailToPhotoPanels: Bool { ExerciseMediaURL.isBrandedCard(imageURL) }
 
     var thumbnailURLs: [URL] {
@@ -749,7 +743,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 exerciseName: parityCalculatorExercise?.name ?? "Exercise",
                 suggestedWorkingWeight: parityCalculatorSources.first?.weight ?? 0,
                 suggestedReps: parityCalculatorSources.first?.reps ?? 0,
-                oneRepMaxSources: parityCalculatorSources
+                oneRepMaxSources: parityCalculatorSources,
+                recommendedRepRange: parityCalculatorExercise.flatMap {
+                    WorkoutProgressionIntegration.recommendedRepRange(for: $0, drafts: drafts)
+                },
+                onUseRecommendedWeight: { weight, exerciseName in
+                    applyRecommendedWeight(weight, toExerciseNamed: exerciseName)
+                }
             ) { weights in
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
             }
@@ -1073,15 +1073,30 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 guard let record = parityRecord(for: exercise),
                       record.weightUsed > 0,
                       let reps = record.reps.map({ Int($0.rounded()) }), reps > 0 else { return nil }
-                return OneRepMaxSource(exerciseName: exercise.name, weight: record.weightUsed, reps: reps)
+                return OneRepMaxSource(
+                    exerciseName: exercise.name,
+                    weight: record.weightUsed,
+                    reps: reps,
+                    recommendedRepRange: WorkoutProgressionIntegration.recommendedRepRange(
+                        for: exercise,
+                        drafts: drafts
+                    )
+                )
             }
         } else {
             sources = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts).compactMap { draft in
-                guard draft.weightValue > 0, draft.repsValue > 0 else { return nil }
+                guard draft.weightValue > 0, draft.repsValue > 0,
+                      let exercise = group.exercises.first(where: {
+                          $0.code == draft.exerciseCode && $0.name == draft.exerciseName
+                      }) else { return nil }
                 return OneRepMaxSource(
                     exerciseName: draft.exerciseName,
                     weight: draft.weightValue,
-                    reps: Int(draft.repsValue.rounded())
+                    reps: Int(draft.repsValue.rounded()),
+                    recommendedRepRange: WorkoutProgressionIntegration.recommendedRepRange(
+                        for: exercise,
+                        drafts: drafts
+                    )
                 )
             }
         }
@@ -1090,6 +1105,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         Task { @MainActor in
             await Task.yield()
             parityCalculator = .oneRepMax
+        }
+    }
+
+    private func applyRecommendedWeight(_ weight: Double, toExerciseNamed exerciseName: String) {
+        let value = PlateCalculator.formatted(weight)
+        for index in drafts.indices where drafts[index].exerciseName == exerciseName
+            && drafts[index].setType == .working
+            && !drafts[index].isCompleted
+            && drafts[index].weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            drafts[index].weight = value
+            copiedDraftIDs.remove(drafts[index].id)
         }
     }
 
@@ -1520,7 +1546,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return ExerciseMedia(
             imageURL: imageURL,
             thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
-            motionURL: url(approved?.motionURL),
+            instructions: approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             primaryMuscle: approved?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             fallbackDemoURL: exercise.demoURL
@@ -1852,6 +1878,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             focusedField: $focusedField,
             entryStyle: entryStyle,
             preferredEffortScale: preferredEffortScale,
+            recommendedRepsPlaceholder: WorkoutProgressionIntegration.recommendedRepsPlaceholder(
+                for: exercise,
+                drafts: drafts
+            ),
             previousResult: PreviousWorkoutResults.sets(for: exercise, before: dateString, in: achievementHistoryStore.sessions)[draft.setNumber],
             isPreviousHistoryLoading: false,
             canCopyPreviousSet: draft.setNumber > 1,
@@ -3004,7 +3034,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             }
         }
-        return WorkoutProgressionIntegration.prefillingPlannedReps(exercises: exercises, drafts: drafts)
+        return drafts
     }
 
     private static func setCount(from prescription: String) -> Int {
@@ -4096,39 +4126,51 @@ struct ExerciseMediaViewer: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                GeometryReader { proxy in
-                    mediaContent
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    GeometryReader { proxy in
+                        mediaContent
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
                     .aspectRatio(preferredAspectRatio, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                    .accessibilityLabel("Animated demonstration for \(request.exerciseName)")
+                    .accessibilityLabel("Static start and end form reference for \(request.exerciseName)")
 
-                Text(request.exerciseName.fwbTitleCased)
-                    .font(FWBFont.title3.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                Text(request.media.motionURL == nil
-                     ? "START / END FORM REFERENCE"
-                     : "MOVEMENT DEMONSTRATION · LOOPS AUTOMATICALLY")
-                    .font(FWBFont.caption.weight(.semibold))
-                    .tracking(0.5)
-                    .foregroundStyle(Color.fwbMuted)
+                    Text(request.exerciseName.fwbTitleCased)
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text("START / END FORM REFERENCE")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(Color.fwbMuted)
 
-                if let demoURL = request.media.fallbackDemoURL {
-                    Link(destination: demoURL) {
-                        Label("Open full exercise instructions", systemImage: "arrow.up.right.square")
-                            .frame(maxWidth: .infinity)
+                    if !metadata.isEmpty {
+                        Text(metadata)
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbMuted)
                     }
-                    .buttonStyle(FWBSecondaryButtonStyle())
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("HOW TO PERFORM")
+                            .font(FWBFont.caption.weight(.bold))
+                            .tracking(0.5)
+                            .foregroundStyle(Color.fwbMuted)
+                        Text(displayInstructions)
+                            .font(FWBFont.body)
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                 }
-                Spacer(minLength: 0)
+                .padding(16)
             }
-            .padding(16)
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle("Exercise demo")
+            .navigationTitle("Exercise guide")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
@@ -4136,49 +4178,28 @@ struct ExerciseMediaViewer: View {
 
     @ViewBuilder
     private var mediaContent: some View {
-        if let motionURL = request.media.motionURL, ExerciseMediaURL.isVideo(motionURL) {
-            LoopingExerciseVideo(url: motionURL)
-        } else {
-            ExerciseRemoteImage(urls: preferredURLs, animated: true)
-        }
+        ExerciseRemoteImage(urls: preferredURLs, animated: false)
     }
 
     private var preferredURLs: [URL] {
-        [request.media.motionURL, request.media.imageURL].compactMap { $0 }
+        [request.media.imageURL].compactMap { $0 }
     }
 
     private var preferredAspectRatio: CGFloat {
-        if request.media.motionURL != nil { return 16 / 9 }
         return ExerciseMediaURL.isBrandedCard(request.media.imageURL) ? 1902 / 827 : 16 / 9
     }
-}
 
-private struct LoopingExerciseVideo: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var player: AVQueuePlayer
-    @State private var looper: AVPlayerLooper
-
-    init(url: URL) {
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        player.automaticallyWaitsToMinimizeStalling = true
-        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        _player = State(initialValue: player)
-        _looper = State(initialValue: looper)
+    private var metadata: String {
+        [request.media.primaryMuscle, request.media.equipment]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
-    var body: some View {
-        VideoPlayer(player: player)
-            .allowsHitTesting(false)
-            .onAppear { player.play() }
-            .onDisappear { player.pause() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    player.play()
-                } else {
-                    player.pause()
-                }
-            }
+    private var displayInstructions: String {
+        let instructions = request.media.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        return instructions.isEmpty
+            ? "Use the start and end positions shown above as your form reference. Move with control and stop if you feel pain."
+            : instructions
     }
 }
 
@@ -4478,6 +4499,10 @@ private struct WorkoutExerciseLogCard: View {
                             focusedField: $focusedField,
                             entryStyle: entryStyle,
                             preferredEffortScale: preferredEffortScale,
+                            recommendedRepsPlaceholder: WorkoutProgressionIntegration.recommendedRepsPlaceholder(
+                                for: exercise,
+                                drafts: exerciseDrafts
+                            ),
                             previousResult: previousSets[draft.setNumber],
                             isPreviousHistoryLoading: isPreviousHistoryLoading,
                             canCopyPreviousSet: previousDraft(for: draft)?.containsEntry == true,
@@ -4575,6 +4600,13 @@ private struct WorkoutExerciseLogCard: View {
                 exerciseName: exercise.name,
                 suggestedWorkingWeight: suggestedWorkingWeight,
                 suggestedReps: suggestedReps,
+                recommendedRepRange: WorkoutProgressionIntegration.recommendedRepRange(
+                    for: exercise,
+                    drafts: exerciseDrafts
+                ),
+                onUseRecommendedWeight: { weight, _ in
+                    applyRecommendedWeight(weight)
+                },
                 onInsertWarmUps: onInsertWarmUps
             )
         }
@@ -4733,6 +4765,18 @@ private struct WorkoutExerciseLogCard: View {
             .filter({ $0.weightValue > 0 && $0.repsValue > 0 })
             .max(by: { $0.weightValue < $1.weightValue }) else { return 0 }
         return Int(source.repsValue.rounded())
+    }
+
+    private func applyRecommendedWeight(_ weight: Double) {
+        let value = PlateCalculator.formatted(weight)
+        for index in drafts.indices where drafts[index].exerciseCode == exercise.code
+            && drafts[index].exerciseName == exercise.name
+            && drafts[index].setType == .working
+            && !drafts[index].isCompleted
+            && drafts[index].weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            drafts[index].weight = value
+            onDraftEdited(drafts[index].id)
+        }
     }
 
     private var metricColumns: [GridItem] {
@@ -4942,6 +4986,7 @@ private struct WorkoutSetLogRow: View {
     @FocusState.Binding var focusedField: WorkoutLogFocus?
     let entryStyle: WorkoutEntryStyle
     let preferredEffortScale: WorkoutEffortScale
+    let recommendedRepsPlaceholder: String?
     let previousResult: PreviousWorkoutResult?
     let isPreviousHistoryLoading: Bool
     let canCopyPreviousSet: Bool
@@ -4979,7 +5024,13 @@ private struct WorkoutSetLogRow: View {
                     NumericLogField(placeholder: "0", suffix: "lb", text: $draft.weight, focus: $focusedField, focusValue: .weight(draft.id))
                 } else {
                     NumericLogField(placeholder: "0", suffix: entryStyle.firstSuffix, text: $draft.weight, focus: $focusedField, focusValue: .weight(draft.id))
-                    NumericLogField(placeholder: "0", suffix: entryStyle.secondSuffix, text: $draft.reps, focus: $focusedField, focusValue: .reps(draft.id))
+                    NumericLogField(
+                        placeholder: draft.setType == .working ? (recommendedRepsPlaceholder ?? "0") : "0",
+                        suffix: entryStyle.secondSuffix,
+                        text: $draft.reps,
+                        focus: $focusedField,
+                        focusValue: .reps(draft.id)
+                    )
                 }
 
                 Button {
@@ -5535,7 +5586,7 @@ private struct NumericLogField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Color.fwbMuted))
             .keyboardType(.decimalPad)
             .multilineTextAlignment(.center)
             .font(FWBFont.sized(14).weight(.semibold))
