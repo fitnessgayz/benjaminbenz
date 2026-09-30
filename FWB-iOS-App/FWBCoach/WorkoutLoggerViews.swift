@@ -55,13 +55,26 @@ private enum WorkoutEntryDateFormatter {
     }()
 }
 
-private enum WorkoutLogFocus: Hashable {
+enum WorkoutLogFocus: Hashable {
     case set(UUID)
     case weight(UUID)
     case reps(UUID)
     case effort(UUID)
     case duration(UUID)
     case note(UUID)
+
+    static func next(after focus: WorkoutLogFocus, isTimedSet: Bool = false) -> WorkoutLogFocus? {
+        switch focus {
+        case .duration(let id):
+            return .weight(id)
+        case .weight(let id):
+            return isTimedSet ? .effort(id) : .reps(id)
+        case .reps(let id):
+            return .effort(id)
+        case .set, .effort, .note:
+            return nil
+        }
+    }
 
     var accessibilityIdentifier: String {
         switch self {
@@ -484,6 +497,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    private var nextNumericField: WorkoutLogFocus? {
+        guard let focusedField else { return nil }
+        let isTimedSet: Bool
+        switch focusedField {
+        case .weight(let id):
+            isTimedSet = entryStyle == .strength && drafts.first(where: { $0.id == id })?.setType == .timed
+        default:
+            isTimedSet = false
+        }
+        return WorkoutLogFocus.next(after: focusedField, isTimedSet: isTimedSet)
+    }
+
+    private func advanceNumericField() {
+        guard let nextNumericField else { return }
+        focusedField = nextNumericField
+    }
+
     private var workoutWithReferenceData: some View {
         workoutContent
         .onChange(of: exercises) { _ in refreshEntryReferenceData() }
@@ -511,6 +541,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
+                if nextNumericField != nil {
+                    Button("Next", action: advanceNumericField)
+                }
                 Spacer()
                 Button("Done") {
                     focusedField = nil
@@ -4929,11 +4962,27 @@ private struct WorkoutSetLogRow: View {
                 }
 
                 if entryStyle == .strength && draft.setType == .timed {
-                    NumericLogField(placeholder: "0", suffix: "sec", text: $draft.duration, focus: $focusedField, focusValue: .duration(draft.id))
-                    NumericLogField(placeholder: "0", suffix: "lb", text: $draft.weight, focus: $focusedField, focusValue: .weight(draft.id))
+                    NumericLogField(
+                        placeholder: "0", suffix: "sec", text: $draft.duration,
+                        focus: $focusedField, focusValue: .duration(draft.id),
+                        onSubmit: { focusedField = .weight(draft.id) }
+                    )
+                    NumericLogField(
+                        placeholder: "0", suffix: "lb", text: $draft.weight,
+                        focus: $focusedField, focusValue: .weight(draft.id),
+                        onSubmit: { focusedField = .effort(draft.id) }
+                    )
                 } else {
-                    NumericLogField(placeholder: "0", suffix: entryStyle.firstSuffix, text: $draft.weight, focus: $focusedField, focusValue: .weight(draft.id))
-                    NumericLogField(placeholder: "0", suffix: entryStyle.secondSuffix, text: $draft.reps, focus: $focusedField, focusValue: .reps(draft.id))
+                    NumericLogField(
+                        placeholder: "0", suffix: entryStyle.firstSuffix, text: $draft.weight,
+                        focus: $focusedField, focusValue: .weight(draft.id),
+                        onSubmit: { focusedField = .reps(draft.id) }
+                    )
+                    NumericLogField(
+                        placeholder: "0", suffix: entryStyle.secondSuffix, text: $draft.reps,
+                        focus: $focusedField, focusValue: .reps(draft.id),
+                        onSubmit: { focusedField = .effort(draft.id) }
+                    )
                 }
 
                 Button {
@@ -5006,6 +5055,11 @@ private struct WorkoutSetLogRow: View {
             }
         }
         .padding(.vertical, 2)
+        .onChange(of: focusedField) { nextFocus in
+            guard nextFocus == .effort(draft.id) else { return }
+            focusedField = nil
+            rirRequest = WorkoutRIRRequest(id: draft.id)
+        }
         .sheet(item: $rirRequest) { _ in
             WorkoutRIRSelectionSheet(draft: $draft)
                 .presentationDetents([.medium, .large])
@@ -5486,7 +5540,24 @@ private struct NumericLogField: View {
     @Binding var text: String
     @FocusState.Binding var focus: WorkoutLogFocus?
     let focusValue: WorkoutLogFocus
+    let onSubmit: () -> Void
     @FocusState private var isFocused: Bool
+
+    init(
+        placeholder: String,
+        suffix: String,
+        text: Binding<String>,
+        focus: FocusState<WorkoutLogFocus?>.Binding,
+        focusValue: WorkoutLogFocus,
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        self.placeholder = placeholder
+        self.suffix = suffix
+        _text = text
+        _focus = focus
+        self.focusValue = focusValue
+        self.onSubmit = onSubmit
+    }
 
     var body: some View {
         TextField(placeholder, text: $text)
@@ -5495,6 +5566,8 @@ private struct NumericLogField: View {
             .font(FWBFont.sized(14).weight(.semibold))
             .foregroundStyle(Color.fwbWarmWhite)
             .focused($isFocused)
+            .submitLabel(.next)
+            .onSubmit(onSubmit)
             .padding(.horizontal, 5)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 44)

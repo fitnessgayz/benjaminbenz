@@ -7,6 +7,19 @@ final class WorkoutParityTests: XCTestCase {
     private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
     private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")
 
+    func testNumericEntryAdvancesWeightToRepsThenRIR() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id)), .reps(id))
+        XCTAssertEqual(WorkoutLogFocus.next(after: .reps(id)), .effort(id))
+        XCTAssertNil(WorkoutLogFocus.next(after: .effort(id)))
+    }
+
+    func testTimedEntryAdvancesDurationToWeightThenRIR() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutLogFocus.next(after: .duration(id)), .weight(id))
+        XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id), isTimedSet: true), .effort(id))
+    }
+
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
         let exercises = [press, row, squat]
         let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])
