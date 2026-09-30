@@ -631,6 +631,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if phase != .active { persistActiveWorkout() }
             guard phase == .active, !previewMode else { return }
             Task {
+                await exerciseLibraryStore.reload()
                 await offlineSyncStore.retryPending()
                 if coachAccountID == nil { await commentStore.refresh(context: commentContext) }
             }
