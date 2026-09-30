@@ -698,6 +698,17 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
     }
 
+    func testExerciseMediaVideoDetectionKeepsAnimatedWebPFallback() throws {
+        let mp4 = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.MP4?version=1"))
+        let mov = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.mov"))
+        let animatedWebP = try XCTUnwrap(URL(string: "https://example.com/exercise-demo.webp"))
+
+        XCTAssertTrue(ExerciseMediaURL.isVideo(mp4))
+        XCTAssertTrue(ExerciseMediaURL.isVideo(mov))
+        XCTAssertFalse(ExerciseMediaURL.isVideo(animatedWebP))
+        XCTAssertFalse(ExerciseMediaURL.isVideo(nil))
+    }
+
     func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
         let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
         let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))

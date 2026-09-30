@@ -1,6 +1,8 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import AVFoundation
+import AVKit
 
 enum ExerciseMediaURL {
     static func thumbnail(for imageURL: URL?) -> URL? {
@@ -18,6 +20,11 @@ enum ExerciseMediaURL {
         return path.contains("/exercise-images/approved/")
             && (path.contains("/webp-480/") || path.contains("/webp-768/"))
             && path.hasSuffix(".webp")
+    }
+
+    static func isVideo(_ url: URL?) -> Bool {
+        guard let fileExtension = url?.pathExtension.lowercased(), !fileExtension.isEmpty else { return false }
+        return ["mp4", "m4v", "mov"].contains(fileExtension)
     }
 }
 
@@ -4091,7 +4098,7 @@ struct ExerciseMediaViewer: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 GeometryReader { proxy in
-                    ExerciseRemoteImage(urls: preferredURLs, animated: true)
+                    mediaContent
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
                     .aspectRatio(preferredAspectRatio, contentMode: .fit)
@@ -4127,6 +4134,15 @@ struct ExerciseMediaViewer: View {
         }
     }
 
+    @ViewBuilder
+    private var mediaContent: some View {
+        if let motionURL = request.media.motionURL, ExerciseMediaURL.isVideo(motionURL) {
+            LoopingExerciseVideo(url: motionURL)
+        } else {
+            ExerciseRemoteImage(urls: preferredURLs, animated: true)
+        }
+    }
+
     private var preferredURLs: [URL] {
         [request.media.motionURL, request.media.imageURL].compactMap { $0 }
     }
@@ -4134,6 +4150,35 @@ struct ExerciseMediaViewer: View {
     private var preferredAspectRatio: CGFloat {
         if request.media.motionURL != nil { return 16 / 9 }
         return ExerciseMediaURL.isBrandedCard(request.media.imageURL) ? 1902 / 827 : 16 / 9
+    }
+}
+
+private struct LoopingExerciseVideo: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var player: AVQueuePlayer
+    @State private var looper: AVPlayerLooper
+
+    init(url: URL) {
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        player.automaticallyWaitsToMinimizeStalling = true
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        _player = State(initialValue: player)
+        _looper = State(initialValue: looper)
+    }
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .allowsHitTesting(false)
+            .onAppear { player.play() }
+            .onDisappear { player.pause() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    player.play()
+                } else {
+                    player.pause()
+                }
+            }
     }
 }
 
