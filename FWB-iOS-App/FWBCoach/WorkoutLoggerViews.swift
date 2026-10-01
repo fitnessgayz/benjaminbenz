@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import AVFoundation
+import AVKit
+import WebKit
 
 enum ExerciseMediaURL {
     static func thumbnail(for imageURL: URL?) -> URL? {
@@ -49,6 +52,212 @@ enum ExerciseMediaURL {
         return true
     }
 
+}
+
+enum ExerciseVideoPlayback {
+    enum Destination: Equatable {
+        case native(URL)
+        case web(URL)
+    }
+
+    private static let nativeVideoExtensions: Set<String> = ["m3u8", "m4v", "mov", "mp4"]
+    private static let youtubeHosts: Set<String> = [
+        "m.youtube.com",
+        "www.youtube.com",
+        "youtu.be",
+        "youtube.com",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com"
+    ]
+
+    static func destination(for url: URL) -> Destination {
+        if nativeVideoExtensions.contains(url.pathExtension.lowercased()) {
+            return .native(url)
+        }
+        return .web(youtubeEmbedURL(for: url) ?? url)
+    }
+
+    static func youtubeEmbedURL(for url: URL) -> URL? {
+        guard let rawHost = url.host?.lowercased(), youtubeHosts.contains(rawHost) else { return nil }
+
+        let host = rawHost.replacingOccurrences(of: "www.", with: "")
+        let pathParts = url.path.split(separator: "/").map(String.init)
+        let videoID: String?
+
+        if host == "youtu.be" {
+            videoID = pathParts.first
+        } else if pathParts.first == "embed" || pathParts.first == "shorts" || pathParts.first == "live" {
+            videoID = pathParts.dropFirst().first
+        } else {
+            videoID = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?
+                .first(where: { $0.name == "v" })?
+                .value
+        }
+
+        guard let videoID,
+              videoID.range(of: #"^[A-Za-z0-9_-]{6,}$"#, options: .regularExpression) != nil else { return nil }
+
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "www.youtube-nocookie.com"
+        components.path = "/embed/\(videoID)"
+        components.queryItems = [
+            URLQueryItem(name: "autoplay", value: "1"),
+            URLQueryItem(name: "loop", value: "1"),
+            URLQueryItem(name: "playlist", value: videoID),
+            URLQueryItem(name: "playsinline", value: "1"),
+            URLQueryItem(name: "rel", value: "0")
+        ]
+        return components.url
+    }
+}
+
+private struct ExerciseVideoRequest: Identifiable {
+    let id = UUID()
+    let exerciseName: String
+    let url: URL
+}
+
+struct ExerciseVideoButton<Content: View>: View {
+    let exerciseName: String
+    let url: URL
+    private let content: () -> Content
+
+    @State private var request: ExerciseVideoRequest?
+
+    init(exerciseName: String, url: URL, @ViewBuilder content: @escaping () -> Content) {
+        self.exerciseName = exerciseName
+        self.url = url
+        self.content = content
+    }
+
+    var body: some View {
+        Button {
+            request = ExerciseVideoRequest(exerciseName: exerciseName, url: url)
+        } label: {
+            content()
+        }
+        .sheet(item: $request) { request in
+            ExerciseVideoPlayerSheet(request: request)
+        }
+    }
+}
+
+private struct ExerciseVideoPlayerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let request: ExerciseVideoRequest
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch ExerciseVideoPlayback.destination(for: request.url) {
+                case .native(let url):
+                    NativeExerciseVideoPlayer(url: url)
+                case .web(let url):
+                    EmbeddedExerciseVideoWebView(url: url)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
+            .navigationTitle(request.exerciseName.fwbTitleCased)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
+                        .accessibilityIdentifier("exercise.video.close")
+                }
+            }
+        }
+    }
+}
+
+private struct NativeExerciseVideoPlayer: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var player: AVQueuePlayer
+    @State private var looper: AVPlayerLooper
+
+    init(url: URL) {
+        let player = AVQueuePlayer()
+        player.automaticallyWaitsToMinimizeStalling = true
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        _player = State(initialValue: player)
+        _looper = State(initialValue: looper)
+    }
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .onAppear { player.play() }
+            .onDisappear { player.pause() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    player.play()
+                } else {
+                    player.pause()
+                }
+            }
+            .accessibilityLabel("Exercise video player")
+    }
+}
+
+private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
+    let url: URL
+
+    final class Coordinator {
+        var loadedURL: URL?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.allowsAirPlayForMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.scrollView.backgroundColor = .black
+        load(url, in: webView)
+        context.coordinator.loadedURL = url
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        guard context.coordinator.loadedURL != url else { return }
+        load(url, in: webView)
+        context.coordinator.loadedURL = url
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL: nil)
+    }
+
+    private func load(_ url: URL, in webView: WKWebView) {
+        guard url.pathExtension.lowercased() == "webm" else {
+            webView.load(URLRequest(url: url))
+            return
+        }
+
+        let source = url.absoluteString
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let html = """
+        <!doctype html>
+        <html><head>
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+        <style>html,body{margin:0;width:100%;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}</style>
+        </head><body>
+        <video controls autoplay loop playsinline preload="auto" src="\(source)"></video>
+        </body></html>
+        """
+        webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+    }
 }
 
 struct ExerciseMedia: Equatable {
@@ -4237,7 +4446,7 @@ struct ExerciseMediaViewer: View {
                     .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
 
                     if let demoURL = request.media.fallbackDemoURL {
-                        Link(destination: demoURL) {
+                        ExerciseVideoButton(exerciseName: request.exerciseName, url: demoURL) {
                             Label("Watch exercise video", systemImage: "play.rectangle.fill")
                                 .frame(maxWidth: .infinity)
                         }
@@ -4461,7 +4670,7 @@ private struct WorkoutExerciseLogCard: View {
                 .accessibilityLabel("\(exercise.name), \(isExpanded ? "collapse" : "expand")")
 
                 if let url = demoURL {
-                    Link(destination: url) {
+                    ExerciseVideoButton(exerciseName: exercise.name, url: url) {
                         Image(systemName: "play.rectangle")
                             .font(FWBFont.sized(16).weight(.semibold))
                             .foregroundStyle(Color.fwbLime)

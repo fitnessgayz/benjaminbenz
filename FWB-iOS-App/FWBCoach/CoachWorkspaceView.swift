@@ -628,7 +628,9 @@ private struct CoachExerciseEditorSheet: View {
             TextField("YouTube or uploaded video URL", text: text("demo_url"))
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             if let url = CoachWorkspaceDisplay.demoURL(values.string("demo_url")) {
-                Link("Watch current demo", destination: url)
+                ExerciseVideoButton(exerciseName: values.string("name"), url: url) {
+                    Label("Watch current demo", systemImage: "play.rectangle")
+                }
             }
             Button { showVideoImporter = true } label: { Label("Choose video file", systemImage: "square.and.arrow.up") }
                 .disabled(isSaving)

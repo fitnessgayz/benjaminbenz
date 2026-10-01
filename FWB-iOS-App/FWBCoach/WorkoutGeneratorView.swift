@@ -540,7 +540,7 @@ struct WorkoutGeneratorView: View {
 
             HStack(spacing: 16) {
                 if let url = demoURL {
-                    Link(destination: url) {
+                    ExerciseVideoButton(exerciseName: generated.source.name, url: url) {
                         Label("Watch demo", systemImage: "play.rectangle")
                             .font(FWBFont.footnote.weight(.bold))
                             .frame(minHeight: 44)

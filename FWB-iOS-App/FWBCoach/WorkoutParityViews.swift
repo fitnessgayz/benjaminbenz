@@ -369,7 +369,7 @@ struct WorkoutParityGroupView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(exercise.name.isEmpty ? "Exercise" : exercise.name), details and options")
                     if media?.imageURL == nil, let url = media?.fallbackDemoURL ?? exercise.demoURL {
-                        Link(destination: url) {
+                        ExerciseVideoButton(exerciseName: exercise.name, url: url) {
                             Image(systemName: "play.rectangle")
                                 .font(FWBFont.sized(19).weight(.semibold))
                                 .frame(width: 36, height: 44)

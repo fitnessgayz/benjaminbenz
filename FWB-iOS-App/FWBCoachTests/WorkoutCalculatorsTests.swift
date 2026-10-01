@@ -765,4 +765,33 @@ final class ExerciseMediaTests: XCTestCase {
             library
         )
     }
+
+    func testExerciseVideoPlaybackUsesNativePlayerForUploadedMP4() throws {
+        let url = try XCTUnwrap(URL(string: "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.mp4"))
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .native(url))
+    }
+
+    func testExerciseVideoPlaybackEmbedsYouTubeInsideApp() throws {
+        let watchURL = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
+        let embedURL = try XCTUnwrap(ExerciseVideoPlayback.youtubeEmbedURL(for: watchURL))
+
+        XCTAssertEqual(embedURL.host, "www.youtube-nocookie.com")
+        XCTAssertEqual(embedURL.path, "/embed/abc123XYZ_0")
+        XCTAssertEqual(
+            URLComponents(url: embedURL, resolvingAgainstBaseURL: false)?.queryItems,
+            [
+                URLQueryItem(name: "autoplay", value: "1"),
+                URLQueryItem(name: "loop", value: "1"),
+                URLQueryItem(name: "playlist", value: "abc123XYZ_0"),
+                URLQueryItem(name: "playsinline", value: "1"),
+                URLQueryItem(name: "rel", value: "0")
+            ]
+        )
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: watchURL), .web(embedURL))
+    }
+
+    func testExerciseVideoPlaybackKeepsWebMInsideEmbeddedPlayer() throws {
+        let url = try XCTUnwrap(URL(string: "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.webm"))
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .web(url))
+    }
 }

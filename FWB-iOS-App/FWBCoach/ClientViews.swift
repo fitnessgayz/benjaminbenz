@@ -1020,7 +1020,7 @@ struct ExerciseDemoLink: View {
 
     var body: some View {
         if let demoURL {
-            Link(destination: demoURL) {
+            ExerciseVideoButton(exerciseName: exercise.name, url: demoURL) {
                 Label("Watch Demo", systemImage: "play.rectangle.fill")
                     .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
