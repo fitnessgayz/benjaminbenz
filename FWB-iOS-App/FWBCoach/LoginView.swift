@@ -258,6 +258,7 @@ private struct CredentialsLoginView: View {
     }
 
     @ObservedObject var sessionStore: SessionStore
+    @AppStorage(AuthSessionPreference.keepSignedInKey) private var keepSignedIn = true
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var password = ""
@@ -356,6 +357,18 @@ private struct CredentialsLoginView: View {
             }
             .textFieldStyle(FWBTextFieldStyle())
 
+            Toggle(isOn: $keepSignedIn) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Keep me signed in")
+                        .font(FWBFont.subheadline.weight(.bold))
+                    Text("Recommended on your personal iPhone.")
+                        .font(FWBFont.caption2)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .tint(Color.fwbLime)
+            .accessibilityIdentifier("login.keepSignedIn")
+
             if let message = sessionStore.message {
                 Text(message)
                     .font(FWBFont.footnote)
@@ -409,7 +422,14 @@ private struct CredentialsLoginView: View {
     private func signIn() {
         guard !sessionStore.isSubmitting else { return }
         focusedField = nil
-        Task { await sessionStore.signIn(email: email, password: password, intent: .client) }
+        Task {
+            await sessionStore.signIn(
+                email: email,
+                password: password,
+                intent: .client,
+                keepSignedIn: keepSignedIn
+            )
+        }
     }
 }
 

@@ -313,7 +313,7 @@ struct ClientRootView: View {
                 }
             )
         case .workouts:
-            WorkoutLibraryView(store: programStore, clientEmail: account.email,
+            WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email)

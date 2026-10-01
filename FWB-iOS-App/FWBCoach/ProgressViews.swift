@@ -151,12 +151,13 @@ private struct ProgressHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: showBadges) {
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 20, weight: .bold))
+                Label("Badges", systemImage: "trophy.fill")
+                    .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .frame(width: 48, height: 48)
-                    .background(Color.fwbAccentFill, in: Circle())
-                    .overlay { Circle().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Color.fwbAccentFill, in: Capsule())
+                    .overlay { Capsule().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open your badges")

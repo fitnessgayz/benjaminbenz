@@ -191,6 +191,14 @@ final class SessionStore: ObservableObject {
         guard !didRestore else { return }
         didRestore = true
         observeAuthentication()
+
+        guard AuthSessionPreference.keepSignedIn else {
+            acceptsSessionEvents = false
+            verifiedClients.clear()
+            try? await clearStoredSession()
+            state = .signedOut
+            return
+        }
         await resolve(.restore)
     }
 
@@ -208,7 +216,12 @@ final class SessionStore: ObservableObject {
         passwordMessage = nil
     }
 
-    func signIn(email: String, password: String, intent: AccountRole = .client) async {
+    func signIn(
+        email: String,
+        password: String,
+        intent: AccountRole = .client,
+        keepSignedIn: Bool = true
+    ) async {
         guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
@@ -216,6 +229,7 @@ final class SessionStore: ObservableObject {
             return
         }
         didRestore = true
+        AuthSessionPreference.keepSignedIn = keepSignedIn
         // A buffered logout belongs to the previous session until this credential
         // request returns. It must not cancel the new account's sign-in.
         acceptsSessionEvents = false
