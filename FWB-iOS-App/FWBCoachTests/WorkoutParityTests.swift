@@ -248,6 +248,16 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blankSlot, warmup]))
     }
 
+    func testFinishIgnoresUnusedNamedCardsButKeepsBlankSetsOnStartedExercises() {
+        var completed = draft(press, set: 1, weight: "35", reps: "8")
+        completed.isCompleted = true
+        let unused = [draft(row, set: 1), draft(row, set: 2), draft(squat, set: 1)]
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: [completed] + unused))
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: unused))
+        let pendingSet = draft(press, set: 2)
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [completed, pendingSet] + unused))
+    }
+
     func testFinishRejectsPartiallyLoggedWorkout() {
         var completed = draft(press, set: 1, weight: "35", reps: "8")
         completed.isCompleted = true
@@ -385,8 +395,18 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(snapshot.personalRecord(for: press, setType: .timed), timed)
     }
 
-    private func approvedExercise(_ name: String, aliases: [String] = []) -> ApprovedExercise {
-        ApprovedExercise(id: UUID(), name: name, aliases: aliases, primaryMuscle: "", secondaryMuscles: [],
+    func testSuggestionMusclesUseCatalogLabelsAndAliasesWithoutDuplicates() {
+        let approved = approvedExercise("Cable Chest Fly", aliases: ["Standing Cable Chest Fly"],
+            primaryMuscle: "chest", secondaryMuscles: ["front_delts", "Chest"])
+        let snapshot = WorkoutEntryReferenceData.make(exercises: [], suggestedExercises: [],
+            approvedExercises: [approved], historyNames: [], history: [])
+        XCTAssertEqual(snapshot.suggestionMuscleLabels["cable chest fly"], "Chest · Front Delts")
+        XCTAssertEqual(snapshot.suggestionMuscleLabels["standing cable chest fly"], "Chest · Front Delts")
+        XCTAssertNil(snapshot.suggestionMuscleLabels["unlisted exercise"])
+    }
+
+    private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = []) -> ApprovedExercise {
+        ApprovedExercise(id: UUID(), name: name, aliases: aliases, primaryMuscle: primaryMuscle, secondaryMuscles: secondaryMuscles,
             equipment: "", difficulty: "", movementPattern: "", defaultSets: 3, defaultReps: "8",
             defaultRestSeconds: 60, substitutionGroup: "", demoURL: nil, instructions: "")
     }

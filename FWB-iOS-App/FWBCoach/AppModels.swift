@@ -974,10 +974,22 @@ enum ExerciseSuggestionLibrary {
             .map(\.name)
     }
 
+    static func matchesWordPrefixes(query: String, candidate: String) -> Bool {
+        let prefixes = ExerciseNameIdentity.key(for: query).split(separator: " ")
+        let words = ExerciseNameIdentity.key(for: candidate).split(separator: " ")
+        return !prefixes.isEmpty && prefixes.allSatisfy { prefix in
+            words.contains { $0.hasPrefix(prefix) }
+        }
+    }
+
     private static func similarityScore(_ query: String, _ candidate: String) -> Double {
         if query == candidate { return 1 }
         if hasConflictingModifier(query, candidate) { return 0 }
-        if candidate.hasPrefix(query) { return 0.96 }
+        if matchesWordPrefixes(query: query, candidate: candidate) {
+            return candidate.hasPrefix(query) ? 0.96 : 0.88
+        }
+        // A partial word is not a typo: "Che" must not match "Crunches".
+        guard query.count >= 6 || query.split(separator: " ").count > 1 else { return 0 }
         if candidate.contains(query) || query.contains(candidate) { return 0.88 }
 
         let queryTokens = Set(query.split(separator: " ").map(String.init))

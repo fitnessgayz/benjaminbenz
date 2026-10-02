@@ -294,6 +294,29 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertTrue(names.contains("Romanian Deadlift"))
     }
 
+    func testPartialChestQueryExcludesIncidentalSubstrings() {
+        let matches = ExerciseSuggestionLibrary.matches(query: "Che", within: [
+            "Abs Crunches", "Archer Push-Up", "Cable Chest Fly", "Alternating Dumbbell Chest Press"
+        ])
+        XCTAssertEqual(Set(matches), Set(["Cable Chest Fly", "Alternating Dumbbell Chest Press"]))
+        XCTAssertTrue(ExerciseSuggestionLibrary.matchesWordPrefixes(query: "db che", candidate: "Dumbbell Chest Press"))
+        XCTAssertFalse(ExerciseSuggestionLibrary.matchesWordPrefixes(query: "db che", candidate: "Cable Chest Fly"))
+    }
+
+    func testPartialQueriesMatchOtherExerciseWordPrefixes() {
+        XCTAssertEqual(ExerciseSuggestionLibrary.matches(query: "sho", within: [
+            "Seated Dumbbell Shoulder Press", "Abs Crunches"
+        ]), ["Seated Dumbbell Shoulder Press"])
+        XCTAssertEqual(ExerciseSuggestionLibrary.matches(query: "cru", within: [
+            "Abs Crunches", "Cable Chest Fly"
+        ]), ["Abs Crunches"])
+        XCTAssertEqual(ExerciseSuggestionLibrary.matches(query: "leg cu", within: [
+            "Seated Leg Curl", "Leg Extension"
+        ]), ["Seated Leg Curl"])
+        XCTAssertTrue(ExerciseSuggestionLibrary.matchesWordPrefixes(query: "ham", candidate: "Hammer Curl"))
+        XCTAssertFalse(ExerciseSuggestionLibrary.matchesWordPrefixes(query: "hamst", candidate: "Hammer Curl"))
+    }
+
     func testExerciseSuggestionsExpandDBToDumbbell() {
         XCTAssertEqual(
             ExerciseNameIdentity.key(for: "DB Bench Press"),

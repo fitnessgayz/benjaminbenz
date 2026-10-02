@@ -4,11 +4,12 @@ import Foundation
 /// a workout metric is typed. Keep this value outside the logger's render path.
 struct WorkoutEntryReferenceData {
     let suggestionNames: [String]
+    let suggestionMuscleLabels: [String: String]
     private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let timedRecords: [ExerciseKey: WorkoutHistoryRecord]
 
     static let empty = WorkoutEntryReferenceData(
-        suggestionNames: [], workingRecords: [:], timedRecords: [:]
+        suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:], timedRecords: [:]
     )
 
     static func make(
@@ -21,11 +22,18 @@ struct WorkoutEntryReferenceData {
         // Match canonicalName's precedence: the first approved name or alias,
         // then the first bundled name. Normalize each catalog entry only once.
         var canonicalNames: [String: String] = [:]
+        var muscleLabels: [String: String] = [:]
         for exercise in approvedExercises {
             for name in [exercise.name] + exercise.aliases {
                 let key = ExerciseNameIdentity.key(for: name)
                 if !key.isEmpty && canonicalNames[key] == nil {
                     canonicalNames[key] = exercise.name.fwbTitleCased
+                    var seen = Set<String>()
+                    let muscles = ([exercise.primaryMuscle] + exercise.secondaryMuscles)
+                        .map { $0.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+                    let label = muscles.map(\.fwbTitleCased).joined(separator: " · ")
+                    if !label.isEmpty { muscleLabels[key] = label }
                 }
             }
         }
@@ -57,6 +65,7 @@ struct WorkoutEntryReferenceData {
         }
         return Self(
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
+            suggestionMuscleLabels: muscleLabels,
             workingRecords: workingRecords,
             timedRecords: timedRecords
         )
@@ -187,13 +196,17 @@ enum WorkoutParityModel {
         return current + warmUps
     }
 
-    /// Blank custom-exercise slots and all optional warm-ups are excluded from
-    /// finish readiness. Every named or entered working row must be valid and
-    /// explicitly logged; a completed flag cannot make an unnamed row valid.
+    /// Unused exercise cards and optional warm-ups do not block completion.
+    /// Once an exercise has a working entry, all its working rows are required.
+    static func finishWorkingDrafts(_ drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
+        let startedCodes = Set(drafts.filter {
+            !$0.isWarmUp && ($0.containsEntry || $0.isCompleted)
+        }.map(\.exerciseCode))
+        return drafts.filter { !$0.isWarmUp && startedCodes.contains($0.exerciseCode) }
+    }
+
     static func finishValidationMessage(drafts: [WorkoutSetDraft]) -> String? {
-        let active = drafts.filter {
-            !$0.isWarmUp && (!trimmed($0.exerciseName).isEmpty || $0.containsEntry)
-        }
+        let active = finishWorkingDrafts(drafts)
         guard !active.isEmpty else {
             return "Add an exercise and log its working sets before finishing."
         }

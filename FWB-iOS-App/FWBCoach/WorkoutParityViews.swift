@@ -131,6 +131,7 @@ struct WorkoutParityGroupView: View {
     let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
     let isSyncing: Bool
     let validationMessage: String?
@@ -233,6 +234,7 @@ struct WorkoutParityGroupView: View {
                             exercise: exercise,
                             label: labels[exercise.code] ?? "\((group.exercises.firstIndex(of: exercise) ?? 0) + 1)",
                             suggestions: suggestions,
+                            suggestionMuscleLabels: suggestionMuscleLabels,
                             rename: { actions.rename(exercise, $0) },
                             delete: { actions.deleteExercise(exercise) }
                         )
@@ -711,19 +713,37 @@ struct WorkoutKeyboardActionBar: View {
     }
 }
 
+struct WorkoutExerciseSuggestionLabel: View {
+    let name: String
+    let muscleLabels: [String: String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name.fwbTitleCased)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbInk)
+            Text(muscleLabels[ExerciseNameIdentity.key(for: name)] ?? "Muscle not listed")
+                .font(FWBFont.caption)
+                .foregroundStyle(Color.fwbTextMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 10)
+    }
+}
+
 private struct WorkoutParityNameEditor: View {
     let exercise: Exercise
     let label: String
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     let rename: (String) -> Void
     let delete: () -> Void
     @FocusState private var isFocused: Bool
 
     private var matchingSuggestions: [String] {
         guard isFocused, !exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return Array(suggestions.filter {
-            $0.localizedCaseInsensitiveContains(exercise.name) && $0.caseInsensitiveCompare(exercise.name) != .orderedSame
-        }.prefix(5))
+        return ExerciseSuggestionLibrary.matches(query: exercise.name, within: suggestions, limit: 5)
     }
 
     var body: some View {
@@ -731,6 +751,24 @@ private struct WorkoutParityNameEditor: View {
             Text("Exercise \(label)")
                 .font(FWBFont.sized(13).weight(.semibold))
                 .foregroundStyle(WorkoutParityStyle.muted)
+            if !matchingSuggestions.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(matchingSuggestions, id: \.self) { suggestion in
+                        Button {
+                            rename(suggestion)
+                            isFocused = false
+                        } label: {
+                            WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
+                                .padding(.horizontal, 12)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("workout.parity.suggestion.\(suggestion)")
+                        if suggestion != matchingSuggestions.last { FWBRule() }
+                    }
+                }
+                .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+            }
             HStack(alignment: .top, spacing: 8) {
                 TextField("Input exercise name here", text: Binding(get: { exercise.name }, set: rename), axis: .vertical)
                     .font(WorkoutParityStyle.heading(16))
@@ -754,23 +792,6 @@ private struct WorkoutParityNameEditor: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.red)
                 .accessibilityLabel("Delete exercise \(label)")
-            }
-            if !matchingSuggestions.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(matchingSuggestions, id: \.self) { suggestion in
-                        Button {
-                            rename(suggestion)
-                            isFocused = false
-                        } label: {
-                            Text(suggestion)
-                                .font(FWBFont.sized(14))
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .padding(.horizontal, 10)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }

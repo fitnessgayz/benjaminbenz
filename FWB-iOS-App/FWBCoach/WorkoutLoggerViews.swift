@@ -950,7 +950,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $exerciseEditorRequest, onDismiss: { pendingSlotAssignment = nil }) { request in
             ExercisePickerSheet(
                 request: request,
-                suggestions: suggestionNames
+                suggestions: suggestionNames,
+                suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels
             ) { exerciseName in
                 applyExerciseEdit(request, exerciseName: exerciseName)
             }
@@ -1234,6 +1235,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout, suggestions: suggestionNames,
+            suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
             isSaving: isWorkoutEntryLocked, isSyncing: isSyncing,
             validationMessage: parityValidation[group.id],
             restTimer: restTimerStore,
@@ -1570,7 +1572,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityRequestFinish() {
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
             parityMessage = message
-            if let invalid = drafts.first(where: { !$0.isWarmUp && (!$0.exerciseName.isEmpty || $0.containsEntry) && (!$0.isCompleted || $0.exerciseName.isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil) }),
+            if let invalid = WorkoutParityModel.finishWorkingDrafts(drafts).first(where: { !$0.isCompleted || $0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil }),
                let group = parityGroups.first(where: { $0.exercises.contains(where: { $0.code == invalid.exerciseCode }) }) {
                 parityValidation[group.id] = message
                 scrollRequest = WorkoutScrollRequest(target: "workout.parity.\(group.id)")
@@ -1686,6 +1688,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         if isCustomWorkout {
             CustomExerciseNameComposer(
                 suggestions: suggestionNames,
+                suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
                 format: customWorkoutFormat
             ) { exerciseName, placement in
                 let exercise = insertCustomExercise(
@@ -1903,6 +1906,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 || achievementHistoryStore.state == .loading,
             editableName: isCustomWorkout ? nameBinding(for: exercise) : nil,
             suggestions: suggestionNames,
+            suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
             substitutedFromName: substitutionOriginals[exercise.code]?.name,
             copySource: copySource(for: exercise),
             isCopyHistoryLoading: achievementHistoryStore.state == .idle
@@ -2280,7 +2284,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var customBlankSlots: some View {
         if isCustomWorkout && customWorkoutFormat == .single {
             ForEach(exercises.count..<max(exercises.count, 6), id: \.self) { index in
-                CustomBlankExerciseSlot(number: index + 1, suggestions: suggestionNames) { name in
+                CustomBlankExerciseSlot(number: index + 1, suggestions: suggestionNames, suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels) { name in
                     let exercise = insertCustomExercise(code: nextAddedExerciseCode(), name: name, placement: .currentGroup)
                     offerHistoryCopy(for: exercise)
                 }
@@ -2304,7 +2308,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 Text("0 / 0 complete").font(FWBFont.sized(11).weight(.semibold)).foregroundStyle(Color.fwbMuted)
             }
             ForEach(0..<count, id: \.self) { slot in
-                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, suggestions: suggestionNames, showsSetGrid: false, displayLabel: labels[slot]) { name in
+                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, suggestions: suggestionNames, suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels, showsSetGrid: false, displayLabel: labels[slot]) { name in
                     let existingAssignments = groupAssignments
                     let exercise = insertCustomExercise(code: nextAddedExerciseCode(), name: name, placement: .currentGroup)
                     groupAssignments = existingAssignments
@@ -3554,6 +3558,7 @@ private struct WorkoutSessionHeader: View {
 
 private struct CustomExerciseNameComposer: View {
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     let format: CustomWorkoutFormat
     let onAdd: (String, CustomExercisePlacement) -> Void
 
@@ -3607,35 +3612,6 @@ private struct CustomExerciseNameComposer: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Color.fwbLime)
-                TextField("Type an exercise name", text: $exerciseName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($isFocused)
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .tint(Color.fwbLime)
-                    .onSubmit { addExercise(named: trimmedExerciseName) }
-                    .accessibilityIdentifier("customWorkout.exerciseName")
-
-                if !exerciseName.isEmpty {
-                    Button {
-                        exerciseName = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Color.fwbMuted)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear exercise name")
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 50)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-
             if isFocused && !trimmedExerciseName.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(matches, id: \.self) { suggestion in
@@ -3679,6 +3655,34 @@ private struct CustomExerciseNameComposer: View {
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Color.fwbLime)
+                TextField("Type an exercise name", text: $exerciseName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($isFocused)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .tint(Color.fwbLime)
+                    .onSubmit { addExercise(named: trimmedExerciseName) }
+                    .accessibilityIdentifier("customWorkout.exerciseName")
+
+                if !exerciseName.isEmpty {
+                    Button {
+                        exerciseName = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear exercise name")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 50)
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
@@ -3722,9 +3726,7 @@ private struct CustomExerciseNameComposer: View {
             HStack(spacing: 10) {
                 Image(systemName: "figure.strengthtraining.traditional")
                     .foregroundStyle(Color.fwbLime)
-                Text(suggestion.fwbTitleCased)
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
                 Image(systemName: "plus")
@@ -4619,6 +4621,7 @@ private struct WorkoutExerciseLogCard: View {
     let isPreviousHistoryLoading: Bool
     let editableName: Binding<String>?
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     let substitutedFromName: String?
     let copySource: WorkoutExerciseCopySource?
     let isCopyHistoryLoading: Bool
@@ -4664,6 +4667,7 @@ private struct WorkoutExerciseLogCard: View {
         isPreviousHistoryLoading: Bool,
         editableName: Binding<String>?,
         suggestions: [String],
+        suggestionMuscleLabels: [String: String],
         substitutedFromName: String?,
         copySource: WorkoutExerciseCopySource?,
         isCopyHistoryLoading: Bool,
@@ -4704,6 +4708,7 @@ private struct WorkoutExerciseLogCard: View {
         self.isPreviousHistoryLoading = isPreviousHistoryLoading
         self.editableName = editableName
         self.suggestions = suggestions
+        self.suggestionMuscleLabels = suggestionMuscleLabels
         self.substitutedFromName = substitutedFromName
         self.copySource = copySource
         self.isCopyHistoryLoading = isCopyHistoryLoading
@@ -4860,6 +4865,7 @@ private struct WorkoutExerciseLogCard: View {
                     ExerciseNameAutocompleteField(
                         text: editableName,
                         suggestions: suggestions,
+                        suggestionMuscleLabels: suggestionMuscleLabels,
                         onSuggestionSelected: onExerciseNameSuggestionSelected,
                         accessibilityIdentifier: "customWorkout.exercise.\(exercise.code)"
                     )
@@ -6222,6 +6228,7 @@ private struct ExercisePickerSheet: View {
 
     let request: ExerciseEditorRequest
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     let onSave: (String) -> Void
 
     @State private var exerciseName = ""
@@ -6255,7 +6262,7 @@ private struct ExercisePickerSheet: View {
     private var visibleSuggestions: [String] {
         let query = trimmedExerciseName.lowercased()
         return availableSuggestions.filter { name in
-            let matchesQuery = query.isEmpty || name.lowercased().contains(query)
+            let matchesQuery = query.isEmpty || ExerciseSuggestionLibrary.matchesWordPrefixes(query: query, candidate: name)
             let category = ExerciseLibrary.category(for: name) ?? "Program & history"
             let matchesCategory = selectedCategory == "All" || selectedCategory == category
             return matchesQuery && matchesCategory
@@ -6376,7 +6383,7 @@ private struct ExercisePickerSheet: View {
                                                         .font(FWBFont.subheadline.weight(.bold))
                                                         .foregroundStyle(Color.fwbWarmWhite)
                                                         .multilineTextAlignment(.leading)
-                                                    Text((ExerciseLibrary.category(for: suggestion) ?? "Program & history").uppercased())
+                                                    Text(suggestionMuscleLabels[ExerciseNameIdentity.key(for: suggestion)] ?? "Muscle not listed")
                                                         .font(FWBFont.footnote.weight(.semibold))
                                                         .tracking(0.5)
                                                         .foregroundStyle(Color.fwbMuted)
@@ -6532,6 +6539,7 @@ private struct LoggerStatusBanner: View {
 private struct ExerciseNameAutocompleteField: View {
     @Binding var text: String
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     var autoFocus = false
     var onSuggestionSelected: () -> Void = {}
     let accessibilityIdentifier: String
@@ -6545,13 +6553,6 @@ private struct ExerciseNameAutocompleteField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Exercise name", text: $text)
-                .textInputAutocapitalization(.words)
-                .focused($isFocused)
-                .textFieldStyle(FWBTextFieldStyle())
-                .accessibilityIdentifier(accessibilityIdentifier)
-
-
             if isFocused && !matches.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(matches, id: \.self) { suggestion in
@@ -6563,9 +6564,7 @@ private struct ExerciseNameAutocompleteField: View {
                             HStack(spacing: 10) {
                                 Image(systemName: "figure.strengthtraining.traditional")
                                     .foregroundStyle(Color.fwbLime)
-                                Text(suggestion.fwbTitleCased)
-                                    .font(FWBFont.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.fwbWarmWhite)
+                                WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
                                 Spacer()
                             }
                             .padding(.horizontal, 12)
@@ -6584,6 +6583,11 @@ private struct ExerciseNameAutocompleteField: View {
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
             }
+            TextField("Exercise name", text: $text)
+                .textInputAutocapitalization(.words)
+                .focused($isFocused)
+                .textFieldStyle(FWBTextFieldStyle())
+                .accessibilityIdentifier(accessibilityIdentifier)
         }
         .onAppear {
             if autoFocus {
@@ -6604,6 +6608,7 @@ private struct ExerciseNameAutocompleteField: View {
 private struct CustomBlankExerciseSlot: View {
     let number: Int
     let suggestions: [String]
+    let suggestionMuscleLabels: [String: String]
     var showsSetGrid = true
     var displayLabel: String? = nil
     let onAdd: (String) -> Void
@@ -6614,6 +6619,15 @@ private struct CustomBlankExerciseSlot: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if isFocused && !trimmedName.isEmpty {
+                ForEach(Array(ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions).prefix(5)), id: \.self) { suggestion in
+                    Button { commit(suggestion) } label: {
+                        WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
+                    }
+                    .font(FWBFont.sized(13))
+                    .buttonStyle(.plain)
+                }
+            }
             HStack(spacing: 8) {
                 Text(displayLabel ?? String(number))
                     .font(FWBFont.sized(12).weight(.semibold))
@@ -6637,15 +6651,6 @@ private struct CustomBlankExerciseSlot: View {
                 }
             }
             .frame(minHeight: 44)
-            if isFocused && !trimmedName.isEmpty {
-                ForEach(Array(ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions).prefix(5)), id: \.self) { suggestion in
-                    Button { commit(suggestion) } label: {
-                        Text(suggestion).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .font(FWBFont.sized(13))
-                    .buttonStyle(.plain)
-                }
-            }
             if showsSetGrid {
                 EmptyWorkoutSetGrid(labels: ["1", "2", "3"])
                 Text("Choose an exercise name to enter your sets.")
