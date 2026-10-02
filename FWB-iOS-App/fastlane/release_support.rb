@@ -11,6 +11,8 @@ require "uri"
 # Shared, independently testable release checks. Never interpolate credentials
 # into shell commands, write them to the checkout, or include them in errors.
 module FWBRelease
+  TESTFLIGHT_GROUP = "FWB Client Beta".freeze
+  TESTFLIGHT_PROCESSING_TIMEOUT = 3_600
   APP_ID = "com.benjaminbenz.fwbcoach".freeze
   TEAM_ID = "5Q4FU299QH".freeze
   APP_GROUP = "group.com.benjaminbenz.fwbcoach".freeze
@@ -26,6 +28,19 @@ module FWBRelease
     IOS_WIDGETS_PROVISIONING_PROFILE_BASE64 SENTRY_AUTH_TOKEN
     SENTRY_DSN SENTRY_ORG SENTRY_PROJECT
   ].freeze
+
+  def self.testflight_distribution_options(build_number:)
+    {
+      changelog: "Automated beta build #{build_number} from main.",
+      skip_waiting_for_build_processing: false,
+      distribute_external: true,
+      groups: [TESTFLIGHT_GROUP],
+      notify_external_testers: true,
+      submit_beta_review: true,
+      wait_processing_interval: 30,
+      wait_processing_timeout_duration: TESTFLIGHT_PROCESSING_TIMEOUT
+    }
+  end
 
   def self.validate_configuration!(env = ENV)
     missing = REQUIRED.select { |name| env[name].to_s.strip.empty? }

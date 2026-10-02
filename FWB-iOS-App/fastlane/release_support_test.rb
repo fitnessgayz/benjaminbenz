@@ -5,6 +5,24 @@ require "plist"
 require_relative "release_support"
 
 class ReleaseSupportTest < Minitest::Test
+  def test_external_testflight_distribution_has_a_bounded_wait
+    assert_equal "FWB Client Beta", FWBRelease::TESTFLIGHT_GROUP
+    assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
+    assert_equal(
+      {
+        changelog: "Automated beta build 100.42.1 from main.",
+        skip_waiting_for_build_processing: false,
+        distribute_external: true,
+        groups: ["FWB Client Beta"],
+        notify_external_testers: true,
+        submit_beta_review: true,
+        wait_processing_interval: 30,
+        wait_processing_timeout_duration: 3_600
+      },
+      FWBRelease.testflight_distribution_options(build_number: "100.42.1")
+    )
+  end
+
   def test_first_ci_build_exceeds_existing_build_eight
     assert_equal "100.1.1", FWBRelease.next_build_number(latest: 8, run_number: 1, run_attempt: 1)
   end

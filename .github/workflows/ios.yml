@@ -57,14 +57,14 @@ jobs:
           retention-days: 3
 
   testflight:
-    name: Sign and upload to TestFlight
+    name: Sign, upload, and distribute to TestFlight
     needs: tests
     if: >-
       github.event.repository.private == true &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
     # Private/main/event checks also run inside the release lane before upload.
     # Queue uploads; never cancel an archive/upload already in progress.
@@ -94,7 +94,7 @@ jobs:
           bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3
           bash ../scripts/ios/install-sentry-cli.sh
-      - name: Archive, upload debug symbols, and upload to TestFlight
+      - name: Archive, upload, and distribute to FWB Client Beta
         working-directory: FWB-iOS-App
         env:
           GH_TOKEN: ${{ github.token }}
