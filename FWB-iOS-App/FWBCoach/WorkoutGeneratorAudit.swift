@@ -22,7 +22,7 @@ struct WorkoutOptionsAuditRootView: View {
         NavigationStack {
             WorkoutLibraryView(store: store, clientEmail: ClientProgram.preview.clientEmail)
         }
-        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--workout-options-audit-dark") ? .dark : .light)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -38,7 +38,7 @@ struct WorkoutGeneratorAuditRootView: View {
         NavigationStack {
             WorkoutGeneratorView(previewLibrary: Self.library, previewSavedLaunches: savedLaunches, initialPreferences: initialPreferences)
         }
-        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--workout-generator-dark") ? .dark : .light)
+        .preferredColorScheme(.dark)
         .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--workout-generator-large-text") ? .accessibility3 : .large)
     }
 

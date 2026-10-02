@@ -141,6 +141,9 @@ struct ClientRootView: View {
         _notificationStore = StateObject(
             wrappedValue: NotificationInboxStore(accountID: account.id)
         )
+        _isPresentingTutorial = State(
+            initialValue: presentsTutorialOnLogin && ClientTutorialPreferences.shouldPresentOnLogin(for: account.id)
+        )
     }
 
     var body: some View {
@@ -279,6 +282,16 @@ struct ClientRootView: View {
                     previousTabPress = nil
                 }
             }
+        }
+        .fullScreenCover(isPresented: $isPresentingTutorial) {
+            ClientTutorialView(
+                onFinish: { isPresentingTutorial = false },
+                onDontShowAgain: {
+                    ClientTutorialPreferences.suppressOnLogin(for: account.id)
+                    isPresentingTutorial = false
+                }
+            )
+            .interactiveDismissDisabled()
         }
         .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshDailyCheckIn() } } }
         .fullScreenCover(isPresented: $isPresentingTutorial, onDismiss: {

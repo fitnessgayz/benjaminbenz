@@ -282,7 +282,9 @@ struct GymCheckInCard: View {
 }
 
 private struct GymCheckInCardContent: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var store: GymCheckInStore
+    @State private var isCelebrating = false
     private let dayTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     init(account: SignedInAccount, previewMode: Bool) {
@@ -328,7 +330,15 @@ private struct GymCheckInCardContent: View {
             weekStrip
 
             Button {
-                Task { await store.checkIn() }
+                Task {
+                    guard await store.checkIn() else { return }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.68)) {
+                        isCelebrating = true
+                    }
+                    try? await Task.sleep(for: .seconds(1.8))
+                    withAnimation(.easeOut(duration: 0.25)) { isCelebrating = false }
+                }
             } label: {
                 Label(store.isSaving ? "Saving check-in…" : store.isCheckedInToday ? "Checked in today" : "Gym check-in",
                       systemImage: store.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
@@ -350,6 +360,13 @@ private struct GymCheckInCardContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
+        .overlay {
+            if isCelebrating {
+                GymCheckInCelebration()
+                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
         .task { await store.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await store.refresh() }
@@ -382,5 +399,26 @@ private struct GymCheckInCardContent: View {
                 .accessibilityLabel("\(date): \(store.checkedDates.contains(date) ? "gym check-in" : "no gym check-in")")
             }
         }
+    }
+}
+
+private struct GymCheckInCelebration: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 34, weight: .black))
+                .foregroundStyle(Color.black)
+                .frame(width: 74, height: 74)
+                .background(Color.fwbAccentFill, in: Circle())
+                .overlay { Circle().stroke(Color.black, lineWidth: 3) }
+                .shadow(color: Color.black.opacity(0.25), radius: 14, y: 7)
+            Text("CHECKED IN!")
+                .font(FWBFont.headline.weight(.black))
+                .foregroundStyle(Color.fwbWarmWhite)
+        }
+        .padding(24)
+        .background(Color.fwbInkDeep.opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Gym check-in complete")
     }
 }

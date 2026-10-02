@@ -125,6 +125,7 @@
 		F736294BA8B7A92ECD6BA6A9 /* DailyCheckInFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */; };
 		F9D98AF5FC5F9DF88BFA9679 /* WatchCompanionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF4481FEBAAF51EBB7052D9 /* WatchCompanionBridge.swift */; };
 		FA1000000000000000000001 /* ClientNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000001 /* ClientNavigationView.swift */; };
+		FA1000000000000000000006 /* ClientTutorialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000006 /* ClientTutorialView.swift */; };
 		FA1000000000000000000002 /* ClientWebDestinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000002 /* ClientWebDestinations.swift */; };
 		FA1000000000000000000003 /* Inter.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000003 /* Inter.ttf */; };
 		FA1000000000000000000004 /* Inter-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000004 /* Inter-OFL.txt */; };
@@ -481,6 +482,7 @@
 				FA2000000000000000000003 /* Inter.ttf */,
 				FA2000000000000000000002 /* ClientWebDestinations.swift */,
 				FA2000000000000000000001 /* ClientNavigationView.swift */,
+				FA2000000000000000000006 /* ClientTutorialView.swift */,
 				A2000000000000000000000E /* WorkoutLoggerViews.swift */,
 				F2000000000000000000000D /* WorkoutSequence.swift */,
 				C20000000000000000000001 /* WorkoutHistoryViews.swift */,
@@ -825,6 +827,7 @@
 				A1000000000000000000000A /* ClientViews.swift in Sources */,
 				FA1000000000000000000002 /* ClientWebDestinations.swift in Sources */,
 				FA1000000000000000000001 /* ClientNavigationView.swift in Sources */,
+				FA1000000000000000000006 /* ClientTutorialView.swift in Sources */,
 				A1000000000000000000000C /* WorkoutLoggerViews.swift in Sources */,
 				FC1000000000000000000003 /* WorkoutParityAudit.swift in Sources */,
 				FC1000000000000000000002 /* WorkoutParityViews.swift in Sources */,

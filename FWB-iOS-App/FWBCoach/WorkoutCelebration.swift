@@ -471,6 +471,13 @@ struct WorkoutCelebrationView: View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
+            if !reduceMotion {
+                WorkoutCelebrationBurst(isActive: isAnimated)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     celebrationHero
@@ -629,12 +636,18 @@ struct WorkoutCelebrationView: View {
                 .tracking(1)
                 .foregroundStyle(Color.fwbLime)
 
-            ForEach(celebration.achievements) { achievement in
+            ForEach(Array(celebration.achievements.enumerated()), id: \.element.id) { index, achievement in
                 let awardLayout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
                 awardLayout {
                     ClientAchievementArtwork(badgeID: achievement.badgeID ?? "pr-1", size: 72)
+                        .scaleEffect(isAnimated ? 1 : 0.2)
+                        .rotationEffect(.degrees(isAnimated ? 0 : -18))
+                        .animation(
+                            reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.58).delay(0.22 + Double(index) * 0.12),
+                            value: isAnimated
+                        )
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(achievement.title)
@@ -692,6 +705,29 @@ struct WorkoutCelebrationView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.44, dampingFraction: 0.7)) {
                 _ = revealedAchievementIDs.insert(achievement.id)
+            }
+        }
+    }
+}
+
+private struct WorkoutCelebrationBurst: View {
+    let isActive: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                ForEach(0..<22, id: \.self) { index in
+                    Capsule()
+                        .fill(index.isMultiple(of: 3) ? Color.fwbLime : index.isMultiple(of: 2) ? Color.fwbAccentFill : Color.fwbWarmWhite)
+                        .frame(width: index.isMultiple(of: 2) ? 7 : 10, height: 18)
+                        .rotationEffect(.degrees(isActive ? Double(index * 47) : 0))
+                        .position(
+                            x: isActive ? CGFloat((index * 73) % max(Int(geometry.size.width), 1)) : geometry.size.width / 2,
+                            y: isActive ? CGFloat(70 + (index * 89) % max(Int(geometry.size.height), 120)) : 90
+                        )
+                        .opacity(isActive ? 0 : 1)
+                        .animation(.easeOut(duration: 1.15).delay(Double(index % 5) * 0.035), value: isActive)
+                }
             }
         }
     }

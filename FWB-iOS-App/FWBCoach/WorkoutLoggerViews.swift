@@ -18,9 +18,8 @@ enum ExerciseMediaURL {
 
     static func isBrandedCard(_ imageURL: URL?) -> Bool {
         guard let path = imageURL?.path.lowercased() else { return false }
-        return path.contains("/exercise-images/approved/")
-            && (path.contains("/webp-480/") || path.contains("/webp-768/"))
-            && path.hasSuffix(".webp")
+        guard path.contains("/exercise-images/approved/") else { return false }
+        return ["webp", "png", "jpg", "jpeg"].contains(imageURL?.pathExtension.lowercased() ?? "")
     }
 
     static func preferredDemoURL(for exercise: Exercise, approvedDemoURL: String?) -> URL? {
@@ -269,7 +268,15 @@ struct ExerciseMedia: Equatable {
     let fallbackDemoURL: URL?
 
     var hasVisual: Bool { imageURL != nil }
-    var cropsThumbnailToPhotoPanels: Bool { ExerciseMediaURL.isBrandedCard(imageURL) }
+    var cropsThumbnailToPhotoPanels: Bool {
+        ExerciseMediaURL.isBrandedCard(imageURL) || ExerciseMediaURL.isBrandedCard(thumbnailURL)
+    }
+    var photoOnlyCropRect: CGRect? {
+        cropsThumbnailToPhotoPanels
+            ? CGRect(x: 0.065, y: 0.17, width: 0.435, height: 0.65)
+            : nil
+    }
+    var photoOnlyAspectRatio: CGFloat { cropsThumbnailToPhotoPanels ? (1902 * 0.435) / (827 * 0.65) : 16 / 9 }
 
     var thumbnailURLs: [URL] {
         [thumbnailURL, imageURL].compactMap { $0 }.reduce(into: []) { urls, url in
@@ -563,6 +570,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityCalculatorExercise: Exercise?
     @State private var parityCalculatorSources: [OneRepMaxSource] = []
     @FocusState private var focusedField: WorkoutLogFocus?
+    @FocusState private var parityFocusedField: WorkoutParityField?
 
     init(
         workout: Workout,
@@ -755,6 +763,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         focusedField = nextNumericField
     }
 
+    private var nextParityNumericField: WorkoutParityField? {
+        guard let parityFocusedField else { return nil }
+        let isTimedSet: Bool
+        switch parityFocusedField {
+        case .weight(let id):
+            isTimedSet = drafts.first(where: { $0.id == id })?.setType == .timed
+        default:
+            isTimedSet = false
+        }
+        return WorkoutParityField.next(after: parityFocusedField, isTimedSet: isTimedSet)
+    }
+
+    private func advanceParityNumericField() {
+        parityFocusedField = nextParityNumericField
+    }
+
     private var workoutWithReferenceData: some View {
         workoutContent
         .onChange(of: exercises) { _ in refreshEntryReferenceData() }
@@ -780,21 +804,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.82), value: praiseBanner)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if nextNumericField != nil {
-                    Button("Next", action: advanceNumericField)
-                }
-                Spacer()
-                Button("Done") {
-                    focusedField = nil
-                    UIApplication.shared.sendAction(
-                        #selector(UIResponder.resignFirstResponder),
-                        to: nil,
-                        from: nil,
-                        for: nil
-                    )
-                }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if parityFocusedField != nil {
+                WorkoutKeyboardActionBar(
+                    showsNext: nextParityNumericField != nil,
+                    onNext: advanceParityNumericField,
+                    onDone: dismissNumericKeyboard
+                )
+            } else if focusedField != nil {
+                WorkoutKeyboardActionBar(
+                    showsNext: nextNumericField != nil,
+                    onNext: advanceNumericField,
+                    onDone: dismissNumericKeyboard
+                )
             }
         }
         .task(id: dateString) {
@@ -1088,6 +1110,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    private func dismissNumericKeyboard() {
+        focusedField = nil
+        parityFocusedField = nil
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+
     private var workoutDateCard: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
@@ -1197,6 +1230,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
         WorkoutParityGroupView(
             group: group, drafts: $drafts,
+            focusedField: $parityFocusedField,
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout, suggestions: suggestionNames,
@@ -1211,6 +1245,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 addRound: { group.exercises.forEach { addSet(to: $0) } },
                 removeRound: { parityRemoveRound(group) },
                 logRound: { parityLogRound(group, round: $0) },
+                skipWarmUp: {
+                    parityValidation[group.id] = nil
+                    showPraise(WorkoutPraiseBannerItem(
+                        title: "WARM-UP SKIPPED.",
+                        detail: "Start your first working set when you’re ready.",
+                        icon: "forward.fill"
+                    ))
+                },
                 copyPR: { parityCopy(group, round: $0, previous: false) },
                 estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
                 copyPrevious: { parityCopy(group, round: $0, previous: true) },
@@ -1446,7 +1488,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             parityRestGroup = group.id
             parityRestRound = round
             let remaining = drafts.contains { !$0.isWarmUp && !$0.isCompleted && !$0.exerciseName.isEmpty }
-            if remaining && round > 0 {
+            if remaining && round == 0 {
+                restTimerStore.start(
+                    seconds: 30,
+                    exerciseName: "\(group.title) · warm-up",
+                    hapticsEnabled: restTimerHapticsEnabled
+                )
+            } else if remaining {
                 restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
             } else { restTimerStore.dismiss() }
         }
@@ -4379,25 +4427,28 @@ struct ExerciseRemoteImage: View {
     @StateObject private var loader = ExerciseRemoteImageLoader()
     let urls: [URL]
     let animated: Bool
-    let cropLeadingFraction: CGFloat?
+    let normalizedCropRect: CGRect?
 
-    init(url: URL?, animated: Bool, cropLeadingFraction: CGFloat? = nil) {
+    init(url: URL?, animated: Bool, normalizedCropRect: CGRect? = nil) {
         urls = url.map { [$0] } ?? []
         self.animated = animated
-        self.cropLeadingFraction = cropLeadingFraction
+        self.normalizedCropRect = normalizedCropRect
     }
 
-    init(urls: [URL], animated: Bool, cropLeadingFraction: CGFloat? = nil) {
+    init(urls: [URL], animated: Bool, normalizedCropRect: CGRect? = nil) {
         self.urls = urls
         self.animated = animated
-        self.cropLeadingFraction = cropLeadingFraction
+        self.normalizedCropRect = normalizedCropRect
     }
 
     var body: some View {
         ZStack {
             Color.fwbSurface
             if let image = loader.image {
-                ExerciseUIImageView(image: image, cropLeadingFraction: cropLeadingFraction)
+                ExerciseUIImageView(
+                    image: image,
+                    normalizedCropRect: normalizedCropRect
+                )
             } else if loader.isLoading {
                 ProgressView().tint(Color.fwbLime)
             } else {
@@ -4417,7 +4468,7 @@ struct ExerciseRemoteImage: View {
 
 private struct ExerciseUIImageView: UIViewRepresentable {
     let image: UIImage
-    let cropLeadingFraction: CGFloat?
+    let normalizedCropRect: CGRect?
 
     func makeUIView(context: Context) -> UIImageView {
         let imageView = UIImageView()
@@ -4438,13 +4489,20 @@ private struct ExerciseUIImageView: UIViewRepresentable {
     }
 
     private var croppedImage: UIImage? {
-        guard let fraction = cropLeadingFraction,
-              fraction > 0,
-              fraction < 1,
+        guard let normalizedCropRect,
+              normalizedCropRect.width > 0,
+              normalizedCropRect.height > 0,
               image.images == nil,
               let cgImage = image.cgImage else { return nil }
-        let cropWidth = max(CGFloat(1), (CGFloat(cgImage.width) * fraction).rounded(.down))
-        let cropRect = CGRect(x: 0, y: 0, width: cropWidth, height: CGFloat(cgImage.height))
+        let imageWidth = CGFloat(cgImage.width)
+        let imageHeight = CGFloat(cgImage.height)
+        let cropRect = CGRect(
+            x: imageWidth * normalizedCropRect.minX,
+            y: imageHeight * normalizedCropRect.minY,
+            width: imageWidth * normalizedCropRect.width,
+            height: imageHeight * normalizedCropRect.height
+        ).integral.intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+        guard cropRect.width > 0, cropRect.height > 0 else { return nil }
         guard let cropped = cgImage.cropping(to: cropRect) else { return nil }
         return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
     }
@@ -4517,7 +4575,11 @@ struct ExerciseMediaViewer: View {
 
     @ViewBuilder
     private var mediaContent: some View {
-        ExerciseRemoteImage(urls: preferredURLs, animated: false)
+        ExerciseRemoteImage(
+            urls: preferredURLs,
+            animated: false,
+            normalizedCropRect: request.media.photoOnlyCropRect
+        )
     }
 
     private var preferredURLs: [URL] {
@@ -4525,7 +4587,7 @@ struct ExerciseMediaViewer: View {
     }
 
     private var preferredAspectRatio: CGFloat {
-        return ExerciseMediaURL.isBrandedCard(request.media.imageURL) ? 1902 / 827 : 16 / 9
+        request.media.photoOnlyAspectRatio
     }
 
     private var metadata: String {

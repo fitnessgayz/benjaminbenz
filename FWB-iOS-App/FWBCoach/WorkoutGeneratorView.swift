@@ -24,6 +24,8 @@ struct WorkoutGeneratorView: View {
     @State private var launchError: String?
     @State private var generationVersion = 0
     @State private var presentedFocusPicker: FocusPickerDestination?
+    @State private var selectedFormat: CustomWorkoutFormat = .single
+    @State private var circuitExerciseCount = 3
 
     private enum FocusPickerDestination: String, Identifiable {
         case focus
@@ -158,7 +160,7 @@ struct WorkoutGeneratorView: View {
                     clientEmail: clientEmail,
                     suggestedExercises: suggestedExercises,
                     previewMode: isPreview,
-                    previewFormat: .single,
+                    previewFormat: launch.format,
                     initialDate: launch.createdAt,
                     isGeneratedWorkout: true
                 ) {
@@ -495,6 +497,8 @@ struct WorkoutGeneratorView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("workout.generator.summary")
 
+            generatedFormatPicker(currentPlan)
+
             ForEach(Array(currentPlan.exercises.enumerated()), id: \.element.id) { index, exercise in
                 exerciseCard(exercise, number: index + 1, in: currentPlan)
             }
@@ -505,6 +509,66 @@ struct WorkoutGeneratorView: View {
                     .foregroundStyle(Color.fwbMuted)
             }
         }
+    }
+
+    private func generatedFormatPicker(_ currentPlan: GeneratedWorkoutPlan) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Workout format")
+                .font(FWBFont.headline.weight(.bold))
+            Text("Choose how the generated exercises are grouped when you start logging.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+
+            HStack(spacing: 8) {
+                ForEach(CustomWorkoutFormat.allCases) { format in
+                    Button {
+                        selectedFormat = format
+                        preparedLaunch = nil
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: format.systemImage)
+                            Text(format.title)
+                                .font(FWBFont.caption.weight(.bold))
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(selectedFormat == format ? Color.black : Color.fwbWarmWhite)
+                        .frame(maxWidth: .infinity, minHeight: 68)
+                        .background(selectedFormat == format ? Color.fwbAccentFill : Color.fwbSurface,
+                                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
+                                .stroke(selectedFormat == format ? Color.fwbAccentFill : Color.fwbLine, lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(format == .circuit && currentPlan.exercises.count < 3)
+                    .accessibilityIdentifier("workout.generator.format.\(format.rawValue)")
+                }
+            }
+
+            if selectedFormat == .circuit {
+                let maximum = min(6, currentPlan.exercises.count)
+                if maximum >= 3 {
+                    Stepper(value: $circuitExerciseCount, in: 3...maximum) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(circuitExerciseCount) exercises in this circuit")
+                                .font(FWBFont.subheadline.weight(.bold))
+                            Text("Start with 3, or add a 4th, 5th, or 6th exercise.")
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                    }
+                    .onChange(of: circuitExerciseCount) { _ in preparedLaunch = nil }
+                    .accessibilityIdentifier("workout.generator.circuitCount")
+                } else {
+                    Text("Generate at least three exercises to use Circuit format.")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
+        .fwbCard()
     }
 
     private func exerciseCard(
@@ -628,7 +692,11 @@ struct WorkoutGeneratorView: View {
             selectedLaunch = preparedLaunch
             return
         }
-        let launch = GeneratedWorkoutLaunch(plan: plan)
+        let launch = GeneratedWorkoutLaunch(
+            plan: plan,
+            format: selectedFormat,
+            circuitSize: circuitExerciseCount
+        )
         do {
             if !isPreview {
                 try GeneratedWorkoutLaunchStore().save(launch, clientEmail: clientEmail)

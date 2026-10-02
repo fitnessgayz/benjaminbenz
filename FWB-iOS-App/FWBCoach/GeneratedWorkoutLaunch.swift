@@ -7,21 +7,52 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     let createdAt: Date
     let estimatedMinutes: Int
     let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
+    let formatRaw: String?
+    let circuitSize: Int?
     // Optional keeps launch files written before archiving readable.
     var archivedAt: Date? = nil
 
     var isArchived: Bool { archivedAt != nil }
 
-    init(plan: GeneratedWorkoutPlan, createdAt: Date = Date(), id: UUID = UUID()) {
+    init(
+        plan: GeneratedWorkoutPlan,
+        format: CustomWorkoutFormat = .single,
+        circuitSize: Int = 3,
+        createdAt: Date = Date(),
+        id: UUID = UUID()
+    ) {
         self.id = id
         title = plan.title
         self.createdAt = createdAt
         estimatedMinutes = plan.estimatedMinutes
-        exercises = plan.exercises.enumerated().map { index, exercise in
-            OfflineWorkoutSession.ExerciseSnapshot(
-                exercise.exercise(code: String(format: "CW%02d", index + 1)), assignment: nil
+        formatRaw = format.rawValue
+        self.circuitSize = format == .circuit ? min(max(circuitSize, 3), 6) : nil
+        let selectedExercises = format == .circuit
+            ? Array(plan.exercises.prefix(min(max(circuitSize, 3), 6)))
+            : plan.exercises
+        exercises = selectedExercises.enumerated().map { index, exercise in
+            let assignment: WorkoutGroupAssignment?
+            switch format {
+            case .single:
+                assignment = nil
+            case .superset:
+                let group = index / 2
+                assignment = WorkoutGroupAssignment(
+                    id: "GENERATED_SUPERSET_\(group + 1)",
+                    kind: .superset,
+                    label: "Superset \(group + 1)"
+                )
+            case .circuit:
+                assignment = WorkoutGroupAssignment(id: "GENERATED_CIRCUIT_1", kind: .circuit, label: "Circuit 1")
+            }
+            return OfflineWorkoutSession.ExerciseSnapshot(
+                exercise.exercise(code: Self.exerciseCode(index: index, format: format)), assignment: assignment
             )
         }
+    }
+
+    var format: CustomWorkoutFormat {
+        CustomWorkoutFormat(rawValue: formatRaw ?? "") ?? .single
     }
 
     var workout: Workout {
@@ -29,9 +60,20 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
             id: id,
             title: "Custom workout · \(title) · \(id.uuidString.lowercased())",
             focus: title,
-            format: "custom",
+            format: format == .single ? "custom" : format.rawValue,
             exercises: exercises.map(\.exercise)
         )
+    }
+
+    private static func exerciseCode(index: Int, format: CustomWorkoutFormat) -> String {
+        switch format {
+        case .single:
+            String(format: "CW%02d", index + 1)
+        case .superset:
+            "\(String(UnicodeScalar(65 + (index / 2))!))\((index % 2) + 1)"
+        case .circuit:
+            "C\(index + 1)"
+        }
     }
 }
 

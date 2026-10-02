@@ -6,7 +6,7 @@
     },
     {
       "appearances" : [{ "appearance" : "luminosity", "value" : "dark" }],
-      "color" : { "color-space" : "srgb", "components" : { "alpha" : "1.000", "blue" : "0xD7", "green" : "0xDE", "red" : "0xDC" } },
+      "color" : { "color-space" : "srgb", "components" : { "alpha" : "1.000", "blue" : "0xB5", "green" : "0xCD", "red" : "0xAE" } },
       "idiom" : "universal"
     }
   ],

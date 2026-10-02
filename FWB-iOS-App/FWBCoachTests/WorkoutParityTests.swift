@@ -20,6 +20,19 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id), isTimedSet: true), .effort(id))
     }
 
+    func testParityEntryAdvancesWeightToRepsThenRIR() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutParityField.next(after: .weight(id)), .reps(id))
+        XCTAssertEqual(WorkoutParityField.next(after: .reps(id)), .rir(id))
+        XCTAssertNil(WorkoutParityField.next(after: .rir(id)))
+    }
+
+    func testTimedParityEntryAdvancesWeightToDurationThenRIR() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutParityField.next(after: .weight(id), isTimedSet: true), .duration(id))
+        XCTAssertEqual(WorkoutParityField.next(after: .duration(id)), .rir(id))
+    }
+
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
         let exercises = [press, row, squat]
         let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])

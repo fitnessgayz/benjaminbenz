@@ -702,7 +702,7 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertEqual(ExerciseMediaURL.thumbnail(for: png), png)
     }
 
-    func testOnlyApprovedBrandedWebPCardsUseThePhotoPanelCrop() throws {
+    func testApprovedBrandedCardsUseThePhotoPanelCropAcrossSupportedImageFormats() throws {
         let branded = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-768/dumbbell-bench-press.webp"))
         let branded480 = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-09-29/webp-480/arnold-press.webp"))
         let legacy = try XCTUnwrap(URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/dumbbell-bench-press.png"))
@@ -711,7 +711,7 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertTrue(ExerciseMediaURL.isBrandedCard(branded))
         XCTAssertTrue(ExerciseMediaURL.isBrandedCard(branded480))
         XCTAssertEqual(ExerciseMediaURL.thumbnail(for: branded480), branded480)
-        XCTAssertFalse(ExerciseMediaURL.isBrandedCard(legacy))
+        XCTAssertTrue(ExerciseMediaURL.isBrandedCard(legacy))
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
     }
 

@@ -835,17 +835,20 @@ private struct WorkoutRoutineCard: View {
                                     ExerciseRemoteImage(
                                         urls: media.thumbnailURLs,
                                         animated: false,
-                                        cropLeadingFraction: media.cropsThumbnailToPhotoPanels ? 0.51 : nil
+                                        normalizedCropRect: media.photoOnlyCropRect
                                     )
-                                    .frame(width: 76, height: media.cropsThumbnailToPhotoPanels ? 66 : 54)
+                                    .frame(width: 76, height: media.cropsThumbnailToPhotoPanels ? 50 : 54)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     Image(systemName: "info")
-                                        .font(FWBFont.sized(9).weight(.bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 20, height: 20)
-                                        .background(Color.fwbInk, in: RoundedRectangle(cornerRadius: 6))
-                                        .overlay { RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 1) }
-                                        .padding(4)
+                                        .font(FWBFont.sized(7).weight(.heavy))
+                                        .foregroundStyle(Color.fwbBrandPrimary)
+                                        .frame(width: 15, height: 15)
+                                        .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75)
+                                        }
+                                        .padding(2)
                                 }
                             }
                             .buttonStyle(.plain)

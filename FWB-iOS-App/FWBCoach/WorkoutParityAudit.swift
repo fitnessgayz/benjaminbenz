@@ -31,7 +31,7 @@ struct WorkoutParityAuditRootView: View {
         }
         .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("--parity-narrow") ? 320 : .infinity)
         .background(Color.fwbBackground)
-        .preferredColorScheme(.light)
+        .preferredColorScheme(.dark)
         .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--parity-large-text") ? .accessibility3 : .large)
     }
 }
