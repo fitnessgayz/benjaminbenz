@@ -446,9 +446,7 @@ private enum ClientDockStyle {
 }
 
 private struct ClientNavigationDock: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
-    @State private var contentBounds: CGRect?
     let selection: ClientRootTab
     let isExpanded: Bool
     let unreadCount: Int
@@ -456,12 +454,7 @@ private struct ClientNavigationDock: View {
     let select: (ClientRootTab) -> Void
     let expand: () -> Void
 
-    private var itemWidth: CGFloat { max(78, labelSize * 7.1) }
     private var itemHeight: CGFloat { max(76, 40 + labelSize * 1.2 + 21) }
-    private var contentWidth: CGFloat {
-        CGFloat(ClientRootTab.dockTabs.count) * itemWidth
-            + CGFloat(ClientRootTab.dockTabs.count - 1) * 4 + 16
-    }
 
     var body: some View {
         Group {
@@ -480,51 +473,22 @@ private struct ClientNavigationDock: View {
     }
 
     private var expandedDock: some View {
-        GeometryReader { geometry in
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(ClientRootTab.dockTabs) { tab in
-                            tabButton(tab).id(tab)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.top, 7)
-                    .padding(.bottom, 5)
-                    .background {
-                        GeometryReader { contentGeometry in
-                            Color.clear.preference(
-                                key: ClientDockContentBoundsPreferenceKey.self,
-                                value: contentGeometry.frame(in: .global)
-                            )
-                        }
-                    }
-                }
-                .onPreferenceChange(ClientDockContentBoundsPreferenceKey.self) { contentBounds = $0 }
-                .onAppear { proxy.scrollTo(selection, anchor: .center) }
-                .onChange(of: selection) { tab in
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(tab, anchor: .center)
-                    }
-                }
-                .onChange(of: geometry.size.width) { _ in
-                    proxy.scrollTo(selection, anchor: .center)
-                }
-                .background(ClientDockStyle.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 34))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 34)
-                        .stroke(ClientDockStyle.border, lineWidth: 1)
-                }
-                .overlay(alignment: .trailing) {
-                    if hasTrailingOverflow(in: geometry.frame(in: .global)) {
-                        scrollCue
-                    }
-                }
-                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
+        HStack(spacing: 0) {
+            ForEach(ClientRootTab.dockTabs) { tab in
+                tabButton(tab)
             }
         }
-        .frame(height: itemHeight + 12)
+        .padding(.horizontal, 8)
+        .padding(.top, 7)
+        .padding(.bottom, 5)
+        .background(ClientDockStyle.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 34))
+        .overlay {
+            RoundedRectangle(cornerRadius: 34)
+                .stroke(ClientDockStyle.border, lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("client.navigation.dock")
     }
 
@@ -555,15 +519,16 @@ private struct ClientNavigationDock: View {
                     .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
                     .foregroundStyle(isSelected ? ClientDockStyle.accent : ClientDockStyle.inactive)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .minimumScaleFactor(0.65)
             }
-            .frame(width: itemWidth, height: itemHeight)
+            .frame(maxWidth: .infinity)
+            .frame(height: itemHeight)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(ClientDockStyle.accent)
-                        .frame(width: itemWidth - 32, height: 4)
+                        .frame(width: 24, height: 4)
                         .padding(.bottom, 1)
                 }
             }
@@ -579,11 +544,6 @@ private struct ClientNavigationDock: View {
         .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
-    }
-
-    private func hasTrailingOverflow(in viewport: CGRect) -> Bool {
-        guard let contentBounds else { return contentWidth > viewport.width + 4 }
-        return contentBounds.maxX > viewport.maxX + 4
     }
 
     private var collapsedDock: some View {
@@ -618,30 +578,4 @@ private struct ClientNavigationDock: View {
             .accessibilityHidden(true)
     }
 
-    private var scrollCue: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            Text("›")
-                .font(.system(size: 24, weight: .black))
-                .foregroundStyle(ClientDockStyle.inactive)
-                .frame(width: 28, height: 46)
-                .background(ClientDockStyle.surface, in: Capsule())
-                .overlay { Capsule().stroke(ClientDockStyle.border, lineWidth: 1) }
-                .shadow(color: .black.opacity(0.06), radius: 5, y: 2)
-                .padding(.trailing, 7)
-        }
-        .frame(width: 72)
-        .frame(maxHeight: .infinity)
-        .background(LinearGradient(colors: [ClientDockStyle.surface.opacity(0), ClientDockStyle.surface], startPoint: .leading, endPoint: .trailing))
-        .clipShape(RoundedRectangle(cornerRadius: 34))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct ClientDockContentBoundsPreferenceKey: PreferenceKey {
-    static var defaultValue: CGRect?
-    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
-        if let next = nextValue() { value = next }
-    }
 }

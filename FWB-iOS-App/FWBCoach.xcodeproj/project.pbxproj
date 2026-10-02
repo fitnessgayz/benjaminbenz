@@ -150,6 +150,9 @@
 		S10000000000000000000001 /* ClientStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = S20000000000000000000001 /* ClientStatsTests.swift */; };
 		T10000000000000000000001 /* ContinuitySyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T20000000000000000000001 /* ContinuitySyncTests.swift */; };
 		T10000000000000000000002 /* WorkoutCalculatorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T20000000000000000000003 /* WorkoutCalculatorsTests.swift */; };
+		BBA200000000000000000001 /* QuarterlyGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA100000000000000000001 /* QuarterlyGoals.swift */; };
+		BBA200000000000000000002 /* QuarterlyGoalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA100000000000000000002 /* QuarterlyGoalViews.swift */; };
+		BBA200000000000000000003 /* QuarterlyGoalsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA100000000000000000003 /* QuarterlyGoalsTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -344,6 +347,9 @@
 		T20000000000000000000001 /* ContinuitySyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinuitySyncTests.swift; sourceTree = "<group>"; };
 		T20000000000000000000002 /* FWBCoachTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FWBCoachTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		T20000000000000000000003 /* WorkoutCalculatorsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCalculatorsTests.swift; sourceTree = "<group>"; };
+		BBA100000000000000000001 /* QuarterlyGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuarterlyGoals.swift; sourceTree = "<group>"; };
+		BBA100000000000000000002 /* QuarterlyGoalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuarterlyGoalViews.swift; sourceTree = "<group>"; };
+		BBA100000000000000000003 /* QuarterlyGoalsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuarterlyGoalsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -463,6 +469,8 @@
 				332553E45CCA8F717BEC8A45 /* ClientAchievementAudit.swift */,
 				6725ECFDCB66029FE0D1439A /* ClientAchievementViews.swift */,
 				E30955C27FC4859A4729CD85 /* ClientAchievements.swift */,
+				BBA100000000000000000002 /* QuarterlyGoalViews.swift */,
+				BBA100000000000000000001 /* QuarterlyGoals.swift */,
 				FC2000000000000000000003 /* WorkoutParityAudit.swift */,
 				FC2000000000000000000002 /* WorkoutParityViews.swift */,
 				FC2000000000000000000001 /* WorkoutParityModels.swift */,
@@ -559,6 +567,7 @@
 				46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */,
 				E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */,
 				207E1840C679C8FF689135F9 /* ClientAchievementsTests.swift */,
+				BBA100000000000000000003 /* QuarterlyGoalsTests.swift */,
 				FC2000000000000000000006 /* FeedbackParityTests.swift */,
 				FC2000000000000000000005 /* RestTimerNotificationTests.swift */,
 				FC2000000000000000000004 /* WorkoutParityTests.swift */,
@@ -813,6 +822,8 @@
 				91CF49D49D449A53B2CB755A /* ClientAchievementAudit.swift in Sources */,
 				FFEC3A286990AC39924BA225 /* ClientAchievementViews.swift in Sources */,
 				B4BD3666ED926F3DC12D7650 /* ClientAchievements.swift in Sources */,
+				BBA200000000000000000002 /* QuarterlyGoalViews.swift in Sources */,
+				BBA200000000000000000001 /* QuarterlyGoals.swift in Sources */,
 				88CE56FF0C0145A1935EC961 /* ProfilePhotoProcessor.swift in Sources */,
 				E083E70D65BD4FD5AA341D80 /* ProfilePhotoStore.swift in Sources */,
 				E26047008107453D9110500B /* ProfilePhotoViews.swift in Sources */,
@@ -891,6 +902,7 @@
 				35C884EF504BE1190E09B6DF /* GeneratedWorkoutLaunchTests.swift in Sources */,
 				A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */,
 				97D647EC3B638B0099C093E2 /* ClientAchievementsTests.swift in Sources */,
+				BBA200000000000000000003 /* QuarterlyGoalsTests.swift in Sources */,
 				FA1988EECD454043B0C851BA /* ProfilePhotoProcessorTests.swift in Sources */,
 				076C083B038147B5A658F233 /* ProfilePhotoTests.swift in Sources */,
 				T10000000000000000000001 /* ContinuitySyncTests.swift in Sources */,

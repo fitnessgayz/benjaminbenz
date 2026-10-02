@@ -254,9 +254,9 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Everything you need is in the navigation bar at the bottom. Swipe the bar sideways to see every section, and tap an icon to open it.",
+            message: "Home, Workouts, Logs, Progress, and Settings are all visible in the navigation bar at the bottom. Tap an icon to open its section.",
             destinations: [
-                .init(icon: "arrow.left.and.right", title: "Swipe to explore", detail: "The bottom navigation scrolls horizontally so every destination stays one tap away."),
+                .init(icon: "hand.tap", title: "Tap to explore", detail: "All five tabs fit on screen. Find stats, food, and other tools in Settings."),
                 .init(icon: "chevron.down", title: "Make more room", detail: "Tap the selected icon twice to collapse the bar. Tap the round icon to expand it again.")
             ]
         ),
@@ -410,8 +410,9 @@ private struct ClientTutorialDemoView: View {
                     demoNavItem("Workouts", icon: "dumbbell.fill", selected: true)
                     demoNavItem("Logs", icon: "list.bullet.clipboard", selected: false)
                     demoNavItem("Progress", icon: "chart.line.uptrend.xyaxis", selected: false)
+                    demoNavItem("Settings", icon: "gearshape", selected: false)
                 }
-                Text("Swipe the navigation bar sideways for more sections")
+                Text("All five tabs stay visible. More tools are in Settings.")
                     .font(FWBFont.caption2)
                     .foregroundStyle(Color.fwbMuted)
             }

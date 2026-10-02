@@ -96,11 +96,6 @@ struct ClientDashboardView: View {
                     }
                 }
 
-                ProgramOverviewCard(program: program)
-
-                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
-                    CoachNoteCard(program: program)
-                }
             }
             .padding(16)
         }
@@ -343,7 +338,7 @@ private struct ProgramMetric: View {
         VStack(alignment: .leading, spacing: 7) {
             Label(title, systemImage: icon)
                 .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbMuted)
+                .foregroundStyle(Color.fwbSecondaryAccent)
             Text(value.isEmpty ? "Not set" : value)
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
@@ -360,7 +355,7 @@ private struct CoachNoteCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Coach note", systemImage: "quote.bubble.fill")
                 .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbMuted)
+                .foregroundStyle(Color.fwbWarmAccent)
             Text(program.coachNoteTitle.isEmpty ? "From Benjamin" : program.coachNoteTitle)
                 .font(FWBFont.headline)
             Text(program.coachNoteBody)
@@ -372,8 +367,69 @@ private struct CoachNoteCard: View {
     }
 }
 
+private enum WorkoutProgramWindow: Identifiable {
+    case overview(ClientProgram)
+    case notes(ClientProgram)
+
+    var id: String {
+        switch self {
+        case .overview: "overview"
+        case .notes: "notes"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .overview: "Program overview"
+        case .notes: "Coach notes"
+        }
+    }
+}
+
+private struct WorkoutProgramWindowView: View {
+    @Environment(\.dismiss) private var dismiss
+    let window: WorkoutProgramWindow
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch window {
+                    case .overview(let program):
+                        ProgramOverviewCard(program: program)
+                    case .notes(let program):
+                        if program.coachNoteTitle.isEmpty && program.coachNoteBody.isEmpty {
+                            FWBEmptyState(icon: "quote.bubble", title: "No coach notes yet",
+                                message: "Your coach’s guidance will appear here when it’s added to your program.")
+                        } else {
+                            CoachNoteCard(program: program)
+                        }
+                    }
+                }
+                .padding(FWBLayout.pagePadding)
+            }
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .navigationTitle(window.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workout.programWindow.close")
+                }
+            }
+        }
+        .tint(Color.fwbSecondaryAccent)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workout.programWindow.\(window.id)")
+    }
+}
+
 struct WorkoutLibraryView: View {
     @State private var programSelected = false
+    @State private var programWindow: WorkoutProgramWindow?
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var store: ClientProgramStore
@@ -447,6 +503,9 @@ struct WorkoutLibraryView: View {
             await exerciseLibraryStore.reload()
         }
         .task { await exerciseLibraryStore.loadIfNeeded() }
+        .sheet(item: $programWindow) { window in
+            WorkoutProgramWindowView(window: window)
+        }
     }
 
     @ViewBuilder
@@ -471,6 +530,21 @@ struct WorkoutLibraryView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
+                }
+
+                if let program = store.program {
+                    VStack(spacing: 0) {
+                        programInfoLink("Program overview", icon: "list.bullet.rectangle", accent: .fwbSecondaryAccent) {
+                            programWindow = .overview(program)
+                        }
+                        .accessibilityIdentifier("workout.programOverview")
+                        FWBRule()
+                        programInfoLink("Coach notes", icon: "quote.bubble", accent: .fwbWarmAccent) {
+                            programWindow = .notes(program)
+                        }
+                        .accessibilityIdentifier("workout.coachNotes")
+                    }
+                    .fwbCard()
                 }
 
                 ResumeWorkoutCard()
@@ -581,6 +655,27 @@ struct WorkoutLibraryView: View {
         }
     }
 
+    private func programInfoLink(_ title: String, icon: String, accent: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(accent)
+                    .frame(width: 24)
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbInk)
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right")
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(accent)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Open \(title.lowercased()) window")
+    }
+
     private func customWorkoutLink(suggestedExercises: [Exercise]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             NavigationLink {
@@ -616,7 +711,8 @@ struct WorkoutLibraryView: View {
                 WorkoutTrainingChoiceCard(
                     title: "Generate today’s workout",
                     description: "Get a workout based on your focus, equipment, time, and intensity.",
-                    icon: "sparkles"
+                    icon: "sparkles",
+                    accent: .fwbWarmAccent
                 )
             }
             .buttonStyle(.plain)
@@ -711,15 +807,16 @@ private struct WorkoutTrainingChoiceCard: View {
     let title: String
     let description: String
     let icon: String
+    var accent: Color = .fwbSecondaryAccent
     @ScaledMetric(relativeTo: .headline) private var iconSize = 48.0
 
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: min(iconSize * 0.44, 27), weight: .semibold))
-                .foregroundStyle(Color.fwbBrandPrimaryInk)
+                .foregroundStyle(accent)
                 .frame(width: min(iconSize, 64), height: min(iconSize, 64))
-                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 5) {
@@ -1367,7 +1464,7 @@ private struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .foregroundStyle(Color.fwbLime)
+                .foregroundStyle(Color.fwbSecondaryAccent)
                 .frame(width: 24)
             Text(title)
                 .foregroundStyle(Color.fwbWarmWhite)

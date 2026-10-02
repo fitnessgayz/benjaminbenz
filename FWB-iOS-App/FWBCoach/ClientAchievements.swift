@@ -219,6 +219,10 @@ enum ClientAchievementEngine {
     }
 
     /// Same identity used by the web engine and completion celebrations.
+    static func completedWorkoutDates(records: [WorkoutHistoryRecord], today: String) -> [String] {
+        completedSessions(records: records, today: today).map(\.date)
+    }
+
     static func sessionKey(sessionID: UUID?, entryDate: String, workoutTitle: String) -> String {
         sessionID.map { "session:\($0.uuidString.lowercased())" }
             ?? "legacy:\(entryDate)::\(normalize(workoutTitle))"

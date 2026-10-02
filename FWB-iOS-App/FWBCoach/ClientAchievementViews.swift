@@ -35,6 +35,7 @@ struct ClientBadgesView: View {
             case .loaded:
                 if history.hasCompleteHistory {
                     ScrollView {
+                        QuarterlyGoalsPanel(clientEmail: clientEmail, badgesOnly: true).padding(16)
                         ClientAchievementsSection(
                             snapshot: ClientAchievementEngine.evaluate(
                                 records: history.sessions.flatMap(\.records),

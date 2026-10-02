@@ -73,6 +73,8 @@ extension Color {
     static let fwbTextMuted = Color("TextMuted")
     static let fwbBorder = Color("Border")
     static let fwbFocus = Color("Focus")
+    static let fwbSecondaryAccent = Color("SecondaryAccent")
+    static let fwbWarmAccent = Color("WarmAccent")
 
     // Compatibility aliases keep the existing UI stable while feature views
     // migrate to the semantic roles above. `fwbLime` is still widely used for

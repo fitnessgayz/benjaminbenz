@@ -17,7 +17,7 @@ struct ProgressDashboardView: View {
                     message: "Your completed training and personal bests will appear here."
                 )
             case .loaded:
-                ProgressDashboardContent(sessions: store.sessions, hasCompleteHistory: store.hasCompleteHistory)
+                ProgressDashboardContent(sessions: store.sessions, hasCompleteHistory: store.hasCompleteHistory, clientEmail: clientEmail)
             case .failed(let message):
                 FWBErrorState(message: message) {
                     Task { await store.reload(email: clientEmail) }
@@ -47,8 +47,10 @@ private struct ProgressDashboardContent: View {
 
     let sessions: [WorkoutHistorySession]
     let hasCompleteHistory: Bool
+    var clientEmail: String? = nil
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @State private var presentedSheet: PresentedSheet?
+    @StateObject private var exerciseLibrary = ExerciseLibraryStore()
 
     private var snapshot: ProgressSnapshot {
         ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
@@ -81,12 +83,13 @@ private struct ProgressDashboardContent: View {
                 ProgressHero { presentedSheet = .badges }
                 ProgressOverviewGrid(snapshot: snapshot)
                 PersonalRecordsSection(records: snapshot.exerciseRecords)
-                ExerciseProgressSection(records: snapshot.exerciseRecords)
+                ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
                 TrainingVolumeCard(points: snapshot.volumePoints)
                 ProgressSharePanel(summary: shareSummary)
             }
             .padding(16)
         }
+        .task { await exerciseLibrary.loadIfNeeded() }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .badges:
@@ -94,6 +97,7 @@ private struct ProgressDashboardContent: View {
                     Group {
                         if hasCompleteHistory {
                             ScrollView {
+                                if let clientEmail { QuarterlyGoalsPanel(clientEmail: clientEmail, badgesOnly: true).padding(16) }
                                 ClientAchievementsSection(snapshot: ClientAchievementEngine.evaluate(
                                     records: sessions.flatMap(\.records), today: AchievementDisplay.today
                                 ))
@@ -365,6 +369,7 @@ private struct TrainingVolumeCard: View {
 
 private struct ExerciseProgressSection: View {
     let records: [ProgressExerciseRecord]
+    let exercises: [ApprovedExercise]
 
     private var progressRecords: [ProgressExerciseRecord] {
         records
@@ -391,7 +396,7 @@ private struct ExerciseProgressSection: View {
                     NavigationLink {
                         ProgressExerciseDetailView(record: record)
                     } label: {
-                        ExerciseProgressComparisonCard(record: record)
+                        ExerciseProgressComparisonCard(record: record, exercise: exercises.first { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: record.name) || $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == ExerciseNameIdentity.key(for: record.name) } })
                     }
                     .buttonStyle(.plain)
                 }
@@ -404,6 +409,7 @@ private struct ExerciseProgressComparisonCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let record: ProgressExerciseRecord
+    let exercise: ApprovedExercise?
 
     private var comparisonLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
@@ -411,11 +417,22 @@ private struct ExerciseProgressComparisonCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                if let image = exercise?.imageURL.flatMap(URL.init(string:)) {
+                    ExerciseRemoteImage(urls: [ExerciseMediaURL.thumbnail(for: image), image].compactMap { $0 }, animated: false,
+                        normalizedCropRect: ExerciseMediaURL.isBrandedCard(image) ? CGRect(x: 0.065, y: 0.17, width: 0.435, height: 0.65) : nil)
+                        .frame(width: 84, height: 64).clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 5) {
                 Text(record.name.fwbTitleCased)
                     .font(FWBFont.headline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .lineLimit(2)
+                    .lineLimit(3)
+                if let exercise, !exercise.primaryMuscle.isEmpty {
+                    Text(exercise.primaryMuscle.fwbTitleCased).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                }
+                }
 
                 Spacer(minLength: 4)
 

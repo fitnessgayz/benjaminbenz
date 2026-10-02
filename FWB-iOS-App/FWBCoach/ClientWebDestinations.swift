@@ -14,6 +14,7 @@ struct ClientQuestionnaireView: View {
                 DestinationHeading(kicker: "Client profile", title: "Fitness questionnaire", status: status)
                 Text("Review the fitness, health, lifestyle, and training details you shared with your coach.")
                     .foregroundStyle(Color.fwbMuted)
+                QuarterlyGoalsPanel(clientEmail: account.email)
                 switch loadState {
                 case .loading:
                     FWBLoadingState(
