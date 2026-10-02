@@ -439,7 +439,7 @@ final class ReadinessSyncStore: ObservableObject, DailyReadinessSyncing {
     private let client: SupabaseClient
     private let repository: ReadinessCheckInRepository
     private let monitor: NWPathMonitor
-    private let monitorQueue = DispatchQueue(label: "com.benjaminbenz.fwbcoach.readiness-network")
+    private let monitorQueue = DispatchQueue(label: "com.benjaminbenz.fwb.readiness-network")
     private var activeClientEmail: String?
     private var isNetworkAvailable = true
     private var isSynchronizing = false

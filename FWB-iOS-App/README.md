@@ -2,7 +2,9 @@
 
 Native SwiftUI app for Fitness with Benjamin. It connects to the same Supabase project as the existing web app, so iPhone, Android-browser, and desktop users share accounts, programs, and training data.
 
-This is the client-native **FWB Training** app. It currently retains the existing bundle identifier `com.benjaminbenz.fwbcoach` for update continuity; the installed display name is **FWB Training**. Restricted coach-only functionality remains role-gated in this codebase, but client sign-in and client-facing copy do not present FWB Coach or admin language.
+This repository ships only the native client **FWB Training** app, using the new bundle identifier `com.benjaminbenz.fwb` and App Store Connect app **6818409888** (**FWB Training Client**). This is a separate installation, not an update to the legacy coach bundle. Coach accounts cannot enter this app.
+
+The website, client web app, shared backend migrations, and native **FWB Coach** (`com.benjaminbenz.fwbcoach`) belong to `fitnessgayz/benjaminbenz`. That repository publishes to the internal **FWB Coach Beta** group. This private repository publishes to the external **FWB Client Beta** group on its own app entry.
 
 ## Native milestone
 
@@ -14,8 +16,8 @@ This is the client-native **FWB Training** app. It currently retains the existin
 - Daily readiness check-ins shared through the existing `client_check_ins` data used by the coach website
 - First-visit daily mood prompt with Check in / Skip, followed by a planned, shorter, or recovery workout recommendation
 - Home gym check-in and weekly attendance shared with the web app through `client_gym_checkins`
-- Native coach workspace: client management, program and workout editing, exercise library, food logs and targets, progress, private photos and DEXA reports, shared Apple Health and workout attachments, notes, workout history and analysis, sessions, calendar, and notification preferences
-- Client **Home → Message coach** and coach **Inbox**, with shared web/iOS conversation history, unread badges, and safe send retries
+- Client **Home → Message coach**, with shared web/iOS conversation history, unread badges, and safe send retries
+- Login app tour with Skip, account-specific Don't show this again, and replay from Settings → How to use the app
 - Existing web app remains available at `benjaminbenz.com` for non-iPhone users
 
 The Supabase Swift package is pinned to version `2.55.1`. Only the publishable client key is included in the app. Database authorization remains enforced by the existing Row Level Security policies; no service-role key is present in the iOS project. Sessions use Keychain on real devices and a simulator-only local store in development because unsigned Simulator builds do not receive Keychain entitlements.
@@ -61,15 +63,13 @@ For compatibility checks, use the base iPhone 15 screen size, including larger D
 3. Choose a development team for device builds if Xcode requests one.
 4. Run.
 
-Clients and coaches use the same credentials as the web app. The login role selector expresses intent; only a successful server role check opens coach tools. Client accounts retain their existing native screens and RLS restrictions. Coach saves use the same authenticated Edge Functions and database policies as the web coach app.
-
-Coach workout drafts use a separate, per-coach local queue. They do not upload to the client remote-draft table or write client workouts to the coach’s Apple Health account. Network failures retain drafts; a resumed queue requires the same signed-in coach and a fresh server access check.
+Clients use the same credentials as the client web app. The production session policy requires a server-verified client role on sign-in, restore, and refresh; coach accounts are signed out and directed to FWB Coach. Shared coach helper files and generic auth regression fixtures are not a shipping coach navigation entry point.
 
 The client daily prompt appears once per account and local calendar day on Home, including restored sign-ins. Skip dismisses it for that day; Home always allows checking in or updating answers. Mood, energy, soreness, and sleep guide the recommendation. Ready clients keep the assigned workout; shorter sessions reduce explicit set counts; recovery uses an assigned recovery/mobility session when available or offers an easy generator setup. Clients review the suggestion and can keep their planned workout. Adjusted sessions have separate daily log identities and never rewrite the coach's program. Mood is stored compatibly in the existing check-in note; no schema migration is required. Gym attendance is an explicit, idempotent check-in and is shown as saved only after server confirmation.
 
 Use `--daily-checkin-audit` for the DEBUG-only popup-to-workout flow, or `--daily-home-audit` for the Home check-in cards. These use sample data without live writes.
 
-The DEBUG-only `--coach-workspace-audit` launch argument opens sample coach data without live account writes. Optional `--coach-audit-tab=clients`, `--coach-audit-tab=exercises`, and `--coach-audit-tab=account` select audit tabs. Coach auth, save contracts, revision conflicts, draft preservation, and preference mappings have automated coverage. Remote APNs delivery still requires the existing Apple push capability and server credentials; in-app alerts and a local test alert are available independently.
+The DEBUG-only `--tutorial-audit` route opens the app tour without live writes. Remote APNs delivery requires the new client's Push Notifications capability, distribution profile, and shared backend bundle allowlist described in `DEPLOYMENT.md`.
 
 ## TestFlight releases and error reporting
 

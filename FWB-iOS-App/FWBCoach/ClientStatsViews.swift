@@ -301,7 +301,7 @@ final class ClientStatsStore: ObservableObject {
     private var hasLoadedOnce = false
 
     private static let logger = Logger(
-        subsystem: "com.benjaminbenz.fwbcoach",
+        subsystem: "com.benjaminbenz.fwb",
         category: "ClientStats"
     )
 

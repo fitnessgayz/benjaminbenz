@@ -4,6 +4,51 @@ import Supabase
 
 @MainActor
 final class CoachAuthTests: XCTestCase {
+    func testShippingClientPolicyRequiresClientRole() {
+        XCTAssertEqual(AppConfiguration.requiredAccountRole, .client)
+    }
+
+    func testClientAppRejectsCoachSignInAndClearsSession() async {
+        let auth = MockSessionAuthentication(role: .coach)
+        let store = SessionStore(authentication: auth, requiredRole: .client)
+        await store.signIn(email: "coach@example.com", password: "password")
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertEqual(auth.signOutCount, 1)
+        XCTAssertTrue(store.message?.contains("Use FWB Coach") == true)
+        XCTAssertFalse(store.canRetryAccess)
+    }
+
+    func testClientAppRejectsRestoredCoachSession() async {
+        let auth = MockSessionAuthentication(role: .coach)
+        let store = SessionStore(authentication: auth, requiredRole: .client)
+        await store.restoreSession()
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertEqual(auth.signOutCount, 1)
+    }
+
+    func testClientAppClosesWorkspaceWhenRoleChangesToCoach() async {
+        let auth = MockSessionAuthentication(role: .client)
+        let store = SessionStore(authentication: auth, requiredRole: .client)
+        await store.restoreSession()
+        guard case .signedIn = store.state else { return XCTFail("Expected client") }
+        auth.resolvedRole = .coach
+        await store.refreshSession()
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertEqual(auth.signOutCount, 1)
+    }
+
+    func testTutorialSuppressionIsPerAccountAndSkipDoesNotSuppress() throws {
+        let suite = "tutorial-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = UUID(), second = UUID()
+        XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
+        XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
+        ClientTutorialPreferences.suppressOnLogin(for: first, defaults: defaults)
+        XCTAssertFalse(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
+        XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: second, defaults: defaults))
+    }
+
     func testExistingAccountInitializersRemainClients() {
         let account = SignedInAccount(id: UUID(), email: "client@example.com")
         XCTAssertEqual(account.role, .client)

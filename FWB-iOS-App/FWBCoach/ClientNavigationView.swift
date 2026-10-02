@@ -106,6 +106,7 @@ struct ClientRootView: View {
     @State private var isKeyboardVisible = false
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
+    @State private var isPresentingTutorial: Bool
 
     @MainActor
     init(sessionStore: SessionStore, account: SignedInAccount) {
@@ -122,7 +123,8 @@ struct ClientRootView: View {
         account: SignedInAccount,
         programStore: ClientProgramStore,
         initialTab: ClientRootTab = .today,
-        messagingStore: MessagingInboxStore? = nil
+        messagingStore: MessagingInboxStore? = nil,
+        presentsTutorialOnLogin: Bool = true
     ) {
         self.sessionStore = sessionStore
         self.account = account
@@ -135,6 +137,7 @@ struct ClientRootView: View {
             : DailyReadinessStore(clientEmail: account.email))
         _selectedTab = State(initialValue: initialTab)
         _visitedTabs = State(initialValue: [initialTab])
+        _isPresentingTutorial = State(initialValue: presentsTutorialOnLogin && !programStore.isPreview && ClientTutorialPreferences.shouldPresentOnLogin(for: account.id))
         _notificationStore = StateObject(
             wrappedValue: NotificationInboxStore(accountID: account.id)
         )
@@ -240,7 +243,7 @@ struct ClientRootView: View {
             selectedTab = .workouts
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbNotificationInboxShouldOpen)) { _ in
-            if modal == nil { modal = .notifications } else { pendingNotificationInbox = true }
+            if modal == nil && !isPresentingTutorial { modal = .notifications } else { pendingNotificationInbox = true }
         }
         .sheet(item: $modal, onDismiss: {
             if pendingNotificationInbox {
@@ -278,6 +281,22 @@ struct ClientRootView: View {
             }
         }
         .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshDailyCheckIn() } } }
+        .fullScreenCover(isPresented: $isPresentingTutorial, onDismiss: {
+            handleSystemRoute()
+            if pendingNotificationInbox && modal == nil {
+                pendingNotificationInbox = false
+                modal = .notifications
+            } else { Task { await refreshDailyCheckIn() } }
+        }) {
+            ClientTutorialView(
+                onFinish: { isPresentingTutorial = false },
+                onDontShowAgain: {
+                    ClientTutorialPreferences.suppressOnLogin(for: account.id)
+                    isPresentingTutorial = false
+                }
+            )
+            .interactiveDismissDisabled()
+        }
         .onDisappear {
             PushRegistrationCoordinator.shared.clearActiveAccount(account.id)
         }
@@ -343,7 +362,7 @@ struct ClientRootView: View {
         refreshingDailyCheckIn = true
         defer { refreshingDailyCheckIn = false }
         await dailyReadiness.load()
-        guard !Task.isCancelled, !programStore.isPreview, selectedTab == .today, modal == nil,
+        guard !Task.isCancelled, !isPresentingTutorial, !programStore.isPreview, selectedTab == .today, modal == nil,
               !workoutExerciseListAvailability.values.contains(true),
               case .loaded = dailyReadiness.state,
               case .signedIn(let active) = sessionStore.state, active.id == account.id,
@@ -353,7 +372,7 @@ struct ClientRootView: View {
     }
 
     private func handleSystemRoute() {
-        guard sessionStore.state == .signedIn(account) else { return }
+        guard !isPresentingTutorial, sessionStore.state == .signedIn(account) else { return }
         if let detected = FWBSystemRouter.shared.consumeHealthWorkout(accountID: account.id) {
             pendingNotificationInbox = false
             visitedTabs.insert(.logs)

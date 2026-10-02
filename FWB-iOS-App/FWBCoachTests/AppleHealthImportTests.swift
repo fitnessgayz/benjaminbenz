@@ -16,9 +16,9 @@ final class AppleHealthImportTests: XCTestCase {
     }
 
     func testFWBWorkoutExclusionCoversPhoneWatchAndSyncIdentifiers() {
-        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwbcoach", syncIdentifier: nil))
-        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwbcoach.watchapp", syncIdentifier: nil))
-        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "unknown", syncIdentifier: "com.benjaminbenz.fwbcoach.strength.123"))
+        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwb", syncIdentifier: nil))
+        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwb.watchapp", syncIdentifier: nil))
+        XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "unknown", syncIdentifier: "com.benjaminbenz.fwb.strength.123"))
         XCTAssertFalse(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.apple.workout", syncIdentifier: nil))
     }
 

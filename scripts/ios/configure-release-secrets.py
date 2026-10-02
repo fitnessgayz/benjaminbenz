@@ -27,8 +27,8 @@ from urllib.parse import urlsplit
 import warnings
 
 TEAM_ID = "5Q4FU299QH"
-BUNDLE_ID = "com.benjaminbenz.fwbcoach"
-APP_GROUP_ID = "group.com.benjaminbenz.fwbcoach"
+BUNDLE_ID = "com.benjaminbenz.fwb"
+APP_GROUP_ID = "group.com.benjaminbenz.fwb"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_SECRET_BYTES = 48 * 1024
 PROFILE_SECRETS = (

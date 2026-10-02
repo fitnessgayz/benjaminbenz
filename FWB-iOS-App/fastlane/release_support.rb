@@ -13,9 +13,9 @@ require "uri"
 module FWBRelease
   TESTFLIGHT_GROUP = "FWB Client Beta".freeze
   TESTFLIGHT_PROCESSING_TIMEOUT = 3_600
-  APP_ID = "com.benjaminbenz.fwbcoach".freeze
+  APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze
-  APP_GROUP = "group.com.benjaminbenz.fwbcoach".freeze
+  APP_GROUP = "group.com.benjaminbenz.fwb".freeze
   PROFILES = [
     {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true, push: true},
     {target: "FWBWatch", app_id: "#{APP_ID}.watchkitapp", secret: "IOS_WATCH_PROVISIONING_PROFILE_BASE64", filename: "watch.mobileprovision", healthkit: true, app_group: false, push: false},
@@ -29,8 +29,10 @@ module FWBRelease
     SENTRY_DSN SENTRY_ORG SENTRY_PROJECT
   ].freeze
 
-  def self.testflight_distribution_options(build_number:)
+  def self.testflight_distribution_options(build_number:, version:)
     {
+      build_number: build_number,
+      app_version: version,
       changelog: "Automated beta build #{build_number} from main.",
       skip_waiting_for_build_processing: false,
       distribute_external: true,
@@ -68,6 +70,7 @@ module FWBRelease
     raise "Release requires a private repository." unless event.dig("repository", "private") == true
     # Re-check current visibility, rather than trusting a possibly queued event.
     repository = env.fetch("GITHUB_REPOSITORY")
+    raise "Client releases only run from fitnessgayz/fwb-ios." unless repository == "fitnessgayz/fwb-ios"
     raise "Invalid GitHub repository." unless repository.match?(%r{\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z})
     uri = URI("https://api.github.com/repos/#{repository}")
     request = Net::HTTP::Get.new(uri)

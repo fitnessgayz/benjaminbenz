@@ -1,3 +1,15 @@
+# Current client app entry — October 1, 2026
+
+- App Store Connect name: `FWB Training Client`
+- App ID: `6818409888`
+- Bundle ID: `com.benjaminbenz.fwb`
+- External beta group: `FWB Client Beta` (setup pending)
+- Initial status: `Prepare for Submission`; no client-bundle build uploaded yet.
+
+The old Apple entry `6804362327` / `com.benjaminbenz.fwbcoach` is now coach-only. The following older submission record is retained as history and content reference; it is not evidence that metadata, privacy answers, screenshots, testers, or review credentials have been copied to the new app. Revisit Apple Health copy before submission because the current app supports separately consented imports.
+
+---
+
 # FWB Training — App Store Connect submission record
 
 Last audited: August 23, 2026.

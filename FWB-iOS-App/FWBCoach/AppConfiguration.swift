@@ -2,6 +2,7 @@ import Foundation
 import Supabase
 
 enum AppConfiguration {
+    static let requiredAccountRole: AccountRole = .client
     static let supabaseURL = URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co")!
     static let supabasePublishableKey = "sb_publishable_qeOpd7yy_l0K2iwm7ri6VA_EqD7NOjy"
     static let coachEmail = "benjaminbenz.fit@gmail.com"
@@ -32,7 +33,7 @@ enum AppConfiguration {
         #if targetEnvironment(simulator)
         SimulatorAuthStorage()
         #else
-        KeychainLocalStorage(service: "com.benjaminbenz.fwbcoach.auth")
+        KeychainLocalStorage(service: "com.benjaminbenz.fwb.auth")
         #endif
     }
 }
@@ -52,7 +53,7 @@ enum AuthSessionPreference {
 #if targetEnvironment(simulator)
 private struct SimulatorAuthStorage: AuthLocalStorage {
     private func namespaced(_ key: String) -> String {
-        "com.benjaminbenz.fwbcoach.simulator-auth.\(key)"
+        "com.benjaminbenz.fwb.simulator-auth.\(key)"
     }
 
     func store(key: String, value: Data) throws {

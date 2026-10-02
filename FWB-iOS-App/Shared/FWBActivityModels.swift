@@ -1,7 +1,7 @@
 import Foundation
 
 enum FWBSystemConstants {
-    static let appGroup = "group.com.benjaminbenz.fwbcoach"
+    static let appGroup = "group.com.benjaminbenz.fwb"
     static let widgetKind = "FWBTodayWorkout"
     static let widgetSnapshotKey = "fwb.widget.workout.v1"
     static let widgetEnabledKey = "fwb.widget.workout.enabled"

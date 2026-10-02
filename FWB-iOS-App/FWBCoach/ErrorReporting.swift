@@ -54,7 +54,7 @@ enum ErrorReporting {
             let configuredEnvironment = (info["SentryEnvironment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let deploymentEnvironment = ["production", "testflight", "development"].contains(configuredEnvironment ?? "")
                 ? configuredEnvironment! : (isDebug ? "development" : "production")
-            let bundleID = info["CFBundleIdentifier"] as? String ?? "com.benjaminbenz.fwbcoach"
+            let bundleID = info["CFBundleIdentifier"] as? String ?? "com.benjaminbenz.fwb"
             let version = info["CFBundleShortVersionString"] as? String ?? "unknown"
             let build = info["CFBundleVersion"] as? String ?? "unknown"
             return Configuration(dsn: dsn, environment: deploymentEnvironment,

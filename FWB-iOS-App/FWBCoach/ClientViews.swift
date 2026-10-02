@@ -1204,6 +1204,18 @@ struct AccountView: View {
 
                         Divider().overlay(Color.fwbLine)
 
+                        NavigationLink {
+                            ClientTutorialView(onFinish: {}, onDontShowAgain: {
+                                ClientTutorialPreferences.suppressOnLogin(for: account.id)
+                            })
+                        } label: {
+                            SettingsRow(title: "How to use the app", icon: "questionmark.circle.fill", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.appTutorial")
+
+                        Divider().overlay(Color.fwbLine)
+
                         Link(destination: AppConfiguration.clientWebPortalURL) {
                             SettingsRow(title: "Open web app", icon: "globe")
                         }

@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
     <key>com.apple.security.application-groups</key>
-    <array><string>group.com.benjaminbenz.fwbcoach</string></array>
+    <array><string>group.com.benjaminbenz.fwb</string></array>
 </dict>
 </plist>

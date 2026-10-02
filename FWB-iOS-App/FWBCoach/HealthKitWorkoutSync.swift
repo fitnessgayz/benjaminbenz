@@ -213,7 +213,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
                 HKMetadataKeyWorkoutBrandName: "FWB Training",
                 HKMetadataKeySyncIdentifier: syncIdentifier,
                 HKMetadataKeySyncVersion: 1,
-                "com.benjaminbenz.fwbcoach.workoutTitle": title
+                "com.benjaminbenz.fwb.workoutTitle": title
             ])
             try await builder.endCollection(at: end)
             _ = try await builder.finishWorkout()
@@ -252,7 +252,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
             .filter { !$0.isEmpty }
             .joined(separator: "-")
         let day = Calendar.current.startOfDay(for: entryDate)
-        return "com.benjaminbenz.fwbcoach.\(kind).\(Int(day.timeIntervalSince1970)).\(normalizedTitle)"
+        return "com.benjaminbenz.fwb.\(kind).\(Int(day.timeIntervalSince1970)).\(normalizedTitle)"
     }
 
     private static func cardioMapping(

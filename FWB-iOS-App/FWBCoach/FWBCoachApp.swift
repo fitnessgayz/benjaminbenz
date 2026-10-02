@@ -21,8 +21,6 @@ struct FWBCoachApp: App {
             ClientAchievementAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--daily-checkin-audit") || ProcessInfo.processInfo.arguments.contains("--daily-home-audit") {
             DailyCheckInAuditRootView()
-        } else if ProcessInfo.processInfo.arguments.contains("--coach-workspace-audit") {
-            CoachWorkspaceAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-options-audit") {
             WorkoutOptionsAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-generator-audit") {

@@ -10,7 +10,7 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>WKApplication</key><true/>
-    <key>WKCompanionAppBundleIdentifier</key><string>com.benjaminbenz.fwbcoach</string>
+    <key>WKCompanionAppBundleIdentifier</key><string>com.benjaminbenz.fwb</string>
     <key>WKWatchOnly</key><false/>
     <key>WKBackgroundModes</key><array><string>workout-processing</string></array>
     <key>NSHealthShareUsageDescription</key><string>FWB reads your heart rate while you choose to measure it during a workout.</string>

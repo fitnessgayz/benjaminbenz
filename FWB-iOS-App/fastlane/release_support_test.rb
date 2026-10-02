@@ -5,6 +5,18 @@ require "plist"
 require_relative "release_support"
 
 class ReleaseSupportTest < Minitest::Test
+  def test_client_and_coach_release_targets_are_separate
+    assert_equal "com.benjaminbenz.fwb", FWBRelease::APP_ID
+    assert_equal "group.com.benjaminbenz.fwb", FWBRelease::APP_GROUP
+    assert_equal %w[com.benjaminbenz.fwb com.benjaminbenz.fwb.watchkitapp com.benjaminbenz.fwb.widgets], FWBRelease::PROFILES.map { |spec| spec.fetch(:app_id) }
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_includes lane, 'app.id == "6818409888"'
+  end
+
+  def test_client_release_guard_rejects_another_private_repository
+    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push", "GITHUB_REPOSITORY" => "fitnessgayz/benjaminbenz"}
+    assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
+  end
   def test_app_bundle_version_uses_release_build_setting
     info_plist = File.read(File.expand_path("../FWBCoach/Info.plist", __dir__))
     assert_match %r{<key>CFBundleVersion</key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)</string>}, info_plist
@@ -15,6 +27,8 @@ class ReleaseSupportTest < Minitest::Test
     assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
     assert_equal(
       {
+        build_number: "100.42.1",
+        app_version: "1.0.1",
         changelog: "Automated beta build 100.42.1 from main.",
         skip_waiting_for_build_processing: false,
         distribute_external: true,
@@ -24,7 +38,7 @@ class ReleaseSupportTest < Minitest::Test
         wait_processing_interval: 30,
         wait_processing_timeout_duration: 3_600
       },
-      FWBRelease.testflight_distribution_options(build_number: "100.42.1")
+      FWBRelease.testflight_distribution_options(build_number: "100.42.1", version: "1.0.1")
     )
   end
 

@@ -198,7 +198,7 @@ final class PushRegistrationCoordinator {
             deviceToken: currentDeviceToken,
             platform: "ios",
             environment: Self.apnsEnvironment,
-            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.benjaminbenz.fwbcoach",
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.benjaminbenz.fwb",
             isActive: true,
             lastSeenAt: ISO8601DateFormatter().string(from: Date())
         )

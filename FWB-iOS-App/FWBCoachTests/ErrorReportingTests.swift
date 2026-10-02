@@ -6,7 +6,7 @@ final class ErrorReportingTests: XCTestCase {
     private let info: [String: Any] = [
         "SentryDSN": "https://public-key@o0.ingest.sentry.io/1234",
         "SentryEnvironment": "testflight",
-        "CFBundleIdentifier": "com.benjaminbenz.fwbcoach",
+        "CFBundleIdentifier": "com.benjaminbenz.fwb",
         "CFBundleShortVersionString": "1.2",
         "CFBundleVersion": "42"
     ]
@@ -16,7 +16,7 @@ final class ErrorReportingTests: XCTestCase {
             info: info, arguments: [], environment: [:], isDebug: false
         ))
         XCTAssertEqual(config.environment, "testflight")
-        XCTAssertEqual(config.release, "com.benjaminbenz.fwbcoach@1.2+42")
+        XCTAssertEqual(config.release, "com.benjaminbenz.fwb@1.2+42")
         XCTAssertEqual(config.distribution, "42")
     }
 

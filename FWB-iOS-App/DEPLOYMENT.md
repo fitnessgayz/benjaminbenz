@@ -2,14 +2,26 @@
 
 The iOS workflow tests pull requests, then signs and uploads trusted `main` builds to TestFlight. It also uploads the matching dSYM files to Sentry. Signing credentials and the Sentry upload token live in GitHub **repository secrets**. This setup works with GitHub Free and does not use a GitHub deployment environment.
 
-This guide prepares the existing app. Do not create a second App Store Connect app or change its identifier.
+This guide prepares the new client app. Its Apple app entry is **FWB Training Client**, app ID **6818409888**. The legacy app ID **6804362327** and `com.benjaminbenz.fwbcoach` are reserved for the coach app released from `fitnessgayz/benjaminbenz`.
+
+## Bundle cutover status (October 1, 2026)
+
+The new iPhone bundle and Apple app entry are registered. The old client repository workflow is temporarily disabled to prevent further uploads to the coach app. Keep it disabled until all of the following are verified:
+
+- The Watch and Widgets IDs and App Group are registered; the App Group is assigned to the new iPhone and Widgets IDs.
+- All three profiles are generated with the existing distribution identity: **FWB Client iPhone App Store 2026**, **FWB Client Watch App Store 2026**, and **FWB Client Widgets App Store 2026** (expiry August 23, 2027). The owner downloaded them; all three exact bundle/capability/certificate checks passed, and the private repository's three profile secrets were replaced on October 1, 2026. The public coach signing secrets were not changed.
+- The owner-created dedicated **App Manager Team API key** is validated and installed only in the private client repository. The previous Developer key remains unchanged for the paused coach workflow.
+- The empty automatic internal prerequisite group **FWB Client Build Processing** and external **FWB Client Beta** group are created. Public links remain disabled; no testers are silently migrated or invited. The original review contact and existing client demo login were copied into the new client app with explicit owner approval, and required beta review fields are complete. Private contact and credential values are not recorded in the repository.
+- The shared backend's APNs bundle allowlist for `com.benjaminbenz.fwb` is deployed and recorded in the web/coach repository (PR #3); ownership and private function privileges were verified unchanged.
+- Re-enable the private workflow, dispatch one release, and verify processing, beta review, and group assignment. Old coach-app testers are not automatically migrated or invited.
 
 | App setting | Value |
 | --- | --- |
-| Bundle identifier | `com.benjaminbenz.fwbcoach` |
-| Apple Watch bundle identifier | `com.benjaminbenz.fwbcoach.watchkitapp` |
-| Widgets bundle identifier | `com.benjaminbenz.fwbcoach.widgets` |
-| Shared App Group | `group.com.benjaminbenz.fwbcoach` |
+| Bundle identifier | `com.benjaminbenz.fwb` |
+| Marketing version | `100.33.1` (owner requested; not a source rollback) |
+| Apple Watch bundle identifier | `com.benjaminbenz.fwb.watchkitapp` |
+| Widgets bundle identifier | `com.benjaminbenz.fwb.widgets` |
+| Shared App Group | `group.com.benjaminbenz.fwb` |
 | Apple Developer team | `5Q4FU299QH` |
 | Xcode project / scheme | `FWB-iOS-App/FWBCoach.xcodeproj` / `FWBCoach` |
 | Release workflow | `.github/workflows/ios.yml` |
@@ -27,10 +39,10 @@ Keep the `.p8`, `.p12`, three provisioning profiles, and passwords outside the c
 ## 1. Get the Apple upload key
 
 1. Open App Store Connect → **Users and Access → Integrations → App Store Connect API**. If API access is unavailable, the Account Holder must request it.
-2. Under **Team Keys**, have an Account Holder or Admin generate a dedicated key, such as `FWB GitHub TestFlight`. Use the **Developer** role for this workflow. Apple team keys apply across the account's apps; they cannot be restricted to this one app.
+2. Under **Team Keys**, have an Account Holder or Admin generate a dedicated key, such as `FWB Client GitHub TestFlight`, with the **App Manager** role. Apple team keys apply across the account's apps; they cannot be restricted to this one app. The owner must approve this access and create/download the key personally.
 3. Record the **Key ID** and **Issuer ID**, then download the `.p8` private key. Apple allows the private key download only once. Retain that file privately. Use a team key, not an individual key, for this Issuer ID setup. See Apple's [API access guide](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api) and [key creation guide](https://developer.apple.com/documentation/AppStoreConnectAPI/creating-api-keys-for-app-store-connect-api).
 
-Developer is sufficient for this pipeline: it reads the latest build number and uploads the binary, with `skip_waiting_for_build_processing: true` and no changelog. It does not update build metadata or manage testers. Use App Manager only if those operations are added later; Admin is unnecessary for the upload key. See Apple's [upload permissions](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds) and [build-reading permissions](https://developer.apple.com/help/app-store-connect/manage-builds/view-builds-and-metadata), plus [Fastlane's role requirements](https://docs.fastlane.tools/actions/pilot/#role-for-app-store-connect-user).
+A Developer key can upload, but this pipeline also updates beta metadata, assigns the processed build to an external group, and requests beta review. Those steps require App Manager access; Admin is unnecessary. See [Fastlane's role requirements](https://docs.fastlane.tools/actions/pilot/#role-for-app-store-connect-user).
 
 ## 2. Export the signing identity and create three profiles
 
@@ -39,14 +51,14 @@ The upload key authenticates to App Store Connect. The signing identity below si
 1. In Xcode → **Settings → Accounts**, select your Apple account and team `5Q4FU299QH`, then **Manage Certificates**. Reuse a valid **Apple Distribution** identity if you have its private key. Otherwise create a local Apple Distribution certificate using the `+` control, if your team permissions allow it.
 2. Open **Keychain Access → login → My Certificates**. Find the Apple Distribution certificate for this team and expand it to verify that its private key is present. Export the signing identity as a password-protected `.p12`, including the private key. Choose a strong password and retain it privately. A downloaded `.cer` alone, or a cloud-managed certificate without a local private key, is insufficient. See Apple's [signing-certificate export guidance](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates).
 3. In Apple Developer → **Certificates, Identifiers & Profiles**, select team `5Q4FU299QH`. Under **Identifiers**, confirm the three explicit App IDs in the table below. Reuse existing IDs. For either missing companion ID, press `+` → **App IDs** → **App**, enter its description and exact explicit bundle identifier, select its required capabilities, then **Continue → Register**. Do not create another App Store Connect app record. See [Apple's App ID instructions](https://developer.apple.com/help/account/identifiers/register-an-app-id/).
-4. Under **Identifiers**, select **App Groups**. Reuse `group.com.benjaminbenz.fwbcoach` if it exists; otherwise press `+` → **App Groups**, enter a description and that exact identifier, then **Continue → Register**. See [Apple's App Group instructions](https://developer.apple.com/help/account/identifiers/register-an-app-group/).
-5. Return to **Identifiers → App IDs**. Open the iPhone ID, enable **HealthKit**, **App Groups**, and **Push Notifications**, then use **Configure/Edit** beside App Groups to select `group.com.benjaminbenz.fwbcoach`; save the configuration and App ID. Open the Widgets ID, enable **App Groups**, assign the same group, and save. Open the Watch ID, enable **HealthKit**, and save. The Watch target does not require App Groups; Widgets does not require HealthKit or Push Notifications. See [Apple's capability instructions](https://developer.apple.com/help/account/identifiers/enable-app-capabilities/).
+4. Under **Identifiers**, select **App Groups**. Reuse `group.com.benjaminbenz.fwb` if it exists; otherwise press `+` → **App Groups**, enter a description and that exact identifier, then **Continue → Register**. See [Apple's App Group instructions](https://developer.apple.com/help/account/identifiers/register-an-app-group/).
+5. Return to **Identifiers → App IDs**. Open the iPhone ID, enable **HealthKit**, **App Groups**, and **Push Notifications**, then use **Configure/Edit** beside App Groups to select `group.com.benjaminbenz.fwb`; save the configuration and App ID. Open the Widgets ID, enable **App Groups**, assign the same group, and save. Open the Watch ID, enable **HealthKit**, and save. The Watch target does not require App Groups; Widgets does not require HealthKit or Push Notifications. See [Apple's capability instructions](https://developer.apple.com/help/account/identifiers/enable-app-capabilities/).
 
 | Target | Explicit App ID | Required capabilities |
 | --- | --- | --- |
-| iPhone app | `com.benjaminbenz.fwbcoach` | HealthKit; Push Notifications; App Groups → `group.com.benjaminbenz.fwbcoach` |
-| Apple Watch app | `com.benjaminbenz.fwbcoach.watchkitapp` | HealthKit |
-| Widgets extension | `com.benjaminbenz.fwbcoach.widgets` | App Groups → `group.com.benjaminbenz.fwbcoach` |
+| iPhone app | `com.benjaminbenz.fwb` | HealthKit; Push Notifications; App Groups → `group.com.benjaminbenz.fwb` |
+| Apple Watch app | `com.benjaminbenz.fwb.watchkitapp` | HealthKit |
+| Widgets extension | `com.benjaminbenz.fwb.widgets` | App Groups → `group.com.benjaminbenz.fwb` |
 
 6. Under **Profiles**, press `+` and choose **App Store Connect** under Distribution. Choose the iPhone App ID and the **same Apple Distribution certificate exported into your `.p12`**, name the profile (for example, `FWB iPhone App Store`), and **Generate → Download**. Repeat for Watch (`FWB Watch App Store`) and Widgets (`FWB Widgets App Store`), selecting their exact App IDs and the same certificate. Keep all three `.mobileprovision` files outside the repository. Use App Store Connect profiles, not Development, Ad Hoc, or Enterprise. See [Apple's profile instructions](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile).
 
@@ -127,15 +139,15 @@ python3 scripts/ios/configure-release-secrets.py --apply --component sentry --re
 
 A failed upload may have updated earlier settings; rerun the selected component once access is fixed. The helper deliberately does not print raw CLI errors containing possible credentials. Use GitHub's settings page to confirm the names and update times; saved secret values cannot be read back.
 
-## 5. Run the release and enable internal distribution
+## 5. Run the release and enable external client distribution
 
-After provisioning, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, or push a relevant iOS/pipeline change to `main`. Pull requests run unsigned checks. Signed uploads run only for the private repository's trusted `main` branch after tests pass and the release job verifies that the repository is still private.
+After completing the cutover checklist and re-enabling the workflow, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, or push any change to `main`. Pull requests touching iOS/pipeline files run unsigned checks. Signed uploads run only for `fitnessgayz/fwb-ios`'s trusted `main` branch after tests pass and the release job verifies that the repository is still private.
 
 CI derives a unique increasing build number from the run/attempt and the latest uploaded build. It does not rely on the local Xcode build number; the archive gets a valid dotted Apple build number. Avoid manually uploading the same build number while CI is running.
 
 In App Store Connect, open the existing app → **TestFlight** and wait for Apple's processing. Address any export-compliance or account-agreement questions there. A successful upload does not itself invite every tester.
 
-Create or choose an **Internal Testing** group, enable **automatic distribution**, and add eligible App Store Connect users. They accept the invitation in TestFlight. If automatic distribution is off, manually add each processed build to the group. Apple documents the group controls in [Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers). This workflow does not submit external beta review, automatically invite external testers, or publish to the App Store; external testing has a separate [TestFlight review process](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
+Create the external **FWB Client Beta** group on the new client app, not on the legacy coach app. If Apple first requires an internal group, create a client build-processing group without adding testers. Supply beta review contact and dedicated review credentials privately in App Store Connect. The workflow waits up to one hour for processing, assigns the exact build to the external group, requests beta review, and enables notifications to its existing testers. Apple's approval remains required before external testers can install; this does not publish to the public App Store. See Apple's [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
 
 ## 6. Verify diagnostics and update the privacy disclosure
 
@@ -148,7 +160,7 @@ For a controlled local verification:
 1. Build Debug with Xcode build settings `SENTRY_DSN` set to the public project DSN and `SENTRY_ENVIRONMENT` set to `development`.
 2. In **Edit Scheme → Run → Arguments → Environment Variables**, temporarily add `SENTRY_ENABLE_DEBUG=1` and `SENTRY_SMOKE_TEST=1`.
 3. Run the normal app, without the UI audit launch option. It sends one fixed `integration.verification` error; it does not intentionally crash.
-4. Confirm the event arrives in the intended Sentry project with the expected environment and release `com.benjaminbenz.fwbcoach@VERSION+BUILD`. Inspect the event data for unexpected personal/health/workout content. Remove both scheme environment variables after the check.
+4. Confirm the event arrives in the intended Sentry project with the expected environment and release `com.benjaminbenz.fwb@VERSION+BUILD`. Inspect the event data for unexpected personal/health/workout content. Remove both scheme environment variables after the check.
 5. For the CI build, confirm the workflow's symbol-upload step succeeded and Sentry shows the corresponding debug files. A smoke event verifies delivery; a real crash stack from that exact build verifies crash collection and symbolication. Do not deliberately crash a tester's active workout.
 
 Before distributing configured diagnostics, review the published privacy policy and App Store Connect **App Privacy** answers for crash data and other diagnostics used for app functionality, including Sentry as a third-party processor. The app manifest declares those categories as not linked to identity and not used for tracking; ensure the actual service settings and disclosures remain consistent. A privacy manifest does not replace the questionnaire or policy. See Apple's [App Privacy instructions](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy). TestFlight also has its own [crash-report sharing behavior](https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs), independent of this Sentry integration.

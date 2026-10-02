@@ -27,8 +27,8 @@ The Supabase advisor notes authenticated execution of the two SECURITY DEFINER R
 
 ## Release requirements
 
-1. Register/sign `com.benjaminbenz.fwbcoach.watchkitapp` and `com.benjaminbenz.fwbcoach.widgets` with the existing team.
-2. Enable HealthKit for iPhone/Watch, HealthKit Background Delivery for iPhone, and App Group `group.com.benjaminbenz.fwbcoach` for iPhone/widget. Regenerate the iPhone distribution profile to include the App Group and `com.apple.developer.healthkit.background-delivery` entitlement before archiving this version.
+1. Register/sign `com.benjaminbenz.fwb.watchkitapp` and `com.benjaminbenz.fwb.widgets` with the existing team.
+2. Enable HealthKit for iPhone/Watch, HealthKit Background Delivery for iPhone, and App Group `group.com.benjaminbenz.fwb` for iPhone/widget. Regenerate the iPhone distribution profile to include the App Group and `com.apple.developer.healthkit.background-delivery` entitlement before archiving this version.
 3. Keep build/marketing versions matched across all three targets. Update App Store privacy disclosures for the optional Health reading/sharing behavior.
 4. Archive a signed build, distribute through TestFlight, and test on a physical paired iPhone/Watch: foreground/background/locked timers, haptics, notification permissions, connection loss/reconnect, account switch/logout, Health permissions and revoke/delete, live heart rate, WorkoutKit scheduling and widget/Live Activity expiration.
 

@@ -9,7 +9,9 @@ struct CoachAppView: View {
     var body: some View {
         Group {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
+            if ProcessInfo.processInfo.arguments.contains("--tutorial-audit") {
+                NavigationStack { ClientTutorialView(onFinish: {}) }
+            } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
                 MessagingAuditRootView()
             } else if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
                 AppleFeaturesAuditView()
@@ -94,8 +96,8 @@ struct CoachAppView: View {
             PasswordChangeView(sessionStore: sessionStore, isRecovery: true)
         case .signedIn(let account):
             if account.isCoach {
-                CoachRootView(sessionStore: sessionStore, account: account)
-                    .id(account.id)
+                LoginView(sessionStore: sessionStore)
+                    .task { await sessionStore.signOut() }
             } else {
                 ClientRootView(sessionStore: sessionStore, account: account)
                     .id(account.id)
@@ -164,7 +166,8 @@ private struct ClientFeatureAuditRootView: View {
             sessionStore: sessionStore,
             account: account,
             programStore: ClientProgramStore(previewProgram: .preview),
-            initialTab: initialTab
+            initialTab: initialTab,
+            presentsTutorialOnLogin: false
         )
     }
 }

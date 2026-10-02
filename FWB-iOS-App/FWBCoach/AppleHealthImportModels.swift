@@ -88,8 +88,8 @@ enum AppleHealthImportRules {
         return value
     }
     static func isFWBWorkout(bundleIdentifier: String, syncIdentifier: String?) -> Bool {
-        bundleIdentifier.lowercased().hasPrefix("com.benjaminbenz.fwbcoach")
-            || (syncIdentifier?.hasPrefix("com.benjaminbenz.fwbcoach.") ?? false)
+        bundleIdentifier.lowercased().hasPrefix("com.benjaminbenz.fwb")
+            || (syncIdentifier?.hasPrefix("com.benjaminbenz.fwb.") ?? false)
     }
     /// Sum the union, not individual samples: Watch and phone sleep sources can overlap.
     static func minutesInUnion(_ intervals: [DateInterval], clippedTo window: DateInterval) -> Double? {

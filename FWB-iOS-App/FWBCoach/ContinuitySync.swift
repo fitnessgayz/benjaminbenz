@@ -43,7 +43,7 @@ enum ContinuityDateCoding {
 }
 
 extension Notification.Name {
-    static let fwbForegroundRefresh = Notification.Name("com.benjaminbenz.fwbcoach.foreground-refresh")
+    static let fwbForegroundRefresh = Notification.Name("com.benjaminbenz.fwb.foreground-refresh")
 }
 
 struct RemoteWorkoutSetVersion: Equatable {

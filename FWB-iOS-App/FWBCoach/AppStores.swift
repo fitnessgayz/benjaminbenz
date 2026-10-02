@@ -65,6 +65,7 @@ private enum SessionAccessError: Error {
     case roleResolution(Error)
     case invalidIdentity
     case coachRequired
+    case clientRequired
 }
 
 @MainActor
@@ -146,6 +147,8 @@ final class SessionStore: ObservableObject {
     }
 
     private let authentication: any SessionAuthenticating
+    // The shipping client app cannot open the coach workspace, including on restore.
+    private let requiredRole: AccountRole?
     private let prepareForSignOut: @MainActor () async -> Void
     private let verifiedClients: VerifiedClientSessionStore
     private var didRestore = false
@@ -159,6 +162,7 @@ final class SessionStore: ObservableObject {
 
     init(client: SupabaseClient = AppConfiguration.supabase) {
         authentication = SupabaseSessionAuthentication(client: client)
+        requiredRole = AppConfiguration.requiredAccountRole
         verifiedClients = VerifiedClientSessionStore(defaults: .standard)
         prepareForSignOut = {
             RestTimerNotificationManager.shared.cancel()
@@ -166,8 +170,9 @@ final class SessionStore: ObservableObject {
         }
     }
 
-    init(authentication: any SessionAuthenticating, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}) {
+    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}) {
         self.authentication = authentication
+        self.requiredRole = requiredRole
         self.verifiedClients = verifiedClients ?? VerifiedClientSessionStore()
         self.prepareForSignOut = prepareForSignOut
     }
@@ -175,6 +180,7 @@ final class SessionStore: ObservableObject {
 #if DEBUG
     init(previewAccount: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
         authentication = SupabaseSessionAuthentication(client: client)
+        requiredRole = .client
         verifiedClients = VerifiedClientSessionStore()
         prepareForSignOut = {}
         state = .signedIn(previewAccount)
@@ -435,6 +441,7 @@ final class SessionStore: ObservableObject {
         message = nil
         retryIntent = intent
         let authentication = self.authentication
+        let requiredRole = self.requiredRole
         let request = Task<SignedInAccount, Error> { [weak self] in
             let identity: SessionAuthIdentity
             do {
@@ -458,6 +465,7 @@ final class SessionStore: ObservableObject {
             do { role = try await authentication.role(for: identity) }
             catch { throw SessionAccessError.roleResolution(error) }
             try Task.checkCancellation()
+            guard requiredRole != .client || role == .client else { throw SessionAccessError.clientRequired }
             guard intent != .coach || role == .coach else { throw SessionAccessError.coachRequired }
             return SignedInAccount(id: identity.id, email: email, role: role)
         }
@@ -492,6 +500,10 @@ final class SessionStore: ObservableObject {
             }
             if case SessionAccessError.coachRequired = error {
                 await clearRejectedSession(message: "This account does not have coach access. Choose Client to sign in to your training.", version: version)
+                return
+            }
+            if case SessionAccessError.clientRequired = error {
+                await clearRejectedSession(message: "This is the FWB client app. Use FWB Coach or the coach website for your coach account.", version: version)
                 return
             }
             if Self.requiresSignIn(error) {

@@ -625,7 +625,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     private let repository: OfflineWorkoutRepository
     private let coachAccountID: UUID?
     private let monitor: NWPathMonitor
-    private let monitorQueue = DispatchQueue(label: "com.benjaminbenz.fwbcoach.workout-network")
+    private let monitorQueue = DispatchQueue(label: "com.benjaminbenz.fwb.workout-network")
     private var isNetworkAvailable = true
     private var isSynchronizing = false
 
