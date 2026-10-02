@@ -94,10 +94,11 @@ module FWBRelease
   def self.next_build_number(latest:, run_number:, run_attempt:)
     run = Integer(run_number)
     attempt = Integer(run_attempt)
-    raise "Invalid GitHub run number or attempt." unless run.positive? && (1..99).cover?(attempt)
-    # A new run or retry has a distinct baseline even while ASC processes the
-    # previous upload. The ASC comparison also accommodates manual releases.
-    ordinal = [1_000_000 + run * 100 + attempt, build_ordinal(latest) + 1].max
+    raise "Invalid GitHub run number or attempt." unless (1..8_999).cover?(run) && (1..99).cover?(attempt)
+    # Apple requires bundle versions to be unique across version trains. Give
+    # every workflow run a monotonic, collision-free first component, while the
+    # ASC comparison also accommodates manual releases and legacy numbering.
+    ordinal = [(1_000 + run) * 10_000 + attempt * 100, build_ordinal(latest) + 1].max
     raise "Build number space exhausted; update the release numbering strategy." if ordinal > 99_999_999
     [ordinal / 10_000, (ordinal / 100) % 100, ordinal % 100].join(".")
   end
