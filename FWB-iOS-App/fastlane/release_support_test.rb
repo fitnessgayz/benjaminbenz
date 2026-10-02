@@ -5,6 +5,11 @@ require "plist"
 require_relative "release_support"
 
 class ReleaseSupportTest < Minitest::Test
+  def test_app_bundle_version_uses_release_build_setting
+    info_plist = File.read(File.expand_path("../FWBCoach/Info.plist", __dir__))
+    assert_match %r{<key>CFBundleVersion</key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)</string>}, info_plist
+  end
+
   def test_external_testflight_distribution_has_a_bounded_wait
     assert_equal "FWB Client Beta", FWBRelease::TESTFLIGHT_GROUP
     assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
