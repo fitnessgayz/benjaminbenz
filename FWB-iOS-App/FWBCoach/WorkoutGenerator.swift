@@ -59,7 +59,7 @@ enum WorkoutGenerationFocus: String, CaseIterable, Identifiable {
     }
 }
 
-enum WorkoutGenerationEquipment: String, CaseIterable, Identifiable {
+enum WorkoutGenerationEquipment: String, Codable, CaseIterable, Identifiable {
     case fullGym = "full_gym", bodyweight, dumbbell, barbell, cable, machine
     case smithMachine = "smith_machine", bench
     var id: String { rawValue }
@@ -95,6 +95,7 @@ struct WorkoutGenerationPreferences: Equatable {
     var equipment: Set<WorkoutGenerationEquipment> = [.fullGym]
     var minutes: Int = 30
     var intensity: WorkoutGenerationIntensity = .moderate
+    var trainingGoal: WorkoutProgramGoal? = nil
     // Empty preserves existing presets and single-focus callers.
     var selectedMuscles: Set<WorkoutGenerationFocus> = []
 
@@ -424,10 +425,15 @@ enum WorkoutGenerator {
         let intensity = preferences.intensity
         let delta = intensity == .easy ? -1 : intensity == .challenging ? 1 : 0
         let cap = intensity == .easy ? 2 : intensity == .challenging ? 4 : 3
+        let target = repInfo(source.defaultReps)
+        let goal = preferences.isRecovery ? nil : preferences.trainingGoal
+        let reps = goal.flatMap { goal in
+            target?.timed == false ? goal.reps + ((target?.target.contains("/side") == true) ? " each" : "") : nil
+        } ?? source.defaultReps.trimmingCharacters(in: .whitespacesAndNewlines)
         return GeneratedWorkoutExercise(source: source,
                                         sets: preferences.isRecovery ? min(2, source.defaultSets) : min(cap, max(1, source.defaultSets + delta)),
-                                        reps: source.defaultReps.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        restSeconds: preferences.isRecovery ? min(60, source.defaultRestSeconds) : max(45, min(180, source.defaultRestSeconds)))
+                                        reps: reps,
+                                        restSeconds: preferences.isRecovery ? min(60, source.defaultRestSeconds) : max(45, min(180, goal?.restSeconds ?? source.defaultRestSeconds)))
     }
     private static func exerciseSeconds(_ exercise: GeneratedWorkoutExercise) -> Int {
         exercise.sets * (repInfo(exercise.reps)?.seconds ?? 0) + max(0, exercise.sets - 1) * exercise.restSeconds + 60

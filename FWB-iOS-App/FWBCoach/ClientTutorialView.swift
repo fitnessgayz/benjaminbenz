@@ -254,17 +254,20 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Home, Workouts, Logs, Progress, and Settings are all visible in the navigation bar at the bottom. Tap an icon to open its section.",
+            message: "Home, Workouts, Logs, Progress, Community, and Settings are all visible in the navigation bar at the bottom. Tap an icon to open its section.",
             destinations: [
-                .init(icon: "hand.tap", title: "Tap to explore", detail: "All five tabs fit on screen. Find stats, food, and other tools in Settings."),
-                .init(icon: "chevron.down", title: "Make more room", detail: "Tap the selected icon twice to collapse the bar. Tap the round icon to expand it again.")
+                .init(icon: "hand.tap", title: "Tap To Explore", detail: "All six tabs fit on screen. Find stats, food, and other tools in Settings."),
+                .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
             ]
         ),
         Self(
             icon: "dumbbell.fill",
             title: "Open Workouts",
             message: "Tap Workouts in the bottom navigation. This is where assigned programs, custom workouts, cardio, and mobility sessions begin.",
-            demo: .workoutsTab
+            demo: .workoutsTab,
+            destinations: [
+                .init(icon: "list.bullet", title: "Tap Twice For Your Exercise List", detail: "During a workout, tap the Workouts icon twice to open your exercise list. Choose an exercise to jump straight to its card.")
+            ]
         ),
         Self(
             icon: "figure.strengthtraining.traditional",
@@ -325,7 +328,8 @@ private struct ClientTutorialPage {
             title: "See your progress",
             message: "Use your training results and body measurements to see how your work adds up over time.",
             destinations: [
-                .init(icon: "trophy.fill", title: "Progress", detail: "Track personal records, trends, achievements, and completed training activity."),
+                .init(icon: "chart.line.uptrend.xyaxis", title: "Progress", detail: "Track personal records, trends, and completed training activity."),
+                .init(icon: "person.2", title: "Community", detail: "Open Your XP & Badges to see your level and earned achievements."),
                 .init(icon: "ruler.fill", title: "Stats", detail: "Record measurements and progress photos, then compare changes over time.")
             ]
         ),
@@ -405,14 +409,15 @@ private struct ClientTutorialDemoView: View {
         case .workoutsTab:
             VStack(spacing: 16) {
                 demoHeading("BOTTOM NAVIGATION")
-                HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     demoNavItem("Home", icon: "house", selected: false)
                     demoNavItem("Workouts", icon: "dumbbell.fill", selected: true)
                     demoNavItem("Logs", icon: "list.bullet.clipboard", selected: false)
                     demoNavItem("Progress", icon: "chart.line.uptrend.xyaxis", selected: false)
+                    demoNavItem("Community", icon: "person.2", selected: false)
                     demoNavItem("Settings", icon: "gearshape", selected: false)
                 }
-                Text("All five tabs stay visible. More tools are in Settings.")
+                Text("During a workout, tap Workouts twice to open your exercise list.")
                     .font(FWBFont.caption2)
                     .foregroundStyle(Color.fwbMuted)
             }

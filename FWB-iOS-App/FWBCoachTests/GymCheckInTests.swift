@@ -23,19 +23,78 @@ final class GymCheckInTests: XCTestCase {
         XCTAssertEqual(Set(week.dates).count, 7)
     }
 
-    func testRefreshReadsNormalizedOwnerAndThisWeekWithoutWriting() async {
+    func testRefreshReadsNormalizedOwnerAndThisMonthWithoutWriting() async {
         let mixedCase = SignedInAccount(id: account.id, email: " CLIENT@Example.com ")
         let backend = GymBackend(account: mixedCase)
         backend.rows = [visit("2026-09-23"), visit("2026-09-25")]
         let store = makeStore(backend, account: mixedCase)
         await store.refresh()
         XCTAssertEqual(backend.reads.first?.account.email, "client@example.com")
-        XCTAssertEqual(backend.reads.first?.start, "2026-09-21")
-        XCTAssertEqual(backend.reads.first?.end, "2026-09-27")
+        XCTAssertEqual(backend.reads.first?.start, "2026-09-01")
+        XCTAssertEqual(backend.reads.first?.end, "2026-09-30")
         XCTAssertEqual(store.weeklyCount, 2)
         XCTAssertTrue(store.isCheckedInToday)
         XCTAssertTrue(backend.writes.isEmpty)
         XCTAssertTrue(store.hasLoaded)
+    }
+
+    func testMonthAlignsMondayColumnsAndIncludesEveryLocalDay() {
+        let month = GymCheckInMonth(date: date("2026-10-03"), calendar: calendar)
+        XCTAssertEqual(month.start, "2026-10-01")
+        XCTAssertEqual(month.end, "2026-10-31")
+        XCTAssertEqual(month.leadingEmptyDays, 3)
+        XCTAssertEqual(month.cellCount, 35)
+        XCTAssertEqual(month.dates.count, 31)
+        let leapMonth = GymCheckInMonth(date: date("2028-02-10"), calendar: calendar)
+        XCTAssertEqual(leapMonth.end, "2028-02-29")
+        XCTAssertEqual(leapMonth.dates.count, 29)
+        let dstMonth = GymCheckInMonth(date: date("2026-11-15"), calendar: calendar)
+        XCTAssertEqual(Set(dstMonth.dates).count, 30)
+        XCTAssertEqual(dstMonth.leadingEmptyDays, 6)
+        XCTAssertEqual(dstMonth.cellCount, 42)
+    }
+
+    func testFullMonthKeepsVisitsOutsideCurrentWeekAndCountsSeparately() async {
+        let backend = GymBackend(account: account)
+        backend.rows = (1...15).map { visit(String(format: "2026-09-%02d", $0)) }
+            + [visit("2026-09-23"), visit("2026-09-25")]
+        let store = makeStore(backend)
+        await store.refresh()
+        XCTAssertEqual(store.monthlyCount, 17)
+        XCTAssertEqual(store.weeklyCount, 2)
+        XCTAssertTrue(store.checkedDates.contains("2026-09-01"))
+        XCTAssertTrue(store.isCheckedInToday)
+        XCTAssertTrue(backend.writes.isEmpty)
+    }
+
+    func testBoundaryWeekRemainsCompleteWithoutInflatingMonthCount() async {
+        let backend = GymBackend(account: account)
+        backend.rows = [visit("2026-09-28"), visit("2026-10-01")]
+        let store = GymCheckInStore(account: account, backend: backend,
+            now: { self.date("2026-10-01") }, calendar: { self.calendar })
+        await store.refresh()
+        XCTAssertEqual(backend.reads.first?.start, "2026-09-28")
+        XCTAssertEqual(backend.reads.first?.end, "2026-10-31")
+        XCTAssertEqual(store.weeklyCount, 2)
+        XCTAssertEqual(store.monthlyCount, 1)
+        XCTAssertTrue(store.isCheckedInToday)
+    }
+
+    func testMonthRolloverWithinSameWeekUpdatesCalendarAndCounts() async {
+        let backend = GymBackend(account: account)
+        var clock = date("2026-09-30")
+        backend.rows = [visit("2026-09-28")]
+        let store = GymCheckInStore(account: account, backend: backend,
+            now: { clock }, calendar: { self.calendar })
+        await store.refresh()
+        XCTAssertEqual(store.monthlyCount, 1)
+        clock = date("2026-10-01")
+        await store.refreshIfDateChanged()
+        XCTAssertEqual(store.month.start, "2026-10-01")
+        XCTAssertEqual(store.monthlyCount, 0)
+        XCTAssertEqual(store.weeklyCount, 1)
+        XCTAssertFalse(store.isCheckedInToday)
+        XCTAssertEqual(backend.reads.last?.end, "2026-10-31")
     }
 
     func testFailedWriteDoesNotShowCheckedInAndCanRetry() async {

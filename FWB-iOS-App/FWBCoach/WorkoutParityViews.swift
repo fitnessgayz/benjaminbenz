@@ -130,6 +130,7 @@ struct WorkoutParityGroupView: View {
     let labels: [String: String]
     let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
+    var ignoresUnusedExercises = false
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
@@ -322,10 +323,9 @@ struct WorkoutParityGroupView: View {
                     if let media, media.imageURL != nil {
                         Button { actions.showMedia(exercise) } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                ExerciseRemoteImage(
+                                ExerciseBrandedArtwork(
                                     urls: media.thumbnailURLs,
-                                    animated: false,
-                                    normalizedCropRect: media.photoOnlyCropRect
+                                    isBranded: media.cropsThumbnailToPhotoPanels
                                 )
                                     .frame(width: 112, height: media.cropsThumbnailToPhotoPanels ? 73 : 74)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -437,7 +437,11 @@ struct WorkoutParityGroupView: View {
 
     private func setSection(round: Int, rows: [WorkoutSetDraft]) -> some View {
         let warmUp = round == 0
-        let completed = !rows.isEmpty && rows.allSatisfy(\.isCompleted)
+        let startedCodes = Set(WorkoutParityModel.finishWorkingDrafts(drafts).map(\.exerciseCode))
+        let completionRows = ignoresUnusedExercises && !warmUp
+            ? rows.filter { startedCodes.contains($0.exerciseCode) }
+            : rows
+        let completed = !completionRows.isEmpty && completionRows.allSatisfy(\.isCompleted)
         return VStack(spacing: 0) {
             sectionHeading(round: round, completed: completed)
             if copiedRounds.contains(round) {

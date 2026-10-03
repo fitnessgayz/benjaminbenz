@@ -32,6 +32,30 @@ struct GymCheckInWeek: Equatable {
     }
 }
 
+struct GymCheckInMonth: Equatable {
+    let dates: [String]
+    let leadingEmptyDays: Int
+    let title: String
+    var start: String { dates[0] }
+    var end: String { dates[dates.count - 1] }
+    var cellCount: Int { ((leadingEmptyDays + dates.count + 6) / 7) * 7 }
+
+    init(date: Date, calendar: Calendar) {
+        let first = calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+        let days = calendar.range(of: .day, in: .month, for: first) ?? 1..<2
+        dates = days.map { day in
+            let value = calendar.date(byAdding: .day, value: day - 1, to: first) ?? first
+            return ReadinessCheckIn.localDateKey(for: value, calendar: calendar)
+        }
+        leadingEmptyDays = (calendar.component(.weekday, from: first) + 5) % 7
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate("MMMM yyyy")
+        title = formatter.string(from: first)
+    }
+}
+
 enum GymCheckInError: LocalizedError {
     case accountChanged, notConfirmed
 
@@ -73,14 +97,14 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
 
     func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit] {
         try requireCurrentAccount(account)
-        // The primary key permits at most seven rows in a Monday–Sunday range.
+        // One visit per day: a month plus its boundary week fits within 42 rows.
         let rows: [GymVisit] = try await client.from("client_gym_checkins")
             .select("client_email,entry_date")
             .eq("client_email", value: normalized(account.email))
             .gte("entry_date", value: start)
             .lte("entry_date", value: end)
             .order("entry_date", ascending: true)
-            .limit(7)
+            .limit(42)
             .execute().value
         try requireCurrentAccount(account)
         return rows
@@ -118,6 +142,7 @@ final class GymCheckInStore: ObservableObject {
     @Published private(set) var checkedDates: Set<String> = []
     @Published private(set) var today: String
     @Published private(set) var week: GymCheckInWeek
+    @Published private(set) var month: GymCheckInMonth
     @Published private(set) var hasLoaded = false
     @Published private(set) var isLoading = false
     @Published private(set) var isSaving = false
@@ -133,6 +158,7 @@ final class GymCheckInStore: ObservableObject {
 
     var isCheckedInToday: Bool { checkedDates.contains(today) }
     var weeklyCount: Int { checkedDates.intersection(week.dates).count }
+    var monthlyCount: Int { checkedDates.intersection(month.dates).count }
 
     init(
         account: SignedInAccount,
@@ -151,6 +177,7 @@ final class GymCheckInStore: ObservableObject {
         let date = now()
         self.today = ReadinessCheckIn.localDateKey(for: date, calendar: calendar())
         self.week = GymCheckInWeek(date: date, calendar: calendar())
+        self.month = GymCheckInMonth(date: date, calendar: calendar())
     }
 
     func refreshIfDateChanged() async {
@@ -168,6 +195,8 @@ final class GymCheckInStore: ObservableObject {
         revision += 1
         let request = revision
         let requestedWeek = week
+        let requestedMonth = month
+        let requestedDates = Set(requestedWeek.dates + requestedMonth.dates)
         isLoading = true
         errorMessage = nil
         defer { if revision == request { isLoading = false } }
@@ -175,11 +204,13 @@ final class GymCheckInStore: ObservableObject {
             try requireAccount()
             try await backend.verifyAccount(account)
             try requireAccount()
-            let visits = try await backend.visits(account: account, from: requestedWeek.start, through: requestedWeek.end)
+            let visits = try await backend.visits(account: account,
+                from: min(requestedWeek.start, requestedMonth.start),
+                through: max(requestedWeek.end, requestedMonth.end))
             try Task.checkCancellation()
             guard request == revision else { return }
             try requireAccount()
-            guard visits.allSatisfy({ $0.clientEmail == account.email && requestedWeek.dates.contains($0.entryDate) }) else {
+            guard visits.allSatisfy({ $0.clientEmail == account.email && requestedDates.contains($0.entryDate) }) else {
                 throw GymCheckInError.notConfirmed
             }
             if ReadinessCheckIn.localDateKey(for: now(), calendar: calendar()) != today {
@@ -257,12 +288,14 @@ final class GymCheckInStore: ObservableObject {
         let date = now()
         let nextDate = ReadinessCheckIn.localDateKey(for: date, calendar: calendar())
         let nextWeek = GymCheckInWeek(date: date, calendar: calendar())
-        if nextWeek != week {
+        let nextMonth = GymCheckInMonth(date: date, calendar: calendar())
+        if nextWeek != week || nextMonth != month {
             checkedDates = []
             hasLoaded = false
         }
         today = nextDate
         week = nextWeek
+        month = nextMonth
     }
 
     private func clearAccountData() {
@@ -282,13 +315,19 @@ struct GymCheckInCard: View {
 }
 
 private struct GymCheckInCardContent: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private let previewReduceMotion: Bool
+    private var reduceMotion: Bool { systemReduceMotion || previewReduceMotion }
     @StateObject private var store: GymCheckInStore
     @State private var isCelebrating = false
+    @State private var isPulsing = false
+    @State private var haloProgress: CGFloat = 0
+    @State private var isMonthExpanded = false
     private let dayTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
-    init(account: SignedInAccount, previewMode: Bool) {
-        _store = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: previewMode))
+    init(account: SignedInAccount, previewMode: Bool, backend: (any GymCheckInBackend)? = nil, previewReduceMotion: Bool = false) {
+        self.previewReduceMotion = previewReduceMotion
+        _store = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: previewMode, backend: backend))
     }
 
     var body: some View {
@@ -299,6 +338,8 @@ private struct GymCheckInCardContent: View {
                     .foregroundStyle(.black)
                     .frame(width: 46, height: 46)
                     .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12))
+                    .scaleEffect(isPulsing ? 1.12 : 1)
+                    .rotationEffect(.degrees(isPulsing ? -5 : 0))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("GYM CHECK-IN")
@@ -316,34 +357,60 @@ private struct GymCheckInCardContent: View {
                 .foregroundStyle(Color.fwbMuted)
 
             HStack {
-                Text("This week")
+                Text(isMonthExpanded ? store.month.title : "This Week")
                     .font(FWBFont.subheadline.weight(.semibold))
                 Spacer()
                 if store.isLoading && !store.hasLoaded {
                     ProgressView().tint(.fwbLime)
                 } else {
-                    Text(store.hasLoaded ? "\(store.weeklyCount) gym \(store.weeklyCount == 1 ? "visit" : "visits")" : "—")
+                    let count = isMonthExpanded ? store.monthlyCount : store.weeklyCount
+                    Text(store.hasLoaded ? "\(count) gym \(count == 1 ? "visit" : "visits")" : "—")
                         .font(FWBFont.subheadline.weight(.semibold))
                         .foregroundStyle(Color.fwbMuted)
+                        .scaleEffect(isPulsing ? 1.08 : 1, anchor: .trailing)
                 }
             }
-            weekStrip
+            if isMonthExpanded {
+                monthCalendar
+            } else {
+                weekStrip
+            }
+
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                    isMonthExpanded.toggle()
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "calendar")
+                    Text(isMonthExpanded ? "Show This Week" : "View Full Month")
+                    Spacer()
+                    Image(systemName: isMonthExpanded ? "chevron.up" : "chevron.down")
+                }
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isMonthExpanded ? "Month expanded" : "Week view")
+            .accessibilityIdentifier("gym.calendar.toggle")
 
             Button {
                 Task {
                     guard await store.checkIn() else { return }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    UIAccessibility.post(notification: .announcement, argument: "Gym check-in complete. You showed up today.")
                     withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.68)) {
                         isCelebrating = true
                     }
-                    try? await Task.sleep(for: .seconds(1.8))
-                    withAnimation(.easeOut(duration: 0.25)) { isCelebrating = false }
                 }
             } label: {
                 Label(store.isSaving ? "Saving check-in…" : store.isCheckedInToday ? "Checked in today" : "Gym check-in",
                       systemImage: store.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
+            .scaleEffect(isPulsing ? 1.015 : 1)
             .disabled(store.previewMode || store.isSaving || store.isLoading || store.isCheckedInToday)
             .accessibilityIdentifier("gym.checkIn")
 
@@ -362,12 +429,30 @@ private struct GymCheckInCardContent: View {
         .fwbCard()
         .overlay {
             if isCelebrating {
-                GymCheckInCelebration()
-                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+                GymCheckInCelebration(haloProgress: haloProgress, reduceMotion: reduceMotion)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
                     .allowsHitTesting(false)
             }
         }
         .task { await store.refresh() }
+        .task(id: isCelebrating) {
+            guard isCelebrating else { return }
+            if !reduceMotion {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) { isPulsing = true }
+                withAnimation(.easeOut(duration: 0.9)) { haloProgress = 1 }
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(280))
+                withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.6)) { isPulsing = false }
+                try await Task.sleep(for: .milliseconds(1520))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isCelebrating = false }
+                haloProgress = 0
+            } catch {
+                isPulsing = false
+                haloProgress = 0
+                isCelebrating = false
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await store.refresh() }
         }
@@ -393,6 +478,16 @@ private struct GymCheckInCardContent: View {
                     Image(systemName: store.checkedDates.contains(date) ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 22))
                         .foregroundStyle(store.checkedDates.contains(date) ? Color.fwbLime : Color.fwbLine)
+                        .scaleEffect(isPulsing && date == store.today ? 1.18 : 1)
+                        .overlay {
+                            if isCelebrating && date == store.today && !reduceMotion {
+                                Circle()
+                                    .stroke(Color.fwbLime, lineWidth: 2)
+                                    .scaleEffect(0.8 + haloProgress * 1.1)
+                                    .opacity(Double(1 - haloProgress))
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
@@ -400,9 +495,56 @@ private struct GymCheckInCardContent: View {
             }
         }
     }
+
+    private var monthCalendar: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 8) {
+            ForEach(Array(["M", "T", "W", "T", "F", "S", "S"].enumerated()), id: \.offset) { _, label in
+                Text(label)
+                    .font(FWBFont.caption.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityHidden(true)
+            }
+            ForEach(0..<store.month.cellCount, id: \.self) { cell in
+                let index = cell - store.month.leadingEmptyDays
+                if store.month.dates.indices.contains(index) {
+                    monthDay(date: store.month.dates[index], number: index + 1)
+                } else {
+                    Color.clear.frame(height: 40).accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityIdentifier("gym.calendar.month")
+    }
+
+    private func monthDay(date: String, number: Int) -> some View {
+        let checked = store.checkedDates.contains(date)
+        let isToday = date == store.today
+        return VStack(spacing: 1) {
+            Text("\(number)")
+                .font(FWBFont.footnote.weight(isToday || checked ? .bold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if checked {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .bold))
+            }
+        }
+        .foregroundStyle(checked ? Color.fwbBrandPrimaryInk : date > store.today ? Color.fwbMuted : Color.fwbWarmWhite)
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .background(checked ? Color.fwbAccentFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isToday ? Color.fwbLime : Color.fwbLine.opacity(0.45), lineWidth: isToday ? 2 : 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(date)\(isToday ? ", today" : ""): \(checked ? "gym check-in" : date > store.today ? "upcoming" : "no gym check-in")")
+    }
 }
 
 private struct GymCheckInCelebration: View {
+    let haloProgress: CGFloat
+    let reduceMotion: Bool
+
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "checkmark")
@@ -411,6 +553,15 @@ private struct GymCheckInCelebration: View {
                 .frame(width: 74, height: 74)
                 .background(Color.fwbAccentFill, in: Circle())
                 .overlay { Circle().stroke(Color.black, lineWidth: 3) }
+                .overlay {
+                    if !reduceMotion {
+                        Circle()
+                            .stroke(Color.fwbLime, lineWidth: 3)
+                            .scaleEffect(1 + haloProgress * 0.6)
+                            .opacity(Double(1 - haloProgress))
+                            .accessibilityHidden(true)
+                    }
+                }
                 .shadow(color: Color.black.opacity(0.25), radius: 14, y: 7)
             Text("CHECKED IN!")
                 .font(FWBFont.headline.weight(.black))
@@ -420,5 +571,67 @@ private struct GymCheckInCelebration: View {
         .background(Color.fwbInkDeep.opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Gym check-in complete")
+        .accessibilityIdentifier("gym.celebration")
     }
 }
+
+#if DEBUG
+/// Exercises the real card and save-success animation with in-memory visits only.
+struct GymCheckInAnimationAuditView: View {
+    private static let account = SignedInAccount(id: UUID(uuidString: "D1200000-0000-4000-8000-000000000001")!, email: "gym-animation@example.invalid")
+    @State private var replayID = UUID()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    GymCheckInCardContent(
+                        account: Self.account,
+                        previewMode: false,
+                        backend: GymCheckInAnimationBackend(account: Self.account),
+                        previewReduceMotion: ProcessInfo.processInfo.arguments.contains("--reduce-motion-audit")
+                    )
+                        .id(replayID)
+                    Text("Animation Preview · No Account Data Is Saved")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                    Button("Replay Check-In") { replayID = UUID() }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("gym.animation.replay")
+                }.padding(16)
+            }
+            .navigationTitle("Gym Check-In")
+            .background(Color.fwbBackground)
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+@MainActor
+private final class GymCheckInAnimationBackend: GymCheckInBackend {
+    let currentAccount: SignedInAccount?
+    private var rows: [GymVisit]
+
+    init(account: SignedInAccount) {
+        currentAccount = account
+        let today = ReadinessCheckIn.localDateKey()
+        rows = GymCheckInWeek(date: Date(), calendar: .current).dates.filter { $0 < today }.prefix(3).map {
+            GymVisit(clientEmail: account.email, entryDate: $0)
+        }
+    }
+
+    func verifyAccount(_ account: SignedInAccount) async throws {}
+    func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit] {
+        rows.filter { $0.entryDate >= start && $0.entryDate <= end }
+    }
+    func saveVisit(account: SignedInAccount, date: String) async throws -> GymVisit {
+        try await Task.sleep(for: .milliseconds(350))
+        if ProcessInfo.processInfo.arguments.contains("--gym-checkin-failure-audit") {
+            throw GymCheckInError.notConfirmed
+        }
+        let visit = GymVisit(clientEmail: account.email, entryDate: date)
+        rows.append(visit)
+        return visit
+    }
+}
+#endif

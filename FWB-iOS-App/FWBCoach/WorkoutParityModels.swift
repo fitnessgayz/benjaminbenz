@@ -183,17 +183,22 @@ enum WorkoutParityModel {
     static func rowsToLog(
         group: WorkoutParityGroup,
         round: Int,
-        drafts: [WorkoutSetDraft]
+        drafts: [WorkoutSetDraft],
+        ignoresUnusedExercises: Bool = false
     ) -> [WorkoutSetDraft] {
         guard round >= 0 else { return [] }
         let current = roundDrafts(group: group, round: round, drafts: drafts)
             .filter { !$0.isCompleted }
         if round == 0 { return current.filter(hasMetricEntry) }
+        let startedCodes = Set(finishWorkingDrafts(drafts).map(\.exerciseCode))
+        let working = ignoresUnusedExercises
+            ? current.filter { startedCodes.contains($0.exerciseCode) }
+            : current
         let warmUps = roundDrafts(group: group, round: 0, drafts: drafts).filter {
             !$0.isCompleted && hasMetricEntry($0) &&
                 !trimmed($0.exerciseName).isEmpty && validationMessage(for: $0) == nil
         }
-        return current + warmUps
+        return working + warmUps
     }
 
     /// Unused exercise cards and optional warm-ups do not block completion.

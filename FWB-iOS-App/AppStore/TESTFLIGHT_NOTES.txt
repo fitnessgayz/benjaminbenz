@@ -1,0 +1,12 @@
+What to test in this update:
+
+- Charcoal cards, a soft near-black background, and a floating glass navigation bar. Tap the selected icon twice to minimize navigation.
+- The new Community tab is the home for your XP, levels, and badges. Leaderboard, Connections, and Challenges are previews marked Coming Soon.
+- Expand Gym Check-In to view the current month and your monthly visit total, then switch back to the week.
+- Generate a weekly workout plan, find it under Saved Workout Program, and delete a saved plan when needed.
+- Use Log Workout for your own program. You can finish a custom workout with unused exercise cards.
+- Review compact exercise previews, improved branded photo cropping, and exercise video playback.
+- Choose cardio activities from the new dropdown.
+- During a workout, tap Workouts twice to open your exercise list. The app tutorial explains both navigation shortcuts.
+
+Please report unexpected behavior, cropped exercise images, or navigation issues using TestFlight feedback.

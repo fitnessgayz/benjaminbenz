@@ -2,8 +2,8 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
-    func testClientDockUsesFiveStablePrimaryDestinations() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .notifications])
+    func testClientDockUsesSixStablePrimaryDestinations() {
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .community, .notifications])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
     }

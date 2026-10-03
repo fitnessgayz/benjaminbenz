@@ -20,7 +20,11 @@ struct WorkoutOptionsAuditRootView: View {
 
     var body: some View {
         NavigationStack {
-            WorkoutLibraryView(store: store, clientEmail: ClientProgram.preview.clientEmail)
+            WorkoutLibraryView(
+                store: store,
+                clientEmail: ProcessInfo.processInfo.arguments.contains("--workout-program-save-audit")
+                    ? "workout-plan-placement-audit@example.com" : ClientProgram.preview.clientEmail
+            )
         }
         .preferredColorScheme(.dark)
     }

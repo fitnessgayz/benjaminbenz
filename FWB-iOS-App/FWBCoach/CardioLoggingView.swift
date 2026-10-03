@@ -21,6 +21,7 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @State private var entryDate = Date()
     @State private var cardioType = "Cardio"
+    @State private var showsCustomCardioType = false
     @State private var duration = ""
     @State private var distance = ""
     @State private var calories = ""
@@ -170,39 +171,65 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
                     .tracking(0.8)
                     .foregroundStyle(Color.fwbLime)
 
-                TextField("Walk, run, bike, stairs", text: $cardioType)
-                    .focused($focusedField, equals: .type)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
+                Menu {
+                    ForEach(cardioTypes, id: \.self) { type in
+                        Button {
+                            cardioType = type
+                            showsCustomCardioType = false
+                            focusedField = nil
+                        } label: {
+                            if cardioType.caseInsensitiveCompare(type) == .orderedSame {
+                                Label(type.capitalized, systemImage: "checkmark")
+                            } else {
+                                Text(type.capitalized)
+                            }
+                        }
+                    }
+                    Button("Other") {
+                        if cardioType == "Cardio" || cardioTypes.contains(where: {
+                            $0.caseInsensitiveCompare(cardioType) == .orderedSame
+                        }) {
+                            cardioType = ""
+                        }
+                        showsCustomCardioType = true
+                        focusedField = .type
+                    }
+                } label: {
+                    HStack {
+                        Text(cardioType == "Cardio" ? "Choose Activity" : (cardioType.isEmpty ? "Other" : cardioType.capitalized))
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .foregroundStyle(Color.fwbLime)
+                    }
                     .font(.headline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .tint(Color.fwbLime)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .frame(minHeight: 50)
                     .background(Color.fwbSurface, in: Rectangle())
                     .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
-                    .accessibilityLabel("Cardio type")
-                    .accessibilityIdentifier("cardio.type")
+                }
+                .accessibilityLabel("Cardio type")
+                .accessibilityValue(cardioType == "Cardio" ? "Choose Activity" : cardioType)
+                .accessibilityIdentifier("cardio.type")
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(cardioTypes, id: \.self) { type in
-                            Button(type.uppercased()) {
-                                cardioType = type
-                                focusedField = nil
-                            }
-                            .font(.footnote.weight(.black))
-                            .tracking(0.5)
-                            .foregroundStyle(cardioType == type ? Color.black : Color.fwbLime)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 34)
-                            .background(cardioType == type ? Color.fwbAccentFill : Color.clear, in: Rectangle())
-                            .overlay { Rectangle().stroke(Color.fwbLime, lineWidth: 1) }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                if showsCustomCardioType || (cardioType != "Cardio" && !cardioTypes.contains(where: {
+                    $0.caseInsensitiveCompare(cardioType) == .orderedSame
+                })) {
+                    TextField("Enter Activity", text: $cardioType)
+                        .focused($focusedField, equals: .type)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .tint(Color.fwbLime)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 50)
+                        .background(Color.fwbSurface, in: Rectangle())
+                        .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
+                        .accessibilityLabel("Custom cardio activity")
+                        .accessibilityIdentifier("cardio.customType")
                 }
             }
 

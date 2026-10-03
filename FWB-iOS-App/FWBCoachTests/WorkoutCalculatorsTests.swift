@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import FWBCoach
 
 final class WorkoutCalculatorsTests: XCTestCase {
@@ -641,6 +642,132 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
 }
 
 final class ExerciseMediaTests: XCTestCase {
+    func testPhotoBoundsKeepBothPosesAndRemovePaddedWhiteMatte() throws {
+        let first = CGRect(x: 30, y: 54, width: 208, height: 292)
+        let second = CGRect(x: 246, y: 54, width: 214, height: 292)
+        let image = try photoBoundsFixture(background: .white, panels: [first, second])
+
+        let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: image))
+        assertPhotoBounds(crop, contains: [first, second])
+        XCTAssertEqual(crop.minX, 30 / 800.0, accuracy: 0.002)
+        XCTAssertEqual(crop.maxX, 460 / 800.0, accuracy: 0.002)
+        XCTAssertEqual(crop.minY, 54 / 400.0, accuracy: 0.002)
+        XCTAssertEqual(crop.maxY, 346 / 400.0, accuracy: 0.002)
+    }
+
+    func testPhotoBoundsKeepFullHeightPosesWithoutCroppingTheirEnds() throws {
+        let first = CGRect(x: 24, y: 0, width: 252, height: 400)
+        let second = CGRect(x: 284, y: 0, width: 266, height: 400)
+        let image = try photoBoundsFixture(
+            background: UIColor(red: 0.98, green: 0.97, blue: 0.92, alpha: 1),
+            panels: [first, second]
+        )
+
+        let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: image))
+        assertPhotoBounds(crop, contains: [first, second])
+        XCTAssertEqual(crop.minY, 0, accuracy: 0.002)
+        XCTAssertEqual(crop.maxY, 1, accuracy: 0.002)
+        XCTAssertEqual(crop.maxX, 550 / 800.0, accuracy: 0.002)
+    }
+
+    func testPhotoBoundsUsePanelGeometryWhenTheCornerIsWhiteOrPaleGreen() throws {
+        let first = CGRect(x: 8, y: 10, width: 272, height: 338)
+        let second = CGRect(x: 290, y: 10, width: 278, height: 338)
+        let backgrounds: [UIColor] = [.white, UIColor(red: 0.89, green: 1, blue: 0.86, alpha: 1)]
+
+        for background in backgrounds {
+            let image = try photoBoundsFixture(background: background, panels: [first, second], labelsBelowPanels: true)
+            let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: image))
+            assertPhotoBounds(crop, contains: [first, second])
+            XCTAssertEqual(crop.minY, 10 / 400.0, accuracy: 0.002)
+            XCTAssertEqual(crop.maxY, 348 / 400.0, accuracy: 0.002)
+            XCTAssertEqual(crop.maxX, 568 / 800.0, accuracy: 0.002)
+        }
+    }
+
+    func testPhotoBoundsLeaveUnsupportedAndSmallImagesUncropped() throws {
+        let blank = try photoBoundsFixture(background: .white, panels: [])
+        let narrowArtwork = try photoBoundsFixture(background: .white, panels: [CGRect(x: 250, y: 80, width: 70, height: 240)])
+        let small = try photoBoundsFixture(background: .white, panels: [], size: CGSize(width: 20, height: 20))
+
+        XCTAssertNil(ExercisePhotoPanelBounds.normalizedCropRect(in: blank))
+        XCTAssertNil(ExercisePhotoPanelBounds.normalizedCropRect(in: narrowArtwork))
+        XCTAssertNil(ExercisePhotoPanelBounds.normalizedCropRect(in: small))
+    }
+
+    private func photoBoundsFixture(
+        background: UIColor,
+        panels: [CGRect],
+        labelsBelowPanels: Bool = false,
+        size: CGSize = CGSize(width: 800, height: 400)
+    ) throws -> CGImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            background.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            for (index, panel) in panels.enumerated() {
+                UIColor(red: index == 0 ? 0.28 : 0.43, green: 0.35, blue: 0.32, alpha: 1).setFill()
+                context.fill(panel)
+                // Contrasting details represent the person and gym within each pose.
+                UIColor(red: 0.63, green: 0.42, blue: 0.3, alpha: 1).setFill()
+                context.fill(CGRect(x: panel.midX - 18, y: panel.minY + 10, width: 36, height: panel.height - 20))
+                if labelsBelowPanels {
+                    UIColor(red: 0.83, green: 0.98, blue: 0.56, alpha: 1).setFill()
+                    context.fill(CGRect(x: panel.minX, y: panel.maxY, width: panel.width, height: 42))
+                }
+            }
+            // Printed title lives outside the photos and must not join their bounds.
+            UIColor.black.setFill()
+            for y in [120, 155, 190] {
+                context.fill(CGRect(x: 620, y: CGFloat(y), width: 155, height: 10))
+            }
+        }
+        return try XCTUnwrap(image.cgImage)
+    }
+
+    private func assertPhotoBounds(_ crop: CGRect, contains panels: [CGRect], file: StaticString = #filePath, line: UInt = #line) {
+        let pixelBounds = CGRect(x: crop.minX * 800, y: crop.minY * 400, width: crop.width * 800, height: crop.height * 400)
+        for panel in panels {
+            XCTAssertTrue(pixelBounds.insetBy(dx: -1, dy: -1).contains(panel), "Both start and end pose panels should remain visible", file: file, line: line)
+        }
+        XCTAssertLessThan(pixelBounds.maxX, 620, "Printed title should stay outside the crop", file: file, line: line)
+    }
+
+    func testPreviewResolvesBrandedArtworkThroughExerciseAliases() {
+        let approved = previewEntry(name: "Dumbbell Bench Press", aliases: ["DB Bench Press"], image: "https://example.com/card.webp")
+        let exercise = Exercise(code: "CW01", name: " db bench press ", prescription: "5-8 reps x 2 sets", rest: "120 sec")
+        let media = ExerciseMedia.preview(for: exercise, approvedExercises: [approved])
+        XCTAssertEqual(media.imageURL?.absoluteString, approved.imageURL)
+        XCTAssertEqual(media.instructions, approved.instructions)
+        XCTAssertEqual(media.primaryMuscle, "chest")
+        XCTAssertEqual(exercise.prescription, "5-8 reps x 2 sets")
+        XCTAssertEqual(exercise.rest, "120 sec")
+    }
+
+    func testPreviewPrefersCanonicalArtworkOverAnotherExercisesAlias() {
+        let misleading = previewEntry(name: "Incline Press", aliases: ["Bench Press"], image: "https://example.com/incline.webp")
+        let exact = previewEntry(name: "Bench Press", aliases: [], image: "https://example.com/flat.webp")
+        let media = ExerciseMedia.preview(for: Exercise(code: "A1", name: "Bench Press"), approvedExercises: [misleading, exact])
+        XCTAssertEqual(media.imageURL?.absoluteString, exact.imageURL)
+    }
+
+    func testPreviewKeepsWorkoutInstructionsWhenMediaIsUnavailable() {
+        let exercise = Exercise(code: "A1", name: "Custom Movement", instructions: ["Brace first.", "Move with control."])
+        let media = ExerciseMedia.preview(for: exercise, approvedExercises: [])
+        XCTAssertNil(media.imageURL)
+        XCTAssertEqual(media.instructions, "Brace first.\nMove with control.")
+    }
+
+    private func previewEntry(name: String, aliases: [String], image: String) -> ApprovedExercise {
+        ApprovedExercise(
+            id: UUID(), name: name, aliases: aliases, primaryMuscle: "chest", secondaryMuscles: [],
+            equipment: "dumbbell", difficulty: "beginner", movementPattern: "horizontal_push",
+            defaultSets: 3, defaultReps: "8-12", defaultRestSeconds: 60, substitutionGroup: "press",
+            demoURL: nil, imageURL: image, instructions: "Press with control."
+        )
+    }
+
     func testApprovedExerciseDecodesAliasesAndBrandedMedia() throws {
         let id = UUID()
         let json = """
@@ -816,5 +943,30 @@ final class ExerciseMediaTests: XCTestCase {
     func testExerciseVideoPlaybackKeepsWebMInsideEmbeddedPlayer() throws {
         let url = try XCTUnwrap(URL(string: "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.webm"))
         XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .web(url))
+    }
+
+    func testYouTubeWebRequestsIdentifyTheAppToPreventMissingReferrerErrors() throws {
+        let watchURL = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
+        let embedURL = try XCTUnwrap(ExerciseVideoPlayback.youtubeEmbedURL(for: watchURL))
+
+        for url in [watchURL, embedURL] {
+            let request = ExerciseVideoPlayback.webRequest(for: url, bundleIdentifier: "com.BenjaminBenz.FWB")
+            XCTAssertEqual(request.url, url)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://com.benjaminbenz.fwb")
+        }
+    }
+
+    func testNonYouTubeWebRequestsPreserveTheURLWithoutAnAppReferrer() throws {
+        let urls = [
+            "https://example.com/demo?exercise=press",
+            "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.webm",
+            "https://www.youtube.com.example.com/embed/abc123XYZ_0"
+        ]
+        for value in urls {
+            let url = try XCTUnwrap(URL(string: value))
+            let request = ExerciseVideoPlayback.webRequest(for: url, bundleIdentifier: "com.benjaminbenz.fwb")
+            XCTAssertEqual(request.url, url)
+            XCTAssertNil(request.value(forHTTPHeaderField: "Referer"))
+        }
     }
 }

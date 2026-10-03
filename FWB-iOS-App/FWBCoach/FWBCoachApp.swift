@@ -17,7 +17,9 @@ struct FWBCoachApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--achievements-audit") {
+        if ProcessInfo.processInfo.arguments.contains("--gym-checkin-animation-audit") {
+            GymCheckInAnimationAuditView()
+        } else if ProcessInfo.processInfo.arguments.contains("--achievements-audit") {
             ClientAchievementAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--daily-checkin-audit") || ProcessInfo.processInfo.arguments.contains("--daily-home-audit") {
             DailyCheckInAuditRootView()

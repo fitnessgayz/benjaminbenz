@@ -6,6 +6,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     case workouts
     case logs
     case progress
+    case community
     case stats
     case nutrition
     case questionnaire
@@ -17,7 +18,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     static var account: Self { .notifications }
 
     static let dockTabs: [Self] = [
-        .today, .workouts, .logs, .progress, .notifications
+        .today, .workouts, .logs, .progress, .community, .notifications
     ]
 
     var id: String { rawValue }
@@ -28,6 +29,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
         case .workouts: return "Workouts"
         case .logs: return "Logs"
         case .progress: return "Progress"
+        case .community: return "Community"
         case .stats: return "Stats"
         case .nutrition: return "Food"
         case .questionnaire: return "PAR-Q"
@@ -42,6 +44,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
         case .workouts: return "NavWorkouts"
         case .logs: return "NavLogs"
         case .progress: return "NavProgress"
+        case .community: return "NavCommunity"
         case .stats: return "NavStats"
         case .nutrition: return "NavFood"
         case .questionnaire: return "NavQuestionnaire"
@@ -104,6 +107,7 @@ struct ClientRootView: View {
     @State private var isNavigationExpanded = true
     @State private var previousTabPress: ClientRootTab?
     @State private var isKeyboardVisible = false
+    @State private var navigationDockHeight: CGFloat = 80
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
     @State private var isPresentingTutorial: Bool
@@ -147,7 +151,7 @@ struct ClientRootView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             ZStack {
                 // Mount on first use, then retain each stack and its unsaved form state.
                 // A system TabView would put the extra web destinations behind More.
@@ -155,6 +159,14 @@ struct ClientRootView: View {
                     if visitedTabs.contains(tab) {
                         NavigationStack {
                             destination(for: tab)
+                                // Reserve scroll space inside each retained stack,
+                                // so content can extend behind the floating glass
+                                // while its last control still scrolls clear of it.
+                                .safeAreaInset(edge: .bottom, spacing: 0) {
+                                    if !isKeyboardVisible {
+                                        Color.clear.frame(height: navigationDockHeight)
+                                    }
+                                }
                                 .navigationDestination(for: ActiveWorkoutSession.self) { session in
                                     WorkoutLoggingView(
                                         workout: session.workout,
@@ -180,8 +192,6 @@ struct ClientRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Give every NavigationStack a viewport that ends above the dock.
-            // An outer safeAreaInset can otherwise be lost at the stack boundary.
             if !isKeyboardVisible {
                 ClientNavigationDock(
                     selection: selectedTab,
@@ -191,10 +201,17 @@ struct ClientRootView: View {
                     select: selectTab,
                     expand: expandNavigation
                 )
-                .padding(.horizontal, 6)
-                .padding(.top, 6)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: ClientDockHeightPreferenceKey.self, value: geometry.size.height)
+                    }
+                }
             }
+        }
+        .onPreferenceChange(ClientDockHeightPreferenceKey.self) { height in
+            if height > 0 { navigationDockHeight = height }
         }
         .safeAreaInset(edge: .top) {
             if let timer = companion.standaloneTimer, timer.isVisible {
@@ -351,6 +368,8 @@ struct ClientRootView: View {
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
             ProgressDashboardView(clientEmail: account.email)
+        case .community:
+            ClientCommunityView(clientEmail: account.email)
         case .stats:
             ClientStatsView(account: account)
         case .nutrition:
@@ -445,6 +464,36 @@ private enum ClientDockStyle {
     static let destructive = Color.fwbRed
 }
 
+private struct ClientDockHeightPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct ClientDockGlassBackground<S: Shape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+
+    func body(content: Content) -> some View {
+        content.background {
+            surface.accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var surface: some View {
+        if reduceTransparency {
+            shape.fill(ClientDockStyle.surface)
+        } else if #available(iOS 26, *) {
+            shape.fill(.clear)
+                .glassEffect(.clear, in: shape)
+                .background(ClientDockStyle.surface.opacity(0.5), in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial)
+                .overlay { shape.fill(ClientDockStyle.surface.opacity(0.5)) }
+        }
+    }
+}
+
 private struct ClientDockButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -466,7 +515,7 @@ private struct ClientNavigationDock: View {
     let select: (ClientRootTab) -> Void
     let expand: () -> Void
 
-    private var itemHeight: CGFloat { max(76, 40 + labelSize * 1.2 + 21) }
+    private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
 
     var body: some View {
         Group {
@@ -491,12 +540,10 @@ private struct ClientNavigationDock: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.top, 7)
-        .padding(.bottom, 5)
-        .background(ClientDockStyle.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 34))
+        .padding(.vertical, 4)
+        .modifier(ClientDockGlassBackground(shape: RoundedRectangle(cornerRadius: 30)))
         .overlay {
-            RoundedRectangle(cornerRadius: 34)
+            RoundedRectangle(cornerRadius: 30)
                 .stroke(ClientDockStyle.border, lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
@@ -578,7 +625,7 @@ private struct ClientNavigationDock: View {
                 .frame(width: 30, height: 30)
                 .foregroundStyle(ClientDockStyle.accent)
                 .frame(width: 62, height: 62)
-                .background(ClientDockStyle.surface, in: Circle())
+                .modifier(ClientDockGlassBackground(shape: Circle()))
                 .overlay { Circle().stroke(ClientDockStyle.accent, lineWidth: 2) }
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 { unreadBadge }

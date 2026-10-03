@@ -76,6 +76,29 @@ enum ExerciseVideoPlayback {
         return .web(youtubeEmbedURL(for: url) ?? url)
     }
 
+    static func webRequest(
+        for url: URL,
+        bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "com.benjaminbenz.fwb"
+    ) -> URLRequest {
+        var request = URLRequest(url: url)
+        // WKWebView does not supply this automatically for a directly loaded
+        // YouTube player. YouTube requires the installed app's identity.
+        if youtubeEmbedURL(for: url) != nil {
+            request.setValue("https://\(bundleIdentifier.lowercased())", forHTTPHeaderField: "Referer")
+        }
+        return request
+    }
+
+    static func externalURL(for url: URL) -> URL {
+        guard let embed = youtubeEmbedURL(for: url) else { return url }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "www.youtube.com"
+        components.path = "/watch"
+        components.queryItems = [URLQueryItem(name: "v", value: embed.lastPathComponent)]
+        return components.url ?? url
+    }
+
     static func youtubeEmbedURL(for url: URL) -> URL? {
         guard let rawHost = url.host?.lowercased(), youtubeHosts.contains(rawHost) else { return nil }
 
@@ -155,7 +178,23 @@ private struct ExerciseVideoPlayerSheet: View {
                 case .native(let url):
                     NativeExerciseVideoPlayer(url: url)
                 case .web(let url):
-                    EmbeddedExerciseVideoWebView(url: url)
+                    VStack(spacing: 0) {
+                        EmbeddedExerciseVideoWebView(url: url)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Link(destination: ExerciseVideoPlayback.externalURL(for: request.url)) {
+                            Label(
+                                ExerciseVideoPlayback.youtubeEmbedURL(for: request.url) != nil
+                                    ? "Open In YouTube" : "Open In Browser",
+                                systemImage: "arrow.up.right.square"
+                            )
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .foregroundStyle(Color.fwbLime)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Color.fwbBackground)
+                        .accessibilityIdentifier("exercise.video.openExternally")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -237,7 +276,7 @@ private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
 
     private func load(_ url: URL, in webView: WKWebView) {
         guard url.pathExtension.lowercased() == "webm" else {
-            webView.load(URLRequest(url: url))
+            webView.load(ExerciseVideoPlayback.webRequest(for: url))
             return
         }
 
@@ -266,6 +305,23 @@ struct ExerciseMedia: Equatable {
     let primaryMuscle: String
     let equipment: String
     let fallbackDemoURL: URL?
+
+    static func preview(for exercise: Exercise, approvedExercises: [ApprovedExercise]) -> Self {
+        let name = ExerciseNameIdentity.key(for: exercise.name)
+        let approved = approvedExercises.first { ExerciseNameIdentity.key(for: $0.name) == name }
+            ?? approvedExercises.first { $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == name } }
+        let imageValue = approved?.imageURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let imageURL = imageValue.isEmpty ? nil : URL(string: imageValue)
+        let instructions = approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Self(
+            imageURL: imageURL,
+            thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
+            instructions: instructions.isEmpty ? exercise.instructions.joined(separator: "\n") : instructions,
+            primaryMuscle: approved?.primaryMuscle ?? "",
+            equipment: approved?.equipment ?? "",
+            fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL)
+        )
+    }
 
     var hasVisual: Bool { imageURL != nil }
     var cropsThumbnailToPhotoPanels: Bool {
@@ -605,6 +661,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         _exercises = State(initialValue: workout.exercises)
         _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout))
 #if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-empty-card-audit") {
+            var previewExercises = workout.exercises
+            if previewExercises.count > 1 {
+                let unused = previewExercises[1]
+                previewExercises[1] = Exercise(code: unused.code, name: "", prescription: unused.prescription)
+            }
+            var entries = Self.makeDrafts(for: previewExercises)
+            for index in entries.indices where entries[index].exerciseCode == previewExercises.first?.code {
+                entries[index].weight = "30"
+                entries[index].reps = "8"
+                entries[index].isCompleted = ProcessInfo.processInfo.arguments.contains("--workout-empty-card-finish-audit")
+            }
+            _exercises = State(initialValue: previewExercises)
+            _drafts = State(initialValue: entries)
+        }
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
             var entries = Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout)
             if let first = entries.firstIndex(where: { $0.setType == .working }) { entries[first].weight = "41" }
@@ -735,6 +806,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .padding(.bottom, 22)
             }
             .scrollDismissesKeyboard(.interactively)
+#if DEBUG
+            .task {
+                if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-empty-card-finish-audit") {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    scrollRequest = WorkoutScrollRequest(target: "workout.summary")
+                }
+            }
+#endif
             .onChange(of: scrollRequest) { request in
                 guard let request else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
@@ -1234,7 +1313,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             focusedField: $parityFocusedField,
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
-            isCustom: isCustomWorkout, suggestions: suggestionNames,
+            isCustom: isCustomWorkout,
+            ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout,
+            suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
             isSaving: isWorkoutEntryLocked, isSyncing: isSyncing,
             validationMessage: parityValidation[group.id],
@@ -1438,7 +1519,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
         guard didLoadSession, paritySavingGroup == nil, !isSyncing else { return }
-        let rows = WorkoutParityModel.rowsToLog(group: group, round: round, drafts: drafts)
+        let rows = WorkoutParityModel.rowsToLog(
+            group: group, round: round, drafts: drafts,
+            ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout
+        )
         guard !rows.isEmpty else {
             parityValidation[group.id] = round == 0 ? "Enter a warm-up weight and reps, or continue to your working sets." : nil
             return
@@ -4425,6 +4509,123 @@ final class ExerciseRemoteImageLoader: ObservableObject {
     }
 }
 
+/// Finds the two photograph panels from their pixel bounds rather than choosing
+/// a template by its border color. Unknown artwork remains uncropped.
+enum ExercisePhotoPanelBounds {
+    static func normalizedCropRect(in image: CGImage) -> CGRect? {
+        let width = image.width
+        let height = image.height
+        guard width >= 40, height >= 40 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let decoded = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            return true
+        }
+        guard decoded else { return nil }
+        let corner = [Int(pixels[0]), Int(pixels[1]), Int(pixels[2])]
+        var photoPixels = [Bool](repeating: false, count: width * height)
+        for index in photoPixels.indices {
+            let offset = index * 4
+            let red = Int(pixels[offset])
+            let green = Int(pixels[offset + 1])
+            let blue = Int(pixels[offset + 2])
+            // Exclude the smooth light matte, gold/green label strips, and the
+            // dark outer canvas. Gym photos occupy a broad, continuous area.
+            photoPixels[index] = max(red, green, blue) < 220
+                && max(abs(red - corner[0]), abs(green - corner[1]), abs(blue - corner[2])) > 22
+                && pixels[offset + 3] > 220
+        }
+        let middleRows = Int(CGFloat(height) * 0.2)..<Int(CGFloat(height) * 0.8)
+        var columns = [Bool](repeating: false, count: Int(CGFloat(width) * 0.78))
+        for x in columns.indices {
+            let count = middleRows.reduce(0) { $0 + (photoPixels[$1 * width + x] ? 1 : 0) }
+            columns[x] = CGFloat(count) / CGFloat(middleRows.count) > 0.35
+        }
+        guard let horizontal = largestSpan(in: columns, maximumGap: max(3, Int(CGFloat(width) * 0.016))),
+              horizontal.lowerBound <= Int(CGFloat(width) * 0.12),
+              horizontal.count >= Int(CGFloat(width) * 0.35) else { return nil }
+        var rows = [Bool](repeating: false, count: height)
+        for y in rows.indices {
+            let count = horizontal.reduce(0) { $0 + (photoPixels[y * width + $1] ? 1 : 0) }
+            rows[y] = CGFloat(count) / CGFloat(horizontal.count) > 0.35
+        }
+        guard let vertical = largestSpan(in: rows, maximumGap: max(2, Int(CGFloat(height) * 0.03))),
+              vertical.count >= Int(CGFloat(height) * 0.55) else { return nil }
+        return CGRect(x: CGFloat(horizontal.lowerBound) / CGFloat(width),
+                      y: CGFloat(vertical.lowerBound) / CGFloat(height),
+                      width: CGFloat(horizontal.count) / CGFloat(width),
+                      height: CGFloat(vertical.count) / CGFloat(height))
+    }
+
+    private static func largestSpan(in values: [Bool], maximumGap: Int) -> Range<Int>? {
+        var best: Range<Int>?
+        var start: Int?
+        var last = 0
+        for index in values.indices where values[index] {
+            if let activeStart = start, index - last > maximumGap {
+                let span = activeStart..<(last + 1)
+                if span.count > (best?.count ?? 0) { best = span }
+                start = index
+            } else if start == nil {
+                start = index
+            }
+            last = index
+        }
+        if let start {
+            let span = start..<(last + 1)
+            if span.count > (best?.count ?? 0) { best = span }
+        }
+        return best
+    }
+}
+
+/// Both compact thumbnails and the full exercise guide share the detected crop.
+struct ExerciseBrandedArtwork: View {
+    @StateObject private var loader = ExerciseRemoteImageLoader()
+    @State private var cropRect: CGRect?
+    @State private var photoAspectRatio: CGFloat = 5 / 3
+    let urls: [URL]
+    let isBranded: Bool
+    var preservesPhotoAspectRatio = false
+
+    private static func photoPanelCrop(for image: UIImage?, isBranded: Bool) -> CGRect? {
+        guard isBranded, let cgImage = image?.cgImage else { return nil }
+        return ExercisePhotoPanelBounds.normalizedCropRect(in: cgImage)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.fwbSurface
+                if let image = loader.image {
+                    ExerciseUIImageView(image: image, normalizedCropRect: cropRect, contentMode: .scaleAspectFit)
+                } else if loader.isLoading {
+                    ProgressView().tint(Color.fwbLime)
+                } else {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .aspectRatio(preservesPhotoAspectRatio ? photoAspectRatio : nil, contentMode: .fit)
+        .task(id: urls) {
+            await loader.load(urls: urls, animated: false)
+            guard !Task.isCancelled else { return }
+            cropRect = Self.photoPanelCrop(for: loader.image, isBranded: isBranded)
+            if let image = loader.image, image.size.height > 0 {
+                let crop = cropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+                photoAspectRatio = (image.size.width * crop.width) / (image.size.height * crop.height)
+            }
+        }
+    }
+}
+
 struct ExerciseRemoteImage: View {
     @StateObject private var loader = ExerciseRemoteImageLoader()
     let urls: [URL]
@@ -4471,15 +4672,17 @@ struct ExerciseRemoteImage: View {
 private struct ExerciseUIImageView: UIViewRepresentable {
     let image: UIImage
     let normalizedCropRect: CGRect?
+    var contentMode: UIView.ContentMode = .scaleAspectFit
 
     func makeUIView(context: Context) -> UIImageView {
         let imageView = UIImageView()
-        imageView.contentMode = .scaleAspectFit
+        imageView.contentMode = contentMode
         imageView.clipsToBounds = true
         return imageView
     }
 
     func updateUIView(_ imageView: UIImageView, context: Context) {
+        imageView.contentMode = contentMode
         let displayedImage = croppedImage ?? image
         imageView.image = displayedImage
         if displayedImage.images != nil { imageView.startAnimating() } else { imageView.stopAnimating() }
@@ -4518,11 +4721,7 @@ struct ExerciseMediaViewer: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    GeometryReader { proxy in
-                        mediaContent
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                    }
-                    .aspectRatio(preferredAspectRatio, contentMode: .fit)
+                    mediaContent
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
@@ -4577,11 +4776,15 @@ struct ExerciseMediaViewer: View {
 
     @ViewBuilder
     private var mediaContent: some View {
-        ExerciseRemoteImage(
-            urls: preferredURLs,
-            animated: false,
-            normalizedCropRect: request.media.photoOnlyCropRect
-        )
+        if request.media.cropsThumbnailToPhotoPanels {
+            ExerciseBrandedArtwork(urls: preferredURLs, isBranded: true, preservesPhotoAspectRatio: true)
+        } else {
+            GeometryReader { proxy in
+                ExerciseRemoteImage(urls: preferredURLs, animated: false)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .aspectRatio(preferredAspectRatio, contentMode: .fit)
+        }
     }
 
     private var preferredURLs: [URL] {

@@ -100,7 +100,8 @@ platform :ios do
         api_key: api_key,
         app_identifier: FWBRelease::APP_ID,
         ipa: File.join(OUTPUT_DIRECTORY, "FWBCoach.ipa"),
-        **FWBRelease.testflight_distribution_options(build_number: build_number, version: version)
+        **FWBRelease.testflight_distribution_options(build_number: build_number, version: version),
+        changelog: File.read(File.join(APP_DIRECTORY, "AppStore", "TESTFLIGHT_NOTES.txt")).strip
       )
       if ENV["GITHUB_STEP_SUMMARY"]
         File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") do |file|

@@ -126,7 +126,7 @@ struct WorkoutGeneratorView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Generate workout")
+        .navigationTitle("Generate Today’s Workout")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
@@ -192,9 +192,9 @@ struct WorkoutGeneratorView: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What do you want to train?")
+            Text("What Do You Want To Train Today?")
                 .font(FWBFont.title2.weight(.bold))
-            Text("Choose your focus, time, and equipment. Review a workout from your coach’s exercise library, then make it your own.")
+            Text("Need a workout for today? Choose your focus, time, and equipment, then review and start a single session.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
         }
@@ -588,20 +588,11 @@ struct WorkoutGeneratorView: View {
         let demoURL = exercise.video.isEmpty ? exercise.demoURL : URL(string: exercise.video)
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("\(number)")
-                    .font(FWBFont.caption.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                Text(generated.source.name.fwbTitleCased)
-                    .font(FWBFont.headline.weight(.bold))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(generated.prescription)
-                .font(FWBFont.body.weight(.semibold))
-            Text("Rest \(generated.rest) between sets")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-
+            WorkoutExercisePreviewCard(
+                exercise: exercise, approvedExercises: [generated.source]
+            )
+            Text("Rest \(generated.rest) Between Sets")
+                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
             HStack(spacing: 16) {
                 if let url = demoURL {
                     ExerciseVideoButton(exerciseName: generated.source.name, url: url) {

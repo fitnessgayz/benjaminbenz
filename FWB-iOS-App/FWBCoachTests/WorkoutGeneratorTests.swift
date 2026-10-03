@@ -613,6 +613,95 @@ final class WorkoutGeneratorTests: XCTestCase {
         XCTAssertNotEqual(GeneratedWorkoutLaunch(plan: plan).workout.title, launch.workout.title)
     }
 
+    func testWeeklyProgramsRespectFrequencyGoalEquipmentAndTime() throws {
+        for days in 1...6 {
+            for goal in WorkoutProgramGoal.allCases {
+                for focus in WorkoutProgramFocus.allCases {
+                    for experience in WorkoutProgramExperience.allCases {
+                        for minutes in [20, 60] {
+                            let answers = WorkoutProgramAnswers(daysPerWeek: days, goal: goal, focus: focus,
+                                                                experience: experience, minutes: minutes)
+                            let program = try WorkoutProgramGenerator.generate(answers: answers, library: library(), seed: 42, now: now)
+                            XCTAssertEqual(program.sessions.count, days)
+                            XCTAssertEqual(Set(program.sessions.map(\.weekday)).count, days)
+                            XCTAssertTrue(program.sessions.allSatisfy { (0...6).contains($0.weekday) })
+                            XCTAssertFalse(program.sessions.contains { $0.weekday == 6 })
+                            for session in program.sessions {
+                                XCTAssertLessThanOrEqual(session.launch.estimatedMinutes, minutes)
+                                XCTAssertFalse(session.launch.exercises.isEmpty)
+                                for exercise in session.launch.workout.exercises {
+                                    let target = exercise.prescription
+                                    XCTAssertTrue(target.contains(goal.reps) || target.contains("sec"), target)
+                                    let draft = WorkoutSetDraft(exercise: exercise, setNumber: 1)
+                                    XCTAssertFalse(draft.containsEntry)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testWeeklyPlanEmphasisChangesSplitAndPreservesBalancedTraining() throws {
+        for (focus, first): (WorkoutProgramFocus, String) in [(.upperBody, "Upper Body"), (.lowerBody, "Lower Body")] {
+            let answers = WorkoutProgramAnswers(daysPerWeek: 3, focus: focus)
+            let plan = try WorkoutProgramGenerator.generate(answers: answers, library: library(), seed: 42, now: now)
+            XCTAssertTrue(plan.sessions[0].launch.title.contains(first))
+            XCTAssertTrue(plan.sessions[1].launch.title.contains("Full Body"))
+            XCTAssertTrue(plan.sessions[2].launch.title.contains("Full Body"))
+        }
+        let core = try WorkoutProgramGenerator.generate(answers: WorkoutProgramAnswers(focus: .core), library: library(), seed: 42, now: now)
+        XCTAssertTrue(core.sessions.allSatisfy { $0.launch.workout.exercises.contains { $0.name == "Plank" && $0.prescription.contains("sec") } })
+        let glutes = try WorkoutProgramGenerator.generate(answers: WorkoutProgramAnswers(focus: .glutes), library: library(), seed: 42, now: now)
+        XCTAssertTrue(glutes.sessions.allSatisfy { $0.launch.workout.exercises.contains { $0.name == "Glute Bridge" } })
+    }
+
+    func testWeeklyPlansRejectInvalidAnswersAndIncompleteExerciseCoverage() throws {
+        for answers in [WorkoutProgramAnswers(daysPerWeek: 0), WorkoutProgramAnswers(daysPerWeek: 7),
+                        WorkoutProgramAnswers(minutes: 10), WorkoutProgramAnswers(equipment: [])] {
+            XCTAssertThrowsError(try WorkoutProgramGenerator.generate(answers: answers, library: library()))
+        }
+        XCTAssertThrowsError(try WorkoutProgramGenerator.generate(answers: .init(), library: [entry("Push-Up")]))
+        let bodyweight = WorkoutProgramAnswers(equipment: [.bodyweight])
+        let bodyweightLibrary = [entry("Push-Up"), entry("Floor Pull", muscle: "back", movement: "horizontal_pull"),
+                                 entry("Squat", muscle: "quads", movement: "squat")]
+        let plan = try WorkoutProgramGenerator.generate(answers: bodyweight, library: bodyweightLibrary + library(), seed: 42)
+        let allowed = Set(bodyweightLibrary.map(\.name) + ["Glute Bridge", "Plank", "Calf Raise"])
+        XCTAssertTrue(plan.sessions.flatMap { $0.launch.workout.exercises }.allSatisfy { allowed.contains($0.name) })
+    }
+
+    func testSavedWeeklyPlansKeepSessionIdentityAndStayAccountScoped() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutProgramStore(directory: directory)
+        let plan = try WorkoutProgramGenerator.generate(answers: .init(), library: library(), seed: 42, now: now)
+        try store.save(plan, clientEmail: " Person@Example.com ")
+        try store.save(plan, clientEmail: "person@example.com")
+        let restored = try XCTUnwrap(store.load(clientEmail: "person@example.com").first)
+        XCTAssertEqual(restored, plan)
+        XCTAssertEqual(try store.load(clientEmail: "person@example.com").count, 1)
+        XCTAssertTrue(try store.load(clientEmail: "other@example.com").isEmpty)
+        XCTAssertEqual(restored.sessions.map { $0.launch.workout.id }, plan.sessions.map { $0.launch.workout.id })
+        try store.delete(id: plan.id, clientEmail: "person@example.com")
+        XCTAssertTrue(try store.load(clientEmail: "person@example.com").isEmpty)
+        XCTAssertThrowsError(try store.save(plan, clientEmail: " "))
+    }
+
+    func testCorruptWeeklyPlanFileIsNotOverwrittenWhenSaving() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutProgramStore(directory: directory)
+        let plan = try WorkoutProgramGenerator.generate(answers: .init(), library: library(), seed: 42, now: now)
+        try store.save(plan, clientEmail: "person@example.com")
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let corrupt = Data("invalid json".utf8)
+        try corrupt.write(to: file)
+        XCTAssertThrowsError(try store.load(clientEmail: "person@example.com"))
+        XCTAssertThrowsError(try store.save(plan, clientEmail: "person@example.com"))
+        XCTAssertEqual(try Data(contentsOf: file), corrupt)
+    }
+
     private func generate(_ exercises: [ApprovedExercise], _ preferences: WorkoutGenerationPreferences, seed: UInt64 = 42) throws -> GeneratedWorkoutPlan {
         try WorkoutGenerator.generate(library: exercises, history: [], preferences: preferences, seed: seed, now: now)
     }

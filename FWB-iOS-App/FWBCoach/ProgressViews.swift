@@ -17,7 +17,7 @@ struct ProgressDashboardView: View {
                     message: "Your completed training and personal bests will appear here."
                 )
             case .loaded:
-                ProgressDashboardContent(sessions: store.sessions, hasCompleteHistory: store.hasCompleteHistory, clientEmail: clientEmail)
+                ProgressDashboardContent(sessions: store.sessions)
             case .failed(let message):
                 FWBErrorState(message: message) {
                     Task { await store.reload(email: clientEmail) }
@@ -40,16 +40,8 @@ struct ProgressDashboardView: View {
 }
 
 private struct ProgressDashboardContent: View {
-    private enum PresentedSheet: String, Identifiable {
-        case badges
-        var id: String { rawValue }
-    }
-
     let sessions: [WorkoutHistorySession]
-    let hasCompleteHistory: Bool
-    var clientEmail: String? = nil
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
-    @State private var presentedSheet: PresentedSheet?
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
 
     private var snapshot: ProgressSnapshot {
@@ -80,7 +72,7 @@ private struct ProgressDashboardContent: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                ProgressHero { presentedSheet = .badges }
+                ProgressHero()
                 ProgressOverviewGrid(snapshot: snapshot)
                 PersonalRecordsSection(records: snapshot.exerciseRecords)
                 ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
@@ -90,51 +82,10 @@ private struct ProgressDashboardContent: View {
             .padding(16)
         }
         .task { await exerciseLibrary.loadIfNeeded() }
-        .sheet(item: $presentedSheet) { sheet in
-            switch sheet {
-            case .badges:
-                NavigationStack {
-                    Group {
-                        if hasCompleteHistory {
-                            ScrollView {
-                                if let clientEmail { QuarterlyGoalsPanel(clientEmail: clientEmail, badgesOnly: true).padding(16) }
-                                ClientAchievementsSection(snapshot: ClientAchievementEngine.evaluate(
-                                    records: sessions.flatMap(\.records), today: AchievementDisplay.today
-                                ))
-                                .padding(16)
-                            }
-                        } else {
-                            VStack(spacing: 12) {
-                                Image(systemName: "trophy")
-                                    .font(.system(size: 34, weight: .semibold))
-                                    .foregroundStyle(Color.fwbLime)
-                                Text("Connect and pull to refresh your badges and level.")
-                                    .font(FWBFont.subheadline)
-                                    .foregroundStyle(Color.fwbMuted)
-                                    .multilineTextAlignment(.center)
-                            }
-                            .padding(24)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.fwbBackground)
-                    .navigationTitle("Your badges")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { presentedSheet = nil }
-                        }
-                    }
-                }
-                .tint(Color.fwbLime)
-            }
-        }
     }
 }
 
 private struct ProgressHero: View {
-    let showBadges: () -> Void
-
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
@@ -154,19 +105,6 @@ private struct ProgressHero: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button(action: showBadges) {
-                Label("Badges", systemImage: "trophy.fill")
-                    .font(FWBFont.footnote.weight(.bold))
-                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Color.fwbAccentFill, in: Capsule())
-                    .overlay { Capsule().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open your badges")
-            .accessibilityHint("Shows badges you have earned and can earn")
-            .accessibilityIdentifier("progress.badges")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -419,8 +357,10 @@ private struct ExerciseProgressComparisonCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 if let image = exercise?.imageURL.flatMap(URL.init(string:)) {
-                    ExerciseRemoteImage(urls: [ExerciseMediaURL.thumbnail(for: image), image].compactMap { $0 }, animated: false,
-                        normalizedCropRect: ExerciseMediaURL.isBrandedCard(image) ? CGRect(x: 0.065, y: 0.17, width: 0.435, height: 0.65) : nil)
+                    ExerciseBrandedArtwork(
+                        urls: [ExerciseMediaURL.thumbnail(for: image), image].compactMap { $0 },
+                        isBranded: ExerciseMediaURL.isBrandedCard(image)
+                    )
                         .frame(width: 84, height: 64).clipShape(RoundedRectangle(cornerRadius: 12))
                         .accessibilityHidden(true)
                 }

@@ -248,6 +248,100 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blankSlot, warmup]))
     }
 
+    func testCustomGroupedRoundsCanLogAndFinishWithUnusedExerciseCards() {
+        let blank = Exercise(code: "CW3", name: " \n ")
+        let layouts: [(CustomWorkoutFormat, [Exercise])] = [
+            (.superset, [press, row]),
+            (.superset, [press, blank]),
+            (.circuit, [press, row, blank])
+        ]
+        for (format, exercises) in layouts {
+            let group = WorkoutParityGroup(id: "custom:\(format.rawValue)", number: 1,
+                format: format, exercises: exercises, title: "Custom group")
+            var drafts = [draft(press, set: 1, weight: "35", reps: "8"),
+                          draft(press, set: 2, weight: "35", reps: "8")]
+            drafts += exercises.dropFirst().flatMap { exercise in
+                [draft(exercise, set: 1), draft(exercise, set: 2)]
+            }
+
+            for round in 1...2 {
+                let selected = WorkoutParityModel.rowsToLog(
+                    group: group, round: round, drafts: drafts, ignoresUnusedExercises: true)
+                XCTAssertEqual(selected.map(\.exerciseCode), [press.code])
+                XCTAssertEqual(selected.map(\.setNumber), [round])
+                XCTAssertTrue(selected.allSatisfy { WorkoutParityModel.validationMessage(for: $0) == nil })
+                let loggedIDs = Set(selected.map(\.id))
+                for index in drafts.indices where loggedIDs.contains(drafts[index].id) {
+                    drafts[index].isCompleted = true
+                }
+            }
+
+            XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: drafts))
+            XCTAssertTrue(drafts.filter { $0.exerciseCode != press.code }.allSatisfy { !$0.isCompleted && !$0.containsEntry })
+        }
+    }
+
+    func testSkippingUnusedCustomCardsRetainsBlankSetsOnAStartedExercise() {
+        var completed = draft(press, set: 1, weight: "35", reps: "8")
+        completed.isCompleted = true
+        let pending = draft(press, set: 2)
+        let unused = draft(row, set: 2)
+        let drafts = [completed, pending, unused]
+
+        let selected = WorkoutParityModel.rowsToLog(
+            group: pairedGroup(), round: 2, drafts: drafts, ignoresUnusedExercises: true)
+
+        XCTAssertEqual(selected.map(\.id), [pending.id])
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: pending))
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: drafts))
+    }
+
+    func testSkippingUnusedCustomCardsKeepsPartiallyEnteredUnnamedExercisesForValidation() {
+        let unnamed = Exercise(code: "CW3", name: " \n ")
+        let group = WorkoutParityGroup(id: "custom:pair", number: 1,
+            format: .superset, exercises: [press, unnamed], title: "Custom pair")
+        let working = draft(press, set: 1, weight: "35", reps: "8")
+        var notesOnly = draft(unnamed, set: 1)
+        notesOnly.notes = "Keep this exercise entry"
+
+        for entered in [draft(unnamed, set: 1, weight: "20"), notesOnly] {
+            let drafts = [working, entered]
+            let selected = WorkoutParityModel.rowsToLog(
+                group: group, round: 1, drafts: drafts, ignoresUnusedExercises: true)
+            XCTAssertEqual(selected.map(\.id), [working.id, entered.id])
+            XCTAssertEqual(WorkoutParityModel.finishValidationMessage(drafts: drafts),
+                "Name each exercise before finishing.")
+        }
+        var completedUnnamed = draft(unnamed, set: 1, weight: "20", reps: "8")
+        completedUnnamed.isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.finishWorkingDrafts([completedUnnamed]).map(\.id), [completedUnnamed.id])
+        XCTAssertEqual(WorkoutParityModel.finishValidationMessage(drafts: [completedUnnamed]),
+            "Name each exercise before finishing.")
+    }
+
+    func testAssignedRoundLoggingStillRequiresUntouchedCompanionCardsByDefault() {
+        let working = draft(press, set: 1, weight: "35", reps: "8")
+        let companion = draft(row, set: 1)
+
+        let selected = WorkoutParityModel.rowsToLog(
+            group: pairedGroup(), round: 1, drafts: [working, companion])
+
+        XCTAssertEqual(selected.map(\.id), [working.id, companion.id])
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: companion))
+    }
+
+    func testSkippingUnusedCustomWorkingCardsDoesNotChangeOptionalWarmupLogging() {
+        let working = draft(press, set: 1, weight: "35", reps: "8")
+        let validWarmup = draft(press, set: 1001, weight: "15", reps: "10")
+        let partialWarmup = draft(row, set: 1001, weight: "20")
+        let drafts = [working, validWarmup, partialWarmup]
+
+        XCTAssertEqual(WorkoutParityModel.rowsToLog(group: pairedGroup(), round: 0, drafts: drafts, ignoresUnusedExercises: true),
+            WorkoutParityModel.rowsToLog(group: pairedGroup(), round: 0, drafts: drafts))
+        XCTAssertEqual(WorkoutParityModel.rowsToLog(group: pairedGroup(), round: 1, drafts: drafts, ignoresUnusedExercises: true).map(\.id),
+            [working.id, validWarmup.id])
+    }
+
     func testFinishIgnoresUnusedNamedCardsButKeepsBlankSetsOnStartedExercises() {
         var completed = draft(press, set: 1, weight: "35", reps: "8")
         completed.isCompleted = true
