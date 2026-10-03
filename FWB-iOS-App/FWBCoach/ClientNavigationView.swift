@@ -62,6 +62,19 @@ private struct ClientNavigationTabIsSelectedKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+enum ClientWorkoutRoute {
+    case resume(ActiveWorkoutSession)
+    case copy(WorkoutHistoryCopyPlan)
+}
+
+private struct ClientWorkoutRouteKey: EnvironmentKey {
+    static let defaultValue: ((ClientWorkoutRoute) -> Void)? = nil
+}
+
+private struct ClientMotionDisabledKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// Retained tabs let an in-progress workout keep its state when another tab opens.
     var clientNavigationTabID: String {
@@ -72,6 +85,16 @@ extension EnvironmentValues {
     var clientNavigationTabIsSelected: Bool {
         get { self[ClientNavigationTabIsSelectedKey.self] }
         set { self[ClientNavigationTabIsSelectedKey.self] = newValue }
+    }
+
+    var openClientWorkout: ((ClientWorkoutRoute) -> Void)? {
+        get { self[ClientWorkoutRouteKey.self] }
+        set { self[ClientWorkoutRouteKey.self] = newValue }
+    }
+
+    var clientMotionDisabled: Bool {
+        get { self[ClientMotionDisabledKey.self] }
+        set { self[ClientMotionDisabledKey.self] = newValue }
     }
 }
 
@@ -87,7 +110,6 @@ struct ClientRootView: View {
         }
     }
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var sessionStore: SessionStore
     let account: SignedInAccount
 
@@ -109,6 +131,7 @@ struct ClientRootView: View {
     @State private var isKeyboardVisible = false
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
+    @State private var routedWorkout: ClientWorkoutRoute?
     @State private var isPresentingTutorial: Bool
 
     @MainActor
@@ -170,10 +193,38 @@ struct ClientRootView: View {
                                     .navigationTitle("Workout Log")
                                     .navigationBarTitleDisplayMode(.inline)
                                 }
+                                .navigationDestination(isPresented: routedWorkoutBinding(for: tab)) {
+                                    if let routedWorkout {
+                                        switch routedWorkout {
+                                        case .resume(let session):
+                                            WorkoutLoggingView(
+                                                workout: session.workout,
+                                                clientEmail: account.email,
+                                                previewMode: programStore.isPreview,
+                                                initialDate: session.entryDate,
+                                                isGeneratedWorkout: session.isGeneratedWorkout,
+                                                resumeSession: session
+                                            ) { EmptyView() }
+                                            .navigationTitle("Workout Log")
+                                            .navigationBarTitleDisplayMode(.inline)
+                                        case .copy(let plan):
+                                            WorkoutLoggingView(
+                                                workout: plan.workout,
+                                                clientEmail: account.email,
+                                                seedSession: plan.session,
+                                                previewMode: programStore.isPreview
+                                            ) { EmptyView() }
+                                            .id(plan.id)
+                                            .navigationTitle("Custom workout")
+                                            .navigationBarTitleDisplayMode(.inline)
+                                        }
+                                    }
+                                }
                         }
                         .id(tab == .workouts ? workoutProgramOverviewRequest : nil)
                         .environment(\.clientNavigationTabID, tab.rawValue)
                         .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
+                        .environment(\.openClientWorkout, openWorkout)
                         .opacity(selectedTab == tab ? 1 : 0)
                         .allowsHitTesting(selectedTab == tab)
                         .accessibilityHidden(selectedTab != tab)
@@ -327,6 +378,11 @@ struct ClientRootView: View {
             let tab = notification.userInfo?["tab"] as? String ?? selectedTab.rawValue
             workoutExerciseListAvailability[tab] = notification.userInfo?["available"] as? Bool ?? false
         }
+        .environment(\.clientMotionDisabled, true)
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
     }
 
     @ViewBuilder
@@ -422,17 +478,27 @@ struct ClientRootView: View {
         selectedTab = tab
         previousTabPress = shouldCollapse ? nil : tab
         if shouldCollapse {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                isNavigationExpanded = false
-            }
+            isNavigationExpanded = false
         }
+    }
+
+    private func openWorkout(_ route: ClientWorkoutRoute) {
+        visitedTabs.insert(.workouts)
+        selectedTab = .workouts
+        previousTabPress = nil
+        routedWorkout = route
+    }
+
+    private func routedWorkoutBinding(for tab: ClientRootTab) -> Binding<Bool> {
+        Binding(
+            get: { tab == .workouts && routedWorkout != nil },
+            set: { if tab == .workouts && !$0 { routedWorkout = nil } }
+        )
     }
 
     private func expandNavigation() {
         previousTabPress = nil
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-            isNavigationExpanded = true
-        }
+        isNavigationExpanded = true
     }
 }
 
@@ -473,18 +539,17 @@ private struct ClientDockGlassBackground<S: Shape>: ViewModifier {
 
 private struct ClientDockButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.96 : 1)
+            .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
 private struct ClientNavigationDock: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
-    @State private var iconTapCounts: [ClientRootTab: Int] = [:]
     let selection: ClientRootTab
     let isExpanded: Bool
     let unreadCount: Int
@@ -532,7 +597,6 @@ private struct ClientNavigationDock: View {
         let isSelected = selection == tab
         let showsExerciseCue = tab == .workouts && workoutExerciseListAvailable
         return Button {
-            if !reduceMotion { iconTapCounts[tab, default: 0] &+= 1 }
             select(tab)
         } label: {
             VStack(spacing: 3) {
@@ -545,16 +609,7 @@ private struct ClientNavigationDock: View {
                         .frame(width: isSelected ? 40 : 27, height: isSelected ? 40 : 27)
                         .foregroundStyle(isSelected ? ClientDockStyle.selectedIcon : ClientDockStyle.inactive)
                         .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
-                        // Animate only the icon's drawing, keeping the dock and
-                        // retained workout viewport still throughout the tap.
                         .frame(width: 40, height: 40)
-                        .phaseAnimator([false, true, false], trigger: iconTapCounts[tab, default: 0]) { icon, lifted in
-                            icon
-                                .scaleEffect(lifted && !reduceMotion ? 1.1 : 1)
-                                .offset(y: lifted && !reduceMotion ? -3 : 0)
-                        } animation: { _ in
-                            reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.65)
-                        }
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))

@@ -7,6 +7,7 @@ private func workoutHistoryMetricColumns(for dynamicTypeSize: DynamicTypeSize) -
 }
 
 struct WorkoutHistoryView: View {
+    @Environment(\.openClientWorkout) private var openClientWorkout
     let clientEmail: String
 
     @StateObject private var store = WorkoutHistoryStore()
@@ -299,8 +300,13 @@ struct WorkoutHistoryView: View {
                 deletingSessionID: store.deletingSessionID,
                 allowsDeletion: true,
                 copyWorkout: { session in
-                    copyPlan = WorkoutHistoryCopyPlan(session: session)
-                    isShowingCopiedWorkout = true
+                    let plan = WorkoutHistoryCopyPlan(session: session)
+                    if let openClientWorkout {
+                        openClientWorkout(.copy(plan))
+                    } else {
+                        copyPlan = plan
+                        isShowingCopiedWorkout = true
+                    }
                 },
                 deleteWorkout: { session in
                     deletionCandidate = session

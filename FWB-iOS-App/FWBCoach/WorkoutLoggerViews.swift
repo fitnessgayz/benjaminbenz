@@ -1621,7 +1621,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         startedAt = active.startedAt
         paritySessionStarted = true
         parityFinishedAt = nil
-        exercises = active.snapshot.restoredExercises
+        exercises = active.snapshot.restoredExercisesIncludingLoggedSets
         drafts = active.snapshot.restoredDrafts
         groupAssignments = active.snapshot.restoredGroupAssignments
         customWorkoutFormat = CustomWorkoutFormat(rawValue: active.customWorkoutFormatRaw) ?? .single
@@ -3447,7 +3447,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             guard !Task.isCancelled else { return }
             sessionID = recovered.stableSessionID
             baseRemoteUpdatedAt = recovered.baseRemoteUpdatedAt ?? baseRemoteUpdatedAt
-            exercises = recovered.restoredExercises
+            exercises = recovered.restoredExercisesIncludingLoggedSets
             drafts = recovered.restoredDrafts
             let validExerciseIDs = Set(exercises.map(\.id))
             let validRecoveredAssignments = recovered.restoredGroupAssignments.filter {
@@ -5605,6 +5605,7 @@ private struct WorkoutSetActionButtonStyle: ButtonStyle {
 
 private struct WorkoutSetLogRow: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @Binding var draft: WorkoutSetDraft
     @FocusState.Binding var focusedField: WorkoutLogFocus?
     let entryStyle: WorkoutEntryStyle
@@ -5758,10 +5759,10 @@ private struct WorkoutSetLogRow: View {
             }
             .allowsHitTesting(false)
             .clipped()
-            .opacity(accessibilityReduceMotion ? 0 : 1)
+            .opacity(accessibilityReduceMotion || clientMotionDisabled ? 0 : 1)
         }
         .onChange(of: draft.isCompleted) { _, isCompleted in
-            guard isCompleted, !accessibilityReduceMotion else { return }
+            guard isCompleted, !accessibilityReduceMotion, !clientMotionDisabled else { return }
             completionSweepProgress = -0.5
             completionCheckScale = 0.82
             Task { @MainActor in

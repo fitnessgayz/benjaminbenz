@@ -316,8 +316,9 @@ struct GymCheckInCard: View {
 
 private struct GymCheckInCardContent: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     private let previewReduceMotion: Bool
-    private var reduceMotion: Bool { systemReduceMotion || previewReduceMotion }
+    private var reduceMotion: Bool { systemReduceMotion || previewReduceMotion || clientMotionDisabled }
     @StateObject private var store: GymCheckInStore
     @State private var isCelebrating = false
     @State private var isPulsing = false
@@ -401,6 +402,7 @@ private struct GymCheckInCardContent: View {
                     guard await store.checkIn() else { return }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     UIAccessibility.post(notification: .announcement, argument: "Gym check-in complete. You showed up today.")
+                    guard !reduceMotion else { return }
                     withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.68)) {
                         isCelebrating = true
                     }

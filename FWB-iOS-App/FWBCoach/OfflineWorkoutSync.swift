@@ -221,6 +221,20 @@ struct OfflineWorkoutSession: Codable, Equatable {
         exercises.map(\.exercise)
     }
 
+    /// Older saved sessions can contain logged sets for exercises missing from
+    /// their exercise inventory. Keep those entries visible when reopening.
+    var restoredExercisesIncludingLoggedSets: [Exercise] {
+        var result = restoredExercises
+        for draft in restoredDrafts where draft.containsEntry {
+            guard !draft.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !result.contains(where: {
+                      $0.code == draft.exerciseCode && $0.name == draft.exerciseName
+                  }) else { continue }
+            result.append(Exercise(code: draft.exerciseCode, name: draft.exerciseName))
+        }
+        return result
+    }
+
     var restoredGroupAssignments: [String: WorkoutGroupAssignment] {
         Dictionary(uniqueKeysWithValues: exercises.compactMap { snapshot in
             guard let id = snapshot.groupID,

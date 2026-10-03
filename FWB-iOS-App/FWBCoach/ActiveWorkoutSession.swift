@@ -20,7 +20,7 @@ struct ActiveWorkoutSession: Codable, Equatable, Hashable, Identifiable {
 
     var workout: Workout {
         Workout(id: workoutID, title: snapshot.workoutTitle, focus: workoutFocus,
-                format: workoutFormat, exercises: snapshot.restoredExercises)
+                format: workoutFormat, exercises: snapshot.restoredExercisesIncludingLoggedSets)
     }
 
     var drafts: [WorkoutSetDraft] { snapshot.restoredDrafts }

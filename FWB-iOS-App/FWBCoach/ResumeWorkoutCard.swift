@@ -22,6 +22,7 @@ struct ResumeWorkoutCard: View {
 }
 
 private struct ActiveWorkoutResumeCard: View {
+    @Environment(\.openClientWorkout) private var openClientWorkout
     @ObservedObject var store: ActiveWorkoutSessionStore
     let compact: Bool
 
@@ -29,7 +30,7 @@ private struct ActiveWorkoutResumeCard: View {
         Group {
             if let session = store.session {
                 if compact {
-                    NavigationLink(value: session) {
+                    resumeAction(session: session) {
                         HStack(spacing: 10) {
                             Image(systemName: "play.fill")
                                 .foregroundStyle(Color.fwbLime)
@@ -71,7 +72,7 @@ private struct ActiveWorkoutResumeCard: View {
                         Text("Pick up where you left off.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
-                        NavigationLink(value: session) {
+                        resumeAction(session: session) {
                             Label("Resume workout", systemImage: "play.fill")
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
@@ -83,6 +84,18 @@ private struct ActiveWorkoutResumeCard: View {
                     .fwbCard()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func resumeAction<Label: View>(
+        session: ActiveWorkoutSession,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        if let openClientWorkout {
+            Button(action: { openClientWorkout(.resume(session)) }, label: label)
+        } else {
+            NavigationLink(value: session, label: label)
         }
     }
 }

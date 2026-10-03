@@ -23,6 +23,34 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertNil(store.storageError)
     }
 
+    func testResumeKeepsLoggedExerciseMissingFromSavedInventory() {
+        let original = fixture()
+        let snapshot = OfflineWorkoutSession(
+            clientEmail: "client@example.com",
+            sessionID: original.id,
+            workoutTemplateID: original.workoutID,
+            entryDate: original.snapshot.entryDate,
+            workoutTitle: original.snapshot.workoutTitle,
+            exercises: [],
+            drafts: original.drafts
+        )
+        let resumed = ActiveWorkoutSession(
+            snapshot: snapshot,
+            startedAt: original.startedAt,
+            entryDate: original.entryDate,
+            workoutID: original.workoutID,
+            workoutFocus: original.workoutFocus,
+            workoutFormat: original.workoutFormat,
+            isGeneratedWorkout: original.isGeneratedWorkout,
+            customWorkoutFormatRaw: original.customWorkoutFormatRaw,
+            energyBefore: original.energyBefore,
+            energyAfter: original.energyAfter
+        )
+
+        XCTAssertEqual(resumed.workout.exercises.map(\.name), ["Press"])
+        XCTAssertEqual(resumed.drafts.map(\.isCompleted), [true, false, false])
+    }
+
     func testAccountNormalizationIsolationAndOwnershipValidation() {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

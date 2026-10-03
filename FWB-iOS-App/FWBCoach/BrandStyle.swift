@@ -143,6 +143,7 @@ struct FWBCardModifier: ViewModifier {
 struct FWBPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -157,14 +158,15 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
                     .stroke(Color.fwbAccentFill, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.985 : 1)
+            .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct FWBSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -179,14 +181,15 @@ struct FWBSecondaryButtonStyle: ButtonStyle {
                     .stroke(Color.fwbLime, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.985 : 1)
+            .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct FWBDestructiveButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -201,8 +204,8 @@ struct FWBDestructiveButtonStyle: ButtonStyle {
                     .stroke(Color.fwbRed.opacity(0.75), lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.985 : 1)
+            .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

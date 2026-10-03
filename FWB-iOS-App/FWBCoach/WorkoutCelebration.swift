@@ -457,6 +457,7 @@ struct WorkoutDifficultyPromptView: View {
 
 struct WorkoutCelebrationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     let celebration: WorkoutCelebration
@@ -471,7 +472,7 @@ struct WorkoutCelebrationView: View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
-            if !reduceMotion {
+            if !reduceMotion && !clientMotionDisabled {
                 WorkoutCelebrationBurst(isActive: isAnimated)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -645,7 +646,7 @@ struct WorkoutCelebrationView: View {
                         .scaleEffect(isAnimated ? 1 : 0.2)
                         .rotationEffect(.degrees(isAnimated ? 0 : -18))
                         .animation(
-                            reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.58).delay(0.22 + Double(index) * 0.12),
+                            reduceMotion || clientMotionDisabled ? nil : .spring(response: 0.6, dampingFraction: 0.58).delay(0.22 + Double(index) * 0.12),
                             value: isAnimated
                         )
 
@@ -681,7 +682,7 @@ struct WorkoutCelebrationView: View {
 
     @MainActor
     private func runCelebrationAnimation() async {
-        if reduceMotion {
+        if reduceMotion || clientMotionDisabled {
             isAnimated = true
             animatedWeeklyProgress = weeklyProgress
             isGoalCelebrated = didMeetWeeklyGoal

@@ -19,6 +19,7 @@ enum ClientTutorialPreferences {
 struct ClientTutorialView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @State private var selectedPage = 0
     @State private var isConfirmingSuppression = false
 
@@ -102,7 +103,7 @@ struct ClientTutorialView: View {
                     Capsule()
                         .fill(index == selectedPage ? Color.fwbAccentFill : Color.fwbLine)
                         .frame(width: index == selectedPage ? 24 : 8, height: 8)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedPage)
+                        .animation(reduceMotion || clientMotionDisabled ? nil : .easeInOut(duration: 0.2), value: selectedPage)
                         .accessibilityHidden(true)
                 }
             }
@@ -145,9 +146,7 @@ struct ClientTutorialView: View {
     }
 
     private func move(to page: Int) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-            selectedPage = page
-        }
+        selectedPage = page
     }
 
     private func finish() {
@@ -370,6 +369,7 @@ private enum ClientTutorialDemo {
 
 private struct ClientTutorialDemoView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     let demo: ClientTutorialDemo
     @State private var handOffset: CGFloat = 0
 
@@ -394,7 +394,7 @@ private struct ClientTutorialDemoView: View {
         }
         .frame(maxWidth: 620)
         .onAppear {
-            guard !reduceMotion else { return }
+            guard !reduceMotion, !clientMotionDisabled else { return }
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
                 handOffset = -7
             }
