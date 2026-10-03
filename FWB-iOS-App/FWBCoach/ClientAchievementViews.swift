@@ -324,7 +324,7 @@ private struct ClientAchievementDetail: View {
     }
 }
 
-struct ClientWinsHomeCard: View {
+struct ClientBadgeGoalHomeCard: View {
     let clientEmail: String
     var previewMode = false
     @StateObject private var history = WorkoutHistoryStore()
@@ -332,30 +332,65 @@ struct ClientWinsHomeCard: View {
     var body: some View {
         Group {
             if previewMode || history.hasCompleteHistory {
-                let snapshot = ClientAchievementEngine.evaluate(records: previewMode ? [] : history.sessions.flatMap(\.records), today: AchievementDisplay.today)
+                let snapshot = ClientAchievementEngine.evaluate(
+                    records: previewMode ? [] : history.sessions.flatMap(\.records),
+                    today: AchievementDisplay.today
+                )
                 NavigationLink {
                     if previewMode {
                         ScrollView { ClientAchievementsSection(snapshot: snapshot).padding(16) }
                             .background(Color.fwbBackground).navigationTitle("Progress")
                     } else { ProgressDashboardView(clientEmail: clientEmail) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ClientAchievementLevelCard(snapshot: snapshot, compact: true)
-                        Label("Explore badges & levels", systemImage: "arrow.right")
-                            .font(FWBFont.subheadline.weight(.bold)).foregroundStyle(Color.fwbLime)
+                    if let badge = featuredBadge(in: snapshot) {
+                        HStack(spacing: 14) {
+                            ClientAchievementArtwork(
+                                badgeID: badge.id,
+                                unlocked: badge.unlocked,
+                                size: 68
+                            )
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(badge.unlocked ? "BADGE COMPLETE" : "NEXT BADGE")
+                                    .font(FWBFont.caption.weight(.bold))
+                                    .foregroundStyle(Color.fwbLime)
+                                Text(badge.title)
+                                    .font(FWBFont.title3.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(badge.detail)
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                                    .lineLimit(2)
+                                ProgressView(value: badge.progress)
+                                    .tint(Color.fwbLime)
+                                Text("\(min(badge.current, badge.target)) / \(badge.target)")
+                                    .font(FWBFont.caption.weight(.semibold))
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(FWBFont.subheadline.weight(.bold))
+                                .foregroundStyle(Color.fwbLime)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fwbCard()
                     }
-                }.buttonStyle(.plain).accessibilityIdentifier("home.achievements")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.badgeGoal")
             } else if history.state == .idle || history.state == .loading {
-                FWBLoadingState(
-                    title: "Loading your wins",
-                    message: "Your latest FWB Training milestones will appear here."
-                )
-                .frame(minHeight: 220)
+                HStack(spacing: 12) {
+                    ProgressView().tint(Color.fwbLime)
+                    Text("Loading your next badge…")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
                 .fwbCard()
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Your wins", systemImage: "trophy.fill").font(FWBFont.headline)
-                    Text("Connect to refresh your badges and level.").font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    Label("Next badge", systemImage: "trophy.fill").font(FWBFont.headline)
+                    Text("Connect to refresh your badge goal.").font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
                     Button("Retry") { Task { await history.reload(email: clientEmail) } }.frame(minHeight: 44)
                 }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
             }
@@ -364,5 +399,13 @@ struct ClientWinsHomeCard: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             if !previewMode { Task { await history.reload(email: clientEmail) } }
         }
+    }
+
+    private func featuredBadge(in snapshot: AchievementSnapshot) -> ClientAchievementBadge? {
+        let locked = snapshot.badges.filter { !$0.unlocked }
+        guard !locked.isEmpty else { return snapshot.badges.last }
+        let key = ContinuitySync.normalize(email: clientEmail) + AchievementDisplay.today
+        let seed = key.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff_ffff }
+        return locked[seed % locked.count]
     }
 }

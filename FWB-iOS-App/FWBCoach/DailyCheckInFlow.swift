@@ -27,32 +27,31 @@ struct DailyCheckInHomeCard: View {
         guard let checkIn = store.today, checkIn.localDate == ReadinessCheckIn.localDateKey() else { return nil }
         return checkIn
     }
+
+    @ViewBuilder
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("DAILY CHECK-IN", systemImage: "face.smiling")
-                .font(FWBFont.caption.weight(.bold)).foregroundStyle(Color.fwbLime)
-            Text(today == nil ? "How are you feeling today?" : "Your workout for today")
-                .font(FWBFont.title3.weight(.bold))
-            if store.state == .idle || store.state == .loading {
-                ProgressView("Loading today’s check-in…")
-            } else if case .failed(let message) = store.state {
-                Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-                Button("Retry check-in") { Task { await store.load() } }.foregroundStyle(Color.fwbLime)
-            } else if let today {
-                Text("Mood \(today.mood.map { "\($0)/5" } ?? "not rated") · Energy \(today.energy)/5")
-                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                Button("View today’s workout") { open(.workout) }
-                    .buttonStyle(FWBPrimaryButtonStyle()).accessibilityIdentifier("daily.home.workout")
-                Button("Update check-in") { open(.checkIn) }
-                    .font(FWBFont.subheadline.weight(.semibold)).foregroundStyle(Color.fwbLime)
-                    .accessibilityIdentifier("daily.home.update")
-            } else {
-                Text("Check in with your mood and energy, then find a session that fits today.")
-                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                Button("Check in") { open(.checkIn) }
-                    .buttonStyle(FWBPrimaryButtonStyle()).accessibilityIdentifier("daily.home.checkIn")
+        if today == nil {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("DAILY CHECK-IN", systemImage: "face.smiling")
+                    .font(FWBFont.caption.weight(.bold)).foregroundStyle(Color.fwbLime)
+                Text("How are you feeling today?")
+                    .font(FWBFont.title3.weight(.bold))
+                if store.state == .idle || store.state == .loading {
+                    ProgressView("Loading today’s check-in…")
+                } else if case .failed(let message) = store.state {
+                    Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                    Button("Retry check-in") { Task { await store.load() } }.foregroundStyle(Color.fwbLime)
+                } else {
+                    Text("Check in with your mood and energy, then find a session that fits today.")
+                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    Button("Check in") { open(.checkIn) }
+                        .buttonStyle(FWBPrimaryButtonStyle()).accessibilityIdentifier("daily.home.checkIn")
+                }
             }
-        }.foregroundStyle(Color.fwbWarmWhite).fwbCard()
+            .foregroundStyle(Color.fwbWarmWhite)
+            .fwbCard()
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
     }
 }
 

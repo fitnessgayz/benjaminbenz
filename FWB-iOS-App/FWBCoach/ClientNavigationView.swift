@@ -348,7 +348,7 @@ struct ClientRootView: View {
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil)
         case .logs:
-            WorkoutHistoryView(clientEmail: account.email)
+            WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
             ProgressDashboardView(clientEmail: account.email)
         case .stats:

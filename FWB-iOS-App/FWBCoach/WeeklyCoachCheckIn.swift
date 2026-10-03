@@ -292,30 +292,34 @@ struct WeeklyCoachCheckInCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("WEEKLY COACH CHECK-IN")
-                        .font(FWBFont.footnote.bold())
-                        .tracking(1.2)
-                        .foregroundStyle(Color.fwbLime)
-                    Text(store.weekRangeLabel)
-                        .font(FWBFont.title3.weight(.black))
+        Group {
+            if store.current == nil {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("WEEKLY COACH CHECK-IN")
+                                .font(FWBFont.footnote.bold())
+                                .tracking(1.2)
+                                .foregroundStyle(Color.fwbLime)
+                            Text(store.weekRangeLabel)
+                                .font(FWBFont.title3.weight(.black))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                        }
+                        Spacer()
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(FWBFont.title2.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                    }
 
-                        .foregroundStyle(Color.fwbWarmWhite)
+                    content
                 }
-                Spacer()
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(FWBFont.title2.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fwbCard()
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .accessibilityIdentifier("weeklyCheckIn.dashboardCard")
             }
-
-            content
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .task { await store.load() }
-        .accessibilityIdentifier("weeklyCheckIn.dashboardCard")
     }
 
     @ViewBuilder
@@ -335,11 +339,7 @@ struct WeeklyCoachCheckInCard: View {
                     .foregroundStyle(Color.fwbLime)
             }
         case .loaded:
-            if let checkIn = store.current {
-                submittedContent(checkIn)
-            } else {
-                dueContent
-            }
+            dueContent
         }
     }
 
@@ -360,31 +360,6 @@ struct WeeklyCoachCheckInCard: View {
         }
     }
 
-    private func submittedContent(_ checkIn: WeeklyCoachCheckIn) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("SUBMITTED", systemImage: "checkmark.circle.fill")
-                .font(FWBFont.subheadline.weight(.black))
-                .tracking(0.7)
-                .foregroundStyle(Color.fwbLime)
-
-            Text(
-                checkIn.hasCoachResponse
-                    ? "Benjamin has responded to this week’s check-in."
-                    : "Your coach can now review your update on the website."
-            )
-            .font(FWBFont.subheadline)
-            .foregroundStyle(Color.fwbMuted)
-            .fixedSize(horizontal: false, vertical: true)
-
-            NavigationLink(checkIn.hasCoachResponse ? "VIEW COACH RESPONSE" : "VIEW SUBMISSION") {
-                WeeklyCoachCheckInView(store: store)
-            }
-            .font(FWBFont.subheadline.bold())
-            .tracking(0.7)
-            .foregroundStyle(Color.fwbLime)
-            .accessibilityIdentifier("weeklyCheckIn.viewSubmission")
-        }
-    }
 }
 
 struct WeeklyCoachCheckInView: View {

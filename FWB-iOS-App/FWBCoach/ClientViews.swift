@@ -27,9 +27,11 @@ struct ClientDashboardView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
+                            ClientBadgeGoalHomeCard(clientEmail: account.email, previewMode: store.isPreview)
                             ResumeWorkoutCard()
-                            dailyCards
-                            ClientWinsHomeCard(clientEmail: account.email, previewMode: store.isPreview)
+                            GymCheckInCard(account: account, previewMode: store.isPreview)
+                            dailyCheckInCard
+                            WeeklyCoachCheckInCard(clientEmail: account.email)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -80,22 +82,16 @@ struct ClientDashboardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
+                ClientBadgeGoalHomeCard(clientEmail: account.email, previewMode: store.isPreview)
                 ResumeWorkoutCard()
-                dailyCards
+                GymCheckInCard(account: account, previewMode: store.isPreview)
+                dailyCheckInCard
                 WeeklyCoachCheckInCard(clientEmail: account.email)
-                ClientWinsHomeCard(clientEmail: account.email, previewMode: store.isPreview)
                 ClientHomeSnapshots(store: store, program: program, account: account)
 
-                if let workout = program.workouts.first {
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionHeading(kicker: "Training", title: "Your next workout")
-                        NavigationLink(value: workout) {
-                            WorkoutCard(workout: workout, index: 0)
-                        }
-                        .buttonStyle(.plain)
-                    }
+                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
+                    CoachNoteCard(program: program)
                 }
-
             }
             .padding(16)
         }
@@ -106,13 +102,12 @@ struct ClientDashboardView: View {
         }
     }
 
-    @ViewBuilder private var dailyCards: some View {
+    @ViewBuilder private var dailyCheckInCard: some View {
         if let dailyReadiness, let openDailyCheckIn {
             DailyCheckInHomeCard(store: dailyReadiness, open: openDailyCheckIn)
         } else {
             ReadinessDashboardCard(clientEmail: account.email)
         }
-        GymCheckInCard(account: account, previewMode: store.isPreview)
     }
 }
 
@@ -179,98 +174,50 @@ private struct ClientHomeSnapshots: View {
 
     @ViewBuilder
     private var cards: some View {
-        NavigationLink {
-            ClientStatsView(account: account)
-        } label: {
-            ClientSnapshotCard(number: "01", title: "Stats + measurements") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Body measurements", systemImage: "ruler")
-                    Label("Private progress photos", systemImage: "photo")
-                    Text("Track your changes over time.")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                }
-                .font(FWBFont.subheadline)
-            }
+        NavigationLink { ClientStatsView(account: account) } label: {
+            ClientSnapshotCard(title: "Stats + measurements", icon: "ruler")
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.snapshot.stats")
 
-        NavigationLink {
-            NutritionTargetsView(store: store)
-        } label: {
-            ClientSnapshotCard(number: "02", title: "Calories + macros") {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
-                    snapshotMetric("Calories", value: program.nutritionPlan?.calories)
-                    snapshotMetric("Protein", value: program.nutritionPlan?.protein)
-                    snapshotMetric("Carbs", value: program.nutritionPlan?.carbs)
-                    snapshotMetric("Fat", value: program.nutritionPlan?.fat)
-                }
-            }
+        NavigationLink { NutritionTargetsView(store: store) } label: {
+            ClientSnapshotCard(title: "Calories + macros", icon: "fork.knife")
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.snapshot.nutrition")
 
-        NavigationLink {
-            ProgressDashboardView(clientEmail: account.email)
-        } label: {
-            ClientSnapshotCard(number: "03", title: "Training report") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Personal bests", systemImage: "trophy")
-                    Label("Training trends", systemImage: "chart.line.uptrend.xyaxis")
-                    Text("See your progress from saved workouts.")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                }
-                .font(FWBFont.subheadline)
-            }
+        NavigationLink { ProgressDashboardView(clientEmail: account.email) } label: {
+            ClientSnapshotCard(title: "Training report", icon: "chart.bar.fill")
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.snapshot.progress")
     }
-
-    private func snapshotMetric(_ title: String, value: String?) -> some View {
-        let value = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(FWBFont.caption.weight(.semibold))
-                .foregroundStyle(Color.fwbMuted)
-            Text(value.isEmpty ? "Not set" : value)
-                .font(FWBFont.headline.weight(.bold))
-                .monospacedDigit()
-        }
-    }
 }
 
-private struct ClientSnapshotCard<Content: View>: View {
+private struct ClientSnapshotCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let number: String
     let title: String
-    @ViewBuilder let content: Content
+    let icon: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Snapshot \(number)")
-                        .font(FWBFont.caption.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
-                    Text(title)
-                        .font(FWBFont.headline.weight(.bold))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.right")
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                    .accessibilityHidden(true)
-            }
-            Divider().overlay(Color.fwbLine)
-            content
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: icon)
+                .font(FWBFont.title3.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
             Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 8) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+            }
         }
         .foregroundStyle(Color.fwbWarmWhite)
-        .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 248, alignment: .leading)
-        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 200, alignment: .topLeading)
+        .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 154, alignment: .leading)
+        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 112, alignment: .topLeading)
         .fwbCard()
         .accessibilityElement(children: .combine)
     }

@@ -11,6 +11,8 @@ struct WorkoutHistoryView: View {
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
+    @ObservedObject private var dailyReadiness: DailyReadinessStore
+    @StateObject private var weeklyCheckIn: WeeklyCoachCheckInStore
     @ObservedObject private var healthStore: AppleHealthImportStore
     @State private var exerciseSearch = ""
     @State private var workoutSearch = ""
@@ -30,9 +32,19 @@ struct WorkoutHistoryView: View {
     @State private var auditDeletionNotice: String?
 #endif
 
-    @MainActor init(clientEmail: String, healthStore: AppleHealthImportStore? = nil) {
+    @MainActor init(
+        clientEmail: String,
+        healthStore: AppleHealthImportStore? = nil,
+        dailyReadiness: DailyReadinessStore? = nil
+    ) {
         self.clientEmail = clientEmail
-        self.healthStore = healthStore ?? .shared
+        _healthStore = ObservedObject(wrappedValue: healthStore ?? .shared)
+        _dailyReadiness = ObservedObject(
+            wrappedValue: dailyReadiness ?? DailyReadinessStore(clientEmail: clientEmail)
+        )
+        _weeklyCheckIn = StateObject(
+            wrappedValue: WeeklyCoachCheckInStore(clientEmail: clientEmail)
+        )
     }
 
     private var isAudit: Bool {
@@ -74,7 +86,9 @@ struct WorkoutHistoryView: View {
             async let historyLoad: Void = store.loadIfNeeded(email: clientEmail)
             async let libraryLoad: Void = exerciseLibraryStore.loadIfNeeded()
             async let healthLoad: Void = refreshAppleHealth()
-            _ = await (historyLoad, libraryLoad, healthLoad)
+            async let dailyLoad: Void = dailyReadiness.load()
+            async let weeklyLoad: Void = weeklyCheckIn.load()
+            _ = await (historyLoad, libraryLoad, healthLoad, dailyLoad, weeklyLoad)
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             guard !isAudit else { return }
@@ -151,6 +165,7 @@ struct WorkoutHistoryView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ResumeWorkoutCard()
+                completedCheckIns
                 WorkoutHistoryHeading(
                     sessionCount: filteredSessions.count
                 )
@@ -164,7 +179,68 @@ struct WorkoutHistoryView: View {
             guard !isAudit else { return }
             async let historyLoad: Void = store.reload(email: clientEmail)
             async let healthLoad: Void = refreshAppleHealth(force: true)
-            _ = await (historyLoad, healthLoad)
+            async let dailyLoad: Void = dailyReadiness.load()
+            async let weeklyLoad: Void = weeklyCheckIn.load()
+            _ = await (historyLoad, healthLoad, dailyLoad, weeklyLoad)
+        }
+    }
+
+    @ViewBuilder
+    private var completedCheckIns: some View {
+        let daily = dailyReadiness.today.flatMap {
+            $0.localDate == ReadinessCheckIn.localDateKey() ? $0 : nil
+        }
+        let weekly = weeklyCheckIn.current
+
+        if daily != nil || weekly != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("CHECK-INS")
+                    .font(FWBFont.caption.weight(.bold))
+                    .tracking(1)
+                    .foregroundStyle(Color.fwbMuted)
+                    .padding(.bottom, 10)
+
+                if let daily {
+                    NavigationLink {
+                        ReadinessCheckInView(store: dailyReadiness)
+                    } label: {
+                        CompletedCheckInLogRow(
+                            title: "Daily check-in",
+                            detail: "Completed today · Returns tomorrow",
+                            icon: "face.smiling.fill",
+                            accessibilityValue: "Mood \(daily.mood.map(String.init) ?? "not rated") out of 5, energy \(daily.energy) out of 5"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("logs.checkIns.daily")
+                }
+
+                if daily != nil, weekly != nil {
+                    Divider().overlay(Color.fwbLine)
+                }
+
+                if let weekly {
+                    NavigationLink {
+                        WeeklyCoachCheckInView(store: weeklyCheckIn)
+                    } label: {
+                        CompletedCheckInLogRow(
+                            title: "Weekly coach check-in",
+                            detail: weekly.hasCoachResponse
+                                ? "Coach responded · Resets Monday"
+                                : "Completed this week · Resets Monday",
+                            icon: "bubble.left.and.bubble.right.fill",
+                            accessibilityValue: "Submitted for \(weeklyCheckIn.weekRangeLabel)"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("logs.checkIns.weekly")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.fwbLine, lineWidth: 1) }
+            .accessibilityIdentifier("logs.checkIns")
         }
     }
 
@@ -474,6 +550,43 @@ struct WorkoutHistoryView: View {
             )
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+private struct CompletedCheckInLogRow: View {
+    let title: String
+    let detail: String
+    let icon: String
+    let accessibilityValue: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(FWBFont.title3.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(width: 42, height: 42)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                Text(detail)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+            Image(systemName: "checkmark.circle.fill")
+                .font(FWBFont.title3)
+                .foregroundStyle(Color.fwbLime)
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint("View or update this check-in")
     }
 }
 
