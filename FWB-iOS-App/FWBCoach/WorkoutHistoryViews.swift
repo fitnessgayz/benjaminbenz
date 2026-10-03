@@ -504,6 +504,7 @@ struct WorkoutHistoryView: View {
             guard !search.isEmpty else { return true }
             return session.workoutTitle.fwbWorkoutDisplayTitle.localizedStandardContains(search)
                 || session.workoutTitle.localizedStandardContains(search)
+                || (session.gymName?.localizedStandardContains(search) ?? false)
                 || session.records.contains { record in
                     record.exerciseName.localizedStandardContains(search)
                         || record.exerciseCode.localizedStandardContains(search)
@@ -1119,7 +1120,7 @@ private struct WorkoutHistorySessionCard: View {
         return WorkoutHistoryFormat.number(values.reduce(0, +) / Double(values.count))
     }
     private var shareText: String {
-        "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(session.entryDate))\n"
+        "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)\(session.gymName.map { " · \($0)" } ?? "") · \(WorkoutHistoryFormat.date(session.entryDate))\n"
             + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
             + "Fitness with Benjamin"
     }
@@ -1137,7 +1138,7 @@ private struct WorkoutHistorySessionCard: View {
                     dateLabel
                 }
             }
-            Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+            Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (session.gymName.map { " · \($0)" } ?? ""))
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1292,7 +1293,7 @@ struct WorkoutHistoryDetailView: View {
                         Text(WorkoutHistoryFormat.date(session.entryDate))
                             .font(FWBFont.footnote.bold())
                             .foregroundStyle(Color.fwbLime)
-                        Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                        Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (session.gymName.map { " · \($0)" } ?? ""))
                             .font(FWBFont.title.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)
                     }
@@ -1368,6 +1369,12 @@ private struct WorkoutHistoryExerciseCard: View {
                 Text(exercise.name.isEmpty ? "Exercise" : exercise.name.fwbTitleCased)
                     .font(FWBFont.title3.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
+                if let gymName = exercise.gymName {
+                    Label(gymName, systemImage: "mappin.and.ellipse")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityIdentifier("workoutHistory.exerciseGym")
+                }
                 Text(exerciseSummary)
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
@@ -1608,11 +1615,12 @@ struct WorkoutHistoryCSVDocument: FileDocument {
     let data: Data
 
     init(sessions: [WorkoutHistorySession]) {
-        let header = ["Date", "Workout", "Exercise code", "Exercise", "Set", "Set type", "Weight", "Reps", "Duration seconds", "Effort scale", "Effort", "Notes"]
+        let header = ["Date", "Workout", "Gym", "Exercise code", "Exercise", "Set", "Set type", "Weight", "Reps", "Duration seconds", "Effort scale", "Effort", "Notes"]
         let rows = sessions.flatMap(\.records).map { record in
             [
                 record.entryDate,
                 record.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased,
+                record.gymName ?? "",
                 record.exerciseCode,
                 record.exerciseName,
                 String(record.setNumber),

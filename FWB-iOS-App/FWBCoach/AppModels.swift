@@ -1340,11 +1340,41 @@ enum WorkoutSetType: String, CaseIterable, Codable, Equatable, Hashable {
     }
 }
 
+enum WorkoutGym {
+    static func cleaned(_ name: String?) -> String? {
+        guard let name else { return nil }
+        let value = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !value.isEmpty else { return nil }
+        return String(value.prefix(80))
+    }
+
+    static func matches(_ recordGym: String?, selectedGym: String?) -> Bool {
+        guard let selected = cleaned(selectedGym) else { return true }
+        return cleaned(recordGym)?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            == selected.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
+
+    static func recent(for email: String, defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: preferenceKey(for: email)) ?? []
+    }
+
+    static func remember(_ name: String, for email: String, defaults: UserDefaults = .standard) {
+        guard let name = cleaned(name) else { return }
+        let names = [name] + recent(for: email, defaults: defaults).filter { !matches($0, selectedGym: name) }
+        defaults.set(Array(names.prefix(8)), forKey: preferenceKey(for: email))
+    }
+
+    private static func preferenceKey(for email: String) -> String {
+        "fwb.workoutGyms.v1.\(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+}
+
 struct WorkoutLogRecord: Decodable, Equatable {
     let sessionID: UUID?
     let setID: UUID?
     let exerciseCode: String
     let exerciseName: String
+    let gymName: String?
     let setNumber: Int
     let weightUsed: Double
     let reps: Double?
@@ -1365,6 +1395,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
         case setID = "set_id"
         case exerciseCode = "exercise_code"
         case exerciseName = "exercise_name"
+        case gymName = "gym_name"
         case setNumber = "set_number"
         case weightUsed = "weight_used"
         case reps
@@ -1387,6 +1418,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
         setID = try container.decodeIfPresent(UUID.self, forKey: .setID)
         exerciseCode = try container.decode(String.self, forKey: .exerciseCode)
         exerciseName = try container.decode(String.self, forKey: .exerciseName)
+        gymName = WorkoutGym.cleaned(try container.decodeIfPresent(String.self, forKey: .gymName))
         setNumber = try container.decode(Int.self, forKey: .setNumber)
         weightUsed = try container.decode(Double.self, forKey: .weightUsed)
         reps = try container.decodeIfPresent(Double.self, forKey: .reps)
@@ -1426,6 +1458,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     let workoutTitle: String
     let exerciseCode: String
     let exerciseName: String
+    let gymName: String?
     let setNumber: Int
     let weightUsed: Double
     let reps: Double?
@@ -1451,6 +1484,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         case workoutTitle = "workout_title"
         case exerciseCode = "exercise_code"
         case exerciseName = "exercise_name"
+        case gymName = "gym_name"
         case setNumber = "set_number"
         case weightUsed = "weight_used"
         case reps
@@ -1479,6 +1513,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         workoutTitle = try container.decode(String.self, forKey: .workoutTitle)
         exerciseCode = try container.decode(String.self, forKey: .exerciseCode)
         exerciseName = try container.decode(String.self, forKey: .exerciseName)
+        gymName = WorkoutGym.cleaned(try container.decodeIfPresent(String.self, forKey: .gymName))
         setNumber = try container.decode(Int.self, forKey: .setNumber)
         weightUsed = try container.decode(Double.self, forKey: .weightUsed)
         reps = try container.decodeIfPresent(Double.self, forKey: .reps)
@@ -1506,6 +1541,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         workoutTitle: String,
         exerciseCode: String,
         exerciseName: String,
+        gymName: String? = nil,
         exerciseOrder: Int? = nil,
         setNumber: Int,
         weightUsed: Double,
@@ -1529,6 +1565,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         self.workoutTitle = workoutTitle
         self.exerciseCode = exerciseCode
         self.exerciseName = exerciseName
+        self.gymName = WorkoutGym.cleaned(gymName)
         self.exerciseOrder = exerciseOrder
         self.setNumber = setNumber
         self.weightUsed = weightUsed
@@ -1588,6 +1625,7 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     let records: [WorkoutHistoryRecord]
 
     var id: String { sessionID?.uuidString.lowercased() ?? "\(entryDate)|\(workoutTitle)" }
+    var gymName: String? { records.compactMap(\.gymName).first }
 
     init(entryDate: String, workoutTitle: String, records: [WorkoutHistoryRecord]) {
         self.entryDate = entryDate
@@ -1668,6 +1706,7 @@ struct WorkoutHistoryExercise: Identifiable, Equatable {
     let records: [WorkoutHistoryRecord]
 
     var id: String { "\(code)|\(name)" }
+    var gymName: String? { records.compactMap(\.gymName).first }
     var workingRecords: [WorkoutHistoryRecord] { records.filter(\.countsTowardWorkingMetrics) }
     var warmUpRecords: [WorkoutHistoryRecord] { records.filter(\.isWarmUp) }
     var totalVolume: Double { workingRecords.reduce(0) { $0 + $1.volume } }
@@ -1690,10 +1729,11 @@ enum WorkoutCopyHistory {
         for exercise: Exercise,
         workoutTitle: String,
         before entryDate: String,
-        sessions: [WorkoutHistorySession]
+        sessions: [WorkoutHistorySession],
+        gymName: String? = nil
     ) -> WorkoutExerciseCopySource? {
         let eligibleSessions = sessions
-            .filter { $0.entryDate < entryDate }
+            .filter { $0.entryDate < entryDate && WorkoutGym.matches($0.gymName, selectedGym: gymName) }
             .sorted {
                 if $0.entryDate == $1.entryDate {
                     return $0.workoutTitle.localizedCaseInsensitiveCompare($1.workoutTitle) == .orderedAscending
@@ -1852,7 +1892,8 @@ enum PreviousWorkoutResults {
     static func sets(
         for exercise: Exercise,
         before entryDate: String,
-        in sessions: [WorkoutHistorySession]
+        in sessions: [WorkoutHistorySession],
+        gymName: String? = nil
     ) -> [Int: PreviousWorkoutResult] {
         let exerciseName = normalized(exercise.name)
         let exerciseCode = normalized(exercise.code)
@@ -1860,6 +1901,7 @@ enum PreviousWorkoutResults {
             session.entryDate < entryDate
                 && session.records.contains {
                     matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode)
+                        && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
         }
         guard let previousSession = matchingSessions.max(by: olderFirst) else {
@@ -1870,6 +1912,7 @@ enum PreviousWorkoutResults {
             previousSession.records
                 .filter {
                     matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode)
+                        && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
                 .map { ($0.setNumber, PreviousWorkoutResult(record: $0)) },
             uniquingKeysWith: { first, _ in first }
@@ -1953,6 +1996,7 @@ struct WorkoutLogPayload: Encodable {
     let setType: WorkoutSetType
     let durationSeconds: Double?
     var progressionTarget: WorkoutProgressionConfig? = nil
+    var gymName: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -1977,6 +2021,7 @@ struct WorkoutLogPayload: Encodable {
         case setType = "set_type"
         case durationSeconds = "duration_seconds"
         case progressionTarget = "progression_target"
+        case gymName = "gym_name"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2001,6 +2046,7 @@ struct WorkoutLogPayload: Encodable {
         try container.encode(setType, forKey: .setType)
         try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
         try container.encodeIfPresent(progressionTarget, forKey: .progressionTarget)
+        try container.encodeIfPresent(WorkoutGym.cleaned(gymName), forKey: .gymName)
 
         if let effortScale, let effortValue {
             try container.encode(effortScale, forKey: .effortScale)

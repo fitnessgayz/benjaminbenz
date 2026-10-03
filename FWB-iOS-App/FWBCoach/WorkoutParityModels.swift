@@ -17,7 +17,8 @@ struct WorkoutEntryReferenceData {
         suggestedExercises: [Exercise],
         approvedExercises: [ApprovedExercise],
         historyNames: [String],
-        history: [WorkoutHistorySession]
+        history: [WorkoutHistorySession],
+        gymName: String? = nil
     ) -> Self {
         // Match canonicalName's precedence: the first approved name or alias,
         // then the first bundled name. Normalize each catalog entry only once.
@@ -60,8 +61,8 @@ struct WorkoutEntryReferenceData {
         var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
-            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working)
-            timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed)
+            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
+            timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
         }
         return Self(
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
@@ -269,11 +270,13 @@ enum WorkoutParityModel {
     static func personalRecord(
         for exercise: Exercise,
         history: [WorkoutHistoryRecord],
-        setType: WorkoutSetType = .working
+        setType: WorkoutSetType = .working,
+        gymName: String? = nil
     ) -> WorkoutHistoryRecord? {
         let timed = setType == .timed
         return history.filter { record in
-            guard matches(record, exercise), !record.isCardio, !record.isWarmUp else { return false }
+            guard matches(record, exercise), !record.isCardio, !record.isWarmUp,
+                  WorkoutGym.matches(record.gymName, selectedGym: gymName) else { return false }
             if timed {
                 guard record.resolvedSetType == .timed, let duration = record.durationSeconds else { return false }
                 return duration.isFinite && duration > 0
@@ -297,14 +300,15 @@ enum WorkoutParityModel {
         group: WorkoutParityGroup,
         round: Int,
         drafts: [WorkoutSetDraft],
-        history: [WorkoutHistoryRecord]
+        history: [WorkoutHistoryRecord],
+        gymName: String? = nil
     ) -> WorkoutParityCopyResult {
         guard round > 0 else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
         var updated = drafts
         var changes: [WorkoutParityCopyChange] = []
         for target in roundDrafts(group: group, round: round, drafts: drafts) {
             guard let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(target, $0) }),
-                  let record = personalRecord(for: exercise, history: history, setType: target.setType),
+                  let record = personalRecord(for: exercise, history: history, setType: target.setType, gymName: gymName),
                   let index = updated.firstIndex(where: { $0.id == target.id }) else { continue }
             if target.setType == .timed {
                 if let duration = record.durationSeconds {

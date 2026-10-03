@@ -160,6 +160,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let workoutTemplateID: UUID?
     let entryDate: String
     let workoutTitle: String
+    let gymName: String?
     let exercises: [ExerciseSnapshot]
     let sets: [SetSnapshot]
     let updatedAt: Date
@@ -177,6 +178,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         workoutTemplateID: UUID? = nil,
         entryDate: String,
         workoutTitle: String,
+        gymName: String? = nil,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
@@ -193,6 +195,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.workoutTemplateID = workoutTemplateID
         self.entryDate = entryDate
         self.workoutTitle = workoutTitle
+        self.gymName = WorkoutGym.cleaned(gymName)
         self.exercises = exercises.map {
             ExerciseSnapshot($0, assignment: groupAssignments[$0.id])
         }
@@ -734,6 +737,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         sessionID: UUID,
         workoutTemplateID: UUID?,
         workoutTitle: String,
+        gymName: String? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
@@ -746,6 +750,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             workoutTemplateID: workoutTemplateID,
             entryDate: entryDate,
             workoutTitle: workoutTitle,
+            gymName: gymName,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
@@ -788,6 +793,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         sessionID: UUID,
         workoutTemplateID: UUID?,
         workoutTitle: String,
+        gymName: String? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
@@ -805,6 +811,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             workoutTemplateID: workoutTemplateID,
             entryDate: entryDate,
             workoutTitle: workoutTitle,
+            gymName: gymName,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
@@ -937,7 +944,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         do {
             remoteRecords = try await client
                 .from("client_workout_logs")
-                .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
+                .select("session_id,set_id,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
                 .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
                 .execute().value
             supportsProgression = true
@@ -946,7 +953,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             do {
                 remoteRecords = try await client
                     .from("client_workout_logs")
-                    .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
+                    .select("session_id,set_id,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
                     .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
                     .execute()
                     .value
@@ -1027,7 +1034,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 effortValue: effortValue,
                 setType: set.setType,
                 durationSeconds: set.setType == .timed ? Double(set.duration) : nil,
-                progressionTarget: supportsProgression ? set.progressionTarget : nil
+                progressionTarget: supportsProgression ? set.progressionTarget : nil,
+                gymName: session.gymName
             )
         }
 

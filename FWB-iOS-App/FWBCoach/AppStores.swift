@@ -1264,7 +1264,7 @@ final class WorkoutHistoryStore: ObservableObject {
             return try await client
                 .from("client_workout_logs")
                 .select(
-                    "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target"
+                    "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target"
                 )
                 .eq("client_email", value: email)
                 .order("entry_date", ascending: false)
@@ -1279,7 +1279,7 @@ final class WorkoutHistoryStore: ObservableObject {
                 return try await client
                     .from("client_workout_logs")
                     .select(
-                        "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
+                        "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds"
                     )
                     .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
@@ -1430,7 +1430,7 @@ final class WorkoutLogStore: ObservableObject {
                 do {
                     records = try await client
                         .from("client_workout_logs")
-                        .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
+                        .select("session_id,set_id,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
                         .eq("client_email", value: normalizedEmail)
                         .eq("entry_date", value: entryDate)
                         .eq("workout_title", value: workoutTitle)
@@ -1442,7 +1442,7 @@ final class WorkoutLogStore: ObservableObject {
                     attemptedPreProgressionSchema = true
                     records = try await client
                         .from("client_workout_logs")
-                        .select("session_id,set_id,exercise_code,exercise_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
+                        .select("session_id,set_id,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds")
                         .eq("client_email", value: normalizedEmail)
                         .eq("entry_date", value: entryDate)
                         .eq("workout_title", value: workoutTitle)

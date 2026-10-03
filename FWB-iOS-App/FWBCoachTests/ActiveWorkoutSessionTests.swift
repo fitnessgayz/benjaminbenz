@@ -18,6 +18,7 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertEqual(restored.workout.exercises, original.snapshot.restoredExercises)
         XCTAssertEqual(restored.drafts, original.drafts)
         XCTAssertEqual(restored.drafts.map(\.isCompleted), [true, false, false])
+        XCTAssertEqual(restored.snapshot.gymName, "Downtown Gym")
         XCTAssertFalse(restored.drafts.last!.containsEntry)
         XCTAssertEqual(restored.groupAssignments["CW01"]?.kind, .superset)
         XCTAssertNil(store.storageError)
@@ -164,7 +165,7 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         let workoutID = UUID()
         let snapshot = OfflineWorkoutSession(clientEmail: email, sessionID: id, workoutTemplateID: workoutID,
             entryDate: "2026-09-25", workoutTitle: "Custom workout · Full body · generated-id",
-            exercises: [exercise, blank], drafts: drafts, groupAssignments: assignments, updatedAt: date,
+            gymName: "Downtown Gym", exercises: [exercise, blank], drafts: drafts, groupAssignments: assignments, updatedAt: date,
             baseRemoteUpdatedAt: date.addingTimeInterval(-60), energyBefore: 4, energyAfter: 3, loggedSetsOnly: true)
         return ActiveWorkoutSession(snapshot: snapshot, startedAt: date, entryDate: date,
             workoutID: workoutID, workoutFocus: "Full body", workoutFormat: "custom", isGeneratedWorkout: true,

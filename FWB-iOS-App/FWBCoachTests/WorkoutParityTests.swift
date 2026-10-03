@@ -148,6 +148,34 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: [bodyweight]), bodyweight)
     }
 
+    func testGymLocationKeepsMachineRecordsSeparate() {
+        let downtown = record(press, weight: 80, reps: 8, gym: "Downtown Gym")
+        let uptown = record(press, weight: 120, reps: 8, gym: "Uptown Gym")
+        let legacy = record(press, weight: 150, reps: 8)
+        let history = [downtown, uptown, legacy]
+
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history, gymName: " downtown  gym "), downtown)
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history, gymName: "Uptown Gym"), uptown)
+        XCTAssertNil(WorkoutParityModel.personalRecord(for: press, history: history, gymName: "Home"))
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history), legacy)
+
+        let source = WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "Previous workout", records: history)
+        let snapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [source], gymName: "Downtown Gym")
+        XCTAssertEqual(snapshot.personalRecord(for: press, setType: .working), downtown)
+
+        let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
+        let copy = WorkoutParityModel.copyPersonalRecords(group: group, round: 1,
+            drafts: [draft(press, set: 1)], history: history, gymName: "Uptown Gym")
+        XCTAssertEqual(copy.drafts[0].weight, "120")
+
+        let recentOtherGym = WorkoutHistorySession(entryDate: "2026-09-25", workoutTitle: "Previous workout",
+            records: [record(press, weight: 120, reps: 8, date: "2026-09-25", gym: "Uptown Gym")])
+        let previous = PreviousWorkoutResults.sets(for: press, before: "2026-09-26",
+            in: [source, recentOtherGym], gymName: "Downtown Gym")
+        XCTAssertEqual(previous[1]?.firstValue, 80)
+    }
+
     func testCopyPRFillsEmptyFieldsWithoutOverwritingOtherMetricsOrCompletedRows() {
         var first = draft(press, set: 1, weight: "35")
         first.notes = "Keep my note"
@@ -517,10 +545,10 @@ final class WorkoutParityTests: XCTestCase {
     private func record(
         _ exercise: Exercise, weight: Double, reps: Double?,
         type: WorkoutSetType = .working, duration: Double? = nil,
-        date: String = "2026-09-24", set: Int = 1
+        date: String = "2026-09-24", set: Int = 1, gym: String? = nil
     ) -> WorkoutHistoryRecord {
         WorkoutHistoryRecord(entryDate: date, workoutTitle: "Previous workout",
-            exerciseCode: exercise.code, exerciseName: exercise.name, setNumber: set,
+            exerciseCode: exercise.code, exerciseName: exercise.name, gymName: gym, setNumber: set,
             weightUsed: weight, reps: reps, notes: nil, setType: type, durationSeconds: duration)
     }
 }
