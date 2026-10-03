@@ -14,39 +14,74 @@ extension EnvironmentValues {
 /// Both tabs link to the same account-scoped active session.
 struct ResumeWorkoutCard: View {
     @Environment(\.activeWorkoutSessionStore) private var store
+    var compact = false
 
     var body: some View {
-        if let store { ActiveWorkoutResumeCard(store: store) }
+        if let store { ActiveWorkoutResumeCard(store: store, compact: compact) }
     }
 }
 
 private struct ActiveWorkoutResumeCard: View {
     @ObservedObject var store: ActiveWorkoutSessionStore
+    let compact: Bool
 
     var body: some View {
         Group {
             if let session = store.session {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("WORKOUT IN PROGRESS")
-                        .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(Color.fwbLime)
-                    Text(session.workout.title.fwbWorkoutDisplayTitle)
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Pick up where you left off.")
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbMuted)
+                if compact {
                     NavigationLink(value: session) {
-                        Label("Resume workout", systemImage: "play.fill")
+                        HStack(spacing: 10) {
+                            Image(systemName: "play.fill")
+                                .foregroundStyle(Color.fwbLime)
+                                .frame(width: 36, height: 36)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Resume workout")
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                Text(session.workout.title.fwbWorkoutDisplayTitle)
+                                    .font(FWBFont.caption)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right")
+                                .foregroundStyle(Color.fwbLime)
+                        }
+                        .frame(minHeight: 44)
+                        .padding(10)
+                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+                                .strokeBorder(Color.fwbLine, lineWidth: 1)
+                        }
                     }
-                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.resume")
                     if let message = store.storageError {
                         Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("WORKOUT IN PROGRESS")
+                            .font(FWBFont.caption.weight(.bold))
+                            .foregroundStyle(Color.fwbLime)
+                        Text(session.workout.title.fwbWorkoutDisplayTitle)
+                            .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Pick up where you left off.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                        NavigationLink(value: session) {
+                            Label("Resume workout", systemImage: "play.fill")
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("workout.resume")
+                        if let message = store.storageError {
+                            Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                        }
+                    }
+                    .fwbCard()
                 }
-                .fwbCard()
             }
         }
     }
