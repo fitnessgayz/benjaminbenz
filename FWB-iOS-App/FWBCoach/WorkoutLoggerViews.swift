@@ -1327,24 +1327,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Label("Choose gym location", systemImage: "mappin.and.ellipse")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
-            HStack(spacing: 8) {
-                TextField("Gym name", text: $gymName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($gymNameFocused)
-                    .submitLabel(.done)
-                    .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
-                    .font(FWBFont.body)
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                    .accessibilityLabel("Gym name")
-                    .accessibilityHint("Choose one location for this workout. Previous weights are compared at the same gym.")
-                    .accessibilityIdentifier("workout.gymName")
-                gymSuggestion("Home / Outdoors")
-            }
+            Text("Enter today's location: a gym, Home, or Outdoors. Use the same gym name each visit so machine weights stay comparable.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbWarmWhite)
+            TextField("Gym, Home, or Outdoors", text: $gymName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($gymNameFocused)
+                .submitLabel(.done)
+                .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
+                .font(FWBFont.body)
+                .foregroundStyle(Color.fwbWarmWhite)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
+                .accessibilityHint("Enter today's gym, Home, or Outdoors. Use the same gym name each visit so weights from different gyms stay separate.")
+                .accessibilityIdentifier("workout.gymName")
             if !availableGyms.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {

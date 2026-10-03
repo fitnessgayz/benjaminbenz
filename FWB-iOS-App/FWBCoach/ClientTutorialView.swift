@@ -276,9 +276,15 @@ private struct ClientTutorialPage {
             demo: .workoutChoices
         ),
         Self(
+            icon: "mappin.and.ellipse",
+            title: "Choose gym location",
+            message: "Before starting a trainer, generated, or custom workout, enter the gym you're using. If you train at different gyms, use a consistent name for each so machine weights and past results stay tied to the right place. Enter Home or Outdoors for those sessions. One location applies to the whole workout.",
+            demo: .gymLocation
+        ),
+        Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Choose your gym before starting, then pick Straight sets, Superset, or Circuit. Use plus and minus to set the exercise count and select each exercise.",
+            message: "Pick Straight sets, Superset, or Circuit. Use plus and minus to set the exercise count and select each exercise.",
             demo: .addExercise
         ),
         Self(
@@ -358,6 +364,7 @@ private struct ClientTutorialPage {
 private enum ClientTutorialDemo {
     case workoutsTab
     case workoutChoices
+    case gymLocation
     case addExercise
     case workoutFormats
     case logWeightAndReps
@@ -433,6 +440,26 @@ private struct ClientTutorialDemoView: View {
                 demoAction("Generate today’s workout", icon: "sparkles", highlighted: false)
                 demoAction("Cardio", icon: "figure.run", highlighted: false)
                 demoAction("Mobility", icon: "figure.flexibility", highlighted: false)
+            }
+
+        case .gymLocation:
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Choose gym location", systemImage: "mappin.and.ellipse")
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+                Text("Enter today's gym, Home, or Outdoors.")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                Text("Downtown Gym")
+                    .font(FWBFont.body)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLime, lineWidth: 2) }
+                Text("Saved with this workout's exercises and results")
+                    .font(FWBFont.caption2)
+                    .foregroundStyle(Color.fwbMuted)
             }
 
         case .addExercise:
@@ -619,6 +646,7 @@ private struct ClientTutorialDemoView: View {
         switch demo {
         case .workoutsTab: return .bottomLeading
         case .workoutChoices: return .trailing
+        case .gymLocation: return .trailing
         case .addExercise: return .topTrailing
         case .workoutFormats: return .trailing
         case .logWeightAndReps: return .trailing
@@ -634,6 +662,7 @@ private struct ClientTutorialDemoView: View {
         switch demo {
         case .workoutsTab: return CGSize(width: 116, height: -34)
         case .workoutChoices: return CGSize(width: -8, height: -2)
+        case .gymLocation: return CGSize(width: -10, height: 0)
         case .addExercise: return CGSize(width: -6, height: 38)
         case .workoutFormats: return CGSize(width: -8, height: 2)
         case .logWeightAndReps: return CGSize(width: -18, height: 4)
@@ -649,6 +678,7 @@ private struct ClientTutorialDemoView: View {
         switch demo {
         case .workoutsTab: "Workouts highlighted in the bottom navigation"
         case .workoutChoices: "Log Workout highlighted among the workout choices"
+        case .gymLocation: "Gym location field highlighted with an example gym name"
         case .addExercise: "Two exercise name fields in a superset"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"
         case .logWeightAndReps: "Weight and reps fields highlighted for set one"
