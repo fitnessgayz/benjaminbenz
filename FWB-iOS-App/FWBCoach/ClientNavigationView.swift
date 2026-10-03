@@ -209,10 +209,7 @@ struct ClientRootView: View {
         .tint(.fwbLime)
         .task(id: scenePhase) {
             guard scenePhase == .active, !programStore.isPreview else { return }
-            while !Task.isCancelled {
-                await messagingStore.refresh()
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
-            }
+            await messagingStore.refresh()
         }
         .onChange(of: sessionStore.state) { state in
             if state != .signedIn(account) { messagingStore.invalidate() }
