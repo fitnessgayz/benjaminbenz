@@ -181,12 +181,12 @@ private struct ClientTutorialPageView: View {
                 VStack(spacing: 9) {
                     Text(page.title)
                         .font(FWBFont.title.weight(.black))
-                        .foregroundStyle(Color.fwbWarmWhite)
+                        .foregroundStyle(Color.fwbLime)
                         .multilineTextAlignment(.center)
 
                     Text(page.message)
                         .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbMuted)
+                        .foregroundStyle(Color.fwbWarmWhite)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -232,7 +232,7 @@ private struct TutorialDestinationRow: View {
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text(destination.detail)
                     .font(FWBFont.caption)
-                    .foregroundStyle(Color.fwbMuted)
+                    .foregroundStyle(Color.fwbWarmWhite.opacity(0.82))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -262,16 +262,17 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workouts",
-            message: "Tap Workouts in the bottom navigation. This is where assigned programs, custom workouts, cardio, and mobility sessions begin.",
+            message: "Tap Workouts in the bottom navigation. Start an assigned or saved program, log your own workout, generate a plan, or choose cardio and mobility here.",
             demo: .workoutsTab,
             destinations: [
-                .init(icon: "list.bullet", title: "Tap Twice For Your Exercise List", detail: "During a workout, tap the Workouts icon twice to open your exercise list. Choose an exercise to jump straight to its card.")
+                .init(icon: "arrow.uturn.backward", title: "Resume Your Workout", detail: "Use Resume workout on Home or Logs. Your workout opens in Workouts with logged sets preserved."),
+                .init(icon: "doc.on.doc", title: "Copy A Past Workout", detail: "Open a completed session in Logs and tap Copy Workout. The new workout opens in Workouts.")
             ]
         ),
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "Start an assigned workout, generate today’s workout, build your own, or open More ways to train for cardio and mobility.",
+            message: "Choose an assigned or saved program, log your own workout, generate a plan, or start cardio or mobility directly from Workouts.",
             demo: .workoutChoices
         ),
         Self(
@@ -313,7 +314,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "figure.run",
             title: "Log cardio",
-            message: "Under More ways to train, choose Cardio. Select the activity, enter duration and any distance or calories, then tap Save & finish cardio.",
+            message: "In Workouts, choose Cardio. Select the activity, enter duration and any distance or calories, then tap Save & finish cardio.",
             demo: .cardio
         ),
         Self(
@@ -335,7 +336,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "house.fill",
             title: "Everything else",
-            message: "Home is your daily snapshot. Food, PAR-Q, Sessions, Logs, Progress, and Stats stay available from the same bottom navigation.",
+            message: "Home is your daily snapshot. Logs, Progress, and Community are in the bottom navigation. Find Food, PAR-Q, Sessions, and Stats in Settings.",
             destinations: [
                 .init(icon: "house.fill", title: "Home", detail: "See today’s priorities, readiness prompts, check-ins, and coaching updates."),
                 .init(icon: "fork.knife", title: "Food", detail: "View the daily calorie and macro targets set for your plan."),
@@ -347,7 +348,7 @@ private struct ClientTutorialPage {
             title: "You’re ready",
             message: "Settings is where you personalize the app, get help, and return to this tour whenever you want a refresher.",
             destinations: [
-                .init(icon: "gearshape.fill", title: "Settings", detail: "Manage workouts, notifications, appearance, privacy, support, and your account."),
+                .init(icon: "gearshape.fill", title: "Settings", detail: "Manage workout settings, Apple Health, notifications, privacy, support, and your account."),
                 .init(icon: "questionmark.circle.fill", title: "Replay this tour", detail: "Open Settings and tap “How to use the app” at any time.")
             ]
         )
@@ -417,7 +418,7 @@ private struct ClientTutorialDemoView: View {
                     demoNavItem("Community", icon: "person.2", selected: false)
                     demoNavItem("Settings", icon: "gearshape", selected: false)
                 }
-                Text("During a workout, tap Workouts twice to open your exercise list.")
+                Text("During a workout, tap the selected Workouts icon to open your exercise list.")
                     .font(FWBFont.caption2)
                     .foregroundStyle(Color.fwbMuted)
             }
@@ -425,10 +426,13 @@ private struct ClientTutorialDemoView: View {
         case .workoutChoices:
             VStack(alignment: .leading, spacing: 8) {
                 demoHeading("WORKOUTS")
-                demoAction("Assigned program", icon: "list.bullet.rectangle", highlighted: false)
+                demoAction("Trainer Prescribed Workouts", icon: "list.bullet.rectangle", highlighted: false)
+                demoAction("Saved Workout Program", icon: "list.bullet.rectangle", highlighted: false)
+                demoAction("Log Workout", icon: "plus", highlighted: true)
+                demoAction("Generate Workout Plan", icon: "calendar.badge.plus", highlighted: false)
                 demoAction("Generate today’s workout", icon: "sparkles", highlighted: false)
-                demoAction("Build custom workout", icon: "plus", highlighted: true)
-                demoAction("More ways to train · Cardio & Mobility", icon: "figure.run", highlighted: false)
+                demoAction("Cardio", icon: "figure.run", highlighted: false)
+                demoAction("Mobility", icon: "figure.flexibility", highlighted: false)
             }
 
         case .addExercise:
@@ -557,12 +561,18 @@ private struct ClientTutorialDemoView: View {
         case .cardio:
             VStack(alignment: .leading, spacing: 9) {
                 demoHeading("LOG YOUR CARDIO")
-                HStack(spacing: 6) {
-                    demoChip("Walk", selected: false)
-                    demoChip("Run", selected: true)
-                    demoChip("Bike", selected: false)
-                    demoChip("Swim", selected: false)
+                HStack {
+                    Text("Run")
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .foregroundStyle(Color.fwbLime)
                 }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 42)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine, lineWidth: 1) }
                 HStack(spacing: 7) {
                     demoField("Duration", value: "30 min", highlighted: true)
                     demoField("Distance", value: "3.1 mi", highlighted: false)
@@ -638,11 +648,11 @@ private struct ClientTutorialDemoView: View {
     private var accessibilityLabel: String {
         switch demo {
         case .workoutsTab: "Workouts highlighted in the bottom navigation"
-        case .workoutChoices: "Build custom workout highlighted in Workouts"
-        case .addExercise: "Exercise name field highlighted with Goblet Squat entered"
+        case .workoutChoices: "Log Workout highlighted among the workout choices"
+        case .addExercise: "Two exercise name fields in a superset"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"
         case .logWeightAndReps: "Weight and reps fields highlighted for set one"
-        case .completeSet: "Set completion checkmark highlighted"
+        case .completeSet: "Log Round button highlighted"
         case .nextRound: "Copy last round and the next incomplete round are shown"
         case .finishWorkout: "Save and finish workout button highlighted"
         case .cardio: "Cardio duration and save controls highlighted"
@@ -652,8 +662,10 @@ private struct ClientTutorialDemoView: View {
 
     private var demoHeight: CGFloat {
         switch demo {
-        case .workoutChoices, .addExercise, .workoutFormats, .logWeightAndReps, .completeSet, .nextRound, .finishWorkout:
+        case .addExercise, .workoutFormats, .logWeightAndReps, .completeSet, .nextRound, .finishWorkout:
             return 232
+        case .workoutChoices:
+            return 360
         default:
             return 178
         }
@@ -725,16 +737,6 @@ private struct ClientTutorialDemoView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 58)
         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func demoChip(_ label: String, selected: Bool) -> some View {
-        Text(label)
-            .font(FWBFont.caption2.weight(.bold))
-            .foregroundStyle(selected ? Color.black : Color.fwbLime)
-            .padding(.horizontal, 9)
-            .frame(minHeight: 30)
-            .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
-            .overlay { Capsule().stroke(selected ? Color.fwbAccentFill : Color.fwbLine, lineWidth: 1) }
     }
 
     private func formatButton(_ label: String, selected: Bool) -> some View {

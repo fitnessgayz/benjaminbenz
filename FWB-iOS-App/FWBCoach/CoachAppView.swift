@@ -10,7 +10,7 @@ struct CoachAppView: View {
         Group {
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tutorial-audit") {
-                NavigationStack { ClientTutorialView(onFinish: {}) }
+                ClientTutorialDismissalAuditView()
             } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
                 MessagingAuditRootView()
             } else if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
@@ -132,6 +132,22 @@ private struct WorkoutInputAuditRootView: View {
 #endif
 
 #if DEBUG
+private struct ClientTutorialDismissalAuditView: View {
+    @State private var isPresentingTutorial = true
+
+    var body: some View {
+        Text("Tutorial dismissed")
+            .accessibilityIdentifier("client.tutorial.dismissed")
+            .fullScreenCover(isPresented: $isPresentingTutorial) {
+                ClientTutorialView(
+                    onFinish: { isPresentingTutorial = false },
+                    onDontShowAgain: { isPresentingTutorial = false }
+                )
+                .interactiveDismissDisabled()
+            }
+    }
+}
+
 private struct ClientFeatureAuditRootView: View {
     private let account = SignedInAccount(
         id: UUID(uuidString: "A11D17A0-0000-4000-8000-000000000001")!,
