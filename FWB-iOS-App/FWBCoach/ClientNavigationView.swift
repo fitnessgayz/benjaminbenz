@@ -445,8 +445,20 @@ private enum ClientDockStyle {
     static let destructive = Color.fwbRed
 }
 
+private struct ClientDockButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
 private struct ClientNavigationDock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    @State private var iconTapCounts: [ClientRootTab: Int] = [:]
     let selection: ClientRootTab
     let isExpanded: Bool
     let unreadCount: Int
@@ -496,6 +508,7 @@ private struct ClientNavigationDock: View {
         let isSelected = selection == tab
         let showsExerciseCue = tab == .workouts && workoutExerciseListAvailable
         return Button {
+            if !reduceMotion { iconTapCounts[tab, default: 0] &+= 1 }
             select(tab)
         } label: {
             VStack(spacing: 3) {
@@ -508,6 +521,16 @@ private struct ClientNavigationDock: View {
                         .frame(width: isSelected ? 40 : 27, height: isSelected ? 40 : 27)
                         .foregroundStyle(isSelected ? ClientDockStyle.selectedIcon : ClientDockStyle.inactive)
                         .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
+                        // Animate only the icon's drawing, keeping the dock and
+                        // retained workout viewport still throughout the tap.
+                        .frame(width: 40, height: 40)
+                        .phaseAnimator([false, true, false], trigger: iconTapCounts[tab, default: 0]) { icon, lifted in
+                            icon
+                                .scaleEffect(lifted && !reduceMotion ? 1.1 : 1)
+                                .offset(y: lifted && !reduceMotion ? -3 : 0)
+                        } animation: { _ in
+                            reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.65)
+                        }
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))
@@ -538,7 +561,7 @@ private struct ClientNavigationDock: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab == .stats ? "Stats and measurements" : tab.title)
         .accessibilityValue(tab == .notifications && unreadCount > 0 ? "\(unreadCount) unread notifications" : "")
         .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
@@ -562,7 +585,7 @@ private struct ClientNavigationDock: View {
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel("Open navigation, \(selection.title) selected")
         .accessibilityValue(unreadCount > 0 ? "\(unreadCount) unread notifications" : "")
         .accessibilityIdentifier("client.navigation.expand")
