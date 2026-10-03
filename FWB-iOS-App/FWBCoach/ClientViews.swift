@@ -514,7 +514,10 @@ struct WorkoutLibraryView: View {
         let suggestedExercises = ExerciseLibrary.items.map(\.exercise) + workouts.flatMap(\.exercises)
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            // The library switches between quick starts and routine cards. Keep
+            // those sections in a stable stack: lazy height estimation can loop
+            // during that switch or when this retained screen becomes inactive.
+            VStack(alignment: .leading, spacing: 18) {
                 let headingLayout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
