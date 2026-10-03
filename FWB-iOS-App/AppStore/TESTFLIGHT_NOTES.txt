@@ -8,5 +8,7 @@ What to test in this update:
 - Review compact exercise previews, improved branded photo cropping, and exercise video playback.
 - Choose cardio activities from the new dropdown.
 - During a workout, tap Workouts twice to open your exercise list. The app tutorial explains both navigation shortcuts.
+- Choose a gym before starting any workout. Your log shows that gym and compares previous weights from the same location.
+- Try leaving and resuming a workout, copying a completed workout, and using the updated navigation and tutorial Skip control.
 
 Please report unexpected behavior, cropped exercise images, or navigation issues using TestFlight feedback.

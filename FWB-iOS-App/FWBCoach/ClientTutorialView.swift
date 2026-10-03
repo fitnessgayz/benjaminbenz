@@ -278,7 +278,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Choose Straight sets, Superset, or Circuit. Use the plus and minus controls to set the exercise count, then enter or select each exercise name in the Exercises section.",
+            message: "Choose your gym before starting, then pick Straight sets, Superset, or Circuit. Use plus and minus to set the exercise count and select each exercise.",
             demo: .addExercise
         ),
         Self(

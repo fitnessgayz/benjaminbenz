@@ -1323,36 +1323,36 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var workoutGymCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Label("Choose gym location", systemImage: "mappin.and.ellipse")
-                .font(FWBFont.headline.weight(.bold))
+                .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
-            Text("Choose once for this workout. Machine weights and past results will stay tied to this gym.")
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbWarmWhite)
-            TextField("Gym name or Home", text: $gymName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($gymNameFocused)
-                .submitLabel(.done)
-                .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
-                .font(FWBFont.body)
-                .foregroundStyle(Color.fwbWarmWhite)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 50)
-                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                .accessibilityIdentifier("workout.gymName")
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    gymSuggestion("Home / Outdoors")
-                    ForEach(availableGyms, id: \.self) { gymSuggestion($0) }
-                }
+            HStack(spacing: 8) {
+                TextField("Gym name", text: $gymName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($gymNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
+                    .font(FWBFont.body)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
+                    .accessibilityLabel("Gym name")
+                    .accessibilityHint("Choose one location for this workout. Previous weights are compared at the same gym.")
+                    .accessibilityIdentifier("workout.gymName")
+                gymSuggestion("Home / Outdoors")
             }
-            .scrollIndicators(.hidden)
-            Text(paritySessionStarted ? "This location is saved with every set in this workout." : "Enter or choose a location before you start or log a set.")
-                .font(FWBFont.caption)
-                .foregroundStyle(Color.fwbMuted)
+            if !availableGyms.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(availableGyms, id: \.self) { gymSuggestion($0) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
@@ -1376,7 +1376,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .font(FWBFont.footnote.weight(.semibold))
         .foregroundStyle(WorkoutGym.matches(gymName, selectedGym: name) ? Color.black : Color.fwbWarmWhite)
         .padding(.horizontal, 12)
-        .frame(minHeight: 38)
+        .frame(minHeight: 44)
         .background(WorkoutGym.matches(gymName, selectedGym: name) ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
         .accessibilityIdentifier("workout.gymSuggestion")
     }
