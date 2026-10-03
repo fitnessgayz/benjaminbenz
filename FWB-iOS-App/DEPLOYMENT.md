@@ -153,7 +153,7 @@ Create the external **FWB Client Beta** group on the new client app, not on the 
 
 The native integration starts in configured Release builds. With no valid DSN it remains inactive. Debug builds are inactive by default; tests, previews, and UI audit runs never send events. There is no new in-app opt-in switch.
 
-Configured builds report crashes and selected terminal failures using fixed operation names and failure categories. The sanitizer removes raw error messages, user identity, requests, breadcrumbs, arbitrary context/tags, local variables, and source context. Account emails, HealthKit values, readiness/PAR-Q answers, and workout/nutrition contents are not intentionally attached. Network tracing, performance/profiling, replay, screenshots, view hierarchy, sessions, logs, metrics, and attachments are disabled. Build identifiers, stack addresses, and selected OS/device metadata remain for diagnosis.
+Configured builds report crashes and selected terminal failures using fixed operation names and failure categories. The sanitizer removes raw error messages, user identity, requests, breadcrumbs, arbitrary context/tags, local variables, and source context. Account emails, HealthKit values, readiness/PAR-Q answers, and workout/nutrition contents are not intentionally attached. A 10% sample of app start and screen load traces is enabled, with fixed screen names and stripped span descriptions, tags, and data. Network tracing, user interaction tracing, profiling, replay, screenshots, view hierarchy, sessions, logs, metrics, and attachments are disabled. Build identifiers, stack addresses, and selected OS/device metadata remain for diagnosis.
 
 For a controlled local verification:
 

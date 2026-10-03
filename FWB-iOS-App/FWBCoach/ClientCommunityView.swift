@@ -64,7 +64,7 @@ struct ClientCommunityView: View {
                     HStack(spacing: 14) {
                         Image(systemName: "medal")
                             .font(.system(size: 26, weight: .semibold))
-                            .foregroundStyle(Color.fwbWarmAccent)
+                            .foregroundStyle(Color.fwbLime)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Your XP & Badges")

@@ -61,7 +61,7 @@ final class ErrorReportingTests: XCTestCase {
         XCTAssertEqual(ErrorReporting.failureCategory(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "private response"))), .decoding)
     }
 
-    func testPrivacyOptionsDisableContentCapture() throws {
+    func testPrivacyOptionsLimitContentCaptureAndEnableTracing() throws {
         let config = try XCTUnwrap(ErrorReporting.Configuration.make(info: info, arguments: [], environment: [:], isDebug: false))
         let options = Options()
         ErrorReporting.configure(options, with: config)
@@ -70,16 +70,20 @@ final class ErrorReportingTests: XCTestCase {
         XCTAssertFalse(options.enableAutoBreadcrumbTracking)
         XCTAssertFalse(options.enableNetworkBreadcrumbs)
         XCTAssertFalse(options.enableCaptureFailedRequests)
-        XCTAssertFalse(options.enableSwizzling)
+        XCTAssertTrue(options.enableSwizzling)
         XCTAssertFalse(options.enableAutoSessionTracking)
-        XCTAssertFalse(options.enableAutoPerformanceTracing)
+        XCTAssertTrue(options.enableAutoPerformanceTracing)
+        XCTAssertTrue(options.enableUIViewControllerTracing)
+        XCTAssertTrue(options.enableStandaloneAppStartTracing)
+        XCTAssertFalse(options.enableUserInteractionTracing)
         XCTAssertFalse(options.attachScreenshot)
         XCTAssertFalse(options.attachViewHierarchy)
         XCTAssertEqual(options.sessionReplay.sessionSampleRate, 0)
         XCTAssertEqual(options.sessionReplay.onErrorSampleRate, 0)
         XCTAssertFalse(options.sessionReplay.networkCaptureBodies)
         XCTAssertTrue(options.tracePropagationTargets.isEmpty)
-        XCTAssertEqual(options.tracesSampleRate, 0)
+        XCTAssertEqual(options.tracesSampleRate, 0.1)
+        XCTAssertNotNil(options.beforeSendSpan)
         XCTAssertNotNil(options.beforeSendWithHint)
         XCTAssertNotNil(options.beforeSendLog)
         XCTAssertNotNil(options.beforeSendMetric)
@@ -198,9 +202,32 @@ final class ErrorReportingTests: XCTestCase {
         XCTAssertEqual(sanitized.debugMeta?.first?.debugID, image.debugID)
     }
 
-    func testSanitizerDropsNonErrorEvents() {
+    func testTransactionKeepsTimingIdentityWithoutPrivateContent() throws {
+        let secret = "private-workout@example.com"
         let event = Event()
         event.type = "transaction"
+        event.transaction = "Workout screen " + secret
+        event.user = User(userId: secret)
+        event.request = SentryRequest()
+        event.request?.url = "https://example.com/" + secret
+        event.tags = ["client": secret]
+        event.context = [
+            "health": ["notes": secret],
+            "trace": ["trace_id": "abc123", "span_id": "def456", "private": secret]
+        ]
+        let sanitized = try XCTUnwrap(ErrorReporting.sanitize(event))
+        let payload = String(data: try JSONSerialization.data(withJSONObject: sanitized.serialize()), encoding: .utf8) ?? ""
+        XCTAssertFalse(payload.contains(secret))
+        XCTAssertEqual(sanitized.transaction, "Workout screen")
+        XCTAssertEqual(sanitized.context?["trace"]?["trace_id"] as? String, "abc123")
+        XCTAssertNil(sanitized.context?["trace"]?["private"])
+        XCTAssertNil(sanitized.user)
+        XCTAssertNil(sanitized.request)
+    }
+
+    func testSanitizerDropsUnsupportedEvents() {
+        let event = Event()
+        event.type = "profile"
         XCTAssertNil(ErrorReporting.sanitize(event))
     }
 }

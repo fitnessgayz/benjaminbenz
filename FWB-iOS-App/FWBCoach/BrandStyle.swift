@@ -76,14 +76,12 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Compatibility aliases keep the existing UI stable while feature views
-    // migrate to the semantic roles above. `fwbLime` is still widely used for
-    // small text, so its light value remains darker than the non-text focus
-    // token to preserve WCAG AA contrast on canvas and raised surfaces.
+    // Keep the legacy light appearance for coach screens. Signed-in client
+    // screens use the dark palette and its neon green accent.
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 214 / 255, green: 1, blue: 53 / 255, alpha: 1)
+            ? UIColor(red: 157 / 255, green: 1, blue: 50 / 255, alpha: 1)
             : UIColor(red: 0.286, green: 0.408, blue: 0.0, alpha: 1)
     })
     static let fwbRed = Color(UIColor { traits in

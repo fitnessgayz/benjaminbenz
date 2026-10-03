@@ -264,7 +264,7 @@ private struct ProgramMetric: View {
         VStack(alignment: .leading, spacing: 7) {
             Label(title, systemImage: icon)
                 .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbSecondaryAccent)
+                .foregroundStyle(Color.fwbLime)
             Text(value.isEmpty ? "Not set" : value)
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
@@ -281,7 +281,7 @@ private struct CoachNoteCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Coach note", systemImage: "quote.bubble.fill")
                 .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbWarmAccent)
+                .foregroundStyle(Color.fwbLime)
             Text(program.coachNoteTitle.isEmpty ? "From Benjamin" : program.coachNoteTitle)
                 .font(FWBFont.headline)
             Text(program.coachNoteBody)
@@ -405,6 +405,7 @@ struct WorkoutLibraryView: View {
                     headingLayout {
                         Text("Choose Your Workout")
                             .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbLime)
                             .accessibilityAddTraits(.isHeader)
                         if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                         Text("\(workouts.count) WORKOUTS")
@@ -536,7 +537,7 @@ struct WorkoutLibraryView: View {
 
     private func workoutUtilityLabel(_ title: String, icon: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(Color.fwbSecondaryAccent)
+            Image(systemName: icon).foregroundStyle(Color.fwbLime)
             Text(title).foregroundStyle(Color.fwbWarmWhite)
         }
         .font(FWBFont.footnote.weight(.semibold))
@@ -576,7 +577,7 @@ struct WorkoutLibraryView: View {
                     title: "Generate Workout Plan",
                     description: "Build a weekly program around your schedule, goals, focus, and equipment.",
                     icon: "calendar.badge.plus",
-                    accent: .fwbWarmAccent
+                    accent: .fwbLime
                 )
             }
             .buttonStyle(.plain)
@@ -597,7 +598,7 @@ struct WorkoutLibraryView: View {
                     title: "Generate Today’s Workout",
                     description: "Need help planning today’s session? Create a workout for your focus, time, and equipment.",
                     icon: "sparkles",
-                    accent: .fwbWarmAccent
+                    accent: .fwbLime
                 )
             }
             .buttonStyle(.plain)
@@ -691,7 +692,7 @@ private struct WorkoutTrainingChoiceCard: View {
     let title: String
     let description: String
     let icon: String
-    var accent: Color = .fwbSecondaryAccent
+    var accent: Color = .fwbLime
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
 
@@ -707,7 +708,7 @@ private struct WorkoutTrainingChoiceCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.fwbLime)
                 Text(description)
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
@@ -1305,7 +1306,7 @@ private struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .foregroundStyle(Color.fwbSecondaryAccent)
+                .foregroundStyle(Color.fwbLime)
                 .frame(width: 24)
             Text(title)
                 .foregroundStyle(Color.fwbWarmWhite)
@@ -1379,6 +1380,7 @@ struct SectionHeading: View {
                 .foregroundStyle(Color.fwbMuted)
             Text(title)
                 .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
         }
     }
 }

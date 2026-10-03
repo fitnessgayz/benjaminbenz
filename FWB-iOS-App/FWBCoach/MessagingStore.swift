@@ -144,6 +144,7 @@ final class MessagingInboxStore: ObservableObject {
     private let repository: any MessagingRepository
     private var conversations: [String: MessageConversationStore] = [:]
     private var isValid = true
+    private var refreshInFlight = false
 
     init(account: SignedInAccount, repository: (any MessagingRepository)? = nil) {
         self.account = account
@@ -166,9 +167,14 @@ final class MessagingInboxStore: ObservableObject {
     }
 
     func refresh() async {
-        guard isValid, !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
+        guard isValid, !refreshInFlight else { return }
+        refreshInFlight = true
+        let showsInitialLoading = !hasLoaded
+        if showsInitialLoading { isLoading = true }
+        defer {
+            refreshInFlight = false
+            if showsInitialLoading { isLoading = false }
+        }
         do {
             // The complete paginated inbox makes the total badge accurate for every client.
             var rows: [MessageInboxItem] = []
@@ -181,12 +187,14 @@ final class MessagingInboxStore: ObservableObject {
                 offset += page.count
             }
             var seen = Set<String>()
-            items = rows.filter { seen.insert($0.id).inserted }
-            hasLoaded = true
-            errorMessage = nil
+            let refreshedItems = rows.filter { seen.insert($0.id).inserted }
+            if items != refreshedItems { items = refreshedItems }
+            if !hasLoaded { hasLoaded = true }
+            if errorMessage != nil { errorMessage = nil }
         } catch is CancellationError { } catch {
             guard isValid, !Task.isCancelled else { return }
-            errorMessage = "Messages couldn’t refresh. Check your connection and try again."
+            let message = "Messages couldn’t refresh. Check your connection and try again."
+            if errorMessage != message { errorMessage = message }
         }
     }
 

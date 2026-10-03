@@ -107,7 +107,7 @@ struct QuarterlyGoalsPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             Label(badgesOnly ? "Quarterly goal badges" : "Goals for the quarter", systemImage: "target")
                 .font(FWBFont.sized(22).weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
-            Text(QuarterGoalEngine.label(store.currentQuarter)).font(FWBFont.subheadline.weight(.semibold)).foregroundStyle(Color.fwbSecondaryAccent)
+            Text(QuarterGoalEngine.label(store.currentQuarter)).font(FWBFont.subheadline.weight(.semibold)).foregroundStyle(Color.fwbLime)
             Text("Plan your workouts and gym visits separately. Earn badges for a week, a month, the full quarter, and optional body goals.")
                 .foregroundStyle(Color.fwbMuted)
             if store.isLoading { ProgressView("Loading goals…") }
@@ -122,7 +122,7 @@ struct QuarterlyGoalsPanel: View {
                 if store.plans.isEmpty { Text("Set goals in your fitness questionnaire to start earning quarterly badges.").foregroundStyle(Color.fwbMuted) }
                 else {
                     ForEach(store.plans) { plan in
-                        if plan.id != store.currentQuarter { Text(QuarterGoalEngine.label(plan.id)).font(FWBFont.headline).foregroundStyle(Color.fwbSecondaryAccent) }
+                        if plan.id != store.currentQuarter { Text(QuarterGoalEngine.label(plan.id)).font(FWBFont.headline).foregroundStyle(Color.fwbLime) }
                         if !badgesOnly, !plan.motivation.isEmpty { Text(plan.motivation).foregroundStyle(Color.fwbWarmWhite) }
                         ForEach(store.badges.filter { $0.id.hasPrefix(plan.id + ":") }) { badge in QuarterGoalBadgeRow(badge: badge) }
                     }
@@ -141,14 +141,14 @@ private struct QuarterGoalBadgeRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: badge.unlocked ? "medal.fill" : badge.icon)
-                .font(.system(size: 24, weight: .semibold)).foregroundStyle(badge.unlocked ? Color.fwbLime : Color.fwbSecondaryAccent)
+                .font(.system(size: 24, weight: .semibold)).foregroundStyle(badge.unlocked ? Color.fwbLime : Color.fwbLime)
                 .frame(width: 48, height: 48).background(Color.fwbBackground, in: RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 5) {
                 Text(badge.title).font(FWBFont.subheadline.weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
                 Text(badge.detail).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 if let earned = badge.earnedOn { Text("Earned \(earned)").font(FWBFont.footnote.weight(.semibold)).foregroundStyle(Color.fwbLime) }
                 else if badge.target > 1 {
-                    ProgressView(value: badge.progress).tint(Color.fwbSecondaryAccent)
+                    ProgressView(value: badge.progress).tint(Color.fwbLime)
                     Text("\(Int(badge.current)) / \(Int(badge.target)) · best period this quarter").font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 } else { Text("Keep tracking in Stats & measurements").font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
             }
@@ -189,7 +189,7 @@ private struct QuarterlyGoalEditor: View {
                     Text("Leave either target blank to skip it. Badges use measurements saved in this quarter; you can choose goals with your coach.").font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }.listRowBackground(Color.fwbCard)
                 Section {
-                    if let validation { Text(validation).foregroundStyle(Color.fwbWarmAccent) }
+                    if let validation { Text(validation).foregroundStyle(Color.fwbRed) }
                     if let message = store.message { Text(message).foregroundStyle(Color.fwbMuted) }
                     Button(store.isSaving ? "Saving…" : "Save quarterly goals") { Task { await save() } }
                         .disabled(store.isSaving).accessibilityIdentifier("quarterGoals.save")
@@ -197,7 +197,7 @@ private struct QuarterlyGoalEditor: View {
             }.scrollContentBackground(.hidden).background(Color.fwbBackground)
             .foregroundStyle(Color.fwbWarmWhite).navigationTitle("Quarterly goals").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(store.isSaving) } }
-            .tint(Color.fwbSecondaryAccent)
+            .tint(Color.fwbLime)
             .onAppear { weight = goal.weightTarget.map { String($0) } ?? ""; bodyfat = goal.bodyfatTarget.map { String($0) } ?? "" }
         }.preferredColorScheme(.dark)
     }

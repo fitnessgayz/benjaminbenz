@@ -107,7 +107,6 @@ struct ClientRootView: View {
     @State private var isNavigationExpanded = true
     @State private var previousTabPress: ClientRootTab?
     @State private var isKeyboardVisible = false
-    @State private var navigationDockHeight: CGFloat = 80
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
     @State private var isPresentingTutorial: Bool
@@ -151,7 +150,7 @@ struct ClientRootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             ZStack {
                 // Mount on first use, then retain each stack and its unsaved form state.
                 // A system TabView would put the extra web destinations behind More.
@@ -159,14 +158,6 @@ struct ClientRootView: View {
                     if visitedTabs.contains(tab) {
                         NavigationStack {
                             destination(for: tab)
-                                // Reserve scroll space inside each retained stack,
-                                // so content can extend behind the floating glass
-                                // while its last control still scrolls clear of it.
-                                .safeAreaInset(edge: .bottom, spacing: 0) {
-                                    if !isKeyboardVisible {
-                                        Color.clear.frame(height: navigationDockHeight)
-                                    }
-                                }
                                 .navigationDestination(for: ActiveWorkoutSession.self) { session in
                                     WorkoutLoggingView(
                                         workout: session.workout,
@@ -192,6 +183,8 @@ struct ClientRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            // Give every pushed screen a viewport above the dock, including
+            // generator forms and workout finishing controls.
             if !isKeyboardVisible {
                 ClientNavigationDock(
                     selection: selectedTab,
@@ -203,15 +196,7 @@ struct ClientRootView: View {
                 )
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.preference(key: ClientDockHeightPreferenceKey.self, value: geometry.size.height)
-                    }
-                }
             }
-        }
-        .onPreferenceChange(ClientDockHeightPreferenceKey.self) { height in
-            if height > 0 { navigationDockHeight = height }
         }
         .safeAreaInset(edge: .top) {
             if let timer = companion.standaloneTimer, timer.isVisible {
@@ -462,11 +447,6 @@ private enum ClientDockStyle {
     static let accent = Color.fwbLime
     static let selectedIcon = Color.fwbBrandPrimaryInk
     static let destructive = Color.fwbRed
-}
-
-private struct ClientDockHeightPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct ClientDockGlassBackground<S: Shape>: ViewModifier {

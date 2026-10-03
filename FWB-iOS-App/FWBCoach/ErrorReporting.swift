@@ -115,16 +115,26 @@ enum ErrorReporting {
         options.beforeBreadcrumb = { _ in nil }
         options.enableCaptureFailedRequests = false
         options.enableNetworkTracking = false
-        options.enableSwizzling = false
+        options.enableSwizzling = true
         options.enableDataSwizzling = false
         options.enableFileIOTracing = false
         options.enableCoreDataTracing = false
-        options.enableAutoPerformanceTracing = false
-        options.enableUIViewControllerTracing = false
+        options.enableAutoPerformanceTracing = true
+        options.enableUIViewControllerTracing = true
         options.enableUserInteractionTracing = false
-        options.enableStandaloneAppStartTracing = false
+        options.enableStandaloneAppStartTracing = true
         options.tracePropagationTargets = []
-        options.tracesSampleRate = 0
+        options.tracesSampleRate = 0.1
+        options.beforeSendSpan = { span in
+            span.spanDescription = nil
+            for key in span.data.keys { span.removeData(key: key) }
+            for key in span.tags.keys { span.removeTag(key: key) }
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
+            if span.operation.count > 64 || span.operation.unicodeScalars.contains(where: { !allowed.contains($0) }) {
+                span.operation = "other"
+            }
+            return span
+        }
         options.configureProfiling = nil
         options.beforeSendLog = { _ in nil }
         options.beforeSendMetric = { _ in nil }
@@ -191,7 +201,9 @@ enum ErrorReporting {
     /// Final allowlist applies to automatic crashes as well as handled errors.
     /// Keep stack addresses and build metadata for dSYM symbolication, never UI data.
     static func sanitize(_ event: Event) -> Event? {
-        guard event.type == nil || event.type == "error" || event.type == "default" else { return nil }
+        let isTransaction = event.type == "transaction"
+        guard isTransaction || event.type == nil || event.type == "error" || event.type == "default" else { return nil }
+        let transactionName = isTransaction ? safeTransactionName(event.transaction) : nil
         let operation = event.tags?["operation"].flatMap(Operation.init(rawValue:))
         let category = event.tags?["failure_category"].flatMap(FailureCategory.init(rawValue:))
         event.user = nil
@@ -199,7 +211,7 @@ enum ErrorReporting {
         event.breadcrumbs = nil
         event.extra = nil
         event.error = nil
-        event.transaction = nil
+        event.transaction = transactionName
         event.serverName = nil
         event.logger = nil
         event.tags = nil
@@ -210,11 +222,14 @@ enum ErrorReporting {
             event.tags = ["operation": operation.rawValue, "failure_category": category.rawValue]
             event.fingerprint = ["fwb-ios", operation.rawValue, category.rawValue]
         }
-        let allowedContextKeys: [String: Set<String>] = [
+        var allowedContextKeys: [String: Set<String>] = [
             "app": ["app_identifier", "app_version", "app_build"],
             "os": ["name", "version", "build", "kernel_version"],
             "device": ["family", "model", "model_id", "arch", "simulator", "memory_size"]
         ]
+        if isTransaction {
+            allowedContextKeys["trace"] = ["trace_id", "span_id", "parent_span_id", "op", "status", "origin"]
+        }
         event.context = event.context?.reduce(into: [:]) { result, item in
             guard let allowed = allowedContextKeys[item.key] else { return }
             result[item.key] = item.value.filter { allowed.contains($0.key) }
@@ -236,6 +251,17 @@ enum ErrorReporting {
             image.codeFile = image.codeFile.map { URL(fileURLWithPath: $0).lastPathComponent }
         }
         return event
+    }
+
+    private static func safeTransactionName(_ name: String?) -> String {
+        guard let name = name?.lowercased() else { return "App screen" }
+        if name.contains("app start") || name.contains("appstart") { return "App start" }
+        if name.contains("workout") { return "Workout screen" }
+        if name.contains("progress") { return "Progress screen" }
+        if name.contains("nutrition") || name.contains("food") { return "Nutrition screen" }
+        if name.contains("message") { return "Messages screen" }
+        if name.contains("home") || name.contains("today") { return "Client home" }
+        return "App screen"
     }
 
     private static func scrubStacktrace(_ stacktrace: SentryStacktrace?) {

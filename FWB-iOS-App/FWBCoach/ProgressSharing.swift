@@ -147,7 +147,7 @@ private struct ProgressSocialCard: View {
     private let background = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
     private let card = Color(red: 23 / 255, green: 26 / 255, blue: 23 / 255)
     private let surface = Color(red: 36 / 255, green: 40 / 255, blue: 36 / 255)
-    private let lime = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
+    private let lime = Color(red: 157 / 255, green: 255 / 255, blue: 50 / 255)
     private let warmWhite = Color(red: 247 / 255, green: 248 / 255, blue: 244 / 255)
     private let muted = Color(red: 220 / 255, green: 222 / 255, blue: 215 / 255)
 
