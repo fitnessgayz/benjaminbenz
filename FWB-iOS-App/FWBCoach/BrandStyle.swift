@@ -119,6 +119,20 @@ enum FasciaScreen {
         case .home: "FasciaHome"
         }
     }
+
+    var imageOpacity: Double {
+        switch self {
+        case .login: 0.15
+        case .home: 0.18
+        }
+    }
+
+    var imageScale: CGFloat {
+        switch self {
+        case .login: 1.35
+        case .home: 1.2
+        }
+    }
 }
 
 struct FasciaBackground: View {
@@ -132,9 +146,9 @@ struct FasciaBackground: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .scaleEffect(1.2)
+                    .scaleEffect(screen.imageScale)
                     .clipped()
-                    .opacity(0.18)
+                    .opacity(screen.imageOpacity)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }

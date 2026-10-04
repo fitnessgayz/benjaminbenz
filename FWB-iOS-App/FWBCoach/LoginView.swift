@@ -26,7 +26,7 @@ struct LoginView: View {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
                         FWBMark(size: 60)
-                        Text("Fitness With Benjamin")
+                        Text("Fitness with Benjamin")
                             .font(FWBFont.title2.weight(.black))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -89,7 +89,7 @@ struct LoginView: View {
                     }
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .fwbCard()
+                    .fwbCard(backgroundOpacity: 0.4)
 
                     if rememberedProfile.profile != nil {
                         VStack(spacing: 18) {

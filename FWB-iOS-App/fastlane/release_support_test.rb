@@ -5,6 +5,28 @@ require "plist"
 require_relative "release_support"
 
 class ReleaseSupportTest < Minitest::Test
+  def test_release_targets_use_authoritative_version_baseline
+    configuration = Struct.new(:name, :build_settings)
+    target = Struct.new(:name, :build_configurations)
+    settings = {
+      "MARKETING_VERSION" => FWBRelease::MARKETING_VERSION,
+      "CURRENT_PROJECT_VERSION" => FWBRelease::BASELINE_BUILD_NUMBER
+    }
+    targets = FWBRelease::RELEASE_TARGET_NAMES.map do |name|
+      target.new(name, [configuration.new("Debug", settings.dup), configuration.new("Release", settings.dup)])
+    end
+    project = Struct.new(:targets).new(targets)
+    assert FWBRelease.validate_release_version!(project)
+
+    targets.first.build_configurations.last.build_settings["CURRENT_PROJECT_VERSION"] = "8"
+    error = assert_raises(RuntimeError) { FWBRelease.validate_release_version!(project) }
+    assert_includes error.message, "100.33.1 (1047.1)"
+  end
+
+  def test_next_build_advances_from_confirmed_testflight_baseline
+    assert_equal "1047.1.1", FWBRelease.next_build_number(latest: "1047.1", run_number: 1, run_attempt: 1)
+  end
+
   def test_client_and_coach_release_targets_are_separate
     assert_equal "com.benjaminbenz.fwb", FWBRelease::APP_ID
     assert_equal "group.com.benjaminbenz.fwb", FWBRelease::APP_GROUP

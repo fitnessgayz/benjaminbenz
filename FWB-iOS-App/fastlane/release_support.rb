@@ -16,6 +16,9 @@ module FWBRelease
   APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze
   APP_GROUP = "group.com.benjaminbenz.fwb".freeze
+  MARKETING_VERSION = "100.33.1".freeze
+  BASELINE_BUILD_NUMBER = "1047.1".freeze
+  RELEASE_TARGET_NAMES = %w[FWBCoach FWBWatch FWBWidgets].freeze
   PROFILES = [
     {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true, push: true},
     {target: "FWBWatch", app_id: "#{APP_ID}.watchkitapp", secret: "IOS_WATCH_PROVISIONING_PROFILE_BASE64", filename: "watch.mobileprovision", healthkit: true, app_group: false, push: false},
@@ -28,6 +31,23 @@ module FWBRelease
     IOS_WIDGETS_PROVISIONING_PROFILE_BASE64 SENTRY_AUTH_TOKEN
     SENTRY_DSN SENTRY_ORG SENTRY_PROJECT
   ].freeze
+
+  def self.validate_release_version!(project)
+    RELEASE_TARGET_NAMES.each do |target_name|
+      target = project.targets.find { |candidate| candidate.name == target_name }
+      raise "Missing release target #{target_name}." unless target
+      target.build_configurations.each do |configuration|
+        settings = configuration.build_settings
+        actual_version = settings["MARKETING_VERSION"].to_s
+        actual_build = settings["CURRENT_PROJECT_VERSION"].to_s
+        unless actual_version == MARKETING_VERSION && actual_build == BASELINE_BUILD_NUMBER
+          raise "#{target_name} #{configuration.name} must remain #{MARKETING_VERSION} (#{BASELINE_BUILD_NUMBER}); " \
+                "found #{actual_version} (#{actual_build}). Update the documented release baseline intentionally before archiving."
+        end
+      end
+    end
+    true
+  end
 
   def self.testflight_distribution_options(build_number:, version:)
     {

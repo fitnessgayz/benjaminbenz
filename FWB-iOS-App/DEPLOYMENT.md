@@ -22,6 +22,7 @@ The new iPhone bundle and Apple app entry are registered. The old client reposit
 | Apple Watch bundle identifier | `com.benjaminbenz.fwb.watchkitapp` |
 | Widgets bundle identifier | `com.benjaminbenz.fwb.widgets` |
 | Shared App Group | `group.com.benjaminbenz.fwb` |
+| Authoritative Xcode version / baseline build | `100.33.1` / `1047.1` |
 | Apple Developer team | `5Q4FU299QH` |
 | Xcode project / scheme | `FWB-iOS-App/FWBCoach.xcodeproj` / `FWBCoach` |
 | Release workflow | `.github/workflows/ios.yml` |
@@ -143,7 +144,7 @@ A failed upload may have updated earlier settings; rerun the selected component 
 
 After completing the cutover checklist and re-enabling the workflow, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, or push any change to `main`. Pull requests touching iOS/pipeline files run unsigned checks. Signed uploads run only for `fitnessgayz/fwb-ios`'s trusted `main` branch after tests pass and the release job verifies that the repository is still private.
 
-CI derives a unique increasing build number from the run/attempt and the latest uploaded build. It does not rely on the local Xcode build number; the archive gets a valid dotted Apple build number. Avoid manually uploading the same build number while CI is running.
+Xcode and the release guard share the authoritative baseline `100.33.1 (1047.1)` for the iPhone, Watch, and Widgets targets. CI refuses to archive if any target drifts from that pairing. After validation, CI queries App Store Connect and derives a unique higher build number, so the first upload after build `1047.1` is at least `1047.1.1`. Update the constants in `fastlane/release_support.rb`, every Xcode target, and this table together only when intentionally moving to a new release line. Avoid manually uploading the same build number while CI is running.
 
 In App Store Connect, open the existing app → **TestFlight** and wait for Apple's processing. Address any export-compliance or account-agreement questions there. A successful upload does not itself invite every tester.
 

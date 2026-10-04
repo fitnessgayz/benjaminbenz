@@ -1,5 +1,6 @@
 What to test in this update:
 
+- Look for the new chunky electric-gold FWB icon and the refreshed “Fitness with Benjamin” welcome screen with its subtle anatomy background.
 - Charcoal cards, a soft near-black background, and a floating glass navigation bar. Tap the selected icon twice to minimize navigation.
 - The new Community tab is the home for your XP, levels, and badges. Leaderboard, Connections, and Challenges are previews marked Coming Soon.
 - Expand Gym Check-In to view the current month and your monthly visit total, then switch back to the week.
