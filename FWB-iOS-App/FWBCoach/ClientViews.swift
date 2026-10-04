@@ -354,7 +354,7 @@ struct WorkoutLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(FasciaBackground(screen: .workouts))
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Workouts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
@@ -762,7 +762,7 @@ private struct WorkoutRoutineDetailView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
-        .background(FasciaBackground(screen: .workouts))
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Workout details")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1037,7 +1037,7 @@ struct AccountView: View {
 
     var body: some View {
         ZStack {
-            FasciaBackground(screen: .settings)
+            Color.fwbBackground.ignoresSafeArea()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

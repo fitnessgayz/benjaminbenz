@@ -111,17 +111,12 @@ struct FWBMark: View {
 }
 
 enum FasciaScreen {
-    case login, home, workouts, logs, progress, community, settings
+    case login, home
 
     var assetName: String {
         switch self {
         case .login: "FasciaLogin"
         case .home: "FasciaHome"
-        case .workouts: "FasciaWorkouts"
-        case .logs: "FasciaLogs"
-        case .progress: "FasciaProgress"
-        case .community: "FasciaCommunity"
-        case .settings: "FasciaSettings"
         }
     }
 }
