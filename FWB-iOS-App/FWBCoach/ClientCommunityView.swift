@@ -119,7 +119,7 @@ struct ClientCommunityView: View {
             }
             .padding(16)
         }
-        .background(Color.fwbBackground.ignoresSafeArea())
+        .background(FasciaBackground(screen: .community))
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Community")
         .navigationBarTitleDisplayMode(.inline)

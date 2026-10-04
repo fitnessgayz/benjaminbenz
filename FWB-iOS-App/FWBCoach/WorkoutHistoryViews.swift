@@ -74,7 +74,7 @@ struct WorkoutHistoryView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .logs)
 
             historyContent
         }

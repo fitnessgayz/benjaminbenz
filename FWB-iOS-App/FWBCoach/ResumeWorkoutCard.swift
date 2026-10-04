@@ -81,7 +81,7 @@ private struct ActiveWorkoutResumeCard: View {
                             Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                         }
                     }
-                    .fwbCard()
+                    .fwbCard(backgroundOpacity: 0.5)
                 }
             }
         }

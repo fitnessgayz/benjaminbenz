@@ -8,7 +8,7 @@ struct ProgressDashboardView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .progress)
 
             switch store.state {
             case .idle, .loading:

@@ -13,7 +13,7 @@ struct ClientDashboardView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .home)
 
             switch store.state {
             case .idle, .loading:
@@ -354,7 +354,7 @@ struct WorkoutLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.fwbBackground.ignoresSafeArea())
+        .background(FasciaBackground(screen: .workouts))
         .navigationTitle("Workouts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
@@ -725,7 +725,7 @@ private struct WorkoutTrainingChoiceCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(10)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .background(Color.fwbCard.opacity(0.5), in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
         .overlay {
             RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
                 .strokeBorder(Color.fwbLine, lineWidth: 1)
@@ -762,7 +762,7 @@ private struct WorkoutRoutineDetailView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
-        .background(Color.fwbBackground.ignoresSafeArea())
+        .background(FasciaBackground(screen: .workouts))
         .navigationTitle("Workout details")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -898,7 +898,7 @@ private struct WorkoutRoutineCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .fwbCard(backgroundOpacity: 0.5)
         .sheet(item: $editor) { request in
             WorkoutPreviewEditor(store: store, workoutID: workout.id, exercises: workout.exercises,
                                  request: request, suggestions: suggestedExercises)
@@ -943,7 +943,7 @@ struct WorkoutCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .fwbCard(backgroundOpacity: 0.5)
         .accessibilityElement(children: .combine)
     }
 
@@ -1037,7 +1037,7 @@ struct AccountView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .settings)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

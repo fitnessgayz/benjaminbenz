@@ -21,14 +21,15 @@ struct LoginView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .login)
             ScrollView {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
                         FWBMark(size: 60)
-                        Text("FWB Training")
+                        Text("Fitness With Benjamin")
                             .font(FWBFont.title2.weight(.black))
-                            .tracking(0.6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundStyle(Color.fwbWarmWhite)
                         Text("Train with intention. Feel your progress.")
                             .font(FWBFont.subheadline)
@@ -128,7 +129,7 @@ struct LoginView: View {
                     }
 
                     Link(destination: AppConfiguration.clientWebPortalURL) {
-                        Label("Use FWB Training on the web", systemImage: "globe")
+                        Label("Use Fitness With Benjamin on the web", systemImage: "globe")
                             .font(FWBFont.footnote.weight(.semibold))
                             .foregroundStyle(Color.fwbMuted)
                     }
@@ -271,7 +272,7 @@ private struct CredentialsLoginView: View {
 
     var body: some View {
         ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+            FasciaBackground(screen: .login)
 
             ScrollView {
                 VStack(spacing: 24) {
@@ -304,15 +305,10 @@ private struct CredentialsLoginView: View {
             FWBMark(size: 76)
 
             VStack(spacing: 7) {
-                Text("FITNESS WITH BENJAMIN")
-                    .font(FWBFont.footnote.weight(.black))
-                    .tracking(1.8)
-                    .foregroundStyle(Color.fwbMuted)
-
-                Text("FWB Training")
+                Text("Fitness With Benjamin")
                     .font(FWBFont.largeTitle.weight(.black))
-
-                    .tracking(0.6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(Color.fwbWarmWhite)
 
                 Text("Train with intention. Feel your progress.")
@@ -413,7 +409,7 @@ private struct CredentialsLoginView: View {
 
     private var webAccess: some View {
         Link(destination: AppConfiguration.clientWebPortalURL) {
-            Label("Use FWB Training on the web", systemImage: "globe")
+            Label("Use Fitness With Benjamin on the web", systemImage: "globe")
                 .font(FWBFont.footnote.weight(.semibold))
                 .foregroundStyle(Color.fwbWarmWhite)
         }

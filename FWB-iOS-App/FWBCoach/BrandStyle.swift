@@ -104,9 +104,47 @@ struct FWBMark: View {
         Image("BrandMark")
             .resizable()
             .scaledToFit()
+            .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        .frame(width: size, height: size)
-        .accessibilityLabel("FWB Training")
+            .accessibilityLabel("FWB Training")
+    }
+}
+
+enum FasciaScreen {
+    case login, home, workouts, logs, progress, community, settings
+
+    var assetName: String {
+        switch self {
+        case .login: "FasciaLogin"
+        case .home: "FasciaHome"
+        case .workouts: "FasciaWorkouts"
+        case .logs: "FasciaLogs"
+        case .progress: "FasciaProgress"
+        case .community: "FasciaCommunity"
+        case .settings: "FasciaSettings"
+        }
+    }
+}
+
+struct FasciaBackground: View {
+    let screen: FasciaScreen
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.fwbBackground
+                Image(screen.assetName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .scaleEffect(1.2)
+                    .clipped()
+                    .opacity(0.18)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }
 
@@ -128,10 +166,12 @@ enum FWBLayout {
 }
 
 struct FWBCardModifier: ViewModifier {
+    var backgroundOpacity: Double = 1
+
     func body(content: Content) -> some View {
         content
             .padding(16)
-            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
+            .background(Color.fwbCard.opacity(backgroundOpacity), in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
                     .strokeBorder(Color.fwbLine, lineWidth: 1)
@@ -224,8 +264,8 @@ struct FWBTextFieldStyle: TextFieldStyle {
 }
 
 extension View {
-    func fwbCard() -> some View {
-        modifier(FWBCardModifier())
+    func fwbCard(backgroundOpacity: Double = 1) -> some View {
+        modifier(FWBCardModifier(backgroundOpacity: backgroundOpacity))
     }
 }
 
