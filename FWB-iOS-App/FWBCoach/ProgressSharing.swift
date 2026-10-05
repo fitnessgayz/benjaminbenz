@@ -1,17 +1,20 @@
 import SwiftUI
 import UIKit
+import Supabase
 
 struct ProgressShareSummary {
     let kicker: String
     let headline: String
     let message: String
-    let stats: [ProgressShareStat]
+    var stats: [ProgressShareStat]
     let weeklyCompleted: Int
     let weeklyGoal: Int
     let caption: String
+    var badges: [String] = []
+    var workoutCount: Int? = nil
 
     static func workout(_ celebration: WorkoutCelebration) -> ProgressShareSummary {
-        ProgressShareSummary(
+        var summary = ProgressShareSummary(
             kicker: celebration.workoutTitle.uppercased(),
             headline: celebration.headline,
             message: celebration.message,
@@ -22,7 +25,20 @@ struct ProgressShareSummary {
             weeklyGoal: celebration.weeklyGoal,
             caption: "\(celebration.headline) \(celebration.workoutTitle) complete with FWB Training."
         )
+        summary.badges = celebration.progress?.badges.filter(\.unlocked)
+            .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
+            .prefix(2).map(\.title) ?? []
+        summary.workoutCount = celebration.progress?.workoutCount
+        return summary
     }
+}
+
+private struct ProgressShareChoices {
+    var workoutStats = false
+    var weeklyGoal = false
+    var badges = false
+    var gymVisits = false
+    var workoutCount = false
 }
 
 struct ProgressShareStat: Identifiable {
@@ -41,26 +57,41 @@ struct ProgressShareButton: View {
     let summary: ProgressShareSummary
 
     @State private var activity: ProgressShareActivity?
+    @State private var showingChoices = false
+    @State private var choices = ProgressShareChoices()
+    @State private var gymVisits: Int?
+    @State private var isLoadingGymVisits = false
     @State private var isPreparing = false
     @State private var errorMessage = ""
+
+    private var selectedSummary: ProgressShareSummary {
+        var selected = summary
+        if !choices.workoutStats {
+            selected = ProgressShareSummary(kicker: "MY TRAINING", headline: "PROGRESS IN MOTION.",
+                message: "Keep showing up, one day at a time.", stats: [],
+                weeklyCompleted: summary.weeklyCompleted, weeklyGoal: summary.weeklyGoal,
+                caption: "Building consistency with Fitness With Benjamin.")
+        }
+        selected.stats = choices.workoutStats ? summary.stats.filter { $0.title != "WORKOUTS" } : []
+        selected.badges = choices.badges ? summary.badges : []
+        selected.workoutCount = choices.workoutCount ? summary.workoutCount : nil
+        return selected
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                prepareShareCard()
+                choices = ProgressShareChoices()
+                gymVisits = nil
+                errorMessage = ""
+                showingChoices = true
             } label: {
                 HStack(spacing: 10) {
-                    if isPreparing {
-                        ProgressView()
-                            .tint(Color.fwbLime)
-                    } else {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    Text(isPreparing ? "PREPARING SHARE CARD…" : "SHARE PROGRESS")
+                    Image(systemName: "square.and.arrow.up")
+                    Text("CHOOSE WHAT TO SHARE")
                 }
             }
             .buttonStyle(FWBSecondaryButtonStyle())
-            .disabled(isPreparing)
             .accessibilityIdentifier("progress.share")
 
             if !errorMessage.isEmpty {
@@ -70,8 +101,81 @@ struct ProgressShareButton: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(item: $activity) { activity in
-            SystemShareSheet(items: activity.items)
+        .sheet(isPresented: $showingChoices) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Your card is private until you tap Share. Choose what appears in the image and caption.")
+                            .font(.subheadline).foregroundStyle(Color.fwbMuted)
+                        Toggle("Workout details and stats", isOn: $choices.workoutStats)
+                        Toggle("Weekly goal", isOn: $choices.weeklyGoal)
+                        if !summary.badges.isEmpty { Toggle("Earned badges", isOn: $choices.badges) }
+                        if summary.workoutCount != nil { Toggle("Total workouts", isOn: $choices.workoutCount) }
+                        Toggle("Gym visit count", isOn: $choices.gymVisits)
+                            .onChange(of: choices.gymVisits) { _, enabled in
+                                if enabled && gymVisits == nil { Task { await loadGymVisits() } }
+                            }
+                        if isLoadingGymVisits { ProgressView("Loading gym visits…") }
+                        if !errorMessage.isEmpty {
+                            Text(errorMessage).font(.footnote).foregroundStyle(Color.fwbRed)
+                        }
+                        Text("CARD PREVIEW")
+                            .font(.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
+                        GeometryReader { geometry in
+                            ProgressSocialCard(summary: selectedSummary,
+                                showsWeeklyGoal: choices.weeklyGoal,
+                                gymVisits: choices.gymVisits ? gymVisits : nil)
+                                .frame(width: 1080, height: 1080)
+                                .scaleEffect(geometry.size.width / 1080, anchor: .topLeading)
+                        }
+                        .aspectRatio(1, contentMode: .fit)
+                        Button {
+                            prepareShareCard()
+                        } label: {
+                            if isPreparing { ProgressView() } else { Text("SHARE THIS CARD") }
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(isPreparing || isLoadingGymVisits || choices.gymVisits && gymVisits == nil)
+                        .accessibilityIdentifier("progress.share.confirm")
+                    }
+                    .padding(20)
+                }
+                .background(Color.fwbBackground)
+                .navigationTitle("Share options")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showingChoices = false }
+                } }
+            }
+            .sheet(item: $activity) { activity in SystemShareSheet(items: activity.items) }
+        }
+    }
+
+    @MainActor
+    private func loadGymVisits() async {
+        guard !isLoadingGymVisits else { return }
+        isLoadingGymVisits = true
+        defer { isLoadingGymVisits = false }
+        do {
+            let client = AppConfiguration.supabase
+            guard let current = client.auth.currentUser, let email = current.email else {
+                throw GymCheckInError.accountChanged
+            }
+            let verified = try await client.auth.user()
+            guard verified.id == current.id, verified.email?.lowercased() == email.lowercased() else {
+                throw GymCheckInError.accountChanged
+            }
+            let result = try await client.from("client_gym_checkins")
+                .select("entry_date", head: true, count: .exact)
+                .eq("client_email", value: email.lowercased())
+                .execute()
+            guard client.auth.currentUser?.id == current.id else { throw GymCheckInError.accountChanged }
+            guard let count = result.count else { throw GymCheckInError.notConfirmed }
+            gymVisits = count
+            errorMessage = ""
+        } catch {
+            choices.gymVisits = false
+            errorMessage = "Gym visits couldn’t be loaded. Try selecting them again."
         }
     }
 
@@ -81,7 +185,9 @@ struct ProgressShareButton: View {
         isPreparing = true
         errorMessage = ""
 
-        let card = ProgressSocialCard(summary: summary)
+        let card = ProgressSocialCard(summary: selectedSummary,
+            showsWeeklyGoal: choices.weeklyGoal,
+            gymVisits: choices.gymVisits ? gymVisits : nil)
             .environment(\.colorScheme, .dark)
             .frame(width: 1080, height: 1080)
         let renderer = ImageRenderer(content: card)
@@ -95,7 +201,8 @@ struct ProgressShareButton: View {
             return
         }
 
-        activity = ProgressShareActivity(items: [image, summary.caption])
+        let caption = "Shared with Fitness With Benjamin."
+        activity = ProgressShareActivity(items: [image, caption])
     }
 }
 
@@ -123,14 +230,14 @@ struct ProgressSharePanel: View {
                     .foregroundStyle(Color.fwbLime)
             }
 
-            Text("Create a branded square card, then choose where to share it using the iPhone share sheet.")
+            Text("Choose which milestones appear on your card, then preview it before sharing.")
                 .font(.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             ProgressShareButton(summary: summary)
 
-            Label("Only workout totals are included—never your email, nutrition, or Apple Health data.", systemImage: "lock.fill")
+            Label("Sharing is optional. Your email, nutrition, Apple Health data, and gym location stay off the card.", systemImage: "lock.fill")
                 .font(.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -141,6 +248,8 @@ struct ProgressSharePanel: View {
 
 private struct ProgressSocialCard: View {
     let summary: ProgressShareSummary
+    let showsWeeklyGoal: Bool
+    let gymVisits: Int?
 
     // Exported progress cards intentionally use fixed canonical brand colors so
     // shared images look the same in light and dark system appearances.
@@ -155,7 +264,7 @@ private struct ProgressSocialCard: View {
         ZStack {
             background
 
-            VStack(alignment: .leading, spacing: 44) {
+            VStack(alignment: .leading, spacing: 25) {
                 header
 
                 VStack(alignment: .leading, spacing: 20) {
@@ -165,7 +274,7 @@ private struct ProgressSocialCard: View {
                         .foregroundStyle(lime)
 
                     Text(summary.headline)
-                        .font(.system(size: 88, weight: .black))
+                        .font(.system(size: 74, weight: .black))
                         .fontWidth(.condensed)
                         .foregroundStyle(warmWhite)
                         .lineSpacing(-8)
@@ -177,8 +286,13 @@ private struct ProgressSocialCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                HStack(spacing: 16) {
-                    ForEach(Array(summary.stats.prefix(3))) { stat in
+                let displayedStats = Array(summary.stats.prefix(3)) + (
+                    summary.stats.contains(where: { $0.title == "WORKOUTS" }) ? [] :
+                    (summary.workoutCount.map { [ProgressShareStat(title: "WORKOUTS", value: "\($0)")] } ?? [])
+                )
+                if !displayedStats.isEmpty {
+                    HStack(spacing: 12) {
+                    ForEach(displayedStats) { stat in
                         VStack(alignment: .leading, spacing: 12) {
                             Text(stat.title)
                                 .font(.system(size: 24, weight: .black))
@@ -191,14 +305,44 @@ private struct ProgressSocialCard: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.65)
                         }
-                        .padding(24)
-                        .frame(maxWidth: .infinity, minHeight: 142, alignment: .leading)
+                        .padding(17)
+                        .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
                         .background(surface)
                         .overlay { Rectangle().stroke(muted.opacity(0.38), lineWidth: 2) }
                     }
+                    }
                 }
 
-                weeklyGoal
+                if showsWeeklyGoal { weeklyGoal }
+
+                if !summary.badges.isEmpty {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("BADGES EARNED").foregroundStyle(lime)
+                            .font(.system(size: 22, weight: .black)).tracking(2)
+                        HStack(spacing: 12) {
+                            ForEach(summary.badges, id: \.self) { badge in
+                                Label(badge, systemImage: "seal.fill")
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundStyle(warmWhite)
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .padding(20).background(card)
+                }
+
+                if let gymVisits {
+                    HStack {
+                        Image(systemName: "figure.strengthtraining.traditional")
+                        Text("GYM VISITS")
+                        Spacer()
+                        Text("\(gymVisits)")
+                    }
+                    .font(.system(size: 29, weight: .black))
+                    .foregroundStyle(warmWhite)
+                    .padding(20).background(card)
+                }
 
                 Spacer(minLength: 0)
 
@@ -213,7 +357,7 @@ private struct ProgressSocialCard: View {
                         .foregroundStyle(lime)
                 }
             }
-            .padding(64)
+            .padding(48)
         }
     }
 
@@ -294,3 +438,33 @@ private struct SystemShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
+
+#if DEBUG
+struct ProgressShareAuditView: View {
+    private let summary: ProgressShareSummary = {
+        var value = ProgressShareSummary(
+            kicker: "CUSTOM WORKOUT", headline: "LOOK AT YOU GO!",
+            message: "Another step forward. Celebrate your effort, then recover well.",
+            stats: [ProgressShareStat(title: "TIME", value: "84 min"),
+                    ProgressShareStat(title: "SETS", value: "23"),
+                    ProgressShareStat(title: "VOLUME", value: "35825 lb")],
+            weeklyCompleted: 1, weeklyGoal: 3, caption: "")
+        value.badges = ["First workout", "10 workouts"]
+        value.workoutCount = 10
+        return value
+    }()
+
+    var body: some View {
+        ScrollView {
+            GeometryReader { geometry in
+                ProgressSocialCard(summary: summary, showsWeeklyGoal: true, gymVisits: 24)
+                    .frame(width: 1080, height: 1080)
+                    .scaleEffect(geometry.size.width / 1080, anchor: .topLeading)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .padding(12)
+        }
+        .background(Color.fwbBackground)
+    }
+}
+#endif
