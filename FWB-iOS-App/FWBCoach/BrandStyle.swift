@@ -76,13 +76,18 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Keep the legacy light appearance for coach screens. Signed-in client
-    // screens use the dark palette and its neon green accent.
+    // Client light mode uses electric blue for text and accents. The primary
+    // button fill remains electric gold in both appearances.
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 157 / 255, green: 1, blue: 50 / 255, alpha: 1)
-            : UIColor(red: 0.286, green: 0.408, blue: 0.0, alpha: 1)
+            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
+    })
+    static let fwbHeading = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white
+            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
     })
     static let fwbRed = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark

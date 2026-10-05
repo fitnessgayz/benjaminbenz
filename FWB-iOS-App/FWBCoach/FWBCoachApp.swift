@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FWBCoachApp: App {
     @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var notificationAppDelegate
+    @AppStorage(AppAppearancePreference.modeKey) private var storedAppearanceMode = AppAppearancePreference.defaultMode.rawValue
 
     init() {
         ErrorReporting.start()
@@ -11,6 +12,7 @@ struct FWBCoachApp: App {
     var body: some Scene {
         WindowGroup {
             rootView
+                .preferredColorScheme(AppAppearancePreference.mode(for: storedAppearanceMode).colorScheme)
         }
     }
 

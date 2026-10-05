@@ -36,7 +36,6 @@ struct CoachAppView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
         .task {
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")

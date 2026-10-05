@@ -96,7 +96,7 @@ private struct ProgressHero: View {
                 Text("Progress")
                     .font(FWBFont.title.weight(.bold))
                     .tracking(-0.6)
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.fwbHeading)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text("Your training, personal bests, and progress over time.")
@@ -523,7 +523,7 @@ private struct ProgressSectionHeading: View {
                 .foregroundStyle(Color.fwbMuted)
             Text(title)
                 .font(FWBFont.title3.weight(.bold))
-                .foregroundStyle(Color.fwbWarmWhite)
+                .foregroundStyle(Color.fwbHeading)
             Text(detail)
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)

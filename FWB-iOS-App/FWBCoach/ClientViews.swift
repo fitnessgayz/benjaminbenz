@@ -124,7 +124,7 @@ private struct ClientGreeting: View {
                     .foregroundStyle(Color.fwbMuted)
                 Text("Today")
                     .font(FWBFont.largeTitle.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.fwbHeading)
                 Text("Welcome back, \(program.clientName).")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
@@ -1051,6 +1051,16 @@ struct AccountView: View {
                         .id(account.id)
 
                     VStack(spacing: 0) {
+                        NavigationLink {
+                            AppearanceSettingsView()
+                        } label: {
+                            SettingsRow(title: "Appearance", icon: "circle.lefthalf.filled", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.appearance")
+
+                        Divider().overlay(Color.fwbLine)
+
                         NavigationLink {
                             NutritionTargetsView(store: programStore)
                         } label: {

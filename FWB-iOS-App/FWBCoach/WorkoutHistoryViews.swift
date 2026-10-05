@@ -1008,7 +1008,7 @@ private struct WorkoutHistoryHeading: View {
                     .foregroundStyle(Color.fwbMuted)
                 Text("Saved logs")
                     .font(FWBFont.largeTitle.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.fwbHeading)
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Text(sessionCount == 0 ? "No logs yet" : "\(sessionCount) \(sessionCount == 1 ? "session" : "sessions")")

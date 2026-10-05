@@ -199,7 +199,7 @@ private struct QuarterlyGoalEditor: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(store.isSaving) } }
             .tint(Color.fwbLime)
             .onAppear { weight = goal.weightTarget.map { String($0) } ?? ""; bodyfat = goal.bodyfatTarget.map { String($0) } ?? "" }
-        }.preferredColorScheme(.dark)
+        }
     }
     private func save() async {
         validation = nil
