@@ -708,6 +708,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     } else {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
+                    if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
+                        NavigationLink {
+                            SavedWorkoutPlansView(
+                                clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                previewMode: previewMode
+                            )
+                        } label: {
+                            WorkoutTrainingChoiceCard(
+                                title: "Saved Workout Program",
+                                description: "Choose a workout from a saved weekly plan.",
+                                icon: "calendar.badge.checkmark"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("workout.program.viewAll")
+                    }
                     workoutDateCard
                     if coachAccountID == nil {
                         workoutGymCard

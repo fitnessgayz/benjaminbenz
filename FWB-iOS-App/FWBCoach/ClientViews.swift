@@ -442,7 +442,6 @@ struct WorkoutLibraryView: View {
                                     icon: "calendar"
                                 )
                             }
-                            savedWorkoutPlans(suggestedExercises: suggestedExercises)
                             customWorkoutLink(suggestedExercises: suggestedExercises)
                         }
                     } else {
@@ -507,32 +506,15 @@ struct WorkoutLibraryView: View {
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: newlySavedProgramID) { _, id in
                 if id != nil {
-                    scrollProxy.scrollTo("workout.program.savedSection", anchor: .top)
+                    scrollProxy.scrollTo("workout.customWorkout", anchor: .top)
                 }
             }
             .onAppear {
                 if newlySavedProgramID != nil {
-                    scrollProxy.scrollTo("workout.program.savedSection", anchor: .top)
+                    scrollProxy.scrollTo("workout.customWorkout", anchor: .top)
                 }
             }
         }
-    }
-
-    private func savedWorkoutPlans(suggestedExercises: [Exercise]) -> some View {
-        NavigationLink {
-            SavedWorkoutPlansView(
-                clientEmail: clientEmail, suggestedExercises: suggestedExercises, previewMode: store.isPreview
-            )
-        } label: {
-            WorkoutTrainingChoiceCard(
-                title: "Saved Workout Program",
-                description: "Access your saved workout plans and choose your next workout.",
-                icon: "calendar.badge.checkmark"
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("workout.program.viewAll")
-        .id("workout.program.savedSection")
     }
 
     private func workoutUtilityLabel(_ title: String, icon: String) -> some View {
@@ -558,17 +540,25 @@ struct WorkoutLibraryView: View {
                     suggestedExercises: suggestedExercises,
                     previewMode: store.isPreview
                 )
-                .navigationTitle("Log Workout")
+                .navigationTitle("Log Custom Workout")
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Log Workout",
-                    description: "Follow your own program or log a workout as you go. Add exercises and track your sets, reps, and weights.",
+                    title: "Log Custom Workout",
+                    description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
                     icon: "plus"
                 )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.quickStart.custom")
+            .id("workout.customWorkout")
+
+            if newlySavedProgramID != nil {
+                Text("Plan saved. Find it in Log Custom Workout → Saved Workout Program.")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityIdentifier("workout.program.savedLocation")
+            }
 
             Button {
                 isGeneratingProgram = true
@@ -688,7 +678,7 @@ private struct WorkoutMessageBadge: View {
     }
 }
 
-private struct WorkoutTrainingChoiceCard: View {
+struct WorkoutTrainingChoiceCard: View {
     let title: String
     let description: String
     let icon: String

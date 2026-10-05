@@ -354,7 +354,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Your plan will be saved on this iPhone so you can return to it each week.")
+                    Text("Save this plan to find it in Workouts → Log Custom Workout → Saved Workout Program.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
