@@ -113,37 +113,62 @@ struct FWBMark: View {
 struct FasciaBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var imageIndex = 0
+    @State private var currentImageIndex = 0
+    @State private var nextImageIndex = 1
+    @State private var isFading = false
 
-    private let images = ["FasciaLogin", "FasciaLoginSide", "FasciaLoginBack"]
+    private static let images = [
+        "FasciaLogin", "FasciaLoginCurl", "FasciaLoginSide", "FasciaLoginShoulderPress",
+        "FasciaLoginBack", "FasciaLoginRunning", "FasciaLoginLegs",
+        "FasciaLoginSquat", "FasciaLoginQuads", "FasciaLoginMartialArts",
+        "FasciaLoginGlutes", "FasciaLoginLunge", "FasciaLoginCalves"
+    ]
+
+    private var shouldAnimate: Bool { scenePhase == .active && !reduceMotion }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Color.fwbBackground
-                ForEach(images.indices, id: \.self) { index in
-                    Image(images[index])
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .scaleEffect(1.35)
-                        .clipped()
-                        .opacity(imageIndex == index ? 0.15 : 0)
-                }
+                fasciaImage(Self.images[currentImageIndex], size: geometry.size)
+                    .opacity(isFading ? 0 : 0.15)
+                fasciaImage(Self.images[nextImageIndex], size: geometry.size)
+                    .opacity(isFading ? 0.15 : 0)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        .task(id: scenePhase == .active && !reduceMotion) {
-            guard scenePhase == .active && !reduceMotion else { return }
+        .task(id: shouldAnimate) {
+            if isFading { finishFade() }
+            guard shouldAnimate else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(8)) }
                 catch { break }
                 withAnimation(.easeInOut(duration: 2.5)) {
-                    imageIndex = (imageIndex + 1) % images.count
+                    isFading = true
                 }
+                do { try await Task.sleep(for: .seconds(2.5)) }
+                catch { break }
+                finishFade()
             }
+        }
+    }
+
+    private func fasciaImage(_ name: String, size: CGSize) -> some View {
+        Image(name)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(1.35)
+            .clipped()
+    }
+
+    private func finishFade() {
+        withTransaction(Transaction(animation: nil)) {
+            currentImageIndex = nextImageIndex
+            nextImageIndex = (nextImageIndex + 1) % Self.images.count
+            isFading = false
         }
     }
 }
