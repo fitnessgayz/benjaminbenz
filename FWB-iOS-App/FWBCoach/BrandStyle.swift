@@ -76,12 +76,12 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Client light mode uses electric blue for text and accents. The primary
-    // button fill remains electric gold in both appearances.
+    // Client headings and accents use blue in both appearances. Primary
+    // action fills retain electric gold with black text.
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 157 / 255, green: 1, blue: 50 / 255, alpha: 1)
+            ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)
             : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
     })
     static let fwbHeading = Color(UIColor { traits in

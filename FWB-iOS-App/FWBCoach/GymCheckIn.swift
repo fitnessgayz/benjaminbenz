@@ -346,7 +346,7 @@ private struct GymCheckInCardContent: View {
                     Text("GYM CHECK-IN")
                         .font(FWBFont.caption.weight(.bold))
                         .tracking(1)
-                        .foregroundStyle(Color.fwbMuted)
+                        .foregroundStyle(Color.fwbLime)
                     Text(store.isCheckedInToday ? "You showed up today" : "Made it to the gym?")
                         .font(FWBFont.title3.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
@@ -367,7 +367,7 @@ private struct GymCheckInCardContent: View {
                     let count = isMonthExpanded ? store.monthlyCount : store.weeklyCount
                     Text(store.hasLoaded ? "\(count) gym \(count == 1 ? "visit" : "visits")" : "—")
                         .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
+                        .foregroundStyle(Color.fwbLime)
                         .scaleEffect(isPulsing ? 1.08 : 1, anchor: .trailing)
                 }
             }

@@ -1377,10 +1377,10 @@ struct SectionHeading: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(kicker)
                 .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbMuted)
+                .foregroundStyle(Color.fwbLime)
             Text(title)
                 .font(FWBFont.title3.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
+                .foregroundStyle(Color.fwbHeading)
         }
     }
 }
