@@ -197,7 +197,7 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.fwbBrandPrimaryInk)
+            .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .padding(.horizontal, 16)

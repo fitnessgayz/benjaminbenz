@@ -5757,7 +5757,7 @@ private struct WorkoutSetLogRow: View {
                     Button { onCompletionChanged(!draft.isCompleted) } label: {
                         Text(groupCode)
                             .font(FWBFont.sized(14).weight(.semibold))
-                            .foregroundStyle(Color.fwbWarmWhite)
+                            .foregroundStyle(draft.isCompleted ? Color.black : Color.fwbWarmWhite)
                             .frame(width: 40, height: 44)
                             .background(draft.isCompleted ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
                     }
