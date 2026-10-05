@@ -110,50 +110,41 @@ struct FWBMark: View {
     }
 }
 
-enum FasciaScreen {
-    case login, home
-
-    var assetName: String {
-        switch self {
-        case .login: "FasciaLogin"
-        case .home: "FasciaHome"
-        }
-    }
-
-    var imageOpacity: Double {
-        switch self {
-        case .login: 0.15
-        case .home: 0.18
-        }
-    }
-
-    var imageScale: CGFloat {
-        switch self {
-        case .login: 1.35
-        case .home: 1.2
-        }
-    }
-}
-
 struct FasciaBackground: View {
-    let screen: FasciaScreen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var imageIndex = 0
+
+    private let images = ["FasciaLogin", "FasciaLoginSide", "FasciaLoginBack"]
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Color.fwbBackground
-                Image(screen.assetName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .scaleEffect(screen.imageScale)
-                    .clipped()
-                    .opacity(screen.imageOpacity)
+                ForEach(images.indices, id: \.self) { index in
+                    Image(images[index])
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .scaleEffect(1.35)
+                        .clipped()
+                        .opacity(imageIndex == index ? 0.15 : 0)
+                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+        .task(id: scenePhase == .active && !reduceMotion) {
+            guard scenePhase == .active && !reduceMotion else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(8)) }
+                catch { break }
+                withAnimation(.easeInOut(duration: 2.5)) {
+                    imageIndex = (imageIndex + 1) % images.count
+                }
+            }
+        }
     }
 }
 

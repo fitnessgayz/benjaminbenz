@@ -13,7 +13,7 @@ struct ClientDashboardView: View {
 
     var body: some View {
         ZStack {
-            FasciaBackground(screen: .home)
+            Color.fwbBackground.ignoresSafeArea()
 
             switch store.state {
             case .idle, .loading:

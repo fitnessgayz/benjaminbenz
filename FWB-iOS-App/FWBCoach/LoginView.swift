@@ -21,7 +21,7 @@ struct LoginView: View {
 
     var body: some View {
         ZStack {
-            FasciaBackground(screen: .login)
+            FasciaBackground()
             ScrollView {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
@@ -272,7 +272,7 @@ private struct CredentialsLoginView: View {
 
     var body: some View {
         ZStack {
-            FasciaBackground(screen: .login)
+            FasciaBackground()
 
             ScrollView {
                 VStack(spacing: 24) {
