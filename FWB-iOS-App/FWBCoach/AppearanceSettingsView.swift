@@ -68,6 +68,7 @@ struct AppearanceSettingsView: View {
 
                         Text("Choose how FWB looks")
                             .font(FWBFont.title3.weight(.black))
+                            .foregroundStyle(Color.fwbHeading)
 
                         Picker("Color mode", selection: selectedMode) {
                             ForEach(AppAppearanceMode.allCases) { mode in

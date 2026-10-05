@@ -405,7 +405,7 @@ struct WorkoutLibraryView: View {
                     headingLayout {
                         Text("Choose Your Workout")
                             .font(FWBFont.title3.weight(.bold))
-                            .foregroundStyle(Color.fwbLime)
+                            .foregroundStyle(Color.fwbHeading)
                             .accessibilityAddTraits(.isHeader)
                         if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                         Text("\(workouts.count) WORKOUTS")
@@ -698,7 +698,7 @@ struct WorkoutTrainingChoiceCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
+                    .foregroundStyle(Color.fwbHeading)
                 Text(description)
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
