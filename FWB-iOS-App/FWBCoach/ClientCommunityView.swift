@@ -52,6 +52,7 @@ struct ClientCommunityView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Better Together")
                             .font(FWBFont.title2.weight(.bold))
+                            .foregroundStyle(Color.fwbHeading)
                         Text("Your community. Your connections. Your wins.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
@@ -103,6 +104,7 @@ struct ClientCommunityView: View {
                     }
                     Text(section.headline)
                         .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
                     Text(section.detail)
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)

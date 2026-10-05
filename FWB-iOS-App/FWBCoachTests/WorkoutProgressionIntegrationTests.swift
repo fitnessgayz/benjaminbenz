@@ -53,10 +53,25 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
         XCTAssertEqual(drafts[2].weight, "25")
     }
 
-    func testDisabledProgressionDoesNotProvideRecommendedRepsPlaceholder() {
+    func testDisabledProgressionStillShowsPrescribedRepsAsGuidance() {
         let disabled = exercise(enabled: false)
         let drafts = [WorkoutSetDraft(exercise: disabled, setNumber: 1)]
-        XCTAssertNil(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: disabled, drafts: drafts))
+        XCTAssertEqual(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: disabled, drafts: drafts), "8–12")
+        XCTAssertEqual(drafts[0].reps, "")
+    }
+
+    func testAssignedAndGeneratedPrescriptionsShowRepTargetsWithoutProgression() {
+        for prescription in ["4 sets x 6–8 reps", "6-8 reps x 4 sets", "4 × 6–8", "6–8 reps x 4 sets @ 40 kg"] {
+            let exercise = Exercise(code: "A1", name: "Press", prescription: prescription)
+            let drafts = [WorkoutSetDraft(exercise: exercise, setNumber: 1)]
+            XCTAssertEqual(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: exercise, drafts: drafts), "6–8", prescription)
+            XCTAssertEqual(drafts[0].reps, "")
+        }
+        let ladder = Exercise(code: "A2", name: "Curl", prescription: "12, 10, 8 reps x 3 sets")
+        let ladderDrafts = (1...3).map { WorkoutSetDraft(exercise: ladder, setNumber: $0) }
+        XCTAssertEqual((1...3).compactMap { WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: ladder, drafts: ladderDrafts, setNumber: $0) }, ["12", "10", "8"])
+        let timed = Exercise(code: "A3", name: "Plank", prescription: "30 sec x 3 sets")
+        XCTAssertNil(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: timed, drafts: []))
     }
 
     func testFrozenPlanAndConfigurationSurviveOfflineAndActiveSessionRoundTrip() throws {

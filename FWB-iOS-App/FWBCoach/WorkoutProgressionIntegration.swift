@@ -9,11 +9,28 @@ enum WorkoutProgressionIntegration {
     }
 
     /// Keep prescribed reps as guidance rather than treating them as logged data.
-    static func recommendedRepsPlaceholder(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> String? {
-        guard let range = recommendedRepRange(for: exercise, drafts: drafts) else { return nil }
-        return range.lowerBound == range.upperBound
-            ? String(range.lowerBound)
-            : "\(range.lowerBound)–\(range.upperBound)"
+    static func recommendedRepsPlaceholder(for exercise: Exercise, drafts: [WorkoutSetDraft], setNumber: Int = 1) -> String? {
+        if let range = recommendedRepRange(for: exercise, drafts: drafts) {
+            return range.lowerBound == range.upperBound
+                ? String(range.lowerBound)
+                : "\(range.lowerBound)–\(range.upperBound)"
+        }
+        // Coach and generated prescriptions still provide guidance when progression is off.
+        // These are placeholders only; the athlete must enter the reps they actually complete.
+        var target = exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return nil }
+        target = target.replacingOccurrences(of: #"\s*@\s*[\d.]+\s*(?:lb|kg)\s*$"#, with: "", options: .regularExpression)
+        target = target.replacingOccurrences(of: #"^\s*\d{1,2}\s*(?:sets?|rounds?)\s*(?:[x×]|of)?\s*"#, with: "", options: [.regularExpression, .caseInsensitive])
+        target = target.replacingOccurrences(of: #"^\s*\d{1,2}\s*[x×]\s*"#, with: "", options: .regularExpression)
+        target = target.replacingOccurrences(of: #"\s*[x×]\s*\d{1,2}\s*(?:sets?|rounds?)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        target = target.replacingOccurrences(of: #"\s*\d{1,2}\s*(?:sets?|rounds?)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        target = target.replacingOccurrences(of: #"\s*reps?\b"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let values = target.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let pattern = #"^\d{1,3}(?:\s*[-–—−]\s*\d{1,3})?(?:\s*(?:/side|per side|each))?$"#
+        guard !values.isEmpty, values.allSatisfy({ $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }) else { return nil }
+        return values[min(max(setNumber - 1, 0), values.count - 1)]
+            .replacingOccurrences(of: #"\s*[-—−]\s*"#, with: "–", options: .regularExpression)
     }
 
     static func config(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> WorkoutProgressionConfig? {

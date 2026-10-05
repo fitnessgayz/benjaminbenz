@@ -76,13 +76,18 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Keep the legacy light appearance for coach screens. Signed-in client
-    // screens use the dark palette and its neon green accent.
+    // Headlines use a deeper blue than links and decorative accents in both
+    // appearances. Primary actions retain electric gold with black text.
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 157 / 255, green: 1, blue: 50 / 255, alpha: 1)
-            : UIColor(red: 0.286, green: 0.408, blue: 0.0, alpha: 1)
+            ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)
+            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
+    })
+    static let fwbHeading = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 59 / 255, green: 146 / 255, blue: 223 / 255, alpha: 1)
+            : UIColor(red: 0, green: 75 / 255, blue: 191 / 255, alpha: 1)
     })
     static let fwbRed = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -110,50 +115,66 @@ struct FWBMark: View {
     }
 }
 
-enum FasciaScreen {
-    case login, home
-
-    var assetName: String {
-        switch self {
-        case .login: "FasciaLogin"
-        case .home: "FasciaHome"
-        }
-    }
-
-    var imageOpacity: Double {
-        switch self {
-        case .login: 0.15
-        case .home: 0.18
-        }
-    }
-
-    var imageScale: CGFloat {
-        switch self {
-        case .login: 1.35
-        case .home: 1.2
-        }
-    }
-}
-
 struct FasciaBackground: View {
-    let screen: FasciaScreen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var currentImageIndex = 0
+    @State private var nextImageIndex = 1
+    @State private var isFading = false
+
+    private static let images = [
+        "FasciaLogin", "FasciaLoginCurl", "FasciaLoginSide", "FasciaLoginShoulderPress",
+        "FasciaLoginBack", "FasciaLoginRunning", "FasciaLoginLegs",
+        "FasciaLoginSquat", "FasciaLoginQuads", "FasciaLoginMartialArts",
+        "FasciaLoginGlutes", "FasciaLoginLunge", "FasciaLoginCalves"
+    ]
+
+    private var shouldAnimate: Bool { scenePhase == .active && !reduceMotion }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Color.fwbBackground
-                Image(screen.assetName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .scaleEffect(screen.imageScale)
-                    .clipped()
-                    .opacity(screen.imageOpacity)
+                fasciaImage(Self.images[currentImageIndex], size: geometry.size)
+                    .opacity(isFading ? 0 : 0.15)
+                fasciaImage(Self.images[nextImageIndex], size: geometry.size)
+                    .opacity(isFading ? 0.15 : 0)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+        .task(id: shouldAnimate) {
+            if isFading { finishFade() }
+            guard shouldAnimate else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(8)) }
+                catch { break }
+                withAnimation(.easeInOut(duration: 2.5)) {
+                    isFading = true
+                }
+                do { try await Task.sleep(for: .seconds(2.5)) }
+                catch { break }
+                finishFade()
+            }
+        }
+    }
+
+    private func fasciaImage(_ name: String, size: CGSize) -> some View {
+        Image(name)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(1.35)
+            .clipped()
+    }
+
+    private func finishFade() {
+        withTransaction(Transaction(animation: nil)) {
+            currentImageIndex = nextImageIndex
+            nextImageIndex = (nextImageIndex + 1) % Self.images.count
+            isFading = false
+        }
     }
 }
 
@@ -197,7 +218,7 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.fwbBrandPrimaryInk)
+            .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .padding(.horizontal, 16)

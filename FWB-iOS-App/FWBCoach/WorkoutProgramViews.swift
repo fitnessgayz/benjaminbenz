@@ -82,7 +82,7 @@ struct WorkoutProgramGeneratorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Build Your Weekly Program")
                 .font(FWBFont.title2.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
+                .foregroundStyle(Color.fwbHeading)
             Text("Tell us how you want to train. We’ll create a repeatable week of workouts with exercises, sets, reps, and rest days tailored to your answers.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
@@ -191,7 +191,7 @@ struct WorkoutProgramGeneratorView: View {
     private func question(_ title: String) -> some View {
         Text(title)
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.fwbLime)
+            .foregroundStyle(Color.fwbHeading)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -354,7 +354,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Your plan will be saved on this iPhone so you can return to it each week.")
+                    Text("Save this plan to find it in Workouts → Log Custom Workout → Saved Workout Program.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)

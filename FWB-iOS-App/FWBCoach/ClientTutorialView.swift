@@ -181,7 +181,7 @@ private struct ClientTutorialPageView: View {
                 VStack(spacing: 9) {
                     Text(page.title)
                         .font(FWBFont.title.weight(.black))
-                        .foregroundStyle(Color.fwbLime)
+                        .foregroundStyle(Color.fwbHeading)
                         .multilineTextAlignment(.center)
 
                     Text(page.message)

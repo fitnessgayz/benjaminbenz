@@ -708,6 +708,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     } else {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
+                    if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
+                        NavigationLink {
+                            SavedWorkoutPlansView(
+                                clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                previewMode: previewMode
+                            )
+                        } label: {
+                            WorkoutTrainingChoiceCard(
+                                title: "Saved Workout Program",
+                                description: "Choose a workout from a saved weekly plan.",
+                                icon: "calendar.badge.checkmark"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("workout.program.viewAll")
+                    }
                     workoutDateCard
                     if coachAccountID == nil {
                         workoutGymCard
@@ -2085,6 +2101,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 in: achievementHistoryStore.sessions,
                 gymName: coachAccountID == nil ? gymName : nil
             ),
+            personalBestWeight: entryReferenceData.personalRecord(for: exercise, setType: .working)?.weightUsed,
             isPreviousHistoryLoading: achievementHistoryStore.state == .idle
                 || achievementHistoryStore.state == .loading,
             editableName: isCustomWorkout ? nameBinding(for: exercise) : nil,
@@ -2445,8 +2462,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             preferredEffortScale: preferredEffortScale,
             recommendedRepsPlaceholder: WorkoutProgressionIntegration.recommendedRepsPlaceholder(
                 for: exercise,
-                drafts: drafts
+                drafts: drafts,
+                setNumber: draft.setNumber
             ),
+            personalBestWeight: entryReferenceData.personalRecord(for: exercise, setType: .working)?.weightUsed,
             previousResult: PreviousWorkoutResults.sets(for: exercise, before: dateString,
                 in: achievementHistoryStore.sessions, gymName: coachAccountID == nil ? gymName : nil)[draft.setNumber],
             isPreviousHistoryLoading: false,
@@ -4929,6 +4948,7 @@ private struct WorkoutExerciseLogCard: View {
     let preferredEffortScale: WorkoutEffortScale
     let demoURL: URL?
     let previousSets: [Int: PreviousWorkoutResult]
+    let personalBestWeight: Double?
     let isPreviousHistoryLoading: Bool
     let editableName: Binding<String>?
     let suggestions: [String]
@@ -4975,6 +4995,7 @@ private struct WorkoutExerciseLogCard: View {
         preferredEffortScale: WorkoutEffortScale,
         demoURL: URL?,
         previousSets: [Int: PreviousWorkoutResult],
+        personalBestWeight: Double?,
         isPreviousHistoryLoading: Bool,
         editableName: Binding<String>?,
         suggestions: [String],
@@ -5016,6 +5037,7 @@ private struct WorkoutExerciseLogCard: View {
         self.preferredEffortScale = preferredEffortScale
         self.demoURL = demoURL
         self.previousSets = previousSets
+        self.personalBestWeight = personalBestWeight
         self.isPreviousHistoryLoading = isPreviousHistoryLoading
         self.editableName = editableName
         self.suggestions = suggestions
@@ -5225,8 +5247,10 @@ private struct WorkoutExerciseLogCard: View {
                             preferredEffortScale: preferredEffortScale,
                             recommendedRepsPlaceholder: WorkoutProgressionIntegration.recommendedRepsPlaceholder(
                                 for: exercise,
-                                drafts: exerciseDrafts
+                                drafts: exerciseDrafts,
+                                setNumber: draft.setNumber
                             ),
+                            personalBestWeight: personalBestWeight,
                             previousResult: previousSets[draft.setNumber],
                             isPreviousHistoryLoading: isPreviousHistoryLoading,
                             canCopyPreviousSet: previousDraft(for: draft)?.containsEntry == true,
@@ -5719,6 +5743,7 @@ private struct WorkoutSetLogRow: View {
     let entryStyle: WorkoutEntryStyle
     let preferredEffortScale: WorkoutEffortScale
     let recommendedRepsPlaceholder: String?
+    let personalBestWeight: Double?
     let previousResult: PreviousWorkoutResult?
     let isPreviousHistoryLoading: Bool
     let canCopyPreviousSet: Bool
@@ -5741,7 +5766,7 @@ private struct WorkoutSetLogRow: View {
                     Button { onCompletionChanged(!draft.isCompleted) } label: {
                         Text(groupCode)
                             .font(FWBFont.sized(14).weight(.semibold))
-                            .foregroundStyle(Color.fwbWarmWhite)
+                            .foregroundStyle(draft.isCompleted ? Color.black : Color.fwbWarmWhite)
                             .frame(width: 40, height: 44)
                             .background(draft.isCompleted ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
                     }
@@ -5760,13 +5785,13 @@ private struct WorkoutSetLogRow: View {
                         onSubmit: { focusedField = .weight(draft.id) }
                     )
                     NumericLogField(
-                        placeholder: "0", suffix: "lb", text: $draft.weight,
+                        placeholder: suggestedWeightPlaceholder, suffix: "lb", text: $draft.weight,
                         focus: $focusedField, focusValue: .weight(draft.id),
                         onSubmit: { focusedField = .effort(draft.id) }
                     )
                 } else {
                     NumericLogField(
-                        placeholder: "0", suffix: entryStyle.firstSuffix, text: $draft.weight,
+                        placeholder: suggestedWeightPlaceholder, suffix: entryStyle.firstSuffix, text: $draft.weight,
                         focus: $focusedField, focusValue: .weight(draft.id),
                         onSubmit: { focusedField = .reps(draft.id) }
                     )
@@ -5911,6 +5936,22 @@ private struct WorkoutSetLogRow: View {
 
     private var setAccessibilityName: String {
         draft.isWarmUp ? "Warm-up set \(draft.warmUpOrdinal ?? 1)" : "Set \(draft.setNumber)"
+    }
+
+    private var suggestedWeightPlaceholder: String {
+        WorkoutLogPlaceholder.weight(
+            setType: draft.setType,
+            personalBest: personalBestWeight,
+            previous: previousResult?.firstValue
+        )
+    }
+}
+
+enum WorkoutLogPlaceholder {
+    static func weight(setType: WorkoutSetType, personalBest: Double?, previous: Double?) -> String {
+        let suggestion = setType == .warmUp ? previous : (personalBest ?? previous)
+        guard let suggestion, suggestion.isFinite, suggestion > 0 else { return "0" }
+        return PlateCalculator.formatted(suggestion)
     }
 }
 
