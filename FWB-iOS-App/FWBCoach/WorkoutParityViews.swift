@@ -744,10 +744,29 @@ private struct WorkoutParityNameEditor: View {
     let rename: (String) -> Void
     let delete: () -> Void
     @FocusState private var isFocused: Bool
+    @State private var pendingName: String?
+    @State private var matchingSuggestions: [String] = []
 
-    private var matchingSuggestions: [String] {
-        guard isFocused, !exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return ExerciseSuggestionLibrary.matches(query: exercise.name, within: suggestions, limit: 5)
+    private var displayedName: String { pendingName ?? exercise.name }
+
+    private var nameBinding: Binding<String> {
+        Binding(get: { displayedName }, set: {
+            pendingName = $0
+            matchingSuggestions = []
+        })
+    }
+
+    private func commitPendingName() {
+        guard let pendingName else { return }
+        if pendingName != exercise.name { rename(pendingName) }
+        self.pendingName = nil
+    }
+
+    private func updateSuggestions() {
+        let query = displayedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        matchingSuggestions = isFocused && !query.isEmpty
+            ? ExerciseSuggestionLibrary.matches(query: query, within: suggestions, limit: 5)
+            : []
     }
 
     var body: some View {
@@ -759,6 +778,7 @@ private struct WorkoutParityNameEditor: View {
                 VStack(spacing: 0) {
                     ForEach(matchingSuggestions, id: \.self) { suggestion in
                         Button {
+                            pendingName = nil
                             rename(suggestion)
                             isFocused = false
                         } label: {
@@ -774,7 +794,7 @@ private struct WorkoutParityNameEditor: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
             HStack(alignment: .top, spacing: 8) {
-                TextField("Input exercise name here", text: Binding(get: { exercise.name }, set: rename), axis: .vertical)
+                TextField("Input exercise name here", text: nameBinding, axis: .vertical)
                     .font(WorkoutParityStyle.heading(16))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
@@ -798,6 +818,25 @@ private struct WorkoutParityNameEditor: View {
                 .accessibilityLabel("Delete exercise \(label)")
             }
         }
+        .task(id: "\(isFocused)|\(displayedName)") {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            updateSuggestions()
+        }
+        .task(id: pendingName) {
+            guard pendingName != nil else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            commitPendingName()
+        }
+        .onChange(of: isFocused) { focused in
+            if !focused {
+                commitPendingName()
+                matchingSuggestions = []
+            }
+        }
+        .onChange(of: suggestions) { _ in updateSuggestions() }
+        .onDisappear { commitPendingName() }
     }
 }
 

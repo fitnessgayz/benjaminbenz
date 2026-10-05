@@ -3774,19 +3774,12 @@ private struct CustomExerciseNameComposer: View {
     let onAdd: (String, CustomExercisePlacement) -> Void
 
     @State private var exerciseName = ""
+    @State private var matches: [String] = []
     @State private var placement: CustomExercisePlacement = .currentGroup
     @FocusState private var isFocused: Bool
 
     private var trimmedExerciseName: String {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var matches: [String] {
-        guard !trimmedExerciseName.isEmpty else { return [] }
-        return ExerciseSuggestionLibrary.matches(
-            query: trimmedExerciseName,
-            within: suggestions
-        )
     }
 
     private var hasExactMatch: Bool {
@@ -3898,6 +3891,19 @@ private struct CustomExerciseNameComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
         .animation(.easeOut(duration: 0.16), value: matches)
+        .onChange(of: exerciseName) { _ in matches = [] }
+        .task(id: "\(isFocused)|\(trimmedExerciseName)") {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            matches = isFocused && !trimmedExerciseName.isEmpty
+                ? ExerciseSuggestionLibrary.matches(query: trimmedExerciseName, within: suggestions)
+                : []
+        }
+        .onChange(of: suggestions) { _ in
+            if isFocused && !trimmedExerciseName.isEmpty {
+                matches = ExerciseSuggestionLibrary.matches(query: trimmedExerciseName, within: suggestions)
+            }
+        }
         .onChange(of: format) { nextFormat in
             if nextFormat != .circuit {
                 placement = .currentGroup
@@ -6898,10 +6904,29 @@ private struct ExerciseNameAutocompleteField: View {
     let accessibilityIdentifier: String
 
     @FocusState private var isFocused: Bool
+    @State private var pendingText: String?
+    @State private var matches: [String] = []
 
-    private var matches: [String] {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return ExerciseSuggestionLibrary.matches(query: text, within: suggestions)
+    private var displayedText: String { pendingText ?? text }
+
+    private var textBinding: Binding<String> {
+        Binding(get: { displayedText }, set: {
+            pendingText = $0
+            matches = []
+        })
+    }
+
+    private func commitPendingText() {
+        guard let pendingText else { return }
+        if pendingText != text { text = pendingText }
+        self.pendingText = nil
+    }
+
+    private func updateMatches() {
+        let query = displayedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        matches = isFocused && !query.isEmpty
+            ? ExerciseSuggestionLibrary.matches(query: query, within: suggestions)
+            : []
     }
 
     var body: some View {
@@ -6910,6 +6935,7 @@ private struct ExerciseNameAutocompleteField: View {
                 VStack(spacing: 0) {
                     ForEach(matches, id: \.self) { suggestion in
                         Button {
+                            pendingText = nil
                             text = suggestion
                             onSuggestionSelected()
                             isFocused = false
@@ -6936,7 +6962,7 @@ private struct ExerciseNameAutocompleteField: View {
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
             }
-            TextField("Exercise name", text: $text)
+            TextField("Exercise name", text: textBinding)
                 .textInputAutocapitalization(.words)
                 .focused($isFocused)
                 .textFieldStyle(FWBTextFieldStyle())
@@ -6947,6 +6973,25 @@ private struct ExerciseNameAutocompleteField: View {
                 isFocused = true
             }
         }
+        .task(id: "\(isFocused)|\(displayedText)") {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            updateMatches()
+        }
+        .task(id: pendingText) {
+            guard pendingText != nil else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            commitPendingText()
+        }
+        .onChange(of: isFocused) { focused in
+            if !focused {
+                commitPendingText()
+                matches = []
+            }
+        }
+        .onChange(of: suggestions) { _ in updateMatches() }
+        .onDisappear { commitPendingText() }
     }
 
     private func suggestionIdentifier(_ suggestion: String) -> String {
@@ -6966,6 +7011,7 @@ private struct CustomBlankExerciseSlot: View {
     var displayLabel: String? = nil
     let onAdd: (String) -> Void
     @State private var name = ""
+    @State private var matches: [String] = []
     @FocusState private var isFocused: Bool
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -6973,7 +7019,7 @@ private struct CustomBlankExerciseSlot: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if isFocused && !trimmedName.isEmpty {
-                ForEach(Array(ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions).prefix(5)), id: \.self) { suggestion in
+                ForEach(matches, id: \.self) { suggestion in
                     Button { commit(suggestion) } label: {
                         WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
                     }
@@ -7014,6 +7060,19 @@ private struct CustomBlankExerciseSlot: View {
         .padding(12)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.fwbLine, lineWidth: 1) }
+        .onChange(of: name) { _ in matches = [] }
+        .task(id: "\(isFocused)|\(trimmedName)") {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            matches = isFocused && !trimmedName.isEmpty
+                ? ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions, limit: 5)
+                : []
+        }
+        .onChange(of: suggestions) { _ in
+            if isFocused && !trimmedName.isEmpty {
+                matches = ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions, limit: 5)
+            }
+        }
     }
 
     private func commit(_ value: String) {
