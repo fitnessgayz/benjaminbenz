@@ -33,6 +33,13 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutParityField.next(after: .duration(id)), .rir(id))
     }
 
+    func testPRWeightIsAPlaceholderAndWarmUpsUseTheirOwnHistory() {
+        XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: 225, previous: 185), "225")
+        XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: nil, previous: 185.5), "185.5")
+        XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .warmUp, personalBest: 225, previous: 45), "45")
+        XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: nil, previous: nil), "0")
+    }
+
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
         let exercises = [press, row, squat]
         let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])
