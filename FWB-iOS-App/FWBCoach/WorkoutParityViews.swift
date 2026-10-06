@@ -544,10 +544,13 @@ struct WorkoutParityGroupView: View {
                         .font(WorkoutParityStyle.heading(9))
                         .foregroundStyle(WorkoutParityStyle.muted)
                 } else {
-                    Button("PR") { actions.showPR(round) }
-                        .font(WorkoutParityStyle.heading(12))
+                    Button { actions.showPR(round) } label: {
+                        Text("PR")
+                            .font(WorkoutParityStyle.heading(12))
+                            .frame(width: 50, height: 44)
+                            .contentShape(Rectangle())
+                    }
                         .buttonStyle(WorkoutParitySmallStyle())
-                        .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel("View exercise history and personal records")
                 }
             }
@@ -1038,8 +1041,11 @@ private struct WorkoutParityRoundAction: View {
             if isResting && restTimer.isVisible {
                 HStack(spacing: 6) {
                     if !warmUp {
-                        Button("−15") { restTimer.adjust(seconds: -15) }
-                            .frame(width: 47, height: 44)
+                        Button { restTimer.adjust(seconds: -15) } label: {
+                            Text("−15")
+                                .frame(width: 52, height: 44)
+                                .contentShape(Rectangle())
+                        }
                             .accessibilityLabel("Remove 15 seconds from rest timer")
                     }
                     Button {
@@ -1051,8 +1057,11 @@ private struct WorkoutParityRoundAction: View {
                             .monospacedDigit()
                     }
                     if !warmUp {
-                        Button("+15") { restTimer.adjust(seconds: 15) }
-                            .frame(width: 47, height: 44)
+                        Button { restTimer.adjust(seconds: 15) } label: {
+                            Text("+15")
+                                .frame(width: 52, height: 44)
+                                .contentShape(Rectangle())
+                        }
                             .accessibilityLabel("Add 15 seconds to rest timer")
                     }
                 }
