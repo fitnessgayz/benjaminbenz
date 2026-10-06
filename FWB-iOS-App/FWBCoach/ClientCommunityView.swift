@@ -14,7 +14,15 @@ private struct CommunityAvatar: Identifiable {
         .init(id: "yoga", emoji: "🧘", label: "Yoga"),
         .init(id: "swimming", emoji: "🏊", label: "Swimming"),
         .init(id: "martial", emoji: "🥋", label: "Martial arts"),
-        .init(id: "star", emoji: "⭐", label: "Star")
+        .init(id: "star", emoji: "⭐", label: "Star"),
+        .init(id: "lifting", emoji: "🏋️", label: "Weightlifting"),
+        .init(id: "walking", emoji: "🚶", label: "Walking"),
+        .init(id: "hiking", emoji: "🥾", label: "Hiking"),
+        .init(id: "basketball", emoji: "🏀", label: "Basketball"),
+        .init(id: "soccer", emoji: "⚽", label: "Soccer"),
+        .init(id: "tennis", emoji: "🎾", label: "Tennis"),
+        .init(id: "rowing", emoji: "🚣", label: "Rowing"),
+        .init(id: "climbing", emoji: "🧗", label: "Climbing")
     ]
 
     static func emoji(for id: String) -> String {
@@ -22,7 +30,7 @@ private struct CommunityAvatar: Identifiable {
     }
 }
 
-/// Invite-only Community. Workout and health records remain private.
+/// Opt-in Community summaries and private connections. Raw records remain private.
 struct ClientCommunityView: View {
     private enum Section: String, CaseIterable, Identifiable {
         case leaderboard = "Leaderboard"
@@ -48,7 +56,7 @@ struct ClientCommunityView: View {
             switch self {
             case .leaderboard: "Compare XP, levels, and badges with other clients who choose to join. Weekly rankings give everyone a fresh start."
             case .connections: "Exchange invite codes and accept connections. Choose which milestones your friends can see."
-            case .challenges: "Join coach challenges or work toward a goal with your connections. Celebrate milestones together and earn bonus XP."
+            case .challenges: "Set a weekly workout or gym visit goal with a connection. Both people can compare their counts."
             }
         }
     }
@@ -64,6 +72,11 @@ struct ClientCommunityView: View {
     @State private var shareXP = false
     @State private var shareWorkouts = false
     @State private var shareGymVisits = false
+    @State private var sharePublic = false
+    @State private var showMoreAvatars = false
+    @State private var challengeConnection: CommunityConnection?
+    @State private var challengeMetric = "workouts"
+    @State private var challengeTarget = 3
     @State private var confirmLeave = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -122,10 +135,13 @@ struct ClientCommunityView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("community.achievements")
 
+                publicProgressContent
                 sectionPicker
 
                 if section == .connections {
                     connectionsContent
+                } else if section == .challenges {
+                    challengesContent
                 } else {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
@@ -154,7 +170,7 @@ struct ClientCommunityView: View {
                 .accessibilityIdentifier("community.sectionContent")
                 }
 
-                Label("Only accepted connections can see the milestones you choose. Workout logs and health records remain private.", systemImage: "lock.shield")
+                Label("Public progress shows only your nickname, avatar, and selected milestones. Workout logs and health records remain private.", systemImage: "lock.shield")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -174,6 +190,8 @@ struct ClientCommunityView: View {
             shareXP = community.preferences?.xpOptIn == true
             shareWorkouts = community.preferences?.workoutCountOptIn == true
             shareGymVisits = community.preferences?.gymVisitsOptIn == true
+            sharePublic = community.preferences?.publicProgressOptIn == true
+            showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains(where: { $0.id == avatarID })
             if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
         }
         .confirmationDialog("Leave Community?", isPresented: $confirmLeave) {
@@ -184,11 +202,114 @@ struct ClientCommunityView: View {
                     shareXP = community.preferences?.xpOptIn == true
                     shareWorkouts = community.preferences?.workoutCountOptIn == true
                     shareGymVisits = community.preferences?.gymVisitsOptIn == true
+                    sharePublic = community.preferences?.publicProgressOptIn == true
                 }
             }
         } message: {
             Text("Your connections and shared achievement summary will be removed.")
         }
+        .sheet(item: $challengeConnection) { connection in
+            NavigationStack {
+                Form {
+                    Picker("Goal", selection: $challengeMetric) {
+                        Text("Workouts").tag("workouts")
+                        Text("Gym visits").tag("gym_visits")
+                    }
+                    Picker("Each person's seven-day target", selection: $challengeTarget) {
+                        ForEach(1...7, id: \.self) { count in
+                            Text("\(count)").tag(count)
+                        }
+                    }
+                    Text("Your friend must accept before the seven-day challenge starts. Only the two of you can compare these counts.")
+                        .font(FWBFont.footnote)
+                }
+                .navigationTitle("New challenge")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { challengeConnection = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Send") {
+                            let selected = connection
+                            challengeConnection = nil
+                            Task { await community.createChallenge(connection: selected, metric: challengeMetric, target: challengeTarget) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var publicProgressContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Shared progress")
+                .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
+            Text("Clients who opt in appear here by nickname and avatar. Invite codes are only for private connections.")
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if community.publicProgress.isEmpty {
+                Text("No clients have chosen to share progress yet.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(Array(community.publicProgress.enumerated()), id: \.offset) { item in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("\(CommunityAvatar.emoji(for: item.element.avatarID))  \(item.element.nickname)")
+                        .font(FWBFont.headline)
+                    Text(item.element.summary)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                    if let badgeIDs = item.element.badgeIDs, !badgeIDs.isEmpty {
+                        Text(community.badgeTitles(badgeIDs).joined(separator: " · "))
+                            .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 5)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityIdentifier("community.sharedProgress")
+    }
+
+    private var challengesContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Private challenges")
+                .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
+            Text("Challenge an accepted connection to complete weekly workouts or gym visits. Your friend must accept before the seven-day goal starts.")
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if community.challenges.isEmpty {
+                Text("No challenges yet. Start one from the Connections tab.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(community.challenges) { challenge in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(CommunityAvatar.emoji(for: challenge.peerAvatarID))  \(challenge.peerNickname)")
+                        .font(FWBFont.headline)
+                    Text("\(challenge.targetCount) \(challenge.metric == "workouts" ? "workouts" : "gym visits") each in seven days")
+                        .font(FWBFont.footnote)
+                    if challenge.status == "pending" {
+                        Text(challenge.incoming ? "Waiting for you to accept" : "Waiting for your friend to accept")
+                            .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                        if challenge.incoming {
+                            Button("Accept challenge") { Task { await community.acceptChallenge(challenge) } }
+                                .buttonStyle(FWBPrimaryButtonStyle())
+                        }
+                    } else {
+                        Text("You: \(challenge.myCount ?? 0)/\(challenge.targetCount) · \(challenge.peerNickname): \(challenge.peerCount ?? 0)/\(challenge.targetCount)")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                        if let endsAt = challenge.endsAt {
+                            Text("Ends \(String(endsAt.prefix(10)))")
+                                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                        }
+                    }
+                    Button("Cancel challenge", role: .destructive) { Task { await community.cancelChallenge(challenge) } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityIdentifier("community.challengesContent")
     }
 
     private var connectionsContent: some View {
@@ -208,7 +329,7 @@ struct ClientCommunityView: View {
             Text("Choose an avatar")
                 .font(FWBFont.footnote.weight(.semibold))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(CommunityAvatar.options) { avatar in
+                ForEach(showMoreAvatars ? CommunityAvatar.options : Array(CommunityAvatar.options.prefix(8))) { avatar in
                     Button { avatarID = avatar.id } label: {
                         Text(avatar.emoji)
                             .font(.system(size: 30))
@@ -226,6 +347,10 @@ struct ClientCommunityView: View {
                     .accessibilityIdentifier("community.avatar.\(avatar.id)")
                 }
             }
+            Button(showMoreAvatars ? "Show fewer avatars" : "Choose more avatars") {
+                showMoreAvatars.toggle()
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
 
             if community.profile == nil {
                 Button("Join Community") {
@@ -281,9 +406,11 @@ struct ClientCommunityView: View {
                 }
                 Text("Your sharing choices")
                     .font(FWBFont.headline.weight(.bold))
-                Text("All choices start off. Only accepted connections can see what you enable.")
+                Text("Choose your milestones, then decide whether all signed-in clients can see them. All choices start off.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 Group {
+                    Toggle("Show my progress to all signed-in clients", isOn: $sharePublic)
+                        .accessibilityIdentifier("community.sharePublic")
                     Toggle("Training XP", isOn: $shareXP)
                         .accessibilityIdentifier("community.shareXP")
                     Toggle("Earned badges", isOn: $shareBadges)
@@ -297,7 +424,7 @@ struct ClientCommunityView: View {
                 Button("Save sharing choices") {
                     Task {
                         let saved = await community.saveSharing(xp: shareXP, badges: shareBadges,
-                            workouts: shareWorkouts, gymVisits: shareGymVisits)
+                            workouts: shareWorkouts, gymVisits: shareGymVisits, publicProgress: sharePublic)
                         if saved {
                             if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
                         } else {
@@ -305,6 +432,7 @@ struct ClientCommunityView: View {
                             shareBadges = community.preferences?.badgesOptIn == true
                             shareWorkouts = community.preferences?.workoutCountOptIn == true
                             shareGymVisits = community.preferences?.gymVisitsOptIn == true
+                            sharePublic = community.preferences?.publicProgressOptIn == true
                         }
                     }
                 }
@@ -385,6 +513,11 @@ struct ClientCommunityView: View {
                 }
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
+            if connection.status == "accepted" {
+                Button("Challenge to a weekly goal") { challengeConnection = connection }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(community.busy)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
@@ -462,10 +595,55 @@ private struct CommunityPreferences: Codable {
     let xpOptIn: Bool
     let workoutCountOptIn: Bool
     let gymVisitsOptIn: Bool
+    let publicProgressOptIn: Bool
 
     enum CodingKeys: String, CodingKey {
         case userID = "user_id", badgesOptIn = "badges_opt_in", xpOptIn = "xp_opt_in"
         case workoutCountOptIn = "workout_count_opt_in", gymVisitsOptIn = "gym_visits_opt_in"
+        case publicProgressOptIn = "public_progress_opt_in"
+    }
+}
+
+private struct CommunityPublicProgress: Decodable {
+    let nickname: String
+    let avatarID: String
+    let xp: Int?
+    let badgeIDs: [String]?
+    let workoutCount: Int?
+    let gymVisitCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case nickname, xp, avatarID = "avatar_id", badgeIDs = "badge_ids"
+        case workoutCount = "workout_count", gymVisitCount = "gym_visit_count"
+    }
+
+    var summary: String {
+        var parts: [String] = []
+        if let xp { parts.append("\(xp) XP") }
+        if let badgeIDs { parts.append("\(badgeIDs.count) badges") }
+        if let workoutCount { parts.append("\(workoutCount) workouts") }
+        if let gymVisitCount { parts.append("\(gymVisitCount) gym visits") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct CommunityChallenge: Decodable, Identifiable {
+    let id: UUID
+    let metric: String
+    let targetCount: Int
+    let status: String
+    let peerNickname: String
+    let peerAvatarID: String
+    let incoming: Bool
+    let endsAt: String?
+    let myCount: Int?
+    let peerCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, metric, status, incoming
+        case targetCount = "target_count", peerNickname = "peer_nickname"
+        case peerAvatarID = "peer_avatar_id", endsAt = "ends_at"
+        case myCount = "my_count", peerCount = "peer_count"
     }
 }
 
@@ -521,6 +699,16 @@ private struct CommunityAchievementWrite: Encodable {
     }
 }
 
+private struct CommunityChallengeCreate: Encodable {
+    let connectionID: UUID
+    let metric: String
+    let targetCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case connectionID = "p_connection_id", metric = "p_metric", targetCount = "p_target_count"
+    }
+}
+
 @MainActor
 private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var profile: CommunityProfile?
@@ -529,6 +717,8 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var peers: [UUID: CommunityPeer] = [:]
     @Published private(set) var achievements: [UUID: CommunityAchievement] = [:]
     @Published private(set) var props: [UUID: CommunityPropsSummary] = [:]
+    @Published private(set) var publicProgress: [CommunityPublicProgress] = []
+    @Published private(set) var challenges: [CommunityChallenge] = []
     @Published private(set) var message = ""
     @Published private(set) var busy = false
 
@@ -551,17 +741,19 @@ private final class ClientCommunityStore: ObservableObject {
         }
         let id = account.id.uuidString.lowercased()
         do {
+            let publicRows: [CommunityPublicProgress] = try await client.rpc("community_public_progress").execute().value
             async let loadedProfile: CommunityProfile? = client.from("client_community_profiles")
                 .select("user_id,display_name,avatar_id,invite_code").eq("user_id", value: id).maybeSingle().execute().value
             async let loadedPreferences: CommunityPreferences? = client.from("client_community_preferences")
-                .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in")
+                .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in,public_progress_opt_in")
                 .eq("user_id", value: id).maybeSingle().execute().value
             let (nextProfile, nextPreferences) = try await (loadedProfile, loadedPreferences)
             guard authorized else { return }
             profile = nextProfile
             preferences = nextPreferences
+            publicProgress = publicRows
             if nextProfile == nil {
-                connections = []; peers = [:]; achievements = [:]; props = [:]
+                connections = []; peers = [:]; achievements = [:]; props = [:]; challenges = []
                 message = "Join Community to exchange invitations."
                 return
             }
@@ -572,11 +764,13 @@ private final class ClientCommunityStore: ObservableObject {
                 .select("user_id,display_name,avatar_id").execute().value
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
+            let challengeRows: [CommunityChallenge] = try await client.rpc("community_challenge_summary").execute().value
             guard authorized else { return }
             connections = rows
             peers = Dictionary(uniqueKeysWithValues: peerRows.map { ($0.userID, $0) })
             achievements = Dictionary(uniqueKeysWithValues: shared.map { ($0.userID, $0) })
             props = Dictionary(uniqueKeysWithValues: propRows.map { ($0.userID, $0) })
+            challenges = challengeRows
             message = "Only accepted connections can see milestones you choose to share."
         } catch {
             guard authorized else { return }
@@ -599,6 +793,7 @@ private final class ClientCommunityStore: ObservableObject {
                 let detail = error.localizedDescription
                 message = detail.contains("Invite code not found") ? "Invite code not found."
                     : detail.contains("A connection or invitation already exists") ? "An invitation already exists."
+                    : detail.contains("An active challenge already exists") ? "A challenge for this goal is already active."
                     : "Could not save. Please try again."
             }
             return false
@@ -645,6 +840,30 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
+    func createChallenge(connection: CommunityConnection, metric: String, target: Int) async {
+        guard connection.status == "accepted", ["workouts", "gym_visits"].contains(metric), (1...7).contains(target) else { return }
+        await mutate {
+            try await client.rpc("community_create_challenge", params: CommunityChallengeCreate(
+                connectionID: connection.id, metric: metric, targetCount: target)).execute()
+        }
+    }
+
+    func acceptChallenge(_ challenge: CommunityChallenge) async {
+        await mutate {
+            try await client.rpc("community_accept_challenge", params: [
+                "p_challenge_id": challenge.id.uuidString.lowercased()
+            ]).execute()
+        }
+    }
+
+    func cancelChallenge(_ challenge: CommunityChallenge) async {
+        await mutate {
+            try await client.rpc("community_cancel_challenge", params: [
+                "p_challenge_id": challenge.id.uuidString.lowercased()
+            ]).execute()
+        }
+    }
+
     func request(code: String) async {
         let cleaned = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard cleaned.count == 16, cleaned.allSatisfy({ $0.isHexDigit }) else {
@@ -666,10 +885,11 @@ private final class ClientCommunityStore: ObservableObject {
         await mutate { try await client.rpc("community_rotate_invite_code").execute() }
     }
 
-    func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool) async -> Bool {
+    func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool, publicProgress: Bool) async -> Bool {
         await mutate {
             let value = CommunityPreferences(userID: account.id, badgesOptIn: badges,
-                xpOptIn: xp, workoutCountOptIn: workouts, gymVisitsOptIn: gymVisits)
+                xpOptIn: xp, workoutCountOptIn: workouts, gymVisitsOptIn: gymVisits,
+                publicProgressOptIn: publicProgress)
             try await client.from("client_community_preferences")
                 .upsert(value, onConflict: "user_id").execute()
         }
@@ -683,6 +903,8 @@ private final class ClientCommunityStore: ObservableObject {
         do {
             try await client.from("client_community_achievements")
                 .upsert(value, onConflict: "user_id").execute()
+            let refreshed: [CommunityPublicProgress] = try await client.rpc("community_public_progress").execute().value
+            if authorized { publicProgress = refreshed }
         } catch {
             if authorized { message = "Your achievements could not be shared yet. Try again later." }
         }
@@ -693,7 +915,7 @@ private final class ClientCommunityStore: ObservableObject {
             try await client.from("client_community_preferences")
                 .update(["badges_opt_in": false, "xp_opt_in": false,
                          "workout_count_opt_in": false, "gym_visits_opt_in": false,
-                         "progress_opt_in": false])
+                         "progress_opt_in": false, "public_progress_opt_in": false])
                 .eq("user_id", value: account.id.uuidString.lowercased()).execute()
             try await client.from("client_community_profiles")
                 .delete().eq("user_id", value: account.id.uuidString.lowercased()).execute()
