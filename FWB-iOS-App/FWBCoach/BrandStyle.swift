@@ -76,8 +76,8 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Headlines use electric gold in dark mode and a deeper, readable gold on
-    // light surfaces. Links and decorative accents keep their blue role.
+    // Client headings use electric blue on dark surfaces and a deeper blue on
+    // light surfaces. Gold remains the fill for primary actions.
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -86,8 +86,8 @@ extension Color {
     })
     static let fwbHeading = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 135 / 255, green: 100 / 255, blue: 0, alpha: 1)
+            ? UIColor(red: 69 / 255, green: 180 / 255, blue: 1, alpha: 1)
+            : UIColor(red: 7 / 255, green: 81 / 255, blue: 199 / 255, alpha: 1)
     })
     static let fwbRed = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark

@@ -1,5 +1,7 @@
 import XCTest
 import Combine
+import ImageIO
+import UIKit
 @testable import FWBCoach
 
 @MainActor
@@ -361,4 +363,31 @@ private final class GymGate {
     private var continuation: CheckedContinuation<Void, Never>?
     func wait() async { await withCheckedContinuation { continuation = $0 } }
     func resume() { continuation?.resume(); continuation = nil }
+}
+
+@MainActor
+final class GymReviewPhotoPrivacyTests: XCTestCase {
+    func testReencodedReviewPhotoOmitsGPSMetadata() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let taggedData = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(taggedData, "public.jpeg" as CFString, 1, nil))
+        let gps: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: 37.77,
+            kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 122.42,
+            kCGImagePropertyGPSLongitudeRef: "W"
+        ]
+        CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage),
+            [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let original = try XCTUnwrap(CGImageSourceCreateWithData(taggedData, nil))
+        XCTAssertNotNil((CGImageSourceCopyPropertiesAtIndex(original, 0, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary])
+
+        let jpeg = try XCTUnwrap(GymReviewPhotoEncoder.jpegData(from: taggedData as Data))
+        let reencoded = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        XCTAssertNil((CGImageSourceCopyPropertiesAtIndex(reencoded, 0, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary])
+    }
 }

@@ -1,5 +1,95 @@
 import Combine
 import Foundation
+import UserNotifications
+
+enum WorkoutIdleReminderPolicy {
+    static let idleInterval: TimeInterval = 10 * 60
+    static let rescheduleInterval: TimeInterval = 15
+    // A request scheduled up to 15 seconds before the last keystroke must
+    // still wait a full ten minutes after that keystroke.
+    static let notificationInterval = idleInterval + rescheduleInterval
+
+    static func remaining(after lastActivity: Date, now: Date) -> TimeInterval? {
+        let remaining = idleInterval - now.timeIntervalSince(lastActivity)
+        return remaining > 0 ? remaining : nil
+    }
+
+    static func notificationDelay(after lastActivity: Date, now: Date) -> TimeInterval? {
+        let remaining = notificationInterval - now.timeIntervalSince(lastActivity)
+        return remaining > 0 ? remaining : nil
+    }
+}
+
+@MainActor
+protocol WorkoutIdleReminderScheduling {
+    func schedule(sessionID: UUID, after delay: TimeInterval)
+    func cancel(sessionID: UUID)
+}
+
+@MainActor
+final class WorkoutIdleReminderNotificationScheduler: WorkoutIdleReminderScheduling {
+    static let kind = "workout_idle_reminder"
+    private let center: UNUserNotificationCenter
+    private var revisions: [UUID: Int] = [:]
+
+    init(center: UNUserNotificationCenter = .current()) { self.center = center }
+
+    func schedule(sessionID: UUID, after delay: TimeInterval) {
+        let revision = (revisions[sessionID] ?? 0) + 1
+        revisions[sessionID] = revision
+        let identifier = Self.identifier(for: sessionID)
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        Task { @MainActor in
+            let status = await center.notificationSettings().authorizationStatus
+            guard revisions[sessionID] == revision,
+                  status == .authorized || status == .provisional || status == .ephemeral else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Still working out?"
+            content.body = "Done with your workout? Hit Finish and Save."
+            content.sound = .default
+            content.userInfo = ["kind": Self.kind, "session_id": sessionID.uuidString]
+            let request = UNNotificationRequest(
+                identifier: identifier, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+            )
+            try? await center.add(request)
+            if revisions[sessionID] != revision {
+                center.removePendingNotificationRequests(withIdentifiers: [identifier])
+                center.removeDeliveredNotifications(withIdentifiers: [identifier])
+            }
+        }
+    }
+
+    func cancel(sessionID: UUID) {
+        revisions[sessionID] = (revisions[sessionID] ?? 0) + 1
+        let identifier = Self.identifier(for: sessionID)
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
+    static func identifier(for sessionID: UUID) -> String { "workout_idle.\(sessionID.uuidString)" }
+}
+
+@MainActor
+final class WorkoutIdleReminderRouter {
+    static let shared = WorkoutIdleReminderRouter()
+    private(set) var pendingSessionID: UUID?
+
+    func enqueue(_ sessionID: UUID) {
+        pendingSessionID = sessionID
+        NotificationCenter.default.post(name: .fwbWorkoutIdleReminderShouldOpen, object: nil)
+    }
+
+    func consume() -> UUID? {
+        defer { pendingSessionID = nil }
+        return pendingSessionID
+    }
+}
+
+extension Notification.Name {
+    static let fwbWorkoutIdleReminderShouldOpen = Notification.Name("fwbWorkoutIdleReminderShouldOpen")
+}
 
 /// The complete in-progress workout, including unlogged entries and its original clock.
 struct ActiveWorkoutSession: Codable, Equatable, Hashable, Identifiable {
@@ -36,11 +126,17 @@ final class ActiveWorkoutSessionStore: ObservableObject {
 
     private let clientEmail: String
     private let fileURL: URL
+    private let reminderScheduler: WorkoutIdleReminderScheduling
+    private let reminderDefaults: UserDefaults
+    private var lastReminderScheduledAt: Date?
     private var currentOwner: UUID?
 
-    init(clientEmail: String, previewMode: Bool = false, directory: URL? = nil) {
+    init(clientEmail: String, previewMode: Bool = false, directory: URL? = nil,
+         reminderScheduler: WorkoutIdleReminderScheduling? = nil, reminderDefaults: UserDefaults = .standard) {
         self.clientEmail = Self.normalized(clientEmail)
         isPreview = previewMode
+        self.reminderScheduler = reminderScheduler ?? WorkoutIdleReminderNotificationScheduler()
+        self.reminderDefaults = reminderDefaults
         let directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FWBActiveWorkouts", isDirectory: true)
         let namespace = previewMode ? "fwb-active-workout-preview-v1" : "fwb-active-workout-v1"
@@ -58,7 +154,10 @@ final class ActiveWorkoutSessionStore: ObservableObject {
                 storageError = "Your saved workout could not be opened for this account."
                 return
             }
-            if !restored.snapshot.isFinished { session = restored }
+            if !restored.snapshot.isFinished {
+                session = restored
+                restoreReminder(for: restored.id)
+            }
         } catch {
             storageError = "Your saved workout could not be opened. Try again."
         }
@@ -70,9 +169,25 @@ final class ActiveWorkoutSessionStore: ObservableObject {
 
     func start(_ session: ActiveWorkoutSession) {
         guard owns(session), !session.snapshot.isFinished else { return }
+        if let previous = self.session, previous.id != session.id { cancelReminder(for: previous.id) }
         currentOwner = nil
         self.session = session
         persist()
+        recordActivity(sessionID: session.id)
+    }
+
+    func recordActivity(sessionID: UUID, at date: Date = Date()) {
+        guard !isPreview, session?.id == sessionID else { return }
+        reminderDefaults.set(date, forKey: reminderKey(for: sessionID))
+        guard lastReminderScheduledAt.map({ date.timeIntervalSince($0) >= WorkoutIdleReminderPolicy.rescheduleInterval }) ?? true else {
+            return
+        }
+        lastReminderScheduledAt = date
+        reminderScheduler.schedule(sessionID: sessionID, after: WorkoutIdleReminderPolicy.notificationInterval)
+    }
+
+    func cancelActiveReminder() {
+        if let session { cancelReminder(for: session.id) }
     }
 
     /// Unowned updates are available before a logger claims the session.
@@ -89,6 +204,7 @@ final class ActiveWorkoutSessionStore: ObservableObject {
 
     func clear(sessionID: UUID) {
         guard session?.id == sessionID else { return }
+        cancelReminder(for: sessionID)
         session = nil
         currentOwner = nil
         do {
@@ -105,6 +221,32 @@ final class ActiveWorkoutSessionStore: ObservableObject {
         guard self.session?.id == session.id, owns(session), !session.snapshot.isFinished else { return }
         self.session = session
         persist()
+    }
+
+    private func restoreReminder(for sessionID: UUID) {
+        guard !isPreview else { return }
+        let key = reminderKey(for: sessionID)
+        guard let lastActivity = reminderDefaults.object(forKey: key) as? Date else {
+            recordActivity(sessionID: sessionID)
+            return
+        }
+        let now = Date()
+        if let remaining = WorkoutIdleReminderPolicy.notificationDelay(after: lastActivity, now: now) {
+            // A restored request can be close to firing. The next real edit must
+            // refresh it immediately when the previous activity was >15s ago.
+            lastReminderScheduledAt = lastActivity
+            reminderScheduler.schedule(sessionID: sessionID, after: remaining)
+        }
+    }
+
+    private func cancelReminder(for sessionID: UUID) {
+        reminderDefaults.removeObject(forKey: reminderKey(for: sessionID))
+        lastReminderScheduledAt = nil
+        reminderScheduler.cancel(sessionID: sessionID)
+    }
+
+    private func reminderKey(for sessionID: UUID) -> String {
+        "workoutIdleReminder.\(clientEmail).\(sessionID.uuidString)"
     }
 
     private func owns(_ session: ActiveWorkoutSession) -> Bool {

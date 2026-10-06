@@ -436,6 +436,7 @@ private struct ExerciseEditorRequest: Identifiable {
     enum Mode {
         case add(CustomExercisePlacement)
         case substitute(Exercise)
+        case chooseName(Exercise, search: String)
     }
 
     let id = UUID()
@@ -447,6 +448,8 @@ private struct ExerciseEditorRequest: Identifiable {
             return "Add Exercise"
         case .substitute:
             return "Substitute Exercise"
+        case .chooseName:
+            return "Exercise Library"
         }
     }
 
@@ -456,6 +459,8 @@ private struct ExerciseEditorRequest: Identifiable {
             return "ADD EXERCISE"
         case .substitute:
             return "SUBSTITUTE EXERCISE"
+        case .chooseName:
+            return "USE EXERCISE"
         }
     }
 }
@@ -489,6 +494,73 @@ private struct WorkoutHistoryCopyPromptRequest: Identifiable {
 
     var id: String {
         "\(exercise.id)|\(source.entryDate)|\(source.workoutTitle)"
+    }
+}
+
+private struct WorkoutPRHistoryRequest: Identifiable {
+    let id = UUID()
+    let group: WorkoutParityGroup
+    let round: Int
+    let history: [(exercise: Exercise, records: [WorkoutHistoryRecord])]
+    let editableExerciseCodes: Set<String>
+}
+
+private struct WorkoutPRHistorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let request: WorkoutPRHistoryRequest
+    let onUse: (Exercise, WorkoutHistoryRecord) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(request.editableExerciseCodes.isEmpty
+                        ? "Review previous working sets and personal records. Reopen this \(request.group.format == .single ? "set" : "round") before using past values."
+                        : "Review previous working sets before choosing a weight. Tap Use to apply the selected weight and reps in this \(request.group.format == .single ? "set" : "round"); you can edit them before logging.")
+                        .font(FWBFont.sized(14))
+                        .foregroundStyle(Color.fwbTextMuted)
+                    ForEach(Array(request.history.enumerated()), id: \.offset) { _, item in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(item.exercise.name.isEmpty ? "Exercise" : item.exercise.name)
+                                .font(FWBFont.sized(19).weight(.bold))
+                            if item.records.isEmpty {
+                                Text("No logged working sets yet.")
+                                    .font(FWBFont.sized(14))
+                                    .foregroundStyle(Color.fwbTextMuted)
+                            } else {
+                                ForEach(Array(item.records.enumerated()), id: \.offset) { _, record in
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(WorkoutParityModel.historySummary(record))
+                                                .font(FWBFont.sized(14).weight(.semibold))
+                                            Text("\(record.workoutTitle) · Set \(record.setNumber)")
+                                                .font(FWBFont.sized(12))
+                                                .foregroundStyle(Color.fwbTextMuted)
+                                        }
+                                        Spacer(minLength: 4)
+                                        if request.editableExerciseCodes.contains(item.exercise.code) {
+                                            Button("Use") { onUse(item.exercise, record) }
+                                                .font(FWBFont.sized(13).weight(.bold))
+                                                .buttonStyle(.borderedProminent)
+                                                .tint(Color.fwbBrandPrimary)
+                                        }
+                                    }
+                                    .padding(10)
+                                    .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(18)
+            }
+            .background(Color.fwbCanvas)
+            .foregroundStyle(Color.fwbInk)
+            .navigationTitle("PR & history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.large])
     }
 }
 
@@ -556,7 +628,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @StateObject private var logStore = WorkoutLogStore()
     @StateObject private var suggestionStore = ExerciseSuggestionStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
-    @StateObject private var restTimerStore = RestTimerStore()
+    // Only the compact rest action observes second-by-second ticks. Rebuilding
+    // the entire workout logger for each timer tick makes set entry sluggish.
+    @State private var restTimerStore = RestTimerStore()
     @StateObject private var achievementHistoryStore = WorkoutHistoryStore()
     @StateObject private var commentStore = WorkoutCommentStore()
     @ObservedObject private var offlineSyncStore: WorkoutOfflineSyncStore
@@ -567,6 +641,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var activeWorkoutOwner = UUID()
     @State private var entryDate = Date()
     @State private var gymName = ""
+    @State private var showingGymDirectory = false
     @State private var recentGyms: [String] = []
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
@@ -615,6 +690,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
     @State private var parityMessage: String?
+    @State private var parityPRHistory: WorkoutPRHistoryRequest?
     @State private var parityExercise: Exercise?
     @State private var parityMediaRequest: ExerciseMediaViewerRequest?
     @State private var progressionExercise: Exercise?
@@ -663,7 +739,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
             : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
-        if previewMode { _restTimerStore = StateObject(wrappedValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
+        if previewMode { _restTimerStore = State(initialValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
 #endif
         _exercises = State(initialValue: workout.exercises)
         _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout))
@@ -995,6 +1071,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .onChange(of: draftPersistenceToken) { token in
+            if didLoadSession, paritySessionStarted, parityFinishedAt == nil, coachAccountID == nil {
+                activeWorkoutStore?.recordActivity(sessionID: sessionID)
+            }
             guard seedSession != nil, didLoadSession,
                   let seedBaselineToken, token != seedBaselineToken else { return }
             seededCopyWasEdited = true
@@ -1066,7 +1145,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ExercisePickerSheet(
                 request: request,
                 suggestions: suggestionNames,
-                suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels
+                suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
+                approvedExercises: exerciseLibraryStore.exercises
             ) { exerciseName in
                 applyExerciseEdit(request, exerciseName: exerciseName)
             }
@@ -1142,6 +1222,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
+        }
+        .sheet(item: $parityPRHistory) { request in
+            WorkoutPRHistorySheet(request: request) { exercise, record in
+                parityUseHistory(record, for: exercise, group: request.group, round: request.round)
+            }
         }
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
         .sheet(item: $parityMediaRequest) { request in
@@ -1381,6 +1466,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
                 .accessibilityHint("Enter today's gym, Home, or Outdoors. Use the same gym name each visit so weights from different gyms stay separate.")
                 .accessibilityIdentifier("workout.gymName")
+            Button { showingGymDirectory = true } label: {
+                Label("Find nearby gyms & reviews", systemImage: "magnifyingglass")
+            }
+            .font(FWBFont.footnote.weight(.semibold))
+            .sheet(isPresented: $showingGymDirectory) {
+                GymDirectoryView { name in
+                    gymName = WorkoutGym.cleaned(name) ?? ""
+                    gymNameFocused = false
+                    showingGymDirectory = false
+                }
+            }
             if !availableGyms.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -1447,15 +1543,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         icon: "forward.fill"
                     ))
                 },
-                copyPR: { parityCopy(group, round: $0, previous: false) },
                 estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
-                copyPrevious: { parityCopy(group, round: $0, previous: true) },
                 undoCopy: { round in
                     if let copy = parityCopies.removeValue(forKey: "\(group.id)|\(round)") {
                         drafts = WorkoutParityModel.undoCopy(copy, in: drafts)
                     }
                 },
-                showPR: { _ in parityShowPR(group) },
+                showPR: { parityShowPR(group, round: $0) },
+                useNextSetWeight: { id, weight in
+                    guard let index = drafts.firstIndex(where: { $0.id == id }),
+                          !drafts[index].isCompleted, drafts[index].setType == .working else { return }
+                    drafts[index].weight = WorkoutProgressionIntegration.number(weight)
+                },
+                browseLibrary: { exercise, search in
+                    exerciseEditorRequest = ExerciseEditorRequest(mode: .chooseName(exercise, search: search))
+                },
                 editDraft: { parityEditingSet = $0 },
                 reopenDraft: { id in
                     if let index = drafts.firstIndex(where: { $0.id == id }) {
@@ -1488,6 +1590,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     ? "\(Self.numberString(record.durationSeconds ?? 0)) sec"
                     : "\(Self.numberString(record.weightUsed)) lb × \(Self.numberString(record.reps ?? 0))"
                 return (exercise.code, "\(metrics) · \(record.entryDate)")
+            }, uniquingKeysWith: { first, _ in first }),
+            previousRecords: Dictionary(group.exercises.map { exercise in
+                (exercise.code, entryReferenceData.previousRecords(for: exercise))
             }, uniquingKeysWith: { first, _ in first })
         )
     }
@@ -1552,27 +1657,45 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityValidation[group.id] = nil
     }
 
-    private func parityCopy(_ group: WorkoutParityGroup, round: Int, previous: Bool) {
-        let result = previous
-            ? WorkoutParityModel.copyPreviousRound(group: group, round: round, drafts: drafts)
-            : WorkoutParityModel.copyPersonalRecords(group: group, round: round, drafts: drafts, history: parityHistory.flatMap(\.records), gymName: coachAccountID == nil ? gymName : nil)
-        guard !result.changes.isEmpty else { return }
-        drafts = result.drafts
-        parityCopies["\(group.id)|\(round)"] = result
-        parityValidation[group.id] = nil
-    }
 
     private func parityRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
         let type = drafts.first { $0.exerciseCode == exercise.code && !$0.isWarmUp }?.setType ?? .working
         return entryReferenceData.personalRecord(for: exercise, setType: type)
     }
 
-    private func parityShowPR(_ group: WorkoutParityGroup) {
-        let summaries = group.exercises.compactMap { exercise -> String? in
-            guard let record = parityRecord(for: exercise) else { return nil }
-            return "\(exercise.name): \(Self.numberString(record.weightUsed)) lb × \(Self.numberString(record.reps ?? 0)) reps (\(record.entryDate))"
+    private func parityShowPR(_ group: WorkoutParityGroup, round: Int) {
+        parityPRHistory = WorkoutPRHistoryRequest(group: group, round: round,
+            history: group.exercises.map { exercise in
+                (exercise, WorkoutParityModel.recentHistory(for: exercise, sessions: parityHistory,
+                    through: dateString, excluding: sessionID))
+            }, editableExerciseCodes: Set(WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
+                .filter { !$0.isCompleted }.map(\.exerciseCode)))
+    }
+
+    private func parityUseHistory(_ record: WorkoutHistoryRecord, for exercise: Exercise,
+                                  group: WorkoutParityGroup, round: Int) {
+        guard let target = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
+            .first(where: { $0.exerciseCode == exercise.code && $0.exerciseName == exercise.name }) else { return }
+        let result = WorkoutParityModel.copyHistoryRecord(record, to: target.id, drafts: drafts)
+        guard !result.changes.isEmpty else { return }
+        drafts = result.drafts
+        rememberCopiedChanges(result, groupID: group.id, round: round)
+        parityValidation[group.id] = nil
+    }
+
+    private func rememberCopiedChanges(_ result: WorkoutParityCopyResult, groupID: String, round: Int) {
+        let key = "\(groupID)|\(round)"
+        let previous = parityCopies[key]?.changes ?? []
+        var changes = previous
+        for change in result.changes {
+            if let index = changes.firstIndex(where: { $0.draftID == change.draftID && $0.field == change.field }) {
+                changes[index] = WorkoutParityCopyChange(draftID: change.draftID, field: change.field,
+                    previousValue: changes[index].previousValue, copiedValue: change.copiedValue)
+            } else {
+                changes.append(change)
+            }
         }
-        parityMessage = summaries.isEmpty ? "No working-set PR is available for these exercises yet." : summaries.joined(separator: "\n")
+        parityCopies[key] = WorkoutParityCopyResult(drafts: result.drafts, changes: changes)
     }
 
     private func parityOpenOneRepMax(_ group: WorkoutParityGroup, round: Int, usePR: Bool) {
@@ -1669,7 +1792,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     email: clientEmail, sessionID: savedSessionID, workoutTemplateID: workout.id,
                     workoutTitle: workout.title, gymName: savedGymName, entryDate: savedDate, exercises: savedExercises,
                     drafts: savedDrafts, groupAssignments: savedAssignments,
-                    baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true
+                    baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false,
+                    loggedSetsOnly: true, deferNetworkSync: true
                 )
             }
             paritySavingGroup = nil
@@ -1682,6 +1806,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             lastSuccessfulSave = .progress
             parityCopies.removeValue(forKey: "\(group.id)|\(round)")
             lastAutosavedPersistenceToken = savedToken
+            if round > 0 {
+                let nextRound = WorkoutParityModel.copyPreviousRound(group: group, round: round + 1, drafts: drafts)
+                if !nextRound.changes.isEmpty {
+                    drafts = nextRound.drafts
+                    rememberCopiedChanges(nextRound, groupID: group.id, round: round + 1)
+                }
+            }
             parityMessage = previewMode ? "Preview: round saved locally for this test." : nil
             parityRestGroup = group.id
             parityRestRound = round
@@ -1941,7 +2072,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             approvedExercises: exerciseLibraryStore.exercises,
             historyNames: suggestionStore.historyNames,
             history: parityHistory,
-            gymName: coachAccountID == nil ? gymName : nil
+            gymName: coachAccountID == nil ? gymName : nil,
+            before: dateString, excluding: sessionID
         )
     }
 
@@ -3183,6 +3315,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             substituteExercise(exercise, with: exerciseName)
             if let replacement = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: replacement)
+            }
+        case .chooseName(let exercise, _):
+            renameExercise(code: exercise.code, to: exerciseName.fwbTitleCased)
+            if let renamed = exercises.first(where: { $0.code == exercise.code }) {
+                offerHistoryCopy(for: renamed)
             }
         }
     }
@@ -6634,24 +6771,44 @@ private struct ExercisePickerSheet: View {
     let request: ExerciseEditorRequest
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
+    let approvedExercises: [ApprovedExercise]
     let onSave: (String) -> Void
+    private let catalog: WorkoutExerciseBrowseCatalog
 
     @State private var exerciseName = ""
     @State private var selectedCategory = "All"
+    @State private var selectedMuscle: String?
+
+    init(request: ExerciseEditorRequest, suggestions: [String],
+         suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise],
+         onSave: @escaping (String) -> Void) {
+        self.request = request
+        self.suggestions = suggestions
+        self.suggestionMuscleLabels = suggestionMuscleLabels
+        self.approvedExercises = approvedExercises
+        self.onSave = onSave
+        catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises)
+        if case .chooseName(_, let search) = request.mode {
+            _exerciseName = State(initialValue: search)
+        }
+    }
 
     private var trimmedExerciseName: String {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var currentExerciseName: String? {
-        guard case .substitute(let exercise) = request.mode else { return nil }
-        return exercise.name
+        switch request.mode {
+        case .add: return nil
+        case .substitute(let exercise), .chooseName(let exercise, _): return exercise.name
+        }
     }
 
-    private var availableSuggestions: [String] {
-        guard let currentExerciseName else { return suggestions }
-        return suggestions.filter {
-            $0.caseInsensitiveCompare(currentExerciseName) != .orderedSame
+    private var availableEntries: [WorkoutExerciseBrowseCatalog.Entry] {
+        if case .chooseName = request.mode { return catalog.entries }
+        guard let currentExerciseName else { return catalog.entries }
+        return catalog.entries.filter {
+            $0.name.caseInsensitiveCompare(currentExerciseName) != .orderedSame
         }
     }
 
@@ -6659,14 +6816,21 @@ private struct ExercisePickerSheet: View {
         ["All", "Program & history"] + ExerciseLibrary.categories
     }
 
-    private var visibleSuggestions: [String] {
-        let query = trimmedExerciseName.lowercased()
-        return availableSuggestions.filter { name in
-            let matchesQuery = query.isEmpty || ExerciseSuggestionLibrary.matchesWordPrefixes(query: query, candidate: name)
-            let category = ExerciseLibrary.category(for: name) ?? "Program & history"
-            let matchesCategory = selectedCategory == "All" || selectedCategory == category
-            return matchesQuery && matchesCategory
-        }
+    private var visibleEntries: [WorkoutExerciseBrowseCatalog.Entry] {
+        let availableNames = Set(availableEntries.map(\.name))
+        return catalog.visible(query: trimmedExerciseName, category: selectedCategory,
+            muscle: selectedMuscle).filter { availableNames.contains($0.name) }
+    }
+
+    private var visibleSections: [WorkoutExerciseBrowseCatalog.Section] {
+        catalog.sections(for: visibleEntries, selectedMuscle: selectedMuscle)
+    }
+
+    private var availableMuscles: [String] {
+        let names = Set(availableEntries.filter {
+            selectedCategory == "All" || $0.category == selectedCategory
+        }.flatMap(\.muscles))
+        return catalog.muscleGroups.filter { names.contains($0) }
     }
 
     private var canSave: Bool {
@@ -6714,6 +6878,7 @@ private struct ExercisePickerSheet: View {
                                 ForEach(categoryOptions, id: \.self) { category in
                                     Button {
                                         selectedCategory = category
+                                        selectedMuscle = nil
                                     } label: {
                                         if selectedCategory == category {
                                             Label(category, systemImage: "checkmark")
@@ -6741,6 +6906,23 @@ private struct ExercisePickerSheet: View {
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
 
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("BROWSE BY MUSCLE")
+                                .font(FWBFont.footnote.weight(.bold))
+                                .tracking(0.6)
+                                .foregroundStyle(Color.fwbMuted)
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 8) {
+                                    muscleButton("All muscles", value: nil)
+                                    ForEach(availableMuscles, id: \.self) { muscle in
+                                        muscleButton(muscle, value: muscle)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .scrollIndicators(.hidden)
+                        }
+
                         VStack(alignment: .leading, spacing: 0) {
                             HStack {
                                 Text("EXERCISE LIBRARY")
@@ -6748,7 +6930,7 @@ private struct ExercisePickerSheet: View {
                                     .tracking(0.8)
                                     .foregroundStyle(Color.fwbLime)
                                 Spacer()
-                                Text("\(visibleSuggestions.count) RESULTS")
+                                Text("\(visibleEntries.count) RESULTS")
                                     .font(FWBFont.footnote.weight(.bold))
                                     .foregroundStyle(Color.fwbMuted)
                             }
@@ -6756,7 +6938,7 @@ private struct ExercisePickerSheet: View {
 
                             FWBRule()
 
-                            if visibleSuggestions.isEmpty {
+                            if visibleEntries.isEmpty {
                                 Text("No library match. You can add the typed name as a custom exercise below.")
                                     .font(FWBFont.footnote)
                                     .foregroundStyle(Color.fwbMuted)
@@ -6764,42 +6946,51 @@ private struct ExercisePickerSheet: View {
                                     .padding(14)
                             } else {
                                 LazyVStack(spacing: 0) {
-                                    ForEach(visibleSuggestions, id: \.self) { suggestion in
-                                        Button {
-                                            onSave(suggestion)
-                                            dismiss()
-                                        } label: {
-                                            HStack(spacing: 12) {
-                                                Image(systemName: exerciseIcon(for: suggestion))
-                                                    .font(FWBFont.subheadline.weight(.bold))
-                                                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                                                    .frame(width: 34, height: 34)
-                                                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    Text(suggestion.fwbTitleCased)
-                                                        .font(FWBFont.subheadline.weight(.bold))
-                                                        .foregroundStyle(Color.fwbWarmWhite)
-                                                        .multilineTextAlignment(.leading)
-                                                    Text(suggestionMuscleLabels[ExerciseNameIdentity.key(for: suggestion)] ?? "Muscle not listed")
-                                                        .font(FWBFont.footnote.weight(.semibold))
-                                                        .tracking(0.5)
-                                                        .foregroundStyle(Color.fwbMuted)
-                                                }
-
-                                                Spacer(minLength: 6)
-                                                Image(systemName: "plus")
-                                                    .font(FWBFont.footnote.weight(.semibold))
-                                                    .foregroundStyle(Color.fwbLime)
-                                            }
-                                            .padding(.horizontal, 12)
-                                            .frame(minHeight: 58)
-                                            .contentShape(Rectangle())
+                                    ForEach(visibleSections) { section in
+                                        HStack {
+                                            Text(section.muscle.uppercased())
+                                                .font(FWBFont.footnote.weight(.bold))
+                                                .tracking(0.5)
+                                                .foregroundStyle(Color.fwbLime)
+                                            Spacer()
+                                            Text("\(section.entries.count)")
+                                                .font(FWBFont.footnote.weight(.semibold))
+                                                .foregroundStyle(Color.fwbMuted)
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("Add \(suggestion)")
-
-                                        if suggestion != visibleSuggestions.last {
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: 40)
+                                        .background(Color.fwbSurface)
+                                        ForEach(section.entries) { entry in
+                                            Button {
+                                                onSave(entry.name)
+                                                dismiss()
+                                            } label: {
+                                                HStack(spacing: 12) {
+                                                    Image(systemName: exerciseIcon(for: entry.name))
+                                                        .font(FWBFont.subheadline.weight(.bold))
+                                                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                                                        .frame(width: 34, height: 34)
+                                                        .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                                                    VStack(alignment: .leading, spacing: 3) {
+                                                        Text(entry.name.fwbTitleCased)
+                                                            .font(FWBFont.subheadline.weight(.bold))
+                                                            .foregroundStyle(Color.fwbWarmWhite)
+                                                            .multilineTextAlignment(.leading)
+                                                        Text(suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)] ?? entry.muscleSummary)
+                                                            .font(FWBFont.footnote.weight(.semibold))
+                                                            .foregroundStyle(Color.fwbMuted)
+                                                    }
+                                                    Spacer(minLength: 6)
+                                                    Image(systemName: "plus")
+                                                        .font(FWBFont.footnote.weight(.semibold))
+                                                        .foregroundStyle(Color.fwbLime)
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .frame(minHeight: 58)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)")
                                             FWBRule()
                                         }
                                     }
@@ -6859,8 +7050,13 @@ private struct ExercisePickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(libraryDetents)
         .presentationDragIndicator(.visible)
+    }
+
+    private var libraryDetents: Set<PresentationDetent> {
+        if case .chooseName = request.mode { return [.large] }
+        return [.medium, .large]
     }
 
     private var instructionText: String {
@@ -6869,12 +7065,14 @@ private struct ExercisePickerSheet: View {
             return "Browse the library or type your own name or short description. It does not need to be the exact exercise name."
         case .substitute:
             return "Choose a library alternative or type a manual name while keeping the program’s sets and rest time."
+        case .chooseName:
+            return "Browse by muscle or search for the exercise you want in this workout."
         }
     }
 
     private var isExactSuggestion: Bool {
-        availableSuggestions.contains {
-            $0.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame
+        availableEntries.contains {
+            $0.name.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame
         }
     }
 
@@ -6886,6 +7084,8 @@ private struct ExercisePickerSheet: View {
             case .add:
                 return "ADD MANUAL: \(trimmedExerciseName)"
             case .substitute:
+                return "USE MANUAL: \(trimmedExerciseName)"
+            case .chooseName:
                 return "USE MANUAL: \(trimmedExerciseName)"
             }
         }
@@ -6914,7 +7114,28 @@ private struct ExercisePickerSheet: View {
             return "plus"
         case .substitute:
             return "arrow.left.arrow.right"
+        case .chooseName:
+            return "checkmark"
         }
+    }
+
+    private func muscleButton(_ title: String, value: String?) -> some View {
+        let selected = selectedMuscle == value
+        return Button {
+            selectedMuscle = value
+        } label: {
+            Text(title)
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(selected ? Color.black : Color.fwbLime)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
+                .overlay { Capsule().stroke(Color.fwbLime, lineWidth: 1) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("workout.exercisePicker.muscle.\(value ?? "all")")
     }
 }
 

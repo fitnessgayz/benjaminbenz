@@ -262,7 +262,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workouts",
-            message: "Tap Workouts in the bottom navigation. Start an assigned or saved program, log your own workout, generate a plan, or choose cardio and mobility here.",
+            message: "Tap Workouts in the bottom navigation. Choose a trainer program, log a custom workout, generate a workout, or open Cardio & Mobility.",
             demo: .workoutsTab,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume Your Workout", detail: "Use Resume workout on Home or Logs. Your workout opens in Workouts with logged sets preserved."),
@@ -272,7 +272,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "Choose an assigned or saved program, log your own workout, generate a plan, or start cardio or mobility directly from Workouts.",
+            message: "The Generate Workout card offers a weekly plan or today’s session. Cardio & Mobility opens either type of session from one place.",
             demo: .workoutChoices
         ),
         Self(
@@ -296,19 +296,25 @@ private struct ClientTutorialPage {
         Self(
             icon: "number.square.fill",
             title: "Follow the workout card",
-            message: "A Superset card groups exercises as A1 and A2. Each round contains a weight, reps, and optional RIR entry for both exercises.",
+            message: "The Exercises panel lists the moves in this card. Below it, a superset labels them A1 and A2, shows how many rounds are complete, and gives each move a row for weight, reps, and optional effort (RIR/RPE).",
             demo: .logWeightAndReps
+        ),
+        Self(
+            icon: "slider.horizontal.3",
+            title: "Use the card controls",
+            message: "Expand Exercises to edit a custom move, or tap a move below to see its details. Adjust the set or round count with plus and minus. Warm-ups are optional and do not count toward working volume; Exercise notes are at the bottom of the card.",
+            demo: .cardControls
         ),
         Self(
             icon: "checkmark.square.fill",
             title: "Log the whole round",
-            message: "Enter results for every exercise in that round, then tap Log Round. The button changes to Round logged and the completion count updates.",
+            message: "Enter results for each exercise, then tap Log Round. The button shows that numbered round as logged and the completion count updates. Straight sets use Log Set instead.",
             demo: .completeSet
         ),
         Self(
             icon: "arrow.triangle.2.circlepath",
             title: "Continue through every round",
-            message: "Use Copy last round or Copy PR when helpful, edit the values, and tap Log Round again. A row showing 0 is not completed until you enter results and log it.",
+            message: "The next round starts with your previous weight and reps. Adjust the values before logging; PR opens your exercise history when you want to compare past results. Gray suggestions are not logged until you enter results and tap Log Round.",
             demo: .nextRound
         ),
         Self(
@@ -319,30 +325,60 @@ private struct ClientTutorialPage {
         ),
         Self(
             icon: "figure.run",
-            title: "Log cardio",
-            message: "In Workouts, choose Cardio. Select the activity, enter duration and any distance or calories, then tap Save & finish cardio.",
-            demo: .cardio
+            title: "Cardio & mobility",
+            message: "In Workouts, tap Cardio & Mobility. Choose Cardio to log an activity and finish it, or Mobility to start a stretching and recovery session.",
+            demo: .cardio,
+            destinations: [
+                .init(icon: "figure.run", title: "Cardio", detail: "Choose an activity, enter duration and any distance or calories, then save and finish."),
+                .init(icon: "figure.flexibility", title: "Mobility", detail: "Start a session with stretching, joint mobility, or foam rolling.")
+            ]
+        ),
+        Self(
+            icon: "calendar.badge.plus",
+            title: "Generate a weekly plan",
+            message: "Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Custom Workout → Saved Workout Program.",
+            demo: .generatePlan
         ),
         Self(
             icon: "sparkles",
             title: "Generate today’s workout",
-            message: "In Workouts, tap Generate today’s workout. Choose your focus, available equipment, time, and intensity, then review the plan before starting it.",
+            message: "Tap Generate Workout, then Generate Today’s Workout. Choose your focus, available equipment, time, and intensity, then review the session before starting it.",
             demo: .generateWorkout
+        ),
+        Self(
+            icon: "list.bullet.clipboard",
+            title: "Review your workout logs",
+            message: "Open Logs to search saved workouts, revisit a session, or import history from a workout app. Apple Health workouts appear below your saved training logs when connected.",
+            destinations: [
+                .init(icon: "magnifyingglass", title: "Find a result", detail: "Search your training logs by exercise or filter by date."),
+                .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
+                .init(icon: "doc.on.doc", title: "Repeat a session", detail: "Open a saved workout and use Copy Workout to start from that plan."),
+                .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
+            ]
         ),
         Self(
             icon: "chart.line.uptrend.xyaxis",
             title: "See your progress",
-            message: "Use your training results and body measurements to see how your work adds up over time.",
+            message: "Progress turns logged training into strength trends, workout volume, and personal bests. Record measurements and progress photos in Stats, which you can open from Settings.",
             destinations: [
-                .init(icon: "chart.line.uptrend.xyaxis", title: "Progress", detail: "Track personal records, trends, and completed training activity."),
-                .init(icon: "person.2", title: "Community", detail: "Open Your XP & Badges to see your level and earned achievements."),
-                .init(icon: "ruler.fill", title: "Stats", detail: "Record measurements and progress photos, then compare changes over time.")
+                .init(icon: "chart.line.uptrend.xyaxis", title: "Progress", detail: "Compare strength results and training volume over time."),
+                .init(icon: "ruler.fill", title: "Stats & measurements", detail: "Record measurements and progress photos, then compare changes.")
+            ]
+        ),
+        Self(
+            icon: "person.2.fill",
+            title: "Explore Community",
+            message: "Community has Your XP & Badges, shared progress, Connections, and Challenges. Pick Easy day or Workout day for a daily challenge; logged workouts and gym check-ins can complete eligible challenges automatically.",
+            demo: .community,
+            destinations: [
+                .init(icon: "person.badge.plus", title: "Connections", detail: "Join with a nickname and avatar, exchange invite codes, and accept friends before sending props or private seven-day challenges."),
+                .init(icon: "hand.raised.fill", title: "Your sharing choices", detail: "Choose which milestones to share. Sharing starts off; workout logs and health records stay private.")
             ]
         ),
         Self(
             icon: "house.fill",
             title: "Everything else",
-            message: "Home is your daily snapshot. Logs, Progress, and Community are in the bottom navigation. Find Food, PAR-Q, Sessions, and Stats in Settings.",
+            message: "Home is your daily snapshot. Find Food, PAR-Q, Sessions, Stats, Apple Health imports, Apple Watch, and notifications in Settings.",
             destinations: [
                 .init(icon: "house.fill", title: "Home", detail: "See today’s priorities, readiness prompts, check-ins, and coaching updates."),
                 .init(icon: "fork.knife", title: "Food", detail: "View the daily calorie and macro targets set for your plan."),
@@ -368,11 +404,14 @@ private enum ClientTutorialDemo {
     case addExercise
     case workoutFormats
     case logWeightAndReps
+    case cardControls
     case completeSet
     case nextRound
     case finishWorkout
     case cardio
+    case generatePlan
     case generateWorkout
+    case community
 }
 
 private struct ClientTutorialDemoView: View {
@@ -434,12 +473,9 @@ private struct ClientTutorialDemoView: View {
             VStack(alignment: .leading, spacing: 8) {
                 demoHeading("WORKOUTS")
                 demoAction("Trainer Prescribed Workouts", icon: "list.bullet.rectangle", highlighted: false)
-                demoAction("Saved Workout Program", icon: "list.bullet.rectangle", highlighted: false)
-                demoAction("Log Workout", icon: "plus", highlighted: true)
-                demoAction("Generate Workout Plan", icon: "calendar.badge.plus", highlighted: false)
-                demoAction("Generate today’s workout", icon: "sparkles", highlighted: false)
-                demoAction("Cardio", icon: "figure.run", highlighted: false)
-                demoAction("Mobility", icon: "figure.flexibility", highlighted: false)
+                demoAction("Log Custom Workout", icon: "plus", highlighted: false)
+                demoAction("Generate Workout", icon: "sparkles", highlighted: true)
+                demoAction("Cardio & Mobility", icon: "figure.mixed.cardio", highlighted: false)
             }
 
         case .gymLocation:
@@ -511,6 +547,12 @@ private struct ClientTutorialDemoView: View {
 
         case .logWeightAndReps:
             VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    demoHeading("EXERCISES")
+                    Spacer()
+                    Text("2 EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
+                    Image(systemName: "minus.circle").foregroundStyle(Color.fwbLime)
+                }
                 supersetHeader(completed: "0 / 6 COMPLETE")
                 exerciseIdentity("A1", "BARBELL BENCH PRESS", detail: "chest · barbell")
                 exerciseIdentity("A2", "CHEST-SUPPORTED DUMBBELL ROW", detail: "back · dumbbell")
@@ -520,13 +562,50 @@ private struct ClientTutorialDemoView: View {
                 roundValues(first: ("A1", "135", "10"), second: ("A2", "45", "10"), highlighted: true)
             }
 
+        case .cardControls:
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    demoHeading("EXERCISES")
+                    Spacer()
+                    Text("2 EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
+                    Image(systemName: "minus.circle").foregroundStyle(Color.fwbLime)
+                }
+                compactExerciseField("A1", "Barbell Bench Press")
+                compactExerciseField("A2", "Chest-Supported Dumbbell Row")
+                HStack {
+                    Text("ROUNDS").font(FWBFont.caption.weight(.black))
+                    Spacer()
+                    countButton("minus")
+                    Text("3").font(FWBFont.headline.bold()).frame(width: 26)
+                    countButton("plus")
+                }
+                .frame(minHeight: 42)
+                Divider().overlay(Color.fwbLine)
+                HStack {
+                    Text("Warm-up").font(FWBFont.subheadline.weight(.bold))
+                    Spacer()
+                    Text("OPTIONAL · NO WORKING VOLUME")
+                        .font(FWBFont.caption2.bold())
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                Text("SKIP WARM-UP")
+                    .font(FWBFont.caption.weight(.black))
+                    .foregroundStyle(Color.black)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 10))
+                HStack {
+                    Text("Exercise notes").font(FWBFont.caption.weight(.bold))
+                    Spacer()
+                    Image(systemName: "chevron.down").font(FWBFont.caption.bold())
+                }
+            }
+
         case .completeSet:
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Round 2").font(FWBFont.title3.weight(.black))
                     Spacer()
-                    tinyAction("Copy last round")
-                    tinyAction("Copy PR")
+                    tinyAction("PR")
                 }
                 roundColumns()
                 roundValues(first: ("A1", "155", "6"), second: ("A2", "45", "10"), highlighted: false)
@@ -543,11 +622,10 @@ private struct ClientTutorialDemoView: View {
                 HStack {
                     Text("Round 3").font(FWBFont.title3.weight(.black))
                     Spacer()
-                    tinyAction("Copy last round")
-                    tinyAction("Copy PR")
+                    tinyAction("PR")
                 }
                 roundColumns()
-                roundValues(first: ("A1", "0", "0"), second: ("A2", "0", "0"), highlighted: false)
+                roundValues(first: ("A1", "155", "6"), second: ("A2", "45", "10"), highlighted: false)
                     .opacity(0.62)
                 Text("LOG ROUND")
                     .font(FWBFont.subheadline.weight(.black))
@@ -586,25 +664,24 @@ private struct ClientTutorialDemoView: View {
             }
 
         case .cardio:
-            VStack(alignment: .leading, spacing: 9) {
-                demoHeading("LOG YOUR CARDIO")
-                HStack {
-                    Text("Run")
-                        .font(FWBFont.subheadline.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .foregroundStyle(Color.fwbLime)
-                }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 42)
-                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine, lineWidth: 1) }
+            VStack(alignment: .leading, spacing: 8) {
+                demoHeading("CARDIO & MOBILITY")
+                demoAction("Cardio", icon: "figure.run", highlighted: true)
+                demoAction("Mobility", icon: "figure.flexibility", highlighted: false)
+            }
+
+        case .generatePlan:
+            VStack(alignment: .leading, spacing: 8) {
+                demoHeading("GENERATE WORKOUT → WORKOUT PLAN")
                 HStack(spacing: 7) {
-                    demoField("Duration", value: "30 min", highlighted: true)
-                    demoField("Distance", value: "3.1 mi", highlighted: false)
+                    demoField("Days a week", value: "3 days", highlighted: true)
+                    demoField("Goal", value: "Build strength", highlighted: false)
                 }
-                Text("SAVE & FINISH CARDIO")
+                HStack(spacing: 7) {
+                    demoField("Focus", value: "Full body", highlighted: false)
+                    demoField("Equipment", value: "Full gym", highlighted: false)
+                }
+                Text("REVIEW & SAVE WORKOUT PLAN")
                     .font(FWBFont.subheadline.weight(.black))
                     .foregroundStyle(Color.black)
                     .frame(maxWidth: .infinity, minHeight: 42)
@@ -612,32 +689,32 @@ private struct ClientTutorialDemoView: View {
             }
 
         case .generateWorkout:
-            VStack(alignment: .leading, spacing: 12) {
-                demoHeading("WORKOUTS")
-                HStack(spacing: 14) {
-                    Image(systemName: "sparkles")
-                        .font(FWBFont.title2.weight(.black))
-                        .foregroundStyle(Color.black)
-                        .frame(width: 62, height: 62)
-                        .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 16))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Generate today’s workout")
-                            .font(FWBFont.headline.weight(.black))
-                            .foregroundStyle(Color.fwbWarmWhite)
-                        Text("Get a workout based on your focus, equipment, time, and intensity.")
-                            .font(FWBFont.caption)
-                            .foregroundStyle(Color.fwbMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.right")
-                        .font(FWBFont.headline.bold())
-                        .foregroundStyle(Color.fwbMuted)
+            VStack(alignment: .leading, spacing: 8) {
+                demoHeading("GENERATE WORKOUT")
+                demoAction("Generate Workout Plan", icon: "calendar.badge.plus", highlighted: false)
+                demoAction("Generate Today’s Workout", icon: "sparkles", highlighted: true)
+            }
+
+        case .community:
+            VStack(alignment: .leading, spacing: 9) {
+                demoHeading("COMMUNITY")
+                demoAction("Your XP & Badges", icon: "medal", highlighted: false)
+                Text("Shared progress")
+                    .font(FWBFont.subheadline.weight(.bold))
+                HStack(spacing: 5) {
+                    communityTab("Leaderboard", selected: false)
+                    communityTab("Connections", selected: false)
+                    communityTab("Challenges", selected: true)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, minHeight: 116)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbAccentFill, lineWidth: 2) }
+                Text("Today's challenge")
+                    .font(FWBFont.subheadline.weight(.bold))
+                HStack(spacing: 7) {
+                    formatButton("Easy day", selected: false)
+                    formatButton("Workout day", selected: true)
+                }
+                Text("Private challenges · seven-day goals with friends")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
             }
         }
     }
@@ -650,11 +727,14 @@ private struct ClientTutorialDemoView: View {
         case .addExercise: return .topTrailing
         case .workoutFormats: return .trailing
         case .logWeightAndReps: return .trailing
+        case .cardControls: return .bottomTrailing
         case .completeSet: return .bottomTrailing
         case .nextRound: return .topTrailing
         case .finishWorkout: return .bottomTrailing
         case .cardio: return .bottomTrailing
+        case .generatePlan: return .bottomTrailing
         case .generateWorkout: return .trailing
+        case .community: return .bottomTrailing
         }
     }
 
@@ -666,36 +746,46 @@ private struct ClientTutorialDemoView: View {
         case .addExercise: return CGSize(width: -6, height: 38)
         case .workoutFormats: return CGSize(width: -8, height: 2)
         case .logWeightAndReps: return CGSize(width: -18, height: 4)
+        case .cardControls: return CGSize(width: -18, height: -10)
         case .completeSet: return CGSize(width: -12, height: -10)
         case .nextRound: return CGSize(width: -50, height: 22)
         case .finishWorkout: return CGSize(width: -10, height: -14)
         case .cardio: return CGSize(width: -14, height: -13)
+        case .generatePlan: return CGSize(width: -12, height: -13)
         case .generateWorkout: return CGSize(width: -8, height: 10)
+        case .community: return CGSize(width: -12, height: -10)
         }
     }
 
     private var accessibilityLabel: String {
         switch demo {
         case .workoutsTab: "Workouts highlighted in the bottom navigation"
-        case .workoutChoices: "Log Workout highlighted among the workout choices"
+        case .workoutChoices: "Generate Workout highlighted among four workout choices"
         case .gymLocation: "Gym location field highlighted with an example gym name"
         case .addExercise: "Two exercise name fields in a superset"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"
-        case .logWeightAndReps: "Weight and reps fields highlighted for set one"
+        case .logWeightAndReps: "Superset workout card with exercise names, completion count, and round one weight and reps fields"
+        case .cardControls: "Exercise editor, round count, optional warm-up, and exercise notes controls"
         case .completeSet: "Log Round button highlighted"
-        case .nextRound: "Copy last round and the next incomplete round are shown"
+        case .nextRound: "The previous round's values appear in the next incomplete round, with a PR history button"
         case .finishWorkout: "Save and finish workout button highlighted"
-        case .cardio: "Cardio duration and save controls highlighted"
-        case .generateWorkout: "Generate today's workout highlighted in Workouts"
+        case .cardio: "Cardio highlighted in the Cardio and Mobility choices"
+        case .generatePlan: "Weekly plan preferences and save button shown"
+        case .generateWorkout: "Generate Today's Workout highlighted in the Generate Workout choices"
+        case .community: "Community achievements, sections, and daily challenge choices"
         }
     }
 
     private var demoHeight: CGFloat {
         switch demo {
-        case .addExercise, .workoutFormats, .logWeightAndReps, .completeSet, .nextRound, .finishWorkout:
+        case .addExercise, .workoutFormats, .completeSet, .nextRound, .finishWorkout, .generatePlan:
             return 232
+        case .logWeightAndReps, .cardControls:
+            return 280
+        case .community:
+            return 248
         case .workoutChoices:
-            return 360
+            return 246
         default:
             return 178
         }
@@ -778,6 +868,16 @@ private struct ClientTutorialDemoView: View {
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(selected ? Color.fwbAccentFill : Color.fwbCard, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbWarmWhite, lineWidth: 1.5) }
+    }
+
+    private func communityTab(_ label: String, selected: Bool) -> some View {
+        Text(label)
+            .font(FWBFont.caption2.weight(.bold))
+            .foregroundStyle(selected ? Color.black : Color.fwbMuted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func countButton(_ systemName: String) -> some View {

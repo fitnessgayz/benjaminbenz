@@ -314,6 +314,77 @@ struct GymCheckInCard: View {
     }
 }
 
+/// Remember a dismissed gym prompt for this client and local calendar day.
+struct GymCheckInPromptHistory {
+    let defaults: UserDefaults
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private func key(_ account: SignedInAccount) -> String {
+        "fwb.gym-checkin.prompt.v1.\(account.id.uuidString.lowercased())"
+    }
+
+    func shouldPresent(account: SignedInAccount, isCheckedInToday: Bool,
+                       date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard !account.isCoach, !isCheckedInToday else { return false }
+        return defaults.string(forKey: key(account)) != ReadinessCheckIn.localDateKey(for: date, calendar: calendar)
+    }
+
+    func recordPresentation(account: SignedInAccount, date: Date = Date(), calendar: Calendar = .current) {
+        guard !account.isCoach else { return }
+        defaults.set(ReadinessCheckIn.localDateKey(for: date, calendar: calendar), forKey: key(account))
+    }
+}
+
+struct GymCheckInPromptView: View {
+    @ObservedObject var store: GymCheckInStore
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: "figure.strengthtraining.traditional")
+                .font(.title.weight(.semibold))
+                .foregroundStyle(.black)
+                .frame(width: 56, height: 56)
+                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            Text("Gym check-in")
+                .font(FWBFont.title2.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+            Text("At the gym today? Check in to count your visit and share your progress.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                Task {
+                    if await store.checkIn() {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        close()
+                    }
+                }
+            } label: {
+                Label(store.isSaving ? "Saving check-in…" : "Check in at the gym", systemImage: "location.circle")
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(store.isSaving || store.isLoading || store.isCheckedInToday)
+            .accessibilityIdentifier("gym.prompt.checkIn")
+            Button("Not now", action: close)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("gym.prompt.dismiss")
+            if let error = store.errorMessage {
+                Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(24)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("gym.prompt")
+    }
+}
+
 private struct GymCheckInCardContent: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled

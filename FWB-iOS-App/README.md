@@ -24,9 +24,15 @@ The Supabase Swift package is pinned to version `2.55.1`. Only the publishable c
 
 ## Generated recovery workouts
 
-In **Workouts → Generate today’s workout → Focus**, open **Mobility / flexibility / recovery** and choose **Upper body recovery**, **Lower body recovery**, or **Full body recovery**. Recovery sessions use Easy intensity and approved beginner bodyweight mobility/stretching movements, with at most two sets and short rests. Low-recovery daily check-ins start the generator with full-body recovery selected. Clients can review, swap, and open the generated session in the existing logger; timed holds keep their duration targets.
+In **Workouts → Generate Workout → Generate Today’s Workout → Focus**, open **Mobility / flexibility / recovery** and choose **Upper body recovery**, **Lower body recovery**, or **Full body recovery**. Recovery sessions use Easy intensity and approved beginner bodyweight mobility/stretching movements, with at most two sets and short rests. Low-recovery daily check-ins start the generator with full-body recovery selected. Clients can review, swap, and open the generated session in the existing logger; timed holds keep their duration targets.
 
 Exercise library requests opt into the existing recovery catalog with the request-scoped `x-fwb-recovery-catalog: 1` header. Approval and active filters remain in place, and unrelated requests do not receive the header. Strength generation continues to exclude recovery movements.
+
+## Import workout history
+
+In **Logs → Saved training logs → Import workout history CSV**, choose a Hevy or Fitbod export, or a compatible CSV from another workout app. Compatible files need a date column, an exercise name column, and at least one set result such as reps, weight, or duration. The importer previews the workout and set counts before saving, skips unsupported rows, and preserves existing sets on repeat imports. Files must be UTF-8 CSV and under 5 MB.
+
+Weights with an explicit kg or lb header are converted as needed. For a plain `Weight` column, clients must select and confirm the file's weight unit. Imported sets appear in saved training logs; importing does not create gym visits or Community posts. Apple Health workouts appear below saved training logs when the client has enabled workout imports.
 
 ## Client and coach messages
 

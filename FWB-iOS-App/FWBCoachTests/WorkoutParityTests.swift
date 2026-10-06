@@ -40,6 +40,56 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: nil, previous: nil), "0")
     }
 
+    func testAssignedAndGeneratedWorkingSetsShowPrescribedRepsWithoutHistory() {
+        let assigned = press
+        let generated = Exercise(code: "CW01", name: "Standing Press", prescription: "8-12 reps x 3 sets")
+        for (exercise, expected) in [(assigned, "8–10"), (generated, "8–12")] {
+            let draft = WorkoutSetDraft(exercise: exercise, setNumber: 1)
+            let guidance = WorkoutSetFieldGuidance.make(
+                for: exercise, draft: draft, drafts: [draft], previousRecords: [:]
+            )
+            XCTAssertEqual(guidance.weight, "0")
+            XCTAssertEqual(guidance.reps, expected)
+            XCTAssertNil(guidance.previous)
+            XCTAssertFalse(draft.containsEntry)
+            XCTAssertFalse(draft.isCompleted)
+            XCTAssertNotNil(WorkoutParityModel.validationMessage(for: draft))
+        }
+    }
+
+    func testRecentExerciseHistoryOverridesPrescriptionAndCoversExtraSets() {
+        let drafts = (1...4).map { draft(press, set: $0) }
+        let history = [
+            1: record(press, weight: 35, reps: 10, set: 1),
+            2: record(press, weight: 40, reps: 9, set: 2)
+        ]
+        let first = WorkoutSetFieldGuidance.make(for: press, draft: drafts[0], drafts: drafts, previousRecords: history)
+        let fourth = WorkoutSetFieldGuidance.make(for: press, draft: drafts[3], drafts: drafts, previousRecords: history)
+        XCTAssertEqual(first.weight, "35")
+        XCTAssertEqual(first.reps, "10")
+        XCTAssertEqual(fourth.weight, "40")
+        XCTAssertEqual(fourth.reps, "9")
+        XCTAssertEqual(fourth.previous?.setNumber, 2)
+        XCTAssertTrue(drafts.allSatisfy { !$0.containsEntry && !$0.isCompleted })
+    }
+
+    func testTypedValuesStaySeparateFromGrayGuidanceAndWarmupsDoNotInheritIt() {
+        let history = [1: record(press, weight: 40, reps: 9)]
+        let entered = draft(press, set: 1, weight: "42.5", reps: "8")
+        let guidance = WorkoutSetFieldGuidance.make(for: press, draft: entered, drafts: [entered], previousRecords: history)
+        XCTAssertEqual(guidance.weight, "40")
+        XCTAssertEqual(guidance.reps, "9")
+        XCTAssertEqual(entered.weight, "42.5")
+        XCTAssertEqual(entered.reps, "8")
+
+        let warmUp = WorkoutSetDraft(exercise: press, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp)
+        let warmUpGuidance = WorkoutSetFieldGuidance.make(for: press, draft: warmUp, drafts: [warmUp], previousRecords: history)
+        XCTAssertEqual(warmUpGuidance.weight, "0")
+        XCTAssertEqual(warmUpGuidance.reps, "0")
+        XCTAssertNil(warmUpGuidance.previous)
+        XCTAssertFalse(warmUp.containsEntry)
+    }
+
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
         let exercises = [press, row, squat]
         let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])
@@ -249,6 +299,115 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(copy.drafts[3].reps, "10")
         XCTAssertEqual(WorkoutParityModel.undoCopy(copy, in: copy.drafts), drafts)
         XCTAssertTrue(WorkoutParityModel.copyPreviousRound(group: pairedGroup(), round: 1, drafts: drafts).changes.isEmpty)
+    }
+
+    func testNextRoundCopiesLoggedValuesWithoutReplacingClientEdits() {
+        var logged = draft(press, set: 1, weight: "70", reps: "8")
+        logged.isCompleted = true
+        let planned = draft(press, set: 2, weight: "75")
+        let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
+        let copied = WorkoutParityModel.copyPreviousRound(group: group, round: 2,
+            drafts: [logged, planned])
+        XCTAssertEqual(copied.drafts[1].weight, "75")
+        XCTAssertEqual(copied.drafts[1].reps, "8")
+        XCTAssertEqual(copied.changes.map(\.field), [.reps])
+    }
+
+    func testHighRIROffersOptionalNextSetIncreaseWithoutChangingCopiedWeight() {
+        var logged = draft(press, set: 1, weight: "70", reps: "9")
+        logged.isCompleted = true
+        logged.effortScale = .rir
+        logged.effort = "4"
+        let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
+        let copied = WorkoutParityModel.copyPreviousRound(group: group, round: 2,
+            drafts: [logged, draft(press, set: 2)])
+        let advice = WorkoutParityModel.nextSetWeightAdvice(
+            previous: copied.drafts[0], next: copied.drafts[1],
+            config: WorkoutProgression.defaultConfig(for: press, plannedSets: 3)
+        )
+        XCTAssertEqual(copied.drafts[1].weight, "70")
+        XCTAssertEqual(advice?.suggestedWeight, 72.5)
+        XCTAssertEqual(advice?.message, "RIR 4 · Try 72.5 lb next set")
+    }
+
+    func testLowerRIRDoesNotSuggestMoreWeight() {
+        let config = WorkoutProgression.defaultConfig(for: press, plannedSets: 3)
+        var logged = draft(press, set: 1, weight: "70", reps: "9")
+        logged.isCompleted = true
+        logged.effortScale = .rir
+        for (rir, expected) in [("0", "No increase"), ("1", "No increase"),
+                                ("2", "Keep the load"), ("3", "Keep the load")] {
+            logged.effort = rir
+            let advice = WorkoutParityModel.nextSetWeightAdvice(
+                previous: logged, next: draft(press, set: 2), config: config)
+            XCTAssertNil(advice?.suggestedWeight)
+            XCTAssertTrue(advice?.message.contains(expected) == true, "RIR \(rir)")
+        }
+    }
+
+    func testNextSetWeightAdviceRespectsTargetsAndClientEntries() {
+        let config = WorkoutProgression.defaultConfig(for: press, plannedSets: 3)
+        var logged = draft(press, set: 1, weight: "70", reps: "7")
+        logged.isCompleted = true
+        logged.effortScale = .rir
+        logged.effort = "5"
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(
+            previous: logged, next: draft(press, set: 2), config: config)?.suggestedWeight)
+        logged.reps = "10"
+        let manuallyRaised = draft(press, set: 2, weight: "75")
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(
+            previous: logged, next: manuallyRaised, config: config))
+        let manuallyLowered = draft(press, set: 2, weight: "65")
+        XCTAssertEqual(WorkoutParityModel.nextSetWeightAdvice(
+            previous: logged, next: manuallyLowered, config: config)?.suggestedWeight, 72.5)
+        XCTAssertEqual(manuallyLowered.weight, "65")
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(
+            previous: logged, next: draft(press, set: 2, weight: "70"), config: nil)?.suggestedWeight)
+    }
+
+    func testNextSetWeightAdviceSkipsWarmUpsUnloggedAndTimedSets() {
+        let config = WorkoutProgression.defaultConfig(for: press, plannedSets: 3)
+        var logged = draft(press, set: 1, weight: "70", reps: "10")
+        logged.effortScale = .rir
+        logged.effort = "5"
+        let next = draft(press, set: 2)
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(previous: logged, next: next, config: config))
+        logged.isCompleted = true
+        logged.setType = .warmUp
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(previous: logged, next: next, config: config))
+        logged.setType = .working
+        var timed = next
+        timed.setType = .timed
+        XCTAssertNil(WorkoutParityModel.nextSetWeightAdvice(previous: logged, next: timed, config: config))
+    }
+
+    func testRecentHistoryIncludesSameDayWorkoutAndExcludesActiveSession() {
+        let activeID = UUID()
+        let active = WorkoutHistoryRecord(sessionID: activeID, entryDate: "2026-10-06", workoutTitle: "Today",
+            exerciseCode: press.code, exerciseName: press.name, setNumber: 1,
+            weightUsed: 90, reps: 8, notes: nil)
+        let prior = record(press, weight: 80, reps: 10, date: "2026-10-06")
+        let warmup = record(press, weight: 100, reps: 10, type: .warmUp, date: "2026-10-06")
+        let history = [
+            WorkoutHistorySession(entryDate: "2026-10-06", workoutTitle: "Today", records: [active]),
+            WorkoutHistorySession(entryDate: "2026-10-06", workoutTitle: "Prior", records: [prior, warmup])
+        ]
+        let recent = WorkoutParityModel.recentHistory(for: press, sessions: history,
+            through: "2026-10-06", excluding: activeID)
+        XCTAssertEqual(recent, [prior])
+        let reference = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: history,
+            before: "2026-10-06", excluding: activeID)
+        XCTAssertEqual(reference.previousRecord(for: press, setNumber: 1), prior)
+    }
+
+    func testChoosingHistoryReplacesAutoCopiedValuesAndUndoRestoresThem() {
+        let target = draft(press, set: 2, weight: "70", reps: "8")
+        let selected = record(press, weight: 80, reps: 6)
+        let result = WorkoutParityModel.copyHistoryRecord(selected, to: target.id, drafts: [target])
+        XCTAssertEqual(result.drafts[0].weight, "80")
+        XCTAssertEqual(result.drafts[0].reps, "6")
+        XCTAssertEqual(WorkoutParityModel.undoCopy(result, in: result.drafts), [target])
     }
 
     func testTimedPersonalRecordCopiesOnlyDurationFromTimedHistory() {
@@ -556,6 +715,25 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(snapshot.suggestionMuscleLabels["cable chest fly"], "Chest · Front Delts")
         XCTAssertEqual(snapshot.suggestionMuscleLabels["standing cable chest fly"], "Chest · Front Delts")
         XCTAssertNil(snapshot.suggestionMuscleLabels["unlisted exercise"])
+    }
+
+    func testExerciseLibraryBrowseGroupsAndFiltersApprovedMuscles() {
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: ["Incline Press", "DB Incline", "Leg Curl"],
+            approvedExercises: [
+                approvedExercise("Incline Press", aliases: ["DB Incline"],
+                    primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders"]),
+                approvedExercise("Leg Curl", primaryMuscle: "hamstrings")
+            ])
+
+        XCTAssertEqual(catalog.muscleGroups, ["Chest", "Shoulders", "Triceps", "Hamstrings"])
+        XCTAssertEqual(catalog.visible(query: "incline", category: "All", muscle: "Triceps")
+            .map(\.name), ["Incline Press", "DB Incline"])
+        XCTAssertEqual(catalog.visible(query: "", category: "All", muscle: "Hamstrings")
+            .map(\.name), ["Leg Curl"])
+        XCTAssertEqual(catalog.sections(for: catalog.entries).map(\.muscle), ["Chest", "Hamstrings"])
+        let shoulderMatches = catalog.visible(query: "", category: "All", muscle: "Shoulders")
+        XCTAssertEqual(catalog.sections(for: shoulderMatches, selectedMuscle: "Shoulders").map(\.muscle), ["Shoulders"])
     }
 
     private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = []) -> ApprovedExercise {

@@ -79,6 +79,11 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
                 FWBSystemRouter.shared.enqueueHealthWorkout(payload)
             } else if info["kind"] as? String == "rest_timer" {
                 NotificationCenter.default.post(name: Notification.Name("fwbRestTimerShouldOpen"), object: nil)
+            } else if info["kind"] as? String == WorkoutIdleReminderNotificationScheduler.kind {
+                guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+                      let rawID = info["session_id"] as? String,
+                      let sessionID = UUID(uuidString: rawID) else { return }
+                WorkoutIdleReminderRouter.shared.enqueue(sessionID)
             } else {
                 NotificationCenter.default.post(name: .fwbNotificationInboxShouldOpen, object: nil)
             }

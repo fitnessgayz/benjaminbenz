@@ -22,6 +22,7 @@ struct WorkoutHistoryView: View {
     @State private var hasDateFilter = false
     @State private var isChoosingDate = false
     @State private var isExportingCSV = false
+    @State private var isImportingCSV = false
     @State private var exportStatus = ""
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopiedWorkout = false
@@ -128,6 +129,11 @@ struct WorkoutHistoryView: View {
             case .failure: exportStatus = "The CSV could not be saved. Please try again."
             }
         }
+        .sheet(isPresented: $isImportingCSV) {
+            WorkoutCSVImportView(clientEmail: clientEmail) {
+                Task { await store.reload(email: clientEmail) }
+            }
+        }
         .alert("Delete workout?", isPresented: $isConfirmingDeletion) {
             Button("Delete workout", role: .destructive) {
                 if let deletionCandidate { deleteWorkout(deletionCandidate) }
@@ -171,8 +177,8 @@ struct WorkoutHistoryView: View {
                     sessionCount: filteredSessions.count
                 )
                 historyFilters
-                appleHealthWorkouts
                 manualHistory
+                appleHealthWorkouts
             }
             .padding(16)
         }
@@ -269,11 +275,19 @@ struct WorkoutHistoryView: View {
 
     @ViewBuilder
     private var savedWorkoutLogs: some View {
-        if healthAccount != nil {
-            Text("Saved training logs")
-                .font(FWBFont.headline)
-                .padding(.top, 4)
+        Text("Saved training logs")
+            .font(FWBFont.headline)
+            .padding(.top, 4)
+        Button { isImportingCSV = true } label: {
+            Label("Import workout history CSV", systemImage: "square.and.arrow.up")
+                .font(FWBFont.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .buttonStyle(WorkoutHistoryFilterButtonStyle(isPrimary: false))
+        .accessibilityIdentifier("workoutHistory.importCSV")
+        Text("Bring in workouts from Hevy, Fitbod, or a compatible CSV export.")
+            .font(FWBFont.footnote)
+            .foregroundStyle(Color.fwbMuted)
         if let notice = deletionNotice {
             Label(notice, systemImage: "checkmark.circle")
                 .font(FWBFont.footnote)

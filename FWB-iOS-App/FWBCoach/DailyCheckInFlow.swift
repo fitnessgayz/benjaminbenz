@@ -2,24 +2,6 @@ import SwiftUI
 
 enum DailyCheckInEntry: String { case welcome, checkIn, workout }
 
-/// A dismissal is local to this account and calendar day, never a workout log.
-struct DailyCheckInPromptHistory {
-    let defaults: UserDefaults
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    private func key(_ account: SignedInAccount) -> String { "fwb.daily-checkin.prompt.v1.\(account.id.uuidString.lowercased())" }
-    func shouldPresent(account: SignedInAccount, checkIn: ReadinessCheckIn?, date: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard !account.isCoach else { return false }
-        let day = ReadinessCheckIn.localDateKey(for: date, calendar: calendar)
-        if let checkIn, checkIn.localDate == day,
-           ContinuitySync.normalize(email: checkIn.clientEmail) == ContinuitySync.normalize(email: account.email) { return false }
-        return defaults.string(forKey: key(account)) != day
-    }
-    func recordPresentation(account: SignedInAccount, date: Date = Date(), calendar: Calendar = .current) {
-        guard !account.isCoach else { return }
-        defaults.set(ReadinessCheckIn.localDateKey(for: date, calendar: calendar), forKey: key(account))
-    }
-}
-
 struct DailyCheckInHomeCard: View {
     @ObservedObject var store: DailyReadinessStore
     let open: (DailyCheckInEntry) -> Void

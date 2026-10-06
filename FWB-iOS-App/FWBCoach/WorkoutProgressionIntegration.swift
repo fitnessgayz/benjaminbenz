@@ -115,3 +115,43 @@ enum WorkoutProgressionIntegration {
         value.rounded() == value ? String(format: "%.0f", value) : String(value)
     }
 }
+
+/// Display-only guidance for an unlogged working set. Neither value is copied
+/// into the draft; a client must still enter the weight and reps they perform.
+struct WorkoutSetFieldGuidance {
+    let previous: WorkoutHistoryRecord?
+    let weight: String
+    let reps: String
+
+    static func make(
+        for exercise: Exercise,
+        draft: WorkoutSetDraft,
+        drafts: [WorkoutSetDraft],
+        previousRecords: [Int: WorkoutHistoryRecord]
+    ) -> Self {
+        if draft.setType == .timed {
+            let previous = previousRecords[draft.setNumber]
+            let weight = previous.map { WorkoutParityModel.numberStringForDisplay($0.weightUsed) } ?? "0"
+            return Self(previous: previous, weight: weight, reps: "0")
+        }
+        guard draft.setType == .working else {
+            return Self(previous: nil, weight: "0", reps: "0")
+        }
+
+        let eligible = previousRecords.filter { _, record in
+            record.resolvedSetType == .working && record.weightUsed.isFinite && record.weightUsed >= 0
+                && record.reps.map { $0.isFinite && $0 > 0 } == true
+        }
+        // A new plan may have more sets than the last session. Use its final
+        // completed set for those extra rows rather than hiding useful history.
+        let nearestNumber = eligible[draft.setNumber] != nil ? draft.setNumber
+            : (eligible.keys.filter { $0 < draft.setNumber }.max() ?? eligible.keys.min())
+        let previous = nearestNumber.flatMap { eligible[$0] }
+        let weight = previous.map { WorkoutParityModel.numberStringForDisplay($0.weightUsed) } ?? "0"
+        let reps = previous?.reps.map(WorkoutParityModel.numberStringForDisplay)
+            ?? WorkoutProgressionIntegration.recommendedRepsPlaceholder(
+                for: exercise, drafts: drafts, setNumber: draft.setNumber
+            ) ?? "0"
+        return Self(previous: previous, weight: weight, reps: reps)
+    }
+}

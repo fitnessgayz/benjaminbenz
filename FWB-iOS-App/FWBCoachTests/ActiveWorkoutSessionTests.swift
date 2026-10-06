@@ -3,6 +3,64 @@ import XCTest
 
 @MainActor
 final class ActiveWorkoutSessionTests: XCTestCase {
+    func testIdleReminderWaitsTenMinutesFromLastActivity() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(WorkoutIdleReminderPolicy.remaining(after: now, now: now), 600)
+        XCTAssertEqual(WorkoutIdleReminderPolicy.remaining(after: now, now: now.addingTimeInterval(599)), 1)
+        XCTAssertNil(WorkoutIdleReminderPolicy.remaining(after: now, now: now.addingTimeInterval(600)))
+        XCTAssertEqual(WorkoutIdleReminderPolicy.notificationDelay(after: now, now: now), 615)
+        XCTAssertEqual(WorkoutIdleReminderPolicy.notificationDelay(after: now, now: now.addingTimeInterval(600)), 15)
+        XCTAssertEqual(WorkoutIdleReminderPolicy.notificationDelay(after: now, now: now.addingTimeInterval(614)), 1)
+        XCTAssertNil(WorkoutIdleReminderPolicy.notificationDelay(after: now, now: now.addingTimeInterval(615)))
+    }
+
+    func testReminderResetsOnActivityAndCancelsOnFinish() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = UserDefaults(suiteName: "workout-idle-\(UUID().uuidString)")!
+        let scheduler = ReminderSchedulerSpy()
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+            reminderScheduler: scheduler, reminderDefaults: defaults)
+        let active = fixture()
+        store.start(active)
+        XCTAssertEqual(scheduler.scheduled.last?.sessionID, active.id)
+        XCTAssertEqual(scheduler.scheduled.last?.delay, 615)
+        store.update(active)
+        XCTAssertEqual(scheduler.scheduled.count, 1, "Persistence and backgrounding are not workout activity")
+        store.recordActivity(sessionID: active.id)
+        XCTAssertEqual(scheduler.scheduled.count, 1, "Typing does not replace the request on each keystroke")
+        store.recordActivity(sessionID: active.id, at: Date().addingTimeInterval(16))
+        XCTAssertEqual(scheduler.scheduled.count, 2, "The request is refreshed after the throttle interval")
+        store.clear(sessionID: active.id)
+        XCTAssertEqual(scheduler.cancelled, [active.id])
+    }
+
+    func testReminderRestoresRemainingTimeAndSignOutCancelsIt() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = UserDefaults(suiteName: "workout-idle-\(UUID().uuidString)")!
+        let firstScheduler = ReminderSchedulerSpy()
+        let active = fixture()
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+            reminderScheduler: firstScheduler, reminderDefaults: defaults)
+        store.start(active)
+        let activityKey = "workoutIdleReminder.client@example.com.\(active.id.uuidString)"
+        defaults.set(Date().addingTimeInterval(-600), forKey: activityKey)
+        let restoredScheduler = ReminderSchedulerSpy()
+        let restored = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+            reminderScheduler: restoredScheduler, reminderDefaults: defaults)
+        XCTAssertEqual(restored.session?.id, active.id)
+        XCTAssertEqual(restoredScheduler.scheduled.count, 1)
+        XCTAssertEqual(restoredScheduler.scheduled.first?.delay ?? 0, 15, accuracy: 1)
+        restored.recordActivity(sessionID: active.id)
+        XCTAssertEqual(restoredScheduler.scheduled.count, 2,
+            "The first edit after restoring a near-due reminder must push the deadline back")
+        XCTAssertEqual(restoredScheduler.scheduled.last?.delay, 615)
+        restored.cancelActiveReminder()
+        XCTAssertEqual(restoredScheduler.cancelled, [active.id])
+        XCTAssertNil(defaults.object(forKey: activityKey))
+    }
+
     func testDiskRoundTripKeepsOriginalSessionDateClockAndCompleteDraft() throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -149,6 +207,15 @@ final class ActiveWorkoutSessionTests: XCTestCase {
 
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    private final class ReminderSchedulerSpy: WorkoutIdleReminderScheduling {
+        var scheduled: [(sessionID: UUID, delay: TimeInterval)] = []
+        var cancelled: [UUID] = []
+        func schedule(sessionID: UUID, after delay: TimeInterval) {
+            scheduled.append((sessionID, delay))
+        }
+        func cancel(sessionID: UUID) { cancelled.append(sessionID) }
     }
 
     private func fixture(email: String = "client@example.com", id: UUID = UUID(), weight: String = "40") -> ActiveWorkoutSession {

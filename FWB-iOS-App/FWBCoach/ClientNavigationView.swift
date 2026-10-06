@@ -100,11 +100,12 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, daily(DailyCheckInEntry), detectedWorkout(UUID)
+        case notifications, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
             case .daily: "daily"
+            case .gym: "gym"
             case .detectedWorkout(let id): "detected-workout-\(id.uuidString)"
             }
         }
@@ -120,10 +121,11 @@ struct ClientRootView: View {
     @StateObject private var profilePhotoStore: ProfilePhotoStore
     @StateObject private var activeWorkout: ActiveWorkoutSessionStore
     @StateObject private var dailyReadiness: DailyReadinessStore
+    @StateObject private var gymCheckIn: GymCheckInStore
     @State private var modal: Modal?
     @State private var pendingNotificationInbox = false
-    @State private var refreshingDailyCheckIn = false
-    private let dailyPromptHistory = DailyCheckInPromptHistory()
+    @State private var refreshingCheckIns = false
+    private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var isNavigationExpanded = true
@@ -161,6 +163,7 @@ struct ClientRootView: View {
         _dailyReadiness = StateObject(wrappedValue: programStore.isPreview
             ? DailyReadinessStore(previewCheckIn: nil, clientEmail: account.email)
             : DailyReadinessStore(clientEmail: account.email))
+        _gymCheckIn = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: programStore.isPreview))
         _selectedTab = State(initialValue: initialTab)
         _visitedTabs = State(initialValue: [initialTab])
         _isPresentingTutorial = State(initialValue: presentsTutorialOnLogin && !programStore.isPreview && ClientTutorialPreferences.shouldPresentOnLogin(for: account.id))
@@ -260,20 +263,24 @@ struct ClientRootView: View {
             await messagingStore.refresh()
         }
         .onChange(of: sessionStore.state) { state in
-            if state != .signedIn(account) { messagingStore.invalidate() }
+            if state != .signedIn(account) {
+                messagingStore.invalidate()
+                activeWorkout.cancelActiveReminder()
+            }
         }
         .task(id: account.id) {
             AppleCompanionCoordinator.shared.activate(account: account)
+            handleWorkoutIdleReminderRoute()
             handleSystemRoute()
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
-            async let dailyLoad: Void = refreshDailyCheckIn()
+            async let checkInLoad: Void = refreshCheckIns()
             await programStore.loadIfNeeded()
             guard !Task.isCancelled, case .signedIn(let currentAccount) = sessionStore.state,
                   currentAccount.id == account.id else { return }
             RememberedProfileStore.shared.remember(account: account, displayName: programStore.program?.clientName)
             await photoLoad
-            await dailyLoad
+            await checkInLoad
             await notificationStore.loadIfNeeded()
             await PushRegistrationCoordinator.shared.activate(account: account)
         }
@@ -282,7 +289,7 @@ struct ClientRootView: View {
             Task {
                 await notificationStore.reload()
                 await profilePhotoStore.load()
-                await refreshDailyCheckIn()
+                await refreshCheckIns()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbSystemRouteRequested)) { _ in
@@ -292,6 +299,9 @@ struct ClientRootView: View {
             visitedTabs.insert(.workouts)
             selectedTab = .workouts
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutIdleReminderShouldOpen)) { _ in
+            handleWorkoutIdleReminderRoute()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fwbNotificationInboxShouldOpen)) { _ in
             if modal == nil && !isPresentingTutorial { modal = .notifications } else { pendingNotificationInbox = true }
         }
@@ -299,7 +309,7 @@ struct ClientRootView: View {
             if pendingNotificationInbox {
                 pendingNotificationInbox = false
                 modal = .notifications
-            } else { Task { await refreshDailyCheckIn() } }
+            } else { Task { await refreshCheckIns() } }
         }) { destination in
             switch destination {
             case .detectedWorkout(let id):
@@ -328,15 +338,18 @@ struct ClientRootView: View {
                     selectedTab = .workouts
                     previousTabPress = nil
                 }
+            case .gym:
+                GymCheckInPromptView(store: gymCheckIn) { modal = nil }
             }
         }
-        .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshDailyCheckIn() } } }
+        .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshCheckIns() } } }
         .fullScreenCover(isPresented: $isPresentingTutorial, onDismiss: {
+            handleWorkoutIdleReminderRoute()
             handleSystemRoute()
             if pendingNotificationInbox && modal == nil {
                 pendingNotificationInbox = false
                 modal = .notifications
-            } else { Task { await refreshDailyCheckIn() } }
+            } else { Task { await refreshCheckIns() } }
         }) {
             ClientTutorialView(
                 onFinish: { isPresentingTutorial = false },
@@ -382,7 +395,6 @@ struct ClientRootView: View {
                 profilePhotoStore: profilePhotoStore, openProfile: { selectTab(.notifications) },
                 dailyReadiness: dailyReadiness, openDailyCheckIn: { entry in
                     guard dailyReadiness.state == .loaded, modal == nil else { return }
-                    dailyPromptHistory.recordPresentation(account: account)
                     modal = .daily(entry)
                 }
             )
@@ -414,18 +426,21 @@ struct ClientRootView: View {
         }
     }
 
-    private func refreshDailyCheckIn() async {
-        guard !refreshingDailyCheckIn, modal == nil else { return }
-        refreshingDailyCheckIn = true
-        defer { refreshingDailyCheckIn = false }
-        await dailyReadiness.load()
+    private func refreshCheckIns() async {
+        guard !refreshingCheckIns, modal == nil else { return }
+        refreshingCheckIns = true
+        defer { refreshingCheckIns = false }
+        async let readinessLoad: Void = dailyReadiness.load()
+        async let gymLoad: Void = gymCheckIn.refresh()
+        await readinessLoad
+        await gymLoad
         guard !Task.isCancelled, !isPresentingTutorial, !programStore.isPreview, selectedTab == .today, modal == nil,
               !workoutExerciseListAvailability.values.contains(true),
-              case .loaded = dailyReadiness.state,
+              gymCheckIn.hasLoaded,
               case .signedIn(let active) = sessionStore.state, active.id == account.id,
-              dailyPromptHistory.shouldPresent(account: account, checkIn: dailyReadiness.today) else { return }
-        dailyPromptHistory.recordPresentation(account: account)
-        modal = .daily(.welcome)
+              gymPromptHistory.shouldPresent(account: account, isCheckedInToday: gymCheckIn.isCheckedInToday) else { return }
+        gymPromptHistory.recordPresentation(account: account)
+        modal = .gym
     }
 
     private func handleSystemRoute() {
@@ -446,6 +461,14 @@ struct ClientRootView: View {
         if case .startRestTimer(let seconds) = route {
             AppleCompanionCoordinator.shared.startStandaloneRest(seconds: seconds)
         }
+    }
+
+    private func handleWorkoutIdleReminderRoute() {
+        guard sessionStore.state == .signedIn(account), !isPresentingTutorial,
+              let pendingID = WorkoutIdleReminderRouter.shared.pendingSessionID else { return }
+        _ = WorkoutIdleReminderRouter.shared.consume()
+        guard let session = activeWorkout.session, session.id == pendingID else { return }
+        openWorkout(.resume(session))
     }
 
     private func selectTab(_ tab: ClientRootTab) {

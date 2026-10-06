@@ -1,7 +1,7 @@
 import SwiftUI
 import Supabase
 
-private struct CommunityAvatar: Identifiable {
+struct CommunityAvatar: Identifiable {
     let id: String
     let emoji: String
     let label: String

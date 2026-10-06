@@ -10,6 +10,7 @@ struct ClientDashboardView: View {
     var dailyReadiness: DailyReadinessStore? = nil
     var openDailyCheckIn: ((DailyCheckInEntry) -> Void)? = nil
     @State private var isShowingNotificationInbox = false
+    @State private var isShowingGymDirectory = false
 
     var body: some View {
         ZStack {
@@ -29,6 +30,7 @@ struct ClientDashboardView: View {
                         VStack(spacing: 16) {
                             ResumeWorkoutCard()
                             GymCheckInCard(account: account, previewMode: store.isPreview)
+                            gymDirectoryButton
                             dailyCheckInCard
                             WeeklyCoachCheckInCard(clientEmail: account.email)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
@@ -70,6 +72,7 @@ struct ClientDashboardView: View {
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
             NotificationInboxView(store: notificationStore)
         }
+        .sheet(isPresented: $isShowingGymDirectory) { GymDirectoryView() }
         .refreshable {
             await store.reload()
             await notificationStore.reload()
@@ -83,6 +86,7 @@ struct ClientDashboardView: View {
                 ClientGreeting(program: program)
                 ResumeWorkoutCard()
                 GymCheckInCard(account: account, previewMode: store.isPreview)
+                gymDirectoryButton
                 dailyCheckInCard
                 WeeklyCoachCheckInCard(clientEmail: account.email)
                 ClientHomeSnapshots(store: store, program: program, account: account)
@@ -98,6 +102,15 @@ struct ClientDashboardView: View {
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    private var gymDirectoryButton: some View {
+        Button { isShowingGymDirectory = true } label: {
+            Label("Explore nearby gyms & reviews", systemImage: "mappin.and.ellipse")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(FWBPrimaryButtonStyle())
+        .disabled(store.isPreview)
     }
 
     @ViewBuilder private var dailyCheckInCard: some View {
@@ -295,10 +308,10 @@ private struct CoachNoteCard: View {
 
 struct WorkoutLibraryView: View {
     @State private var programSelected = false
+    @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
     @State private var newlySavedProgramID: UUID?
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var store: ClientProgramStore
     let messagingStore: MessagingInboxStore?
     let clientEmail: String
@@ -372,7 +385,14 @@ struct WorkoutLibraryView: View {
         .task { await exerciseLibraryStore.loadIfNeeded() }
         .onChange(of: clientEmail) { _, _ in
             newlySavedProgramID = nil
+            isChoosingGenerator = false
             isGeneratingProgram = false
+        }
+        .navigationDestination(isPresented: $isChoosingGenerator) {
+            generateWorkoutChoices(
+                suggestedExercises: ExerciseLibrary.items.map(\.exercise)
+                    + (store.program?.workouts.flatMap(\.exercises) ?? [])
+            )
         }
         .navigationDestination(isPresented: $isGeneratingProgram) {
             WorkoutProgramGeneratorView(
@@ -383,6 +403,7 @@ struct WorkoutLibraryView: View {
                     programSelected = false
                     newlySavedProgramID = program.id
                     isGeneratingProgram = false
+                    isChoosingGenerator = false
                 }
             )
         }
@@ -399,22 +420,10 @@ struct WorkoutLibraryView: View {
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    let headingLayout = dynamicTypeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                        : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                    headingLayout {
-                        Text("Choose Your Workout")
-                            .font(FWBFont.title3.weight(.bold))
-                            .foregroundStyle(Color.fwbHeading)
-                            .accessibilityAddTraits(.isHeader)
-                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                        Text("\(workouts.count) WORKOUTS")
-                            .font(FWBFont.caption.weight(.bold))
-                            .foregroundStyle(Color.fwbBrandPrimaryInk)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
-                    }
+                    Text("Choose Your Workout")
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                        .accessibilityAddTraits(.isHeader)
 
                     ResumeWorkoutCard(compact: true)
 
@@ -491,7 +500,7 @@ struct WorkoutLibraryView: View {
                     }
 
                     if programSelected {
-                        mobilityWorkoutLink
+                        cardioMobilityLink
                     }
                     NavigationLink {
                         FormCheckHistoryView(clientEmail: clientEmail)
@@ -561,55 +570,110 @@ struct WorkoutLibraryView: View {
             }
 
             Button {
-                isGeneratingProgram = true
+                isChoosingGenerator = true
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Generate Workout Plan",
-                    description: "Build a weekly program around your schedule, goals, focus, and equipment.",
-                    icon: "calendar.badge.plus",
-                    accent: .fwbLime
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.program")
-
-            NavigationLink {
-                #if DEBUG
-                if store.isPreview {
-                    WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library, clientEmail: clientEmail)
-                } else {
-                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
-                }
-                #else
-                WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
-                #endif
-            } label: {
-                WorkoutTrainingChoiceCard(
-                    title: "Generate Today’s Workout",
-                    description: "Need help planning today’s session? Create a workout for your focus, time, and equipment.",
+                    title: "Generate Workout",
+                    description: "Build a weekly plan or create a workout for today.",
                     icon: "sparkles",
                     accent: .fwbLime
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.generate")
+            .accessibilityIdentifier("workout.quickStart.generateChoices")
 
-            NavigationLink {
-                CardioLoggingView(clientEmail: clientEmail) { EmptyView() }
-                    .navigationTitle("Cardio")
-                    .navigationBarTitleDisplayMode(.inline)
-            } label: {
-                WorkoutTrainingChoiceCard(
-                    title: "Cardio",
-                    description: "Walk, run, ride, or swim",
-                    icon: "figure.run"
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.cardio")
-
-            mobilityWorkoutLink
+            cardioMobilityLink
         }
+    }
+
+    private func generateWorkoutChoices(suggestedExercises: [Exercise]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Choose What To Generate")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+
+                Button {
+                    isGeneratingProgram = true
+                } label: {
+                    WorkoutTrainingChoiceCard(
+                        title: "Generate Workout Plan",
+                        description: "Build a weekly program around your schedule, goals, focus, and equipment.",
+                        icon: "calendar.badge.plus"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.quickStart.program")
+
+                NavigationLink {
+                    #if DEBUG
+                    if store.isPreview {
+                        WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library, clientEmail: clientEmail)
+                    } else {
+                        WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                    }
+                    #else
+                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                    #endif
+                } label: {
+                    WorkoutTrainingChoiceCard(
+                        title: "Generate Today’s Workout",
+                        description: "Create one session for your focus, time, and equipment.",
+                        icon: "sparkles"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.quickStart.generate")
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Generate Workout")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var cardioMobilityLink: some View {
+        NavigationLink {
+            cardioMobilityChoices
+        } label: {
+            WorkoutTrainingChoiceCard(
+                title: "Cardio & Mobility",
+                description: "Log cardio or start a stretching and mobility session.",
+                icon: "figure.mixed.cardio"
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("workout.quickStart.cardioMobility")
+    }
+
+    private var cardioMobilityChoices: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Choose A Session")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+
+                NavigationLink {
+                    CardioLoggingView(clientEmail: clientEmail) { EmptyView() }
+                        .navigationTitle("Cardio")
+                        .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    WorkoutTrainingChoiceCard(
+                        title: "Cardio",
+                        description: "Walk, run, ride, or swim.",
+                        icon: "figure.run"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.quickStart.cardio")
+
+                mobilityWorkoutLink
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Cardio & Mobility")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var mobilityWorkoutLink: some View {

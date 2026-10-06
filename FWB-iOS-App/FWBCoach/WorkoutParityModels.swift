@@ -1,5 +1,106 @@
 import Foundation
 
+struct WorkoutExerciseBrowseCatalog {
+    struct Entry: Identifiable {
+        let name: String
+        let category: String
+        let primaryMuscle: String
+        let muscles: [String]
+
+        var id: String { name }
+        var muscleSummary: String { muscles.joined(separator: " · ") }
+    }
+
+    struct Section: Identifiable {
+        let muscle: String
+        let entries: [Entry]
+        var id: String { muscle }
+    }
+
+    let entries: [Entry]
+    let muscleGroups: [String]
+
+    private static let muscleOrder = [
+        "Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
+        "Core", "Glutes", "Quads", "Hamstrings", "Calves", "Hips",
+        "Neck", "Full Body"
+    ]
+
+    init(names: [String], approvedExercises: [ApprovedExercise]) {
+        var approvedByName: [String: ApprovedExercise] = [:]
+        for approved in approvedExercises {
+            for name in [approved.name] + approved.aliases {
+                let key = ExerciseNameIdentity.key(for: name)
+                if !key.isEmpty && approvedByName[key] == nil { approvedByName[key] = approved }
+            }
+        }
+
+        var knownGroups: Set<String> = []
+        entries = names.map { name in
+            let approved = approvedByName[ExerciseNameIdentity.key(for: name)]
+            var seenMuscles: Set<String> = []
+            let muscles = ([approved?.primaryMuscle].compactMap { $0 }
+                + (approved?.secondaryMuscles ?? [])).compactMap(Self.muscleName)
+                .filter { seenMuscles.insert($0).inserted }
+            knownGroups.formUnion(muscles)
+            let fallback = ExerciseLibrary.category(for: name) ?? "Other"
+            return Entry(name: name,
+                category: ExerciseLibrary.category(for: name) ?? "Program & history",
+                primaryMuscle: muscles.first ?? fallback,
+                muscles: muscles.isEmpty ? [fallback] : muscles)
+        }
+        muscleGroups = knownGroups.sorted { left, right in
+            let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
+            let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
+            return leftIndex == rightIndex ? left < right : leftIndex < rightIndex
+        }
+    }
+
+    func visible(query: String, category: String, muscle: String?) -> [Entry] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return entries.filter { entry in
+            (search.isEmpty || entry.name.localizedCaseInsensitiveContains(search))
+                && (category == "All" || entry.category == category)
+                && (muscle.map { entry.muscles.contains($0) } ?? true)
+        }
+    }
+
+    func sections(for entries: [Entry], selectedMuscle: String? = nil) -> [Section] {
+        let grouped = Dictionary(grouping: entries) { selectedMuscle ?? $0.primaryMuscle }
+        return grouped.keys.sorted { left, right in
+            let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
+            let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
+            return leftIndex == rightIndex ? left < right : leftIndex < rightIndex
+        }.map { muscle in
+            Section(muscle: muscle, entries: (grouped[muscle] ?? []).sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            })
+        }
+    }
+
+    private static func muscleName(_ raw: String) -> String? {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().replacingOccurrences(of: "_", with: " ")
+        guard !key.isEmpty else { return nil }
+        switch key {
+        case "pecs", "pectorals", "chest": return "Chest"
+        case "back", "lats", "traps", "lower back", "upper back", "spinal erectors": return "Back"
+        case "shoulder", "shoulders", "delts", "deltoids": return "Shoulders"
+        case "bicep", "biceps": return "Biceps"
+        case "tricep", "triceps": return "Triceps"
+        case "forearm", "forearms": return "Forearms"
+        case "abs", "abdominals", "obliques", "core": return "Core"
+        case "glute", "glutes": return "Glutes"
+        case "quad", "quads", "quadriceps": return "Quads"
+        case "hamstring", "hamstrings": return "Hamstrings"
+        case "calf", "calves": return "Calves"
+        case "hips", "hip flexors", "adductors", "abductors": return "Hips"
+        case "full body", "total body": return "Full Body"
+        default: return key.capitalized
+        }
+    }
+}
+
 /// Reference data changes when the exercise catalog or history changes, not when
 /// a workout metric is typed. Keep this value outside the logger's render path.
 struct WorkoutEntryReferenceData {
@@ -7,9 +108,10 @@ struct WorkoutEntryReferenceData {
     let suggestionMuscleLabels: [String: String]
     private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let timedRecords: [ExerciseKey: WorkoutHistoryRecord]
+    private let previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]]
 
     static let empty = WorkoutEntryReferenceData(
-        suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:], timedRecords: [:]
+        suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:], timedRecords: [:], previousRecords: [:]
     )
 
     static func make(
@@ -18,7 +120,9 @@ struct WorkoutEntryReferenceData {
         approvedExercises: [ApprovedExercise],
         historyNames: [String],
         history: [WorkoutHistorySession],
-        gymName: String? = nil
+        gymName: String? = nil,
+        before entryDate: String = "9999-12-31",
+        excluding sessionID: UUID? = nil
     ) -> Self {
         // Match canonicalName's precedence: the first approved name or alias,
         // then the first bundled name. Normalize each catalog entry only once.
@@ -59,22 +163,41 @@ struct WorkoutEntryReferenceData {
         let records = history.flatMap(\.records)
         var workingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
+        var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
             workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
+            let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
+                through: entryDate, excluding: sessionID, limit: 24)
+            if let latestSessionID = recent.first?.sessionID {
+                previousRecords[key] = Dictionary(recent.filter { $0.sessionID == latestSessionID }
+                    .map { ($0.setNumber, $0) }, uniquingKeysWith: { first, _ in first })
+            } else if let latestDate = recent.first?.entryDate {
+                previousRecords[key] = Dictionary(recent.filter { $0.entryDate == latestDate }
+                    .map { ($0.setNumber, $0) }, uniquingKeysWith: { first, _ in first })
+            }
         }
         return Self(
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
             suggestionMuscleLabels: muscleLabels,
             workingRecords: workingRecords,
-            timedRecords: timedRecords
+            timedRecords: timedRecords,
+            previousRecords: previousRecords
         )
     }
 
     func personalRecord(for exercise: Exercise, setType: WorkoutSetType) -> WorkoutHistoryRecord? {
         let key = ExerciseKey(exercise)
         return setType == .timed ? timedRecords[key] : workingRecords[key]
+    }
+
+    func previousRecord(for exercise: Exercise, setNumber: Int) -> WorkoutHistoryRecord? {
+        previousRecords[ExerciseKey(exercise)]?[setNumber]
+    }
+
+    func previousRecords(for exercise: Exercise) -> [Int: WorkoutHistoryRecord] {
+        previousRecords[ExerciseKey(exercise)] ?? [:]
     }
 
     // An exercise can be renamed while retaining its code. Include both so an
@@ -118,7 +241,57 @@ struct WorkoutParityCopyResult: Equatable {
     var copiedDraftIDs: Set<UUID> { Set(changes.map(\.draftID)) }
 }
 
+struct WorkoutNextSetWeightAdvice: Equatable {
+    let message: String
+    let suggestedWeight: Double?
+}
+
 enum WorkoutParityModel {
+    static func numberStringForDisplay(_ value: Double) -> String { numberString(value) }
+
+    static func historySummary(_ record: WorkoutHistoryRecord) -> String {
+        if record.resolvedSetType == .timed, let duration = record.durationSeconds {
+            return "\(numberString(duration)) sec · \(record.entryDate)"
+        }
+        return "\(numberString(record.weightUsed)) lb × \(numberString(record.reps ?? 0)) reps · \(record.entryDate)"
+    }
+
+    static func recentHistory(
+        for exercise: Exercise,
+        sessions: [WorkoutHistorySession],
+        through entryDate: String,
+        excluding sessionID: UUID?,
+        limit: Int = 12
+    ) -> [WorkoutHistoryRecord] {
+        guard limit > 0 else { return [] }
+        let eligible = sessions.filter { $0.entryDate <= entryDate && $0.sessionID != sessionID }
+            .map { session in
+                (session: session, updatedAt: session.records.compactMap(\.updatedAt).max() ?? .distantPast)
+            }
+            .sorted { left, right in
+                if left.session.entryDate != right.session.entryDate {
+                    return left.session.entryDate > right.session.entryDate
+                }
+                if left.updatedAt != right.updatedAt { return left.updatedAt > right.updatedAt }
+                return left.session.workoutTitle.localizedCaseInsensitiveCompare(right.session.workoutTitle) == .orderedAscending
+            }
+        var result: [WorkoutHistoryRecord] = []
+        for (session, _) in eligible {
+            for record in session.records.sorted(by: { $0.setNumber < $1.setNumber }) {
+                guard matches(record, exercise), !record.isWarmUp, !record.isCardio else { continue }
+                if record.resolvedSetType == .timed {
+                    guard let seconds = record.durationSeconds, seconds.isFinite, seconds > 0 else { continue }
+                } else {
+                    guard record.countsTowardWorkingMetrics, record.weightUsed.isFinite,
+                          record.weightUsed >= 0, let reps = record.reps, reps.isFinite, reps > 0 else { continue }
+                }
+                result.append(record)
+                if result.count == limit { return result }
+            }
+        }
+        return result
+    }
+
     static func groups(
         exercises: [Exercise],
         assignments: [String: WorkoutGroupAssignment]
@@ -369,6 +542,74 @@ enum WorkoutParityModel {
         return WorkoutParityCopyResult(drafts: updated, changes: changes)
     }
 
+    /// A within-session cue, separate from the multi-session progression plan.
+    /// Never changes a draft: the athlete chooses whether to enter the suggested load.
+    static func nextSetWeightAdvice(
+        previous: WorkoutSetDraft,
+        next: WorkoutSetDraft,
+        config: WorkoutProgressionConfig?
+    ) -> WorkoutNextSetWeightAdvice? {
+        guard previous.isCompleted, previous.setType == .working, next.setType == .working,
+              !next.isCompleted, next.setNumber > previous.setNumber,
+              previous.exerciseCode == next.exerciseCode, previous.exerciseName == next.exerciseName,
+              previous.effortScale == .rir, let rir = previous.validatedEffortValue,
+              rir.isFinite, (0...5).contains(rir),
+              let weight = Double(previous.weight), weight.isFinite, weight > 0,
+              let reps = Double(previous.reps), reps.isFinite, reps.rounded() == reps,
+              reps > 0 else { return nil }
+        let effort = "RIR \(numberString(rir))"
+        if rir <= 1 {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; lower the load if form slips.", suggestedWeight: nil)
+        }
+        guard let config else {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; add a rep target for guidance.", suggestedWeight: nil)
+        }
+        guard config.enabled else { return nil }
+        guard config.unit == "lb", WorkoutProgression.normalizedConfig(config) != nil else {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · Review this exercise’s weight targets with your coach.", suggestedWeight: nil)
+        }
+        guard reps >= Double(config.repMin) else {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase until you reach the target reps.", suggestedWeight: nil)
+        }
+        guard rir >= max(4, config.targetRIR + 2) else {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · Keep the load for the next set.", suggestedWeight: nil)
+        }
+        guard config.increment <= weight * 0.10 else {
+            return WorkoutNextSetWeightAdvice(message: "\(effort) · Ask your coach for a smaller weight jump.", suggestedWeight: nil)
+        }
+        let suggestedWeight = weight + config.increment
+        let nextWeight = next.weight.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Do not nag when the client has already chosen this weight or more.
+        guard nextWeight.isEmpty || (Double(nextWeight).map { $0 < suggestedWeight } ?? false) else { return nil }
+        return WorkoutNextSetWeightAdvice(
+            message: "\(effort) · Try \(numberString(suggestedWeight)) lb next set",
+            suggestedWeight: suggestedWeight
+        )
+    }
+
+    static func copyHistoryRecord(
+        _ record: WorkoutHistoryRecord,
+        to targetID: UUID,
+        drafts: [WorkoutSetDraft]
+    ) -> WorkoutParityCopyResult {
+        var updated = drafts
+        var changes: [WorkoutParityCopyChange] = []
+        guard let index = updated.firstIndex(where: { $0.id == targetID }),
+              !updated[index].isWarmUp,
+              ExerciseNameIdentity.key(for: updated[index].exerciseName) == ExerciseNameIdentity.key(for: record.exerciseName)
+        else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
+        guard !updated[index].isCompleted else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
+        if updated[index].setType == .timed {
+            if let duration = record.durationSeconds, duration.isFinite, duration > 0 {
+                replace(.duration, value: numberString(duration), draft: &updated[index], changes: &changes)
+            }
+        } else if record.resolvedSetType != .timed, let reps = record.reps {
+            replace(.weight, value: numberString(record.weightUsed), draft: &updated[index], changes: &changes)
+            replace(.reps, value: numberString(reps), draft: &updated[index], changes: &changes)
+        }
+        return WorkoutParityCopyResult(drafts: updated, changes: changes)
+    }
+
     /// Undo is field-specific and cannot erase a subsequent edit or logged set.
     static func undoCopy(_ copy: WorkoutParityCopyResult, in drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
         var updated = drafts
@@ -396,6 +637,18 @@ enum WorkoutParityModel {
         set(field, value: copied, draft: &draft)
         changes.append(WorkoutParityCopyChange(
             draftID: draft.id, field: field, previousValue: previous, copiedValue: copied
+        ))
+    }
+
+    private static func replace(
+        _ field: WorkoutParityMetric, value selected: String,
+        draft: inout WorkoutSetDraft, changes: inout [WorkoutParityCopyChange]
+    ) {
+        let previous = value(field, in: draft)
+        guard previous != selected else { return }
+        set(field, value: selected, draft: &draft)
+        changes.append(WorkoutParityCopyChange(
+            draftID: draft.id, field: field, previousValue: previous, copiedValue: selected
         ))
     }
 
