@@ -73,6 +73,7 @@ struct ClientCommunityView: View {
     @State private var shareWorkouts = false
     @State private var shareGymVisits = false
     @State private var sharePublic = false
+    @State private var shareDaily = false
     @State private var showMoreAvatars = false
     @State private var challengeConnection: CommunityConnection?
     @State private var challengeMetric = "workouts"
@@ -191,6 +192,7 @@ struct ClientCommunityView: View {
             shareWorkouts = community.preferences?.workoutCountOptIn == true
             shareGymVisits = community.preferences?.gymVisitsOptIn == true
             sharePublic = community.preferences?.publicProgressOptIn == true
+            shareDaily = community.preferences?.dailyChallengeOptIn == true
             showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains(where: { $0.id == avatarID })
             if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
         }
@@ -203,6 +205,7 @@ struct ClientCommunityView: View {
                     shareWorkouts = community.preferences?.workoutCountOptIn == true
                     shareGymVisits = community.preferences?.gymVisitsOptIn == true
                     sharePublic = community.preferences?.publicProgressOptIn == true
+                    shareDaily = community.preferences?.dailyChallengeOptIn == true
                 }
             }
         } message: {
@@ -272,6 +275,63 @@ struct ClientCommunityView: View {
 
     private var challengesContent: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Text("Today's challenge")
+                .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
+            Text("Choose an easy day or workout day. One random challenge stays yours for today, with one reroll. Gentle activities are self-reported; logged workouts and gym check-ins count automatically.")
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if let daily = community.dailyChallenge {
+                Text(daily.category.capitalized)
+                    .font(FWBFont.caption.weight(.bold)).foregroundStyle(Color.fwbHeading)
+                Text(daily.title).font(FWBFont.headline)
+                Text(daily.instruction).font(FWBFont.subheadline)
+                if daily.completed {
+                    Text("Completed today. Nice work!")
+                        .foregroundStyle(Color.fwbHeading)
+                } else {
+                    if daily.completionKind == "self_report" {
+                        Button("Mark complete") { Task { await community.completeDailyChallenge() } }
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                    } else {
+                        Text("Your logged workout or gym check-in will complete this automatically.")
+                            .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                    }
+                    if daily.rerollsUsed == 0 {
+                        Button("Try another (1 left)") {
+                            Task { await community.drawDailyChallenge(action: "reroll", trainingDay: daily.trainingDay) }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                    }
+                    if daily.completionKind != "self_report" {
+                        Button("Refresh status") {
+                            Task { await community.drawDailyChallenge(trainingDay: daily.trainingDay) }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                    }
+                }
+            } else {
+                HStack {
+                    Button("Easy day") { Task { await community.drawDailyChallenge(trainingDay: false) } }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                    Button("Workout day") { Task { await community.drawDailyChallenge(trainingDay: true) } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                }
+            }
+            if !community.dailyMessage.isEmpty {
+                Text(community.dailyMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            Divider()
+            Text("Shared daily wins")
+                .font(FWBFont.headline.weight(.bold)).foregroundStyle(Color.fwbHeading)
+            Text("Only clients who opt in appear here by nickname and avatar.")
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if community.dailyWins.isEmpty {
+                Text("No daily wins shared yet.").font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(Array(community.dailyWins.enumerated()), id: \.offset) { item in
+                Text("\(CommunityAvatar.emoji(for: item.element.avatarID)) \(item.element.nickname) · \(item.element.title)")
+                    .font(FWBFont.subheadline)
+            }
+            Divider()
             Text("Private challenges")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
             Text("Challenge an accepted connection to complete weekly workouts or gym visits. Your friend must accept before the seven-day goal starts.")
@@ -419,12 +479,15 @@ struct ClientCommunityView: View {
                         .accessibilityIdentifier("community.shareWorkouts")
                     Toggle("Gym visit count", isOn: $shareGymVisits)
                         .accessibilityIdentifier("community.shareGymVisits")
+                    Toggle("Daily challenge wins (nickname and avatar only)", isOn: $shareDaily)
+                        .accessibilityIdentifier("community.shareDaily")
                 }
                 .tint(Color.fwbAccentFill)
                 Button("Save sharing choices") {
                     Task {
                         let saved = await community.saveSharing(xp: shareXP, badges: shareBadges,
-                            workouts: shareWorkouts, gymVisits: shareGymVisits, publicProgress: sharePublic)
+                            workouts: shareWorkouts, gymVisits: shareGymVisits,
+                            publicProgress: sharePublic, daily: shareDaily)
                         if saved {
                             if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
                         } else {
@@ -433,6 +496,7 @@ struct ClientCommunityView: View {
                             shareWorkouts = community.preferences?.workoutCountOptIn == true
                             shareGymVisits = community.preferences?.gymVisitsOptIn == true
                             sharePublic = community.preferences?.publicProgressOptIn == true
+                            shareDaily = community.preferences?.dailyChallengeOptIn == true
                         }
                     }
                 }
@@ -596,11 +660,13 @@ private struct CommunityPreferences: Codable {
     let workoutCountOptIn: Bool
     let gymVisitsOptIn: Bool
     let publicProgressOptIn: Bool
+    let dailyChallengeOptIn: Bool
 
     enum CodingKeys: String, CodingKey {
         case userID = "user_id", badgesOptIn = "badges_opt_in", xpOptIn = "xp_opt_in"
         case workoutCountOptIn = "workout_count_opt_in", gymVisitsOptIn = "gym_visits_opt_in"
         case publicProgressOptIn = "public_progress_opt_in"
+        case dailyChallengeOptIn = "daily_challenge_opt_in"
     }
 }
 
@@ -644,6 +710,41 @@ private struct CommunityChallenge: Decodable, Identifiable {
         case targetCount = "target_count", peerNickname = "peer_nickname"
         case peerAvatarID = "peer_avatar_id", endsAt = "ends_at"
         case myCount = "my_count", peerCount = "peer_count"
+    }
+}
+
+private struct CommunityDailyChallenge: Decodable {
+    let title: String
+    let instruction: String
+    let category: String
+    let completionKind: String
+    let trainingDay: Bool
+    let rerollsUsed: Int
+    let completed: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case title, instruction, category, completed
+        case completionKind = "completion_kind", trainingDay = "training_day", rerollsUsed = "rerolls_used"
+    }
+}
+
+private struct CommunityDailyWin: Decodable {
+    let nickname: String
+    let avatarID: String
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case nickname, title, avatarID = "avatar_id"
+    }
+}
+
+private struct CommunityDailyRequest: Encodable {
+    let localDay: String
+    let action: String
+    let trainingDay: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case localDay = "p_local_day", action = "p_action", trainingDay = "p_training_day"
     }
 }
 
@@ -719,6 +820,9 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var props: [UUID: CommunityPropsSummary] = [:]
     @Published private(set) var publicProgress: [CommunityPublicProgress] = []
     @Published private(set) var challenges: [CommunityChallenge] = []
+    @Published private(set) var dailyChallenge: CommunityDailyChallenge?
+    @Published private(set) var dailyWins: [CommunityDailyWin] = []
+    @Published private(set) var dailyMessage = ""
     @Published private(set) var message = ""
     @Published private(set) var busy = false
 
@@ -734,6 +838,59 @@ private final class ClientCommunityStore: ObservableObject {
         !account.isCoach && client.auth.currentUser?.id == account.id
     }
 
+    private var localDay: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+
+    func drawDailyChallenge(action: String = "draw", trainingDay: Bool) async {
+        guard authorized, !busy else { return }
+        busy = true
+        defer { busy = false }
+        dailyMessage = "Loading today's challenge…"
+        do {
+            let rows: [CommunityDailyChallenge] = try await client.rpc("community_daily_challenge",
+                params: CommunityDailyRequest(localDay: localDay, action: action, trainingDay: trainingDay))
+                .execute().value
+            guard authorized else { return }
+            dailyChallenge = rows.first
+            dailyMessage = ""
+            await loadDailyWins()
+        } catch {
+            if authorized { dailyMessage = "Could not load the challenge. Join Community, then try again." }
+        }
+    }
+
+    func completeDailyChallenge() async {
+        guard authorized, dailyChallenge?.completionKind == "self_report", !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.rpc("community_complete_daily_challenge",
+                params: ["p_local_day": localDay]).execute()
+            let rows: [CommunityDailyChallenge] = try await client.rpc("community_daily_challenge",
+                params: CommunityDailyRequest(localDay: localDay, action: "draw",
+                    trainingDay: dailyChallenge?.trainingDay == true)).execute().value
+            guard authorized else { return }
+            dailyChallenge = rows.first
+            await loadDailyWins()
+        } catch {
+            if authorized { dailyMessage = "Could not mark this challenge complete. Try again." }
+        }
+    }
+
+    private func loadDailyWins() async {
+        do {
+            let rows: [CommunityDailyWin] = try await client.rpc("community_daily_wins").execute().value
+            if authorized { dailyWins = rows }
+        } catch {
+            if authorized { dailyMessage = "Shared daily wins could not load." }
+        }
+    }
+
     func load() async {
         guard authorized else {
             message = "Connections are available only when you sign in as this client."
@@ -742,10 +899,11 @@ private final class ClientCommunityStore: ObservableObject {
         let id = account.id.uuidString.lowercased()
         do {
             let publicRows: [CommunityPublicProgress] = try await client.rpc("community_public_progress").execute().value
+            await loadDailyWins()
             async let loadedProfile: CommunityProfile? = client.from("client_community_profiles")
                 .select("user_id,display_name,avatar_id,invite_code").eq("user_id", value: id).maybeSingle().execute().value
             async let loadedPreferences: CommunityPreferences? = client.from("client_community_preferences")
-                .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in,public_progress_opt_in")
+                .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in,public_progress_opt_in,daily_challenge_opt_in")
                 .eq("user_id", value: id).maybeSingle().execute().value
             let (nextProfile, nextPreferences) = try await (loadedProfile, loadedPreferences)
             guard authorized else { return }
@@ -753,7 +911,7 @@ private final class ClientCommunityStore: ObservableObject {
             preferences = nextPreferences
             publicProgress = publicRows
             if nextProfile == nil {
-                connections = []; peers = [:]; achievements = [:]; props = [:]; challenges = []
+                connections = []; peers = [:]; achievements = [:]; props = [:]; challenges = []; dailyChallenge = nil
                 message = "Join Community to exchange invitations."
                 return
             }
@@ -885,11 +1043,12 @@ private final class ClientCommunityStore: ObservableObject {
         await mutate { try await client.rpc("community_rotate_invite_code").execute() }
     }
 
-    func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool, publicProgress: Bool) async -> Bool {
+    func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool,
+                     publicProgress: Bool, daily: Bool) async -> Bool {
         await mutate {
             let value = CommunityPreferences(userID: account.id, badgesOptIn: badges,
                 xpOptIn: xp, workoutCountOptIn: workouts, gymVisitsOptIn: gymVisits,
-                publicProgressOptIn: publicProgress)
+                publicProgressOptIn: publicProgress, dailyChallengeOptIn: daily)
             try await client.from("client_community_preferences")
                 .upsert(value, onConflict: "user_id").execute()
         }
@@ -915,7 +1074,8 @@ private final class ClientCommunityStore: ObservableObject {
             try await client.from("client_community_preferences")
                 .update(["badges_opt_in": false, "xp_opt_in": false,
                          "workout_count_opt_in": false, "gym_visits_opt_in": false,
-                         "progress_opt_in": false, "public_progress_opt_in": false])
+                         "progress_opt_in": false, "public_progress_opt_in": false,
+                         "daily_challenge_opt_in": false])
                 .eq("user_id", value: account.id.uuidString.lowercased()).execute()
             try await client.from("client_community_profiles")
                 .delete().eq("user_id", value: account.id.uuidString.lowercased()).execute()
