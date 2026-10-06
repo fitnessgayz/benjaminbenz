@@ -589,6 +589,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var exerciseNavigationRequest: ExerciseNavigationRequest?
     @State private var pendingNavigationTarget: String?
     @State private var pendingAddExerciseFromNavigation = false
+    @State private var pendingFinishWorkoutFromNavigation = false
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
     @State private var seedLoadedDate: String?
@@ -700,7 +701,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
             ScrollViewReader { scrollProxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                // Keep numeric set fields mounted while the keyboard changes the
+                // viewport. LazyVStack can recycle a focused row during edits and
+                // reset the workout's scroll position to the top.
+                VStack(alignment: .leading, spacing: 16) {
                     workoutSelector
                         .padding(.horizontal, -20)
 
@@ -1077,6 +1081,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 pendingAddExerciseFromNavigation = false
                 exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
             }
+            if pendingFinishWorkoutFromNavigation {
+                pendingFinishWorkoutFromNavigation = false
+                parityRequestFinish()
+            }
             if let target = pendingNavigationTarget {
                 scrollRequest = WorkoutScrollRequest(target: target)
                 pendingNavigationTarget = nil
@@ -1085,7 +1093,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             WorkoutExerciseNavigationSheet(
                 rows: exerciseNavigationRows,
                 onSelect: { target in pendingNavigationTarget = target },
-                onAddExercise: { pendingAddExerciseFromNavigation = true }
+                onAddExercise: { pendingAddExerciseFromNavigation = true },
+                onFinishWorkout: { pendingFinishWorkoutFromNavigation = true },
+                isFinishing: isWorkoutEntryLocked
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -4210,6 +4220,8 @@ private struct WorkoutExerciseNavigationSheet: View {
     let rows: [WorkoutExerciseNavigationRow]
     let onSelect: (String) -> Void
     let onAddExercise: () -> Void
+    let onFinishWorkout: () -> Void
+    let isFinishing: Bool
 
     var body: some View {
         NavigationStack {
@@ -4259,18 +4271,31 @@ private struct WorkoutExerciseNavigationSheet: View {
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    onAddExercise()
-                    dismiss()
-                } label: {
-                    Label("Add exercise", systemImage: "plus")
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                VStack(spacing: 8) {
+                    Button {
+                        onAddExercise()
+                        dismiss()
+                    } label: {
+                        Label("Add exercise", systemImage: "plus")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("workout.exerciseNavigation.addExercise")
+
+                    Button {
+                        onFinishWorkout()
+                        dismiss()
+                    } label: {
+                        Label("Finish workout", systemImage: "checkmark")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(isFinishing)
+                    .accessibilityIdentifier("workout.exerciseNavigation.finishWorkout")
                 }
-                .buttonStyle(FWBPrimaryButtonStyle())
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(Color.fwbBackground)
-                .accessibilityIdentifier("workout.exerciseNavigation.addExercise")
             }
             .navigationTitle("Workout exercises")
             .navigationBarTitleDisplayMode(.inline)
