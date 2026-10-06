@@ -36,7 +36,6 @@ private enum WorkoutParityStyle {
             ? UIColor(red: 24 / 255, green: 35 / 255, blue: 17 / 255, alpha: 1)
             : UIColor(red: 255 / 255, green: 252 / 255, blue: 241 / 255, alpha: 1)
     })
-    static let blue = Color(red: 40 / 255, green: 120 / 255, blue: 255 / 255)
     static let complete = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 16 / 255, green: 52 / 255, blue: 31 / 255, alpha: 1)
@@ -533,9 +532,6 @@ struct WorkoutParityGroupView: View {
             }
         }
         .background(warmUp ? WorkoutParityStyle.warmUp : WorkoutParityStyle.paper)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(warmUp ? WorkoutParityStyle.gold : WorkoutParityStyle.blue).frame(width: 5)
-        }
         .overlay(alignment: .top) { separator }
         .overlay {
             if activeRound == round {
@@ -718,7 +714,7 @@ struct WorkoutKeyboardActionBar: View {
     private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(FWBFont.sized(14).weight(.bold))
-            .foregroundStyle(WorkoutParityStyle.ink)
+            .foregroundStyle(WorkoutParityStyle.buttonInk)
             .padding(.horizontal, 18)
             .frame(minHeight: 38)
             .background(WorkoutParityStyle.lime.opacity(0.92), in: Capsule())
