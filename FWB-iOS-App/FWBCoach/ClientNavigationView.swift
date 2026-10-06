@@ -394,7 +394,7 @@ struct ClientRootView: View {
         case .progress:
             ProgressDashboardView(clientEmail: account.email)
         case .community:
-            ClientCommunityView(clientEmail: account.email)
+            ClientCommunityView(account: account)
         case .stats:
             ClientStatsView(account: account)
         case .nutrition:

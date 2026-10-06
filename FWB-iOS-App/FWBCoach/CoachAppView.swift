@@ -165,6 +165,7 @@ private struct ClientFeatureAuditRootView: View {
         case "--audit-tab=workouts": .workouts
         case "--audit-tab=logs": .logs
         case "--audit-tab=progress": .progress
+        case "--audit-tab=community": .community
         case "--audit-tab=stats": .stats
         case "--audit-tab=nutrition": .nutrition
         case "--audit-tab=questionnaire": .questionnaire

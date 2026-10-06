@@ -2,7 +2,7 @@ What to test in this update:
 
 - Look for the new chunky electric-gold FWB icon and the refreshed “Fitness with Benjamin” welcome screen with its subtle anatomy background.
 - Charcoal cards, a soft near-black background, and a floating glass navigation bar. Tap the selected icon twice to minimize navigation.
-- The new Community tab is the home for your XP, levels, and badges. Leaderboard, Connections, and Challenges are previews marked Coming Soon.
+- In Community, choose a nickname and fitness avatar, connect by invite code, and give a connected client props once per day. Choose which XP, badges, workout counts, and gym visit counts to share; every sharing option starts off. Leaderboard and Challenges remain Coming Soon.
 - Expand Gym Check-In to view the current month and your monthly visit total, then switch back to the week.
 - Generate a weekly workout plan, find it under Saved Workout Program, and delete a saved plan when needed.
 - Use Log Workout for your own program. You can finish a custom workout with unused exercise cards.
