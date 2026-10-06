@@ -588,6 +588,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var sequenceEditorRequest: SequenceEditorRequest?
     @State private var exerciseNavigationRequest: ExerciseNavigationRequest?
     @State private var pendingNavigationTarget: String?
+    @State private var pendingAddExerciseFromNavigation = false
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
     @State private var seedLoadedDate: String?
@@ -1072,14 +1073,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             exerciseNavigationRequest = ExerciseNavigationRequest()
         }
         .sheet(item: $exerciseNavigationRequest, onDismiss: {
+            if pendingAddExerciseFromNavigation {
+                pendingAddExerciseFromNavigation = false
+                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+            }
             if let target = pendingNavigationTarget {
                 scrollRequest = WorkoutScrollRequest(target: target)
                 pendingNavigationTarget = nil
             }
         }) { _ in
-            WorkoutExerciseNavigationSheet(rows: exerciseNavigationRows) { target in
-                pendingNavigationTarget = target
-            }
+            WorkoutExerciseNavigationSheet(
+                rows: exerciseNavigationRows,
+                onSelect: { target in pendingNavigationTarget = target },
+                onAddExercise: { pendingAddExerciseFromNavigation = true }
+            )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -1306,6 +1313,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
     }
 
+    private var activeParityRound: (groupID: String, round: Int)? {
+        WorkoutParityModel.nextUnloggedRound(groups: parityGroups, drafts: drafts)
+    }
+
     private var parityHistory: [WorkoutHistorySession] {
 #if DEBUG
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
@@ -1410,6 +1421,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             validationMessage: parityValidation[group.id],
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
+            activeRound: activeParityRound?.groupID == group.id ? activeParityRound?.round : nil,
             actions: WorkoutParityActions(
                 rename: { renameExercise(code: $0.code, to: $1) },
                 deleteExercise: { pendingExerciseRemoval = $0 },
@@ -4197,6 +4209,7 @@ private struct WorkoutExerciseNavigationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let rows: [WorkoutExerciseNavigationRow]
     let onSelect: (String) -> Void
+    let onAddExercise: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -4245,6 +4258,20 @@ private struct WorkoutExerciseNavigationSheet: View {
                 .padding(16)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    onAddExercise()
+                    dismiss()
+                } label: {
+                    Label("Add exercise", systemImage: "plus")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.fwbBackground)
+                .accessibilityIdentifier("workout.exerciseNavigation.addExercise")
+            }
             .navigationTitle("Workout exercises")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -6587,11 +6614,6 @@ private struct ExercisePickerSheet: View {
     @State private var exerciseName = ""
     @State private var selectedCategory = "All"
 
-    private let categoryColumns = [
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8)
-    ]
-
     private var trimmedExerciseName: String {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -6663,38 +6685,36 @@ private struct ExercisePickerSheet: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Clear exercise search")
                             }
+                            Menu {
+                                ForEach(categoryOptions, id: \.self) { category in
+                                    Button {
+                                        selectedCategory = category
+                                    } label: {
+                                        if selectedCategory == category {
+                                            Label(category, systemImage: "checkmark")
+                                        } else {
+                                            Text(category)
+                                        }
+                                    }
+                                    .accessibilityIdentifier("workout.exercisePicker.category.\(category)")
+                                }
+                            } label: {
+                                Image(systemName: selectedCategory == "All" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                                    .font(FWBFont.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.fwbLime)
+                                    .frame(width: 32, height: 32)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Filter exercises")
+                            .accessibilityValue(selectedCategory)
+                            .accessibilityHint("Choose a category for the exercise library")
+                            .accessibilityIdentifier("workout.exercisePicker.filter")
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .frame(minHeight: 50)
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-
-                        LazyVGrid(columns: categoryColumns, alignment: .leading, spacing: 8) {
-                            ForEach(categoryOptions, id: \.self) { category in
-                                Button {
-                                    selectedCategory = category
-                                } label: {
-                                    Text(category.uppercased())
-                                        .font(FWBFont.footnote.weight(.semibold))
-                                        .tracking(0.45)
-                                        .multilineTextAlignment(.center)
-                                        .foregroundStyle(selectedCategory == category ? Color.black : Color.fwbLime)
-                                        .padding(.horizontal, 8)
-                                        .frame(maxWidth: .infinity, minHeight: 48)
-                                        .background(
-                                            selectedCategory == category ? Color.fwbAccentFill : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-                                        )
-                                        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime, lineWidth: 1) }
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(selectedCategory == category ? .isSelected : [])
-                                .accessibilityHint("Filters the exercise library")
-                                .accessibilityIdentifier("workout.exercisePicker.category.\(category)")
-                            }
-                        }
 
                         VStack(alignment: .leading, spacing: 0) {
                             HStack {

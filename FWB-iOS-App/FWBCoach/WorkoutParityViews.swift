@@ -138,6 +138,7 @@ struct WorkoutParityGroupView: View {
     let validationMessage: String?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
+    let activeRound: Int?
     let actions: WorkoutParityActions
     var canCopyPR = false
     var copiedRounds: Set<Int> = []
@@ -536,6 +537,14 @@ struct WorkoutParityGroupView: View {
             Rectangle().fill(warmUp ? WorkoutParityStyle.gold : WorkoutParityStyle.blue).frame(width: 5)
         }
         .overlay(alignment: .top) { separator }
+        .overlay {
+            if activeRound == round {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(WorkoutParityStyle.lime, lineWidth: 3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(activeRound == round ? [.isSelected] : [])
     }
 
     private func sectionHeading(round: Int, completed: Bool) -> some View {

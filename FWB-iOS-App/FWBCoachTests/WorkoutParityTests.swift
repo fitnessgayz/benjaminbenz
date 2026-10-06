@@ -100,6 +100,30 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: -1, drafts: drafts).isEmpty)
     }
 
+    func testActiveOutlineAdvancesFromLastSupersetRoundToNextExercise() {
+        let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
+        let groups = WorkoutParityModel.groups(exercises: [press, row, squat], assignments: [
+            press.id: assignment, row.id: assignment
+        ])
+        var drafts = [
+            draft(press, set: 1), draft(row, set: 1),
+            draft(press, set: 2), draft(row, set: 2),
+            draft(squat, set: 1)
+        ]
+
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.groupID, groups[0].id)
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.round, 1)
+        for index in drafts.indices where drafts[index].setNumber == 1 && drafts[index].exerciseCode != squat.code {
+            drafts[index].isCompleted = true
+        }
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.round, 2)
+        for index in drafts.indices where drafts[index].setNumber == 2 { drafts[index].isCompleted = true }
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.groupID, groups[1].id)
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.round, 1)
+        drafts[4].isCompleted = true
+        XCTAssertNil(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts))
+    }
+
     func testOptionalWarmupAndExplicitBodyweightValidation() {
         var warmup = draft(press, set: 1001)
         warmup.notes = "Optional preparation"

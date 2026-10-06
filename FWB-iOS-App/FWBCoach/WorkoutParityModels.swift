@@ -178,6 +178,22 @@ enum WorkoutParityModel {
         }.max() ?? 0
     }
 
+    static func nextUnloggedRound(
+        groups: [WorkoutParityGroup], drafts: [WorkoutSetDraft]
+    ) -> (groupID: String, round: Int)? {
+        for group in groups {
+            let count = roundCount(group: group, drafts: drafts)
+            guard count > 0 else { continue }
+            for round in 1...count {
+                let rows = roundDrafts(group: group, round: round, drafts: drafts)
+                if rows.contains(where: { !$0.isCompleted }) {
+                    return (group.id, round)
+                }
+            }
+        }
+        return nil
+    }
+
     /// Working-round logging includes fully entered optional warm-ups without
     /// letting an unfinished warm-up block the working sets. Explicit warm-up
     /// logging returns entered invalid rows so the caller can explain the error.
