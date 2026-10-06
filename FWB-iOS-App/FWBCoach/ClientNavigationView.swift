@@ -496,7 +496,7 @@ private enum ClientDockStyle {
     static let accentFill = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 16 / 255, green: 36 / 255, blue: 61 / 255, alpha: 1)
-            : UIColor(red: 163 / 255, green: 244 / 255, blue: 59 / 255, alpha: 1)
+            : UIColor(red: 167 / 255, green: 250 / 255, blue: 22 / 255, alpha: 1)
     })
     static let accent = Color.fwbLime
     static let selectedIcon = Color(UIColor { traits in
