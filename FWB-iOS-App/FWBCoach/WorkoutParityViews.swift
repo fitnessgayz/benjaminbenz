@@ -490,6 +490,7 @@ struct WorkoutParityGroupView: View {
                         onReopen: { actions.reopenDraft(draft.id) },
                         onEdit: { actions.editDraft(draft.id) }
                     )
+                    .id("workout.parity.draft.\(draft.id)")
                 }
             }
             .padding(.horizontal, 11)

@@ -263,29 +263,31 @@ struct ClientCommunityView: View {
                     }
                     Text(event.headline).font(FWBFont.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        if event.isOwn || event.gaveProps {
-                            Label(event.isOwn ? "Your win" : "Props given", systemImage: "checkmark.circle.fill")
-                                .font(FWBFont.caption.weight(.semibold))
-                                .foregroundStyle(Color.fwbHeading)
-                        } else {
-                            Button("Give props 👏") {
-                                Task { await community.giveWallProps(to: event) }
+                    if !event.isOwn {
+                        HStack(spacing: 8) {
+                            if event.gaveProps {
+                                Label("Props given", systemImage: "checkmark.circle.fill")
+                                    .font(FWBFont.caption.weight(.semibold))
+                                    .foregroundStyle(Color.fwbHeading)
+                            } else {
+                                Button("Give props 👏") {
+                                    Task { await community.giveWallProps(to: event) }
+                                }
+                                .font(FWBFont.caption.weight(.bold))
+                                .foregroundStyle(Color.black)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 36)
+                                .background(Color.fwbAccentFill, in: Capsule())
+                                .buttonStyle(.plain)
+                                .disabled(!event.canGiveProps || community.wallBusy)
+                                .accessibilityIdentifier("community.wall.props.\(event.eventID)")
                             }
-                            .font(FWBFont.caption.weight(.bold))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
-                            .background(Color.fwbAccentFill, in: Capsule())
-                            .buttonStyle(.plain)
-                            .disabled(!event.canGiveProps || community.wallBusy)
-                            .accessibilityIdentifier("community.wall.props.\(event.eventID)")
+                            Spacer(minLength: 0)
+                            Text("\(event.propsCount) props")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                                .fixedSize()
                         }
-                        Spacer(minLength: 0)
-                        Text("\(event.propsCount) props")
-                            .font(FWBFont.footnote)
-                            .foregroundStyle(Color.fwbMuted)
-                            .fixedSize()
                     }
                 }
                 .padding(.horizontal, 12)

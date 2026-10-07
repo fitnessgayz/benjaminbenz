@@ -1169,13 +1169,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityRequestFinish()
             }
             if let target = pendingNavigationTarget {
-                scrollRequest = WorkoutScrollRequest(target: target)
                 pendingNavigationTarget = nil
+                Task { @MainActor in
+                    // Let the sheet finish closing before resolving the target's scroll position.
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard clientNavigationTabIsSelected else { return }
+                    scrollRequest = WorkoutScrollRequest(target: target)
+                }
             }
         }) { _ in
             WorkoutExerciseNavigationSheet(
                 rows: exerciseNavigationRows,
-                onSelect: { target in pendingNavigationTarget = target },
+                onSelect: { row in
+                    navigationTargetExerciseID = row.id
+                    pendingNavigationTarget = row.target
+                },
                 onAddExercise: { pendingAddExerciseFromNavigation = true },
                 onFinishWorkout: { pendingFinishWorkoutFromNavigation = true },
                 isFinishing: isWorkoutEntryLocked
@@ -2126,6 +2134,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return orderedSections.flatMap { section in
             section.exercises.map { exercise in
                 let sets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
+                let nextSet = sets.first(where: { !$0.isCompleted }) ?? sets.first
                 return WorkoutExerciseNavigationRow(
                     id: exercise.id,
                     label: displayExerciseLabel(exercise),
@@ -2133,7 +2142,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     group: section.assignment.map(displayGroupLabel),
                     completed: sets.filter(\.isCompleted).count,
                     total: sets.count,
-                    target: "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
+                    target: nextSet.map { "workout.parity.draft.\($0.id)" }
+                        ?? "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
                 )
             }
         }
@@ -4368,7 +4378,7 @@ private struct WorkoutGroupFooter: View {
 private struct WorkoutExerciseNavigationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let rows: [WorkoutExerciseNavigationRow]
-    let onSelect: (String) -> Void
+    let onSelect: (WorkoutExerciseNavigationRow) -> Void
     let onAddExercise: () -> Void
     let onFinishWorkout: () -> Void
     let isFinishing: Bool
@@ -4379,7 +4389,7 @@ private struct WorkoutExerciseNavigationSheet: View {
                 VStack(spacing: 7) {
                     ForEach(rows) { row in
                         Button {
-                            onSelect(row.target)
+                            onSelect(row)
                             dismiss()
                         } label: {
                             HStack(spacing: 10) {
