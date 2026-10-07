@@ -18,11 +18,11 @@ The new iPhone bundle and Apple app entry are registered. The old client reposit
 | App setting | Value |
 | --- | --- |
 | Bundle identifier | `com.benjaminbenz.fwb` |
-| Marketing version | `100.31.1` (owner-requested client release line) |
+| Marketing version | `100.33.2` (next beta version after `100.33.1`) |
 | Apple Watch bundle identifier | `com.benjaminbenz.fwb.watchkitapp` |
 | Widgets bundle identifier | `com.benjaminbenz.fwb.widgets` |
 | Shared App Group | `group.com.benjaminbenz.fwb` |
-| Authoritative Xcode version / baseline build | `100.31.1` / `1117.1.0` |
+| Authoritative Xcode version / baseline build | `100.33.2` / `1120.1.0` |
 | Apple Developer team | `5Q4FU299QH` |
 | Xcode project / scheme | `FWB-iOS-App/FWBCoach.xcodeproj` / `FWBCoach` |
 | Release workflow | `.github/workflows/ios.yml` |
@@ -144,7 +144,7 @@ A failed upload may have updated earlier settings; rerun the selected component 
 
 After completing the cutover checklist and re-enabling the workflow, pushes to `main` automatically run unsigned checks and then sign and upload a TestFlight build if tests pass. You can also use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, to start a release manually. Pull requests run unsigned checks only. Signed uploads run only for `fitnessgayz/fwb-ios`'s trusted `main` branch after the release job verifies that the repository is still private. Both release paths enable Apple's email notification for external testers after approval.
 
-Xcode and the release guard share the authoritative baseline `100.31.1 (1117.1.0)` for the iPhone, Watch, and Widgets targets. CI refuses to archive if any target drifts from that pairing. After validation, CI queries App Store Connect and derives a unique higher build number, so the first upload after build `1117.1.0` is at least `1117.1.1`. Update the constants in `fastlane/release_support.rb`, every Xcode target, and this table together only when intentionally moving to a new release line. Avoid manually uploading the same build number while CI is running.
+Xcode and the release guard share the authoritative baseline `100.33.2 (1120.1.0)` for the iPhone, Watch, and Widgets targets. CI refuses to archive if any target drifts from that pairing. After validation, CI queries App Store Connect and derives a unique higher build number, so the first upload after build `1120.1.0` is at least `1120.1.1`. This version is above the previously tested `100.33.1` line; build `1120.1.0` was uploaded under `100.31.1`. Update the constants in `fastlane/release_support.rb`, every Xcode target, and this table together only when intentionally moving to a new release line. Avoid manually uploading the same build number while CI is running.
 
 In App Store Connect, open the existing app → **TestFlight** and wait for Apple's processing. Address any export-compliance or account-agreement questions there. A successful upload does not itself invite every tester.
 

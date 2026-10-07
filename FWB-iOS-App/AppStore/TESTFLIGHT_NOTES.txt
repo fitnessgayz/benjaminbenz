@@ -1,9 +1,12 @@
 What to test in this update:
 
+- In a superset workout, the electric-gold outline should mark the next round's weight and reps boxes as you log. It should advance after Log Round.
+- Open Community to browse the compact Wall, and try the sharing controls in Settings.
+- Open a trainer-assigned workout and tap an exercise in its list; it should jump to that exercise's logger.
 - The bottom navigation has six tabs. Find a Gym is now at the bottom of Workouts → Choose Your Workout; gym check-ins remain available on Home and Logs.
 - In Workouts → Workout calendar, select a date and schedule a coach workout, a saved weekly program, or a saved single workout. Open the planned card to train, or use its menu to move or remove it.
 - Log sets and rounds, then tap Save & finish workout. The gold outline should advance to the next round, set, or exercise as you log.
 - In Logs, filled calendar dates show saved workouts. Tap a date to filter the sessions; open a workout and use Edit set to correct an autosaved weight, reps, or effort value.
 - Settings → How to use the app now explains calendar planning and saved-log corrections. A captioned calendar and logging video is available for release review.
 
-Please report navigation, calendar sync, or log-editing issues through TestFlight feedback.
+Please report workout highlighting, Community, navigation, calendar sync, or log-editing issues through TestFlight feedback.
