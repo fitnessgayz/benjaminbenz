@@ -1113,6 +1113,16 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
+                            CommunitySettingsView(account: account)
+                        } label: {
+                            SettingsRow(title: "Community & sharing", icon: "person.2.fill", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.communitySharing")
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
                             NutritionTargetsView(store: programStore)
                         } label: {
                             SettingsRow(title: "Food · calories & macros", icon: "fork.knife", trailingIcon: "chevron.right")

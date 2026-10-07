@@ -1,6 +1,10 @@
 import SwiftUI
 import Supabase
 
+private extension Notification.Name {
+    static let fwbCommunitySettingsChanged = Notification.Name("fwb.community.settingsChanged")
+}
+
 struct CommunityAvatar: Identifiable {
     let id: String
     let emoji: String
@@ -69,22 +73,10 @@ struct ClientCommunityView: View {
     @State private var section: Section = .wall
     @StateObject private var community: ClientCommunityStore
     @StateObject private var history = WorkoutHistoryStore()
-    @State private var displayName = ""
-    @State private var avatarID = "strength"
     @State private var enteredCode = ""
-    @State private var shareBadges = false
-    @State private var shareXP = false
-    @State private var shareWorkouts = false
-    @State private var shareGymVisits = false
-    @State private var sharePublic = false
-    @State private var shareDaily = false
-    @State private var shareWallActivity = false
-    @State private var shareWeekly = false
-    @State private var showMoreAvatars = false
     @State private var challengeConnection: CommunityConnection?
     @State private var challengeMetric = "workouts"
     @State private var challengeTarget = 3
-    @State private var confirmLeave = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(account: SignedInAccount) {
@@ -147,7 +139,6 @@ struct ClientCommunityView: View {
                 if section == .wall {
                     wallContent
                     publicProgressContent
-                    sharingChoicesContent
                 } else if section == .connections {
                     connectionsContent
                 } else if section == .challenges {
@@ -194,35 +185,11 @@ struct ClientCommunityView: View {
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
-            displayName = community.profile?.displayName ?? ""
-            avatarID = community.profile?.avatarID ?? "strength"
-            shareBadges = community.preferences?.badgesOptIn == true
-            shareXP = community.preferences?.xpOptIn == true
-            shareWorkouts = community.preferences?.workoutCountOptIn == true
-            shareGymVisits = community.preferences?.gymVisitsOptIn == true
-            sharePublic = community.preferences?.publicProgressOptIn == true
-            shareDaily = community.preferences?.dailyChallengeOptIn == true
-            shareWallActivity = community.preferences?.wallActivityOptIn == true
-            shareWeekly = community.preferences?.weeklyChallengeOptIn == true
-            showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains(where: { $0.id == avatarID })
-            if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
+            if community.preferences?.badgesOptIn == true || community.preferences?.xpOptIn == true ||
+                community.preferences?.workoutCountOptIn == true { await publishAchievements() }
         }
-        .confirmationDialog("Leave Community?", isPresented: $confirmLeave) {
-            Button("Leave and remove connections", role: .destructive) {
-                Task {
-                    await community.leave()
-                    shareBadges = community.preferences?.badgesOptIn == true
-                    shareXP = community.preferences?.xpOptIn == true
-                    shareWorkouts = community.preferences?.workoutCountOptIn == true
-                    shareGymVisits = community.preferences?.gymVisitsOptIn == true
-                    sharePublic = community.preferences?.publicProgressOptIn == true
-                    shareDaily = community.preferences?.dailyChallengeOptIn == true
-                    shareWallActivity = community.preferences?.wallActivityOptIn == true
-                    shareWeekly = community.preferences?.weeklyChallengeOptIn == true
-                }
-            }
-        } message: {
-            Text("Your connections and shared achievement summary will be removed.")
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
+            Task { await community.load() }
         }
         .sheet(item: $challengeConnection) { connection in
             NavigationStack {
@@ -257,49 +224,65 @@ struct ClientCommunityView: View {
     }
 
     private var wallContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("FWB Wall")
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-            Text("Celebrate the gym visits, completed workouts, and challenge wins clients choose to share.")
+            Text("Recent workouts, gym visits, and challenge wins clients share.")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             if community.profile == nil {
-                Text("Join Community in the Connections tab to give props to another client's win.")
+                Text("Join Community in Settings to give props to another client's win.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
             if community.wallEvents.isEmpty && community.wallMessage.isEmpty {
-                Text("No shared wins yet. Clients can enable Wall posts below; their next check-in, workout, or challenge could be the first.")
+                Text("No shared wins in the past 3 days.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
             ForEach(community.wallEvents) { event in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(CommunityAvatar.emoji(for: event.avatarID))
                             .accessibilityHidden(true)
-                        Text(event.nickname).font(FWBFont.headline)
+                        Text(event.nickname)
+                            .font(FWBFont.subheadline.weight(.semibold))
                         Spacer(minLength: 0)
-                        Text(String(event.occurredAt.prefix(10)))
+                        Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
+                            ?? String(event.occurredAt.prefix(10)))
                             .font(FWBFont.caption)
                             .foregroundStyle(Color.fwbMuted)
                     }
                     Text(event.headline).font(FWBFont.subheadline)
-                    HStack(spacing: 10) {
-                        Button(event.isOwn ? "Your win" : event.gaveProps ? "Props given" : "Give props 👏") {
-                            Task { await community.giveWallProps(to: event) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        if event.isOwn || event.gaveProps {
+                            Label(event.isOwn ? "Your win" : "Props given", systemImage: "checkmark.circle.fill")
+                                .font(FWBFont.caption.weight(.semibold))
+                                .foregroundStyle(Color.fwbHeading)
+                        } else {
+                            Button("Give props 👏") {
+                                Task { await community.giveWallProps(to: event) }
+                            }
+                            .font(FWBFont.caption.weight(.bold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 36)
+                            .background(Color.fwbAccentFill, in: Capsule())
+                            .buttonStyle(.plain)
+                            .disabled(!event.canGiveProps || community.wallBusy)
+                            .accessibilityIdentifier("community.wall.props.\(event.eventID)")
                         }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(!event.canGiveProps || event.gaveProps || community.wallBusy)
-                        .accessibilityIdentifier("community.wall.props.\(event.eventID)")
+                        Spacer(minLength: 0)
                         Text("\(event.propsCount) props")
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                             .fixedSize()
                     }
                 }
-                .padding(12)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
             }
@@ -452,53 +435,17 @@ struct ClientCommunityView: View {
             Text("Connect by invitation to share private milestones and weekly challenges. Public Wall posts follow your separate sharing choices.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
-
-            TextField("Nickname", text: $displayName)
-                    .textContentType(.nickname)
-                    .textInputAutocapitalization(.words)
-                    .textFieldStyle(FWBTextFieldStyle())
-                    .accessibilityIdentifier("community.nickname")
-            Text("Choose an avatar")
-                .font(FWBFont.footnote.weight(.semibold))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(showMoreAvatars ? CommunityAvatar.options : Array(CommunityAvatar.options.prefix(8))) { avatar in
-                    Button { avatarID = avatar.id } label: {
-                        Text(avatar.emoji)
-                            .font(.system(size: 30))
-                            .frame(maxWidth: .infinity, minHeight: 58)
-                            .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(avatarID == avatar.id ? Color.fwbAccentFill : Color.fwbLine,
-                                                  lineWidth: avatarID == avatar.id ? 2 : 1)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(avatar.label) avatar")
-                    .accessibilityAddTraits(avatarID == avatar.id ? .isSelected : [])
-                    .accessibilityIdentifier("community.avatar.\(avatar.id)")
-                }
-            }
-            Button(showMoreAvatars ? "Show fewer avatars" : "Choose more avatars") {
-                showMoreAvatars.toggle()
+            NavigationLink {
+                CommunitySettingsView(account: account)
+            } label: {
+                Label("Manage nickname, avatar & sharing", systemImage: "person.crop.circle.badge.checkmark")
             }
             .buttonStyle(FWBSecondaryButtonStyle())
-
             if community.profile == nil {
-                Button("Join Community") {
-                    Task {
-                        await community.join(name: displayName, avatarID: avatarID)
-                        if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
-                    }
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || community.busy)
+                Text("Join Community in Settings to exchange invitations and give props.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
             } else {
-                Button("Save nickname and avatar") {
-                    Task { await community.saveProfile(name: displayName, avatarID: avatarID) }
-                }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || community.busy)
                 Text("Props from connections: \(community.props[account.id]?.receivedCount ?? 0)")
                     .font(FWBFont.footnote.weight(.semibold))
                 Text("Your invite code")
@@ -536,8 +483,6 @@ struct ClientCommunityView: View {
                 ForEach(community.connections) { connection in
                     connectionCard(connection)
                 }
-                Button("Leave Community", role: .destructive) { confirmLeave = true }
-                    .font(FWBFont.footnote)
             }
             if !community.message.isEmpty {
                 Text(community.message)
@@ -549,73 +494,6 @@ struct ClientCommunityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
         .accessibilityIdentifier("community.sectionContent")
-    }
-
-    private var sharingChoicesContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Your sharing choices")
-                .font(FWBFont.title3.weight(.bold))
-                .foregroundStyle(Color.fwbHeading)
-            Text("Choose what other signed-in clients can see. Sharing starts off, and workout and gym posts need their own Wall choice.")
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbMuted)
-            if community.profile == nil {
-                Text("Join Community from the Connections tab to save sharing choices.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-            } else {
-                Group {
-                    Toggle("Show my progress to all signed-in clients", isOn: $sharePublic)
-                        .accessibilityIdentifier("community.sharePublic")
-                    Toggle("Training XP", isOn: $shareXP)
-                        .accessibilityIdentifier("community.shareXP")
-                    Toggle("Earned badges", isOn: $shareBadges)
-                        .accessibilityIdentifier("community.shareBadges")
-                    Toggle("Completed workouts", isOn: $shareWorkouts)
-                        .accessibilityIdentifier("community.shareWorkouts")
-                    Toggle("Gym visit count", isOn: $shareGymVisits)
-                        .accessibilityIdentifier("community.shareGymVisits")
-                    Toggle("Post workouts and gym check-ins on the Wall", isOn: $shareWallActivity)
-                        .accessibilityIdentifier("community.shareWallActivity")
-                    Toggle("Daily challenge wins", isOn: $shareDaily)
-                        .accessibilityIdentifier("community.shareDaily")
-                    Toggle("Weekly challenge wins", isOn: $shareWeekly)
-                        .accessibilityIdentifier("community.shareWeekly")
-                }
-                .tint(Color.fwbAccentFill)
-                Text("To post workouts or gym check-ins, also turn on public progress and the matching workout or gym visit choice above.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-                Text("Wall posts show your nickname, avatar, and date from the past 90 days. Exercise details and gym locations stay private.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-                Button("Save sharing choices") {
-                    Task {
-                        let saved = await community.saveSharing(xp: shareXP, badges: shareBadges,
-                            workouts: shareWorkouts, gymVisits: shareGymVisits,
-                            publicProgress: sharePublic, daily: shareDaily,
-                            wallActivity: shareWallActivity, weekly: shareWeekly)
-                        if saved {
-                            if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
-                        } else {
-                            shareXP = community.preferences?.xpOptIn == true
-                            shareBadges = community.preferences?.badgesOptIn == true
-                            shareWorkouts = community.preferences?.workoutCountOptIn == true
-                            shareGymVisits = community.preferences?.gymVisitsOptIn == true
-                            sharePublic = community.preferences?.publicProgressOptIn == true
-                            shareDaily = community.preferences?.dailyChallengeOptIn == true
-                            shareWallActivity = community.preferences?.wallActivityOptIn == true
-                            shareWeekly = community.preferences?.weeklyChallengeOptIn == true
-                        }
-                    }
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(community.busy)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
-        .accessibilityIdentifier("community.sharingChoices")
     }
 
     private func connectionCard(_ connection: CommunityConnection) -> some View {
@@ -723,6 +601,208 @@ struct ClientCommunityView: View {
     }
 }
 
+struct CommunitySettingsView: View {
+    let account: SignedInAccount
+    @StateObject private var community: ClientCommunityStore
+    @StateObject private var history = WorkoutHistoryStore()
+    @State private var displayName = ""
+    @State private var avatarID = "strength"
+    @State private var showMoreAvatars = false
+    @State private var shareBadges = false
+    @State private var shareXP = false
+    @State private var shareWorkouts = false
+    @State private var shareGymVisits = false
+    @State private var sharePublic = false
+    @State private var shareDaily = false
+    @State private var shareWallActivity = false
+    @State private var shareWeekly = false
+    @State private var confirmLeave = false
+
+    init(account: SignedInAccount) {
+        self.account = account
+        _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                profileCard
+                sharingCard
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .foregroundStyle(Color.fwbWarmWhite)
+        .navigationTitle("Community & sharing")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .task {
+            await community.load()
+            syncFromStore()
+        }
+        .confirmationDialog("Leave Community?", isPresented: $confirmLeave) {
+            Button("Leave and remove connections", role: .destructive) {
+                Task {
+                    await community.leave()
+                    syncFromStore()
+                    NotificationCenter.default.post(name: .fwbCommunitySettingsChanged, object: nil)
+                }
+            }
+        } message: {
+            Text("Your connections and shared achievement summary will be removed.")
+        }
+    }
+
+    private var profileCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Community profile")
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbHeading)
+            Text("Only your nickname and avatar appear with the wins you choose to share.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            TextField("Nickname", text: $displayName)
+                .textContentType(.nickname)
+                .textInputAutocapitalization(.words)
+                .textFieldStyle(FWBTextFieldStyle())
+                .accessibilityIdentifier("community.nickname")
+            Text("Choose an avatar")
+                .font(FWBFont.footnote.weight(.semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(showMoreAvatars ? CommunityAvatar.options : Array(CommunityAvatar.options.prefix(8))) { avatar in
+                    Button { avatarID = avatar.id } label: {
+                        Text(avatar.emoji)
+                            .font(.system(size: 30))
+                            .frame(maxWidth: .infinity, minHeight: 58)
+                            .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(avatarID == avatar.id ? Color.fwbAccentFill : Color.fwbLine,
+                                                  lineWidth: avatarID == avatar.id ? 2 : 1)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(avatar.label) avatar")
+                    .accessibilityAddTraits(avatarID == avatar.id ? .isSelected : [])
+                    .accessibilityIdentifier("community.avatar.\(avatar.id)")
+                }
+            }
+            Button(showMoreAvatars ? "Show fewer avatars" : "Choose more avatars") {
+                showMoreAvatars.toggle()
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            Button(community.profile == nil ? "Join Community" : "Save nickname and avatar") {
+                Task {
+                    if community.profile == nil {
+                        await community.join(name: displayName, avatarID: avatarID)
+                    } else {
+                        await community.saveProfile(name: displayName, avatarID: avatarID)
+                    }
+                    NotificationCenter.default.post(name: .fwbCommunitySettingsChanged, object: nil)
+                }
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || community.busy)
+            if community.profile != nil {
+                Button("Leave Community", role: .destructive) { confirmLeave = true }
+                    .font(FWBFont.footnote)
+            }
+            if !community.message.isEmpty {
+                Text(community.message)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityIdentifier("community.status")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityIdentifier("community.profileSettings")
+    }
+
+    private var sharingCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Your sharing choices")
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbHeading)
+            Text("Choose what other signed-in clients can see. Sharing starts off, and workout and gym posts need their own Wall choice.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            if community.profile == nil {
+                Text("Join Community above to save sharing choices.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            } else {
+                Group {
+                    Toggle("Show my progress to all signed-in clients", isOn: $sharePublic)
+                        .accessibilityIdentifier("community.sharePublic")
+                    Toggle("Training XP", isOn: $shareXP)
+                        .accessibilityIdentifier("community.shareXP")
+                    Toggle("Earned badges", isOn: $shareBadges)
+                        .accessibilityIdentifier("community.shareBadges")
+                    Toggle("Completed workouts", isOn: $shareWorkouts)
+                        .accessibilityIdentifier("community.shareWorkouts")
+                    Toggle("Gym visit count", isOn: $shareGymVisits)
+                        .accessibilityIdentifier("community.shareGymVisits")
+                    Toggle("Post workouts and gym check-ins on the Wall", isOn: $shareWallActivity)
+                        .accessibilityIdentifier("community.shareWallActivity")
+                    Toggle("Daily challenge wins", isOn: $shareDaily)
+                        .accessibilityIdentifier("community.shareDaily")
+                    Toggle("Weekly challenge wins", isOn: $shareWeekly)
+                        .accessibilityIdentifier("community.shareWeekly")
+                }
+                .tint(Color.fwbAccentFill)
+                Text("To post workouts or gym check-ins, also turn on public progress and the matching workout or gym visit choice above.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                Text("Wall posts show your nickname, avatar, and date from the past 3 days. Exercise details and gym locations stay private.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                Button("Save sharing choices") {
+                    Task {
+                        let saved = await community.saveSharing(xp: shareXP, badges: shareBadges,
+                            workouts: shareWorkouts, gymVisits: shareGymVisits,
+                            publicProgress: sharePublic, daily: shareDaily,
+                            wallActivity: shareWallActivity, weekly: shareWeekly)
+                        if saved {
+                            if shareBadges || shareXP || shareWorkouts { await publishAchievements() }
+                            NotificationCenter.default.post(name: .fwbCommunitySettingsChanged, object: nil)
+                        } else {
+                            syncFromStore()
+                        }
+                    }
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(community.busy)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityIdentifier("community.sharingChoices")
+    }
+
+    private func syncFromStore() {
+        displayName = community.profile?.displayName ?? ""
+        avatarID = community.profile?.avatarID ?? "strength"
+        showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains { $0.id == avatarID }
+        shareBadges = community.preferences?.badgesOptIn == true
+        shareXP = community.preferences?.xpOptIn == true
+        shareWorkouts = community.preferences?.workoutCountOptIn == true
+        shareGymVisits = community.preferences?.gymVisitsOptIn == true
+        sharePublic = community.preferences?.publicProgressOptIn == true
+        shareDaily = community.preferences?.dailyChallengeOptIn == true
+        shareWallActivity = community.preferences?.wallActivityOptIn == true
+        shareWeekly = community.preferences?.weeklyChallengeOptIn == true
+    }
+
+    private func publishAchievements() async {
+        await history.loadIfNeeded(email: account.email)
+        guard history.hasCompleteHistory else { return }
+        let snapshot = ClientAchievementEngine.evaluate(records: history.sessions.flatMap(\.records),
+            today: AchievementDisplay.today)
+        await community.publish(snapshot)
+    }
+}
+
 private struct CommunityProfile: Decodable {
     let userID: UUID
     let displayName: String
@@ -787,6 +867,14 @@ private struct CommunityWallEvent: Decodable, Identifiable {
     let isOwn: Bool
 
     var id: String { eventID }
+
+    var occurredDate: Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: occurredAt) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: occurredAt)
+    }
 
     enum CodingKeys: String, CodingKey {
         case nickname, headline
@@ -1024,7 +1112,8 @@ private final class ClientCommunityStore: ObservableObject {
         do {
             let rows: [CommunityWallEvent] = try await client.rpc("community_wall_feed").execute().value
             if authorized {
-                wallEvents = rows
+                let cutoff = Date().addingTimeInterval(-3 * 24 * 60 * 60)
+                wallEvents = rows.filter { ($0.occurredDate ?? .distantPast) >= cutoff }
                 wallMessage = ""
             }
         } catch {
