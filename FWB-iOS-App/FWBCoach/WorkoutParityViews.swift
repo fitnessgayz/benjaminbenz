@@ -137,7 +137,6 @@ struct WorkoutParityGroupView: View {
     let validationMessage: String?
     let restTimer: RestTimerStore
     let restingRound: Int?
-    let activeRound: Int?
     let actions: WorkoutParityActions
     var canCopyPR = false
     var copiedRounds: Set<Int> = []
@@ -165,6 +164,9 @@ struct WorkoutParityGroupView: View {
     }
     private var roundCount: Int { max(WorkoutParityModel.roundCount(group: group, drafts: drafts), 1) }
     private var unit: String { group.format == .single ? "Set" : "Round" }
+    private var highlightedRound: Int? {
+        WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts)
+    }
     var body: some View {
         VStack(spacing: 14) {
             exerciseDeck
@@ -526,13 +528,13 @@ struct WorkoutParityGroupView: View {
         .background(warmUp ? WorkoutParityStyle.warmUp : WorkoutParityStyle.paper)
         .overlay(alignment: .top) { separator }
         .overlay {
-            if activeRound == round {
+            if highlightedRound == round {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(WorkoutParityStyle.lime, lineWidth: 3)
+                    .strokeBorder(WorkoutParityStyle.lime, lineWidth: 4)
                     .allowsHitTesting(false)
             }
         }
-        .accessibilityAddTraits(activeRound == round ? [.isSelected] : [])
+        .accessibilityAddTraits(highlightedRound == round ? [.isSelected] : [])
     }
 
     private func sectionHeading(round: Int, completed: Bool) -> some View {

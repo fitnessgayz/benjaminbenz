@@ -1419,10 +1419,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
     }
 
-    private var activeParityRound: (groupID: String, round: Int)? {
-        WorkoutParityModel.nextUnloggedRound(groups: parityGroups, drafts: drafts)
-    }
-
     private var parityHistory: [WorkoutHistorySession] {
 #if DEBUG
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
@@ -1538,7 +1534,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             validationMessage: parityValidation[group.id],
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
-            activeRound: activeParityRound?.groupID == group.id ? activeParityRound?.round : nil,
             actions: WorkoutParityActions(
                 rename: { renameExercise(code: $0.code, to: $1) },
                 deleteExercise: { pendingExerciseRemoval = $0 },
