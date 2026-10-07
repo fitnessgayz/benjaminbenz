@@ -81,6 +81,8 @@ struct CoachAppView: View {
         } else {
             await workoutSyncStore.retryPending()
             await readinessSyncStore.activate(clientEmail: account.email)
+            try? await WorkoutCloudSync.shared.syncPlans(email: account.email)
+            try? await WorkoutCloudSync.shared.syncSchedule(email: account.email)
         }
     }
 

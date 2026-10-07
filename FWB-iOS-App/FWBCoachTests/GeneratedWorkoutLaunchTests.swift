@@ -2,6 +2,61 @@ import XCTest
 @testable import FWBCoach
 
 final class GeneratedWorkoutLaunchTests: XCTestCase {
+    func testCloudPlanOutboxKeepsLatestOfflineMutationAndDeleteTombstone() throws {
+        let email = "cloud-plan-\(UUID())@example.com"
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())
+        try WorkoutCloudJournal.recordPlan(launch, deleted: false, email: email)
+        let inFlight = try XCTUnwrap(WorkoutCloudJournal.plans(email: email).first)
+        try WorkoutCloudJournal.recordPlan(launch, deleted: true, email: email)
+        try WorkoutCloudJournal.removePlan(inFlight, email: email)
+        let pending = try WorkoutCloudJournal.plans(email: email)
+        XCTAssertEqual(pending.count, 1)
+        XCTAssertEqual(pending.first?.id, launch.id)
+        XCTAssertEqual(pending.first?.isDeleted, true)
+        try WorkoutCloudJournal.removePlan(pending[0], email: email)
+        XCTAssertTrue(try WorkoutCloudJournal.plans(email: email).isEmpty)
+    }
+
+    func testCloudWeeklyProgramOutboxPreservesKindAndLatestDeletion() throws {
+        let email = "cloud-weekly-\(UUID())@example.com"
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())
+        let program = GeneratedWorkoutProgram(
+            id: UUID(), createdAt: Date(), answers: .init(),
+            sessions: [.init(weekday: 0, launch: launch)]
+        )
+        try WorkoutCloudJournal.recordProgram(program, deleted: false, email: email)
+        let inFlight = try XCTUnwrap(WorkoutCloudJournal.plans(email: email).first)
+        XCTAssertEqual(inFlight.planKind, "program")
+        XCTAssertEqual(try WorkoutCloudJournal.decode(GeneratedWorkoutProgram.self, json: inFlight.snapshotJSON), program)
+        try WorkoutCloudJournal.recordProgram(program, deleted: true, email: email)
+        try WorkoutCloudJournal.removePlan(inFlight, email: email)
+        let pending = try XCTUnwrap(WorkoutCloudJournal.plans(email: email).first)
+        XCTAssertEqual(pending.planKind, "program")
+        XCTAssertTrue(pending.isDeleted)
+    }
+
+    func testCloudScheduleOutboxTracksMoveAndRemoval() throws {
+        let email = "cloud-schedule-\(UUID())@example.com"
+        let plan = CalendarWorkoutPlan(Workout(title: "Coach day"), source: .assigned)
+        let original = CalendarWorkoutEntry(date: "2026-10-07", plan: plan)
+        var moved = original
+        moved.date = "2026-10-09"
+        try WorkoutCloudJournal.recordScheduleChanges(old: [], new: [original], email: email)
+        let inFlight = try XCTUnwrap(WorkoutCloudJournal.schedules(email: email).first)
+        try WorkoutCloudJournal.recordScheduleChanges(old: [original], new: [moved], email: email)
+        try WorkoutCloudJournal.removeSchedule(inFlight, email: email)
+        var pending = try WorkoutCloudJournal.schedules(email: email)
+        XCTAssertEqual(pending.count, 1)
+        XCTAssertEqual(pending.first?.plannedDate, "2026-10-09")
+        XCTAssertEqual(pending.first?.isDeleted, false)
+        try WorkoutCloudJournal.recordScheduleChanges(old: [moved], new: [], email: email)
+        pending = try WorkoutCloudJournal.schedules(email: email)
+        XCTAssertEqual(pending.count, 1)
+        XCTAssertEqual(pending.first?.isDeleted, true)
+        try WorkoutCloudJournal.removeSchedule(pending[0], email: email)
+        XCTAssertTrue(try WorkoutCloudJournal.schedules(email: email).isEmpty)
+    }
+
     @MainActor
     func testRecoveryLaunchKeepsTimeTargetsAndCanResumeWithoutRecordingActivity() throws {
         for focus: WorkoutGenerationFocus in [.recoveryUpper, .recoveryLower, .recoveryFull] {

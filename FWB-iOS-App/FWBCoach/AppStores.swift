@@ -1103,6 +1103,110 @@ final class SupabaseWorkoutHistoryDeletionService: WorkoutHistoryDeletionService
     }
 }
 
+struct WorkoutHistorySetCorrection: Encodable {
+    let weightUsed: Double
+    let reps: Double?
+    let notes: String?
+    let source: String
+    let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case weightUsed = "weight_used", reps, notes, source, updatedAt = "updated_at"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(weightUsed, forKey: .weightUsed)
+        try values.encode(reps, forKey: .reps)
+        try values.encode(notes, forKey: .notes)
+        try values.encode(source, forKey: .source)
+        try values.encode(updatedAt, forKey: .updatedAt)
+    }
+}
+
+enum WorkoutHistoryCorrectionError: LocalizedError {
+    case unavailable, differentAccount, changed
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "Refresh this workout before editing its sets."
+        case .differentAccount: return "Sign in to the account that owns this workout and try again."
+        case .changed: return "This set changed since you opened it. Refresh your logs before editing it again."
+        }
+    }
+}
+
+@MainActor
+protocol WorkoutHistoryCorrectionService {
+    func correct(_ record: WorkoutHistoryRecord, email: String, weightUsed: Double, reps: Double?, notes: String?) async throws -> WorkoutHistoryRecord
+}
+
+@MainActor
+final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionService {
+    private struct Version: Decodable {
+        let updatedAt: String
+        let weightUsed: Double
+        let reps: Double?
+        let notes: String?
+
+        enum CodingKeys: String, CodingKey {
+            case updatedAt = "updated_at", weightUsed = "weight_used", reps, notes
+        }
+    }
+
+    private let client: SupabaseClient
+
+    init(client: SupabaseClient = AppConfiguration.supabase) { self.client = client }
+
+    func correct(_ record: WorkoutHistoryRecord, email: String, weightUsed: Double, reps: Double?, notes: String?) async throws -> WorkoutHistoryRecord {
+        guard let rowID = record.rowID, let originalUpdatedAt = record.updatedAt,
+              weightUsed.isFinite, weightUsed >= 0,
+              reps == nil || (reps!.isFinite && reps! >= 0) else {
+            throw WorkoutHistoryCorrectionError.unavailable
+        }
+        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let accountEmail = (try await client.auth.session.user.email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedEmail.isEmpty, accountEmail == normalizedEmail else {
+            throw WorkoutHistoryCorrectionError.differentAccount
+        }
+
+        // Keep the server's exact timestamp string for the write filter. Reformatting a
+        // decoded Date loses PostgreSQL's microsecond precision and rejects valid edits.
+        let versions: [Version] = try await client.from("client_workout_logs")
+            .select("updated_at,weight_used,reps,notes")
+            .eq("id", value: rowID)
+            .eq("client_email", value: normalizedEmail)
+            .limit(1)
+            .execute().value
+        guard let version = versions.first,
+              let serverUpdatedAt = ContinuityDateCoding.date(from: version.updatedAt),
+              abs(serverUpdatedAt.timeIntervalSince(originalUpdatedAt)) < 0.001,
+              version.weightUsed == record.weightUsed,
+              version.reps == record.reps,
+              version.notes == record.notes else {
+            throw WorkoutHistoryCorrectionError.changed
+        }
+
+        let nextUpdatedAt = max(Date(), serverUpdatedAt.addingTimeInterval(0.001))
+        let correction = WorkoutHistorySetCorrection(
+            weightUsed: weightUsed, reps: reps, notes: notes, source: "client_log_correction",
+            updatedAt: ContinuityDateCoding.string(from: nextUpdatedAt)
+        )
+        let changed: [WorkoutHistoryRecord] = try await client.from("client_workout_logs")
+            .update(correction)
+            .eq("id", value: rowID)
+            .eq("client_email", value: normalizedEmail)
+            .eq("updated_at", value: version.updatedAt)
+            .select("id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,progression_target")
+            .execute().value
+        guard changed.count == 1, changed[0].rowID == rowID else {
+            throw WorkoutHistoryCorrectionError.changed
+        }
+        return changed[0]
+    }
+}
+
 @MainActor
 final class WorkoutHistoryStore: ObservableObject {
     enum LoadState: Equatable {

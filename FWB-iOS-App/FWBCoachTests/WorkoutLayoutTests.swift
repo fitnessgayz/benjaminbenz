@@ -2,10 +2,9 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
-    func testClientDockIncludesGymDestination() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .gym, .logs, .progress, .community, .notifications])
+    func testClientDockKeepsGymSearchInsideWorkouts() {
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .community, .notifications])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
-        XCTAssertEqual(ClientRootTab.gym.title, "Gym")
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
     }
 

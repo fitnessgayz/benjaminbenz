@@ -289,7 +289,7 @@ struct WorkoutProgramDetailView: View {
                     Text(program.summary).font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
                     Text(program.guidance).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     if isSaved {
-                        Label("Saved On This iPhone", systemImage: "checkmark.circle.fill")
+                        Label("Saved to Your Account", systemImage: "checkmark.circle.fill")
                             .font(FWBFont.footnote.weight(.bold)).foregroundStyle(Color.fwbLime)
                     }
                 }
@@ -321,11 +321,12 @@ struct WorkoutProgramDetailView: View {
             Button("Delete", role: .destructive) {
                 do {
                     try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
+                    if !previewMode { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
                     dismiss()
                 } catch { deletionError = error.localizedDescription }
             }
         } message: {
-            Text("This removes the saved plan from this iPhone. Your logged workouts will be kept.")
+            Text("This removes the saved plan from your account. Your logged workouts will be kept.")
         }
         .navigationTitle("Your Workout Plan")
         .navigationBarTitleDisplayMode(.inline)
@@ -349,12 +350,13 @@ struct WorkoutProgramDetailView: View {
                         do {
                             try GeneratedWorkoutProgramStore().save(program, clientEmail: clientEmail)
                             didSave = true
+                            if !previewMode { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
                             onSaved?(program)
                         } catch { saveError = error.localizedDescription }
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Save this plan to find it in Workouts → Log Custom Workout → Saved Workout Program.")
+                    Text("Save this plan to find its sessions in Workout calendar or Log Custom Workout → Saved Workout Program.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
@@ -479,6 +481,7 @@ struct SavedWorkoutPlansView: View {
         .navigationTitle("Your Workout Plans")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
         .refreshable { load() }
         .alert("Delete Workout Plan?", isPresented: Binding(
             get: { programToDelete != nil }, set: { if !$0 { programToDelete = nil } }
@@ -487,11 +490,12 @@ struct SavedWorkoutPlansView: View {
             Button("Delete", role: .destructive) {
                 do {
                     try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
+                    if !previewMode { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
                     load()
                 } catch { errorMessage = error.localizedDescription }
             }
         } message: { _ in
-            Text("This removes the saved plan from this iPhone. Your logged workouts will be kept.")
+            Text("This removes the saved plan from your account. Your logged workouts will be kept.")
         }
     }
 

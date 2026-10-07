@@ -1,15 +1,9 @@
 What to test in this update:
 
-- Look for the new chunky electric-gold FWB icon and the refreshed “Fitness with Benjamin” welcome screen with its subtle anatomy background.
-- Charcoal cards, a soft near-black background, and a floating glass navigation bar. Tap the selected icon twice to minimize navigation.
-- In Community, choose a nickname and fitness avatar, connect by invite code, and give a connected client props once per day. Choose which XP, badges, workout counts, and gym visit counts to share; every sharing option starts off. Leaderboard and Challenges remain Coming Soon.
-- Expand Gym Check-In to view the current month and your monthly visit total, then switch back to the week.
-- Generate a weekly workout plan, find it under Saved Workout Program, and delete a saved plan when needed.
-- Use Log Workout for your own program. You can finish a custom workout with unused exercise cards.
-- Review compact exercise previews, improved branded photo cropping, and exercise video playback.
-- Choose cardio activities from the new dropdown.
-- During a workout, tap Workouts twice to open your exercise list. The app tutorial explains both navigation shortcuts.
-- Enter a gym, Home, or Outdoors before starting a workout. Your log shows the location and compares previous weights from the same place. The app tutorial now explains this step.
-- Try leaving and resuming a workout, copying a completed workout, and using the updated navigation and tutorial Skip control.
+- The bottom navigation has six tabs. Find a Gym is now at the bottom of Workouts → Choose Your Workout; gym check-ins remain available on Home and Logs.
+- In Workouts → Workout calendar, select a date and schedule a coach workout, a saved weekly program, or a saved single workout. Open the planned card to train, or use its menu to move or remove it.
+- Log sets and rounds, then tap Save & finish workout. The gold outline should advance to the next round, set, or exercise as you log.
+- In Logs, filled calendar dates show saved workouts. Tap a date to filter the sessions; open a workout and use Edit set to correct an autosaved weight, reps, or effort value.
+- Settings → How to use the app now explains calendar planning and saved-log corrections. A captioned calendar and logging video is available for release review.
 
-Please report unexpected behavior, cropped exercise images, or navigation issues using TestFlight feedback.
+Please report navigation, calendar sync, or log-editing issues through TestFlight feedback.

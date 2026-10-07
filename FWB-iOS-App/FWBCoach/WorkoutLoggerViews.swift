@@ -623,6 +623,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
     let isGeneratedWorkout: Bool
+    let scheduledWorkoutID: UUID?
     let coachAccountID: UUID?
 
     @StateObject private var logStore = WorkoutLogStore()
@@ -719,6 +720,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         previewFormat: CustomWorkoutFormat? = nil,
         initialDate: Date? = nil,
         isGeneratedWorkout: Bool = false,
+        scheduledWorkoutID: UUID? = nil,
         coachAccountID: UUID? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
@@ -732,6 +734,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
         self.isGeneratedWorkout = isGeneratedWorkout
+        self.scheduledWorkoutID = scheduledWorkoutID
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? "")
@@ -3014,6 +3017,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             lastAutosavedPersistenceToken = persistenceTokenAtSave
 
             if intent == .finish {
+                if let scheduledWorkoutID {
+                    try? CalendarWorkoutStorage.markCompleted(id: scheduledWorkoutID, clientEmail: clientEmail)
+                } else {
+                    try? CalendarWorkoutStorage.markMatchingCompleted(
+                        workoutID: workout.id, date: dateString, clientEmail: clientEmail
+                    )
+                }
+                if coachAccountID == nil {
+                    Task { try? await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
+                }
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
                 activeWorkoutStore?.clear(sessionID: sessionID)
