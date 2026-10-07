@@ -140,6 +140,10 @@ struct WorkoutGeneratorView: View {
                                 .foregroundStyle(Color.fwbRed)
                                 .accessibilityIdentifier("workout.generator.saveError")
                         }
+                        Button(preparedLaunch == nil ? "Save plan" : "Plan saved", action: savePlan)
+                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .accessibilityIdentifier("workout.generator.savePlan")
+                            .disabled(preparedLaunch != nil)
                         Button("Use this workout", action: useWorkout)
                             .buttonStyle(FWBPrimaryButtonStyle())
                             .disabled(selectedLaunch != nil)
@@ -161,7 +165,7 @@ struct WorkoutGeneratorView: View {
                     suggestedExercises: suggestedExercises,
                     previewMode: isPreview,
                     previewFormat: launch.format,
-                    initialDate: launch.createdAt,
+                    initialDate: Date(),
                     isGeneratedWorkout: true
                 ) {
                     EmptyView()
@@ -181,7 +185,15 @@ struct WorkoutGeneratorView: View {
         } message: { launch in
             Text("Delete “\(launch.title)” from your saved generated workouts? This cannot be undone. Completed workout logs will be kept.")
         }
-        .task { await load() }
+        .task {
+            await load()
+            guard !isPreview else { return }
+            do { try await WorkoutCloudSync.shared.syncPlans(email: clientEmail) }
+            catch { savedLaunchError = "Saved plans are on this device. Cloud sync will retry when you reopen the app." }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in
+            loadSavedWorkouts()
+        }
         .onChange(of: preferences) { _ in
             plan = nil
             preparedLaunch = nil
@@ -325,6 +337,7 @@ struct WorkoutGeneratorView: View {
                 savedLaunches = try GeneratedWorkoutLaunchStore().setArchived(archived, id: launch.id, clientEmail: clientEmail)
             }
             savedLaunchError = nil
+            if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
         } catch {
             savedLaunchError = archived
                 ? "This saved workout couldn’t be archived. Please try again."
@@ -342,6 +355,7 @@ struct WorkoutGeneratorView: View {
             if preparedLaunch?.id == launch.id { preparedLaunch = nil }
             if selectedLaunch?.id == launch.id { selectedLaunch = nil }
             savedLaunchError = nil
+            if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
         } catch {
             savedLaunchError = "This saved workout couldn’t be deleted. Please try again."
         }
@@ -676,13 +690,9 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private func useWorkout() {
-        guard selectedLaunch == nil, let plan else { return }
+    private func savePlan() {
+        guard let plan, preparedLaunch == nil else { return }
         launchError = nil
-        if let preparedLaunch {
-            selectedLaunch = preparedLaunch
-            return
-        }
         let launch = GeneratedWorkoutLaunch(
             plan: plan,
             format: selectedFormat,
@@ -695,10 +705,16 @@ struct WorkoutGeneratorView: View {
             savedLaunches.insert(launch, at: 0)
             savedLaunchError = nil
             preparedLaunch = launch
-            selectedLaunch = launch
+            if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
         } catch {
             launchError = "This workout couldn’t be saved for later. Please try again."
         }
+    }
+
+    private func useWorkout() {
+        guard selectedLaunch == nil, plan != nil else { return }
+        savePlan()
+        selectedLaunch = preparedLaunch
     }
 
     private func loadSavedWorkouts() {

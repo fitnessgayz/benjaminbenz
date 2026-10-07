@@ -412,6 +412,35 @@ struct WorkoutLibraryView: View {
                         .foregroundStyle(Color.fwbHeading)
                         .accessibilityAddTraits(.isHeader)
 
+                    NavigationLink {
+                        ClientWorkoutCalendarView(
+                            clientEmail: clientEmail,
+                            assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                            suggestedExercises: suggestedExercises,
+                            previewMode: store.isPreview
+                        )
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(FWBFont.title3)
+                                .foregroundStyle(Color.fwbLime)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Workout calendar")
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                Text("Plan sessions from your coach or saved workouts.")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        .fwbCard()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.calendar")
+
                     ResumeWorkoutCard(compact: true)
 
                     if !programSelected {
@@ -1317,9 +1346,9 @@ private struct PrivacyPolicyView: View {
                                 .foregroundStyle(Color.fwbWarmWhite)
 
                     privacyParagraph("FWB Training is available to authorized Fitness with Benjamin clients. The app uses your email address to authenticate you and connect you to your assigned coaching account.")
-                    privacyParagraph("The app processes assigned programs, exercise and cardio logs, workout history, daily readiness and weekly coach check-ins, progress measurements, DEXA reports, profile and progress photos you choose to upload, and calorie and macro targets to provide its training and progress features. Authentication and coaching records are handled through Fitness with Benjamin’s Supabase project.")
+                    privacyParagraph("The app processes assigned programs, saved generated plans, planned workout dates and exercise details, exercise and cardio logs, workout history, daily readiness and weekly coach check-ins, progress measurements, DEXA reports, profile and progress photos you choose to upload, and calorie and macro targets to provide its training and progress features. Authentication and coaching records are handled through Fitness with Benjamin’s Supabase project.")
                     privacyParagraph("DEXA reports you upload are stored privately and sent to OpenAI as a service provider to extract proposed measurements. This is optional; you can enter measurements manually instead. Review and confirm the extracted values before saving them to your progress history. Your authenticated account and authorized coach can access your reports.")
-                    privacyParagraph("Limited preferences and unfinished workout data may be stored on your device to support timers, settings, and offline continuity. FWB Training does not use this data for advertising and does not track you across other companies’ apps or websites.")
+                    privacyParagraph("Saved plans, planned workouts, limited preferences, and unfinished workout data may be stored on your device for offline continuity. Saved plans and planned workouts sync with your account; your authorized coach can view scheduled workout details. FWB Training does not use this data for advertising and does not track you across other companies’ apps or websites.")
                     privacyParagraph("If you choose to connect Apple Health, FWB Training writes completed workout type, start and end time, duration, and any distance or calories you entered. You can separately allow FWB to read workouts, steps, sleep, heart-rate trends, and body weight. Selected information is shared with your FWB account and coach only when you enable sharing. Health data is never used for advertising or marketing.")
 
                     FWBBrandPromise()
@@ -1632,5 +1661,392 @@ private struct WorkoutPreviewEditor: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }.tint(Color.fwbLime)
+    }
+}
+
+
+// A planned workout is separate from the gym visit and from the completed log.
+// Snapshotting the exercises keeps a planned session usable if the coach edits a program.
+struct CalendarWorkoutPlan: Codable {
+    enum Source: String, Codable { case assigned, generated }
+    let source: Source
+    let sourceID: UUID
+    let title: String
+    let focus: String
+    let format: String
+    let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
+
+    init(_ workout: Workout, source: Source) {
+        self.source = source
+        sourceID = workout.id
+        title = workout.title
+        focus = workout.focus
+        format = workout.format
+        exercises = workout.exercises.map { .init($0, assignment: nil) }
+    }
+
+    var displayTitle: String { source == .generated ? focus : title }
+
+    var workout: Workout {
+        Workout(id: sourceID, title: title, focus: focus, format: format, exercises: exercises.map(\.exercise))
+    }
+}
+
+struct CalendarWorkoutEntry: Codable, Identifiable {
+    let id: UUID
+    var date: String
+    let plan: CalendarWorkoutPlan
+    var completedAt: Date?
+
+    init(date: String, plan: CalendarWorkoutPlan) {
+        id = UUID()
+        self.date = date
+        self.plan = plan
+        completedAt = nil
+    }
+}
+
+enum CalendarWorkoutStorage {
+    static let didChange = Notification.Name("fwbCalendarWorkoutDidChange")
+
+    static func load(clientEmail: String) throws -> [CalendarWorkoutEntry] {
+        let url = try fileURL(clientEmail: clientEmail)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try JSONDecoder().decode([CalendarWorkoutEntry].self, from: Data(contentsOf: url))
+    }
+
+    static func save(_ entries: [CalendarWorkoutEntry], clientEmail: String) throws {
+        let previous = try load(clientEmail: clientEmail)
+        try write(entries, clientEmail: clientEmail)
+        try WorkoutCloudSync.queueScheduleChanges(old: previous, new: entries, email: clientEmail)
+    }
+
+    static func replaceFromCloud(_ entries: [CalendarWorkoutEntry], clientEmail: String) throws {
+        try write(entries, clientEmail: clientEmail)
+    }
+
+    private static func write(_ entries: [CalendarWorkoutEntry], clientEmail: String) throws {
+        let url = try fileURL(clientEmail: clientEmail)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    static func markCompleted(id: UUID, clientEmail: String) throws {
+        var entries = try load(clientEmail: clientEmail)
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].completedAt = Date()
+        try save(entries, clientEmail: clientEmail)
+    }
+
+    static func markMatchingCompleted(workoutID: UUID, date: String, clientEmail: String) throws {
+        var entries = try load(clientEmail: clientEmail)
+        guard let index = entries.firstIndex(where: {
+            $0.date == date && $0.plan.sourceID == workoutID && $0.completedAt == nil
+        }) else { return }
+        entries[index].completedAt = Date()
+        try save(entries, clientEmail: clientEmail)
+    }
+
+    private static func fileURL(clientEmail: String) throws -> URL {
+        let email = clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !email.isEmpty else { throw GeneratedWorkoutLaunchStore.StoreError.missingClient }
+        let key = ContinuitySync.stableUUID(namespace: "fwb-planned-workouts-v1", name: email)
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FWBPlannedWorkouts", isDirectory: true)
+            .appendingPathComponent(key.uuidString)
+            .appendingPathExtension("json")
+    }
+}
+
+private struct ClientWorkoutCalendarView: View {
+    let clientEmail: String
+    let assignedWorkouts: [Workout]
+    let suggestedExercises: [Exercise]
+    let previewMode: Bool
+
+    @State private var month = Calendar.current.startOfDay(for: Date())
+    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var entries: [CalendarWorkoutEntry] = []
+    @State private var savedGenerated: [GeneratedWorkoutLaunch] = []
+    @State private var savedPrograms: [GeneratedWorkoutProgram] = []
+    @StateObject private var historyStore = WorkoutHistoryStore()
+    @State private var showingPlanPicker = false
+    @State private var movingEntry: CalendarWorkoutEntry?
+    @State private var moveDate = Date()
+    @State private var errorMessage: String?
+
+    private var monthStart: Date {
+        Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: month)) ?? month
+    }
+    private var dayCount: Int {
+        Calendar.current.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+    }
+    private var leadingDays: Int {
+        let weekday = Calendar.current.component(.weekday, from: monthStart)
+        return (weekday + 5) % 7 // Monday first
+    }
+    private var selectedKey: String { dateKey(selectedDate) }
+    private var selectedEntries: [CalendarWorkoutEntry] {
+        entries.filter { $0.date == selectedKey }.sorted { $0.plan.title < $1.plan.title }
+    }
+    private var completedSessions: [WorkoutHistorySession] {
+        historyStore.sessions.filter { $0.entryDate == selectedKey }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }
+                    Spacer()
+                    Text(monthStart.formatted(.dateTime.month(.wide).year()))
+                        .font(FWBFont.title3.weight(.bold))
+                    Spacer()
+                    Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }
+                }
+                .foregroundStyle(Color.fwbWarmWhite)
+                .accessibilityIdentifier("workout.calendar.month")
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 6) {
+                    ForEach(["M", "T", "W", "T", "F", "S", "S"].indices, id: \.self) { index in
+                        Text(["M", "T", "W", "T", "F", "S", "S"][index])
+                            .font(FWBFont.caption.weight(.bold))
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    ForEach(0..<(leadingDays + dayCount), id: \.self) { slot in
+                        if slot < leadingDays {
+                            Color.clear.frame(height: 48)
+                        } else {
+                            dayButton(slot - leadingDays + 1)
+                        }
+                    }
+                }
+
+                Text(selectedDate.formatted(date: .complete, time: .omitted))
+                    .font(FWBFont.headline.weight(.bold))
+                if !completedSessions.isEmpty {
+                    NavigationLink {
+                        WorkoutHistoryView(clientEmail: clientEmail)
+                    } label: {
+                        Label("\(completedSessions.count) completed \(completedSessions.count == 1 ? "workout" : "workouts") in Logs", systemImage: "checkmark.circle.fill")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                    }
+                }
+                ForEach(selectedEntries) { entry in
+                    HStack(spacing: 10) {
+                        NavigationLink {
+                            WorkoutLoggingView(
+                                workout: entry.plan.workout,
+                                clientEmail: clientEmail,
+                                suggestedExercises: suggestedExercises,
+                                previewMode: previewMode,
+                                initialDate: selectedDate,
+                                isGeneratedWorkout: entry.plan.source == .generated,
+                                scheduledWorkoutID: entry.id
+                            ) { EmptyView() }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.plan.displayTitle)
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                Text(entry.completedAt == nil ? "\(entry.plan.source == .assigned ? "Coach assigned" : "Generated plan") · Planned" : "Completed")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: entry.completedAt == nil ? "play.circle.fill" : "checkmark.circle.fill")
+                                .foregroundStyle(Color.fwbLime)
+                        }
+                        .buttonStyle(.plain)
+                        Menu {
+                            Button("Move to another day", systemImage: "calendar") {
+                                movingEntry = entry
+                                moveDate = selectedDate
+                            }
+                            Button("Remove from calendar", systemImage: "trash", role: .destructive) {
+                                updateEntries { $0.removeAll { $0.id == entry.id } }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .foregroundStyle(Color.fwbLime)
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Options for \(entry.plan.displayTitle)")
+                    }
+                    .fwbCard()
+                }
+                Button {
+                    reloadSaved()
+                    showingPlanPicker = true
+                } label: {
+                    Label("Add workout to this day", systemImage: "plus")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                if let errorMessage {
+                    Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                Text("Planned workouts appear here. Your finished sessions stay in Logs, and gym visits stay in check-in.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .foregroundStyle(Color.fwbWarmWhite)
+        .navigationTitle("Workout calendar")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingPlanPicker) {
+            NavigationStack {
+                List {
+                    Section("Coach assigned") {
+                        ForEach(assignedWorkouts) { workout in
+                            Button(workout.title) { add(.init(workout, source: .assigned)) }
+                        }
+                        if assignedWorkouts.isEmpty { Text("No coach workouts assigned yet.") }
+                    }
+                    Section("Saved weekly programs") {
+                        ForEach(savedPrograms) { program in
+                            Button("Schedule full week · \(program.title)") { addWeek(program) }
+                                .fontWeight(.semibold)
+                            ForEach(program.sessions) { session in
+                                Button("\(program.title) · \(session.dayTitle): \(session.launch.title)") {
+                                    add(.init(session.launch.workout, source: .generated))
+                                }
+                            }
+                        }
+                        if savedPrograms.isEmpty { Text("Your saved weekly programs will appear here.") }
+                    }
+                    Section("Saved single workouts") {
+                        ForEach(savedGenerated.filter { !$0.isArchived }) { launch in
+                            Button(launch.title) { add(.init(launch.workout, source: .generated)) }
+                        }
+                        if savedGenerated.filter({ !$0.isArchived }).isEmpty {
+                            Text("Generate a workout and tap Save plan to use it here.")
+                        }
+                    }
+                }
+                .navigationTitle("Choose workout")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingPlanPicker = false } } }
+            }
+        }
+        .sheet(item: $movingEntry) { entry in
+            NavigationStack {
+                Form {
+                    DatePicker("New date", selection: $moveDate, displayedComponents: .date)
+                    Button("Move workout") {
+                        updateEntries { items in
+                            guard let index = items.firstIndex(where: { $0.id == entry.id }) else { return }
+                            items[index].date = dateKey(moveDate)
+                        }
+                        selectedDate = moveDate
+                        month = moveDate
+                        movingEntry = nil
+                    }
+                }
+                .navigationTitle("Move workout")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { movingEntry = nil } } }
+            }
+        }
+        .onAppear { reload() }
+        .task {
+            guard !previewMode else { return }
+            await historyStore.loadIfNeeded(email: clientEmail)
+            do { try await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
+            catch { errorMessage = "Your calendar is saved on this device. Cloud sync will retry when you reopen the app." }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
+            if !previewMode { Task { await historyStore.reload(email: clientEmail) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CalendarWorkoutStorage.didChange)) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in reloadSaved() }
+    }
+
+    private func dayButton(_ day: Int) -> some View {
+        let date = Calendar.current.date(byAdding: .day, value: day - 1, to: monthStart) ?? monthStart
+        let key = dateKey(date)
+        let planned = entries.filter { $0.date == key }
+        let completedCount = historyStore.sessions.filter { $0.entryDate == key }.count
+        return Button {
+            selectedDate = date
+        } label: {
+            VStack(spacing: 2) {
+                Text("\(day)").font(FWBFont.subheadline.weight(.semibold))
+                if !planned.isEmpty || completedCount > 0 {
+                    Image(systemName: completedCount > 0 || planned.allSatisfy({ $0.completedAt != nil }) ? "checkmark.circle.fill" : "circle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(Color.fwbLime)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(dateKey(selectedDate) == key ? Color.fwbAccentFill : Color.fwbBackground, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(date.formatted(date: .abbreviated, time: .omitted)), \(planned.count) planned workouts, \(completedCount) completed workouts")
+        .accessibilityIdentifier("workout.calendar.day.\(key)")
+    }
+
+    private func dateKey(_ date: Date) -> String {
+        ReadinessCheckIn.localDateKey(for: date, calendar: .current)
+    }
+
+    private func changeMonth(_ offset: Int) {
+        month = Calendar.current.date(byAdding: .month, value: offset, to: monthStart) ?? month
+        selectedDate = monthStart
+    }
+
+    private func add(_ plan: CalendarWorkoutPlan) {
+        updateEntries { $0.append(.init(date: selectedKey, plan: plan)) }
+        showingPlanPicker = false
+    }
+
+    private func addWeek(_ program: GeneratedWorkoutProgram) {
+        let calendar = Calendar.current
+        let daysSinceMonday = (calendar.component(.weekday, from: selectedDate) + 5) % 7
+        guard let monday = calendar.date(byAdding: .day, value: -daysSinceMonday, to: selectedDate) else { return }
+        updateEntries { items in
+            for session in program.sessions {
+                guard let date = calendar.date(byAdding: .day, value: session.weekday, to: monday) else { continue }
+                let key = dateKey(date)
+                let plan = CalendarWorkoutPlan(session.launch.workout, source: .generated)
+                guard !items.contains(where: { $0.date == key && $0.plan.sourceID == plan.sourceID }) else { continue }
+                items.append(.init(date: key, plan: plan))
+            }
+        }
+        showingPlanPicker = false
+    }
+
+    private func updateEntries(_ mutate: (inout [CalendarWorkoutEntry]) -> Void) {
+        var next = entries
+        mutate(&next)
+        if previewMode { entries = next; return }
+        do {
+            try CalendarWorkoutStorage.save(next, clientEmail: clientEmail)
+            entries = next
+            errorMessage = nil
+            Task { try? await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
+        } catch {
+            errorMessage = "Your calendar change could not be saved. Please try again."
+        }
+    }
+
+    private func reload() {
+        if !previewMode {
+            do {
+                entries = try CalendarWorkoutStorage.load(clientEmail: clientEmail)
+                errorMessage = nil
+            } catch {
+                errorMessage = "Your planned workouts could not be loaded. Please try again."
+            }
+        }
+        reloadSaved()
+    }
+
+    private func reloadSaved() {
+        guard !previewMode else { return }
+        do {
+            savedGenerated = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+            savedPrograms = try GeneratedWorkoutProgramStore().load(clientEmail: clientEmail)
+        } catch { errorMessage = "Saved generated workouts could not be loaded." }
     }
 }
