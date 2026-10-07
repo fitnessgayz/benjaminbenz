@@ -57,7 +57,7 @@ module FWBRelease
       skip_waiting_for_build_processing: false,
       distribute_external: true,
       groups: [TESTFLIGHT_GROUP],
-      notify_external_testers: false,
+      notify_external_testers: true,
       submit_beta_review: true,
       wait_processing_interval: 30,
       wait_processing_timeout_duration: TESTFLIGHT_PROCESSING_TIMEOUT

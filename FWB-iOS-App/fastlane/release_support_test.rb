@@ -44,7 +44,7 @@ class ReleaseSupportTest < Minitest::Test
     assert_match %r{<key>CFBundleVersion</key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)</string>}, info_plist
   end
 
-  def test_external_testflight_distribution_does_not_notify_testers
+  def test_external_testflight_distribution_notifies_testers
     assert_equal "FWB Client Beta", FWBRelease::TESTFLIGHT_GROUP
     assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
     assert_equal(
@@ -55,7 +55,7 @@ class ReleaseSupportTest < Minitest::Test
         skip_waiting_for_build_processing: false,
         distribute_external: true,
         groups: ["FWB Client Beta"],
-        notify_external_testers: false,
+        notify_external_testers: true,
         submit_beta_review: true,
         wait_processing_interval: 30,
         wait_processing_timeout_duration: 3_600
