@@ -991,7 +991,7 @@ private struct WorkoutParitySetRow: View {
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
-        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(WorkoutParityStyle.muted))
+        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(WorkoutParityStyle.muted.opacity(0.52)))
             .font(WorkoutParityStyle.heading(16))
             .keyboardType(decimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.center)

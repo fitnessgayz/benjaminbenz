@@ -20,11 +20,11 @@ class ReleaseSupportTest < Minitest::Test
 
     targets.first.build_configurations.last.build_settings["CURRENT_PROJECT_VERSION"] = "8"
     error = assert_raises(RuntimeError) { FWBRelease.validate_release_version!(project) }
-    assert_includes error.message, "100.33.1 (1047.1)"
+    assert_includes error.message, "100.31.1 (1117.1.0)"
   end
 
   def test_next_build_advances_from_confirmed_testflight_baseline
-    assert_equal "1047.1.1", FWBRelease.next_build_number(latest: "1047.1", run_number: 1, run_attempt: 1)
+    assert_equal "1117.1.1", FWBRelease.next_build_number(latest: "1117.1.0", run_number: 1, run_attempt: 1)
   end
 
   def test_client_and_coach_release_targets_are_separate
@@ -44,7 +44,7 @@ class ReleaseSupportTest < Minitest::Test
     assert_match %r{<key>CFBundleVersion</key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)</string>}, info_plist
   end
 
-  def test_external_testflight_distribution_does_not_notify_testers
+  def test_external_testflight_distribution_notifies_testers
     assert_equal "FWB Client Beta", FWBRelease::TESTFLIGHT_GROUP
     assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
     assert_equal(
@@ -55,7 +55,7 @@ class ReleaseSupportTest < Minitest::Test
         skip_waiting_for_build_processing: false,
         distribute_external: true,
         groups: ["FWB Client Beta"],
-        notify_external_testers: false,
+        notify_external_testers: true,
         submit_beta_review: true,
         wait_processing_interval: 30,
         wait_processing_timeout_duration: 3_600

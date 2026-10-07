@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
     # Private/main/event checks also run inside the release lane before upload.
-    # Pushes to main upload builds automatically; tester email remains disabled.
+    # Pushes to main upload builds automatically and email external testers once Apple approves the build.
     # Queue uploads; never cancel an archive/upload already in progress.
     concurrency:
       group: ios-testflight-fwb-client

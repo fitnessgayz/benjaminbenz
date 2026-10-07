@@ -16,8 +16,8 @@ module FWBRelease
   APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze
   APP_GROUP = "group.com.benjaminbenz.fwb".freeze
-  MARKETING_VERSION = "100.33.1".freeze
-  BASELINE_BUILD_NUMBER = "1047.1".freeze
+  MARKETING_VERSION = "100.31.1".freeze
+  BASELINE_BUILD_NUMBER = "1117.1.0".freeze
   RELEASE_TARGET_NAMES = %w[FWBCoach FWBWatch FWBWidgets].freeze
   PROFILES = [
     {target: "FWBCoach", app_id: APP_ID, secret: "IOS_PROVISIONING_PROFILE_BASE64", filename: "app.mobileprovision", healthkit: true, app_group: true, push: true},
@@ -57,7 +57,7 @@ module FWBRelease
       skip_waiting_for_build_processing: false,
       distribute_external: true,
       groups: [TESTFLIGHT_GROUP],
-      notify_external_testers: false,
+      notify_external_testers: true,
       submit_beta_review: true,
       wait_processing_interval: 30,
       wait_processing_timeout_duration: TESTFLIGHT_PROCESSING_TIMEOUT
