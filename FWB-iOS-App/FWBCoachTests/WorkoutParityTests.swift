@@ -174,6 +174,39 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts))
     }
 
+    func testEachWorkoutCardHighlightsItsOwnNextUnloggedRound() {
+        let groups = WorkoutParityModel.groups(exercises: [press, row], assignments: [:])
+        var finishedRow = draft(row, set: 1, weight: "15", reps: "12")
+        finishedRow.isCompleted = true
+        let drafts = [draft(press, set: 1), finishedRow, draft(row, set: 2, weight: "20", reps: "10")]
+
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.groupID, groups[0].id)
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(group: groups[0], drafts: drafts), 1)
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(group: groups[1], drafts: drafts), 2)
+    }
+
+    func testSupersetHighlightsRoundThreeAfterTwoRoundsAreLogged() {
+        let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
+        let groups = WorkoutParityModel.groups(exercises: [squat, press, row], assignments: [
+            press.id: assignment, row.id: assignment
+        ])
+        let group = groups[1]
+        var drafts = [draft(squat, set: 1)] + (1...3).flatMap { round in
+            [draft(press, set: round, weight: "30", reps: "12"),
+             draft(row, set: round, weight: "15", reps: "15")]
+        }
+        for index in drafts.indices where drafts[index].setNumber < 3 && drafts[index].exerciseCode != squat.code {
+            drafts[index].isCompleted = true
+        }
+
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(groups: groups, drafts: drafts)?.groupID, groups[0].id)
+        XCTAssertEqual(WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts), 3)
+        for index in drafts.indices where drafts[index].setNumber == 3 && drafts[index].exerciseCode != squat.code {
+            drafts[index].isCompleted = true
+        }
+        XCTAssertNil(WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts))
+    }
+
     func testOptionalWarmupAndExplicitBodyweightValidation() {
         var warmup = draft(press, set: 1001)
         warmup.notes = "Optional preparation"
