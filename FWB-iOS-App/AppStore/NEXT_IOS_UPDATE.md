@@ -36,4 +36,6 @@ After signing in with the review client account, the tutorial appears automatica
 
 ## Preview Asset
 
-The current walkthrough video is stored at `AppStore/Preview/FWB-client-workout-tutorial.mp4` for release review and marketing preparation.
+The updated 45-second calendar and workout logging walkthrough is stored at `AppStore/Preview/FWB-client-calendar-logging-tutorial.mp4`. It is a captioned, silent illustration using sample data. It covers the six-tab navigation, planning a workout on a date, logging rounds, finishing a workout, finding it in the Saved logs calendar, and correcting a saved set. The reproducible source is in `AppStore/Preview/make-calendar-logging-tutorial.py` and `AppStore/Preview/encode-calendar-logging-tutorial.swift`.
+
+The earlier walkthrough remains at `AppStore/Preview/FWB-client-workout-tutorial.mp4` for reference. Review the new video and the in-app tour together before release.

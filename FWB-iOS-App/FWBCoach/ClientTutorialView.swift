@@ -276,6 +276,16 @@ private struct ClientTutorialPage {
             demo: .workoutChoices
         ),
         Self(
+            icon: "calendar.badge.plus",
+            title: "Plan workouts on the calendar",
+            message: "In Workouts, open Workout calendar. Pick a date and tap Add workout to this day. Choose a coach workout, a saved weekly program, or a saved single workout; tap the planned card when you're ready to train.",
+            destinations: [
+                .init(icon: "calendar", title: "Pick a day", detail: "Dates with planned or completed workouts are marked in the calendar."),
+                .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar."),
+                .init(icon: "mappin.and.ellipse", title: "Find a gym", detail: "Gym search is at the bottom of Choose Your Workout.")
+            ]
+        ),
+        Self(
             icon: "mappin.and.ellipse",
             title: "Choose gym location",
             message: "Before starting a trainer, generated, or custom workout, enter the gym you're using. If you train at different gyms, use a consistent name for each so machine weights and past results stay tied to the right place. Enter Home or Outdoors for those sessions. One location applies to the whole workout.",
@@ -348,9 +358,10 @@ private struct ClientTutorialPage {
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Open Logs to search saved workouts, revisit a session, or import history from a workout app. Apple Health workouts appear below your saved training logs when connected.",
+            message: "Open Logs to see the full Saved logs calendar. Gold circles mark dates with completed workouts. Tap a date to filter the sessions, then open a workout to review or correct a saved set.",
             destinations: [
-                .init(icon: "magnifyingglass", title: "Find a result", detail: "Search your training logs by exercise or filter by date."),
+                .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
+                .init(icon: "pencil", title: "Correct a result", detail: "Open a workout and tap Edit set next to an editable entry to fix weight, reps, or effort."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
                 .init(icon: "doc.on.doc", title: "Repeat a session", detail: "Open a saved workout and use Copy Workout to start from that plan."),
                 .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
@@ -372,7 +383,7 @@ private struct ClientTutorialPage {
             demo: .community,
             destinations: [
                 .init(icon: "person.badge.plus", title: "Connections", detail: "Join with a nickname and avatar, exchange invite codes, and accept friends before sending props or private seven-day challenges."),
-                .init(icon: "hand.raised.fill", title: "Your sharing choices", detail: "Choose which milestones to share. Sharing starts off; workout logs and health records stay private.")
+                .init(icon: "hand.raised.fill", title: "Community & sharing", detail: "Set your profile and sharing choices in Settings. Sharing starts off; workout logs and health records stay private.")
             ]
         ),
         Self(
