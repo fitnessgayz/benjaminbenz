@@ -79,8 +79,10 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
 
 struct GeneratedWorkoutLaunchStore {
     private let directory: URL
+    private let cloudSyncEnabled: Bool
 
     init(directory: URL? = nil) {
+        cloudSyncEnabled = directory == nil
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FWBGeneratedWorkouts", isDirectory: true)
     }
@@ -101,6 +103,7 @@ struct GeneratedWorkoutLaunchStore {
         launches.removeAll { $0.id == launch.id }
         launches.insert(launch, at: 0)
         try write(launches, clientEmail: clientEmail)
+        if cloudSyncEnabled { try WorkoutCloudSync.queuePlan(launch, deleted: false, email: clientEmail) }
     }
 
     /// Only changes this saved launch. Logged sets and recovery drafts use
@@ -112,16 +115,22 @@ struct GeneratedWorkoutLaunchStore {
               launches[index].isArchived != archived else { return launches }
         launches[index].archivedAt = archived ? Date() : nil
         try write(launches, clientEmail: clientEmail)
+        if cloudSyncEnabled { try WorkoutCloudSync.queuePlan(launches[index], deleted: false, email: clientEmail) }
         return launches
     }
 
     @discardableResult
     func delete(id: UUID, clientEmail: String) throws -> [GeneratedWorkoutLaunch] {
         var launches = try load(clientEmail: clientEmail)
-        guard launches.contains(where: { $0.id == id }) else { return launches }
+        guard let removed = launches.first(where: { $0.id == id }) else { return launches }
         launches.removeAll { $0.id == id }
         try write(launches, clientEmail: clientEmail)
+        if cloudSyncEnabled { try WorkoutCloudSync.queuePlan(removed, deleted: true, email: clientEmail) }
         return launches
+    }
+
+    func replaceFromCloud(_ launches: [GeneratedWorkoutLaunch], clientEmail: String) throws {
+        try write(launches.sorted { $0.createdAt > $1.createdAt }, clientEmail: clientEmail)
     }
 
     private func write(_ launches: [GeneratedWorkoutLaunch], clientEmail: String) throws {

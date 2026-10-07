@@ -165,7 +165,9 @@ enum WorkoutProgramGenerator {
 /// file. Saving a program never writes to trainer-assigned programs or logs.
 struct GeneratedWorkoutProgramStore {
     private let directory: URL
+    private let cloudSyncEnabled: Bool
     init(directory: URL? = nil) {
+        cloudSyncEnabled = directory == nil
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FWBGeneratedPrograms", isDirectory: true)
     }
@@ -182,11 +184,17 @@ struct GeneratedWorkoutProgramStore {
         programs.removeAll { $0.id == program.id }
         programs.insert(program, at: 0)
         try write(programs, clientEmail: clientEmail)
+        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(program, deleted: false, email: clientEmail) }
     }
     func delete(id: UUID, clientEmail: String) throws {
         var programs = try load(clientEmail: clientEmail)
+        guard let removed = programs.first(where: { $0.id == id }) else { return }
         programs.removeAll { $0.id == id }
         try write(programs, clientEmail: clientEmail)
+        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(removed, deleted: true, email: clientEmail) }
+    }
+    func replaceFromCloud(_ programs: [GeneratedWorkoutProgram], clientEmail: String) throws {
+        try write(programs.sorted { $0.createdAt > $1.createdAt }, clientEmail: clientEmail)
     }
     private func write(_ programs: [GeneratedWorkoutProgram], clientEmail: String) throws {
         let url = try fileURL(clientEmail)
@@ -206,7 +214,7 @@ struct GeneratedWorkoutProgramStore {
         var errorDescription: String? {
             switch self {
             case .missingClient: "Sign in to save a workout plan."
-            case .unavailable: "Your saved workout plans couldn’t be opened or updated. Try again; existing plans are still on this iPhone."
+            case .unavailable: "Your saved workout plans couldn’t be opened or updated. Try again; existing plans are still on this device."
             }
         }
     }

@@ -18,9 +18,8 @@ struct WorkoutHistoryView: View {
     @State private var exerciseSearch = ""
     @State private var workoutSearch = ""
     @State private var selectedDate = Date()
-    @State private var draftDate = Date()
+    @State private var visibleLogMonth = Date()
     @State private var hasDateFilter = false
-    @State private var isChoosingDate = false
     @State private var isExportingCSV = false
     @State private var isImportingCSV = false
     @State private var exportStatus = ""
@@ -96,28 +95,6 @@ struct WorkoutHistoryView: View {
             guard !isAudit else { return }
             Task { await store.reload(email: clientEmail) }
         }
-        .sheet(isPresented: $isChoosingDate) {
-            NavigationStack {
-                DatePicker("Search by date", selection: $draftDate, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .padding()
-                    .navigationTitle("Search by date")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { isChoosingDate = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Apply") {
-                                selectedDate = draftDate
-                                hasDateFilter = true
-                                isChoosingDate = false
-                            }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-        }
         .fileExporter(
             isPresented: $isExportingCSV,
             document: WorkoutHistoryCSVDocument(sessions: sessions),
@@ -175,6 +152,12 @@ struct WorkoutHistoryView: View {
                 completedCheckIns
                 WorkoutHistoryHeading(
                     sessionCount: filteredSessions.count
+                )
+                WorkoutLogCalendar(
+                    sessions: sessions,
+                    selectedDate: $selectedDate,
+                    visibleMonth: $visibleLogMonth,
+                    hasSelection: $hasDateFilter
                 )
                 historyFilters
                 manualHistory
@@ -275,7 +258,7 @@ struct WorkoutHistoryView: View {
 
     @ViewBuilder
     private var savedWorkoutLogs: some View {
-        Text("Saved training logs")
+        Text(hasDateFilter ? selectedDate.formatted(.dateTime.weekday(.wide).month(.wide).day()) : "Saved training logs")
             .font(FWBFont.headline)
             .padding(.top, 4)
         Button { isImportingCSV = true } label: {
@@ -306,11 +289,14 @@ struct WorkoutHistoryView: View {
             FWBEmptyState(
                 icon: "magnifyingglass",
                 title: "No matching logs",
-                message: "No workouts match that date or search. Clear the filters to see your saved logs."
+                message: hasDateFilter && workoutSearch.isEmpty
+                    ? "No workout log saved for this date. Choose a filled date or show all logs."
+                    : "No workouts match that date or search. Clear the filters to see your saved logs."
             )
         } else if normalizedExerciseSearch.isEmpty {
             WorkoutHistorySessionDeck(
                 sessions: filteredSessions,
+                clientEmail: clientEmail,
                 deletingSessionID: store.deletingSessionID,
                 allowsDeletion: true,
                 copyWorkout: { session in
@@ -455,26 +441,6 @@ struct WorkoutHistoryView: View {
     private var historyFilters: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Search by date").font(FWBFont.caption.weight(.bold))
-                Button {
-                    draftDate = selectedDate
-                    isChoosingDate = true
-                } label: {
-                    HStack {
-                        Text(hasDateFilter ? selectedDate.formatted(date: .abbreviated, time: .omitted) : "Any date")
-                        Spacer()
-                        Image(systemName: "calendar")
-                    }
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workoutHistory.dateFilter")
-            }
-            VStack(alignment: .leading, spacing: 6) {
                 Text("Search workout").font(FWBFont.caption.weight(.bold))
                 TextField("Workout A, chest press…", text: $workoutSearch)
                     .font(FWBFont.body)
@@ -488,7 +454,7 @@ struct WorkoutHistoryView: View {
                     .accessibilityIdentifier("workoutHistory.workoutSearch")
             }
             HStack(spacing: 12) {
-                Button("Clear") {
+                Button("Show all logs") {
                     hasDateFilter = false
                     workoutSearch = ""
                     exerciseSearch = ""
@@ -1007,6 +973,129 @@ private struct WorkoutExerciseOccurrenceCard: View {
     }
 }
 
+/// The calendar only marks saved FWB sessions. Apple Health workouts keep their
+/// own section below and continue to follow the optional date filter.
+private struct WorkoutLogCalendar: View {
+    let sessions: [WorkoutHistorySession]
+    @Binding var selectedDate: Date
+    @Binding var visibleMonth: Date
+    @Binding var hasSelection: Bool
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+    private let weekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    private var calendar: Calendar {
+        var value = Calendar.current
+        value.firstWeekday = 2
+        return value
+    }
+
+    private var monthStart: Date {
+        calendar.dateInterval(of: .month, for: visibleMonth)?.start ?? calendar.startOfDay(for: visibleMonth)
+    }
+
+    private var dayCount: Int {
+        calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+    }
+
+    private var leadingSpaces: Int {
+        (calendar.component(.weekday, from: monthStart) - calendar.firstWeekday + 7) % 7
+    }
+
+    private var sessionCounts: [Date: Int] {
+        sessions.reduce(into: [:]) { counts, session in
+            guard let date = WorkoutHistoryFormat.dateValue(session.entryDate) else { return }
+            counts[calendar.startOfDay(for: date), default: 0] += 1
+        }
+    }
+
+    var body: some View {
+        let counts = sessionCounts
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                monthButton("Previous month", icon: "chevron.left", offset: -1)
+                Spacer()
+                Text(monthStart.formatted(.dateTime.month(.wide).year()))
+                    .font(FWBFont.headline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                monthButton("Next month", icon: "chevron.right", offset: 1)
+            }
+
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(weekdayNames, id: \.self) { weekday in
+                    Text(weekday)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                }
+
+                ForEach(0..<leadingSpaces, id: \.self) { _ in
+                    Color.clear.aspectRatio(1, contentMode: .fit)
+                        .accessibilityHidden(true)
+                }
+
+                ForEach(1...dayCount, id: \.self) { day in
+                    if let date = calendar.date(byAdding: .day, value: day - 1, to: monthStart) {
+                        dayButton(date, day: day, count: counts[calendar.startOfDay(for: date), default: 0])
+                    }
+                }
+            }
+
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(Color.fwbAccentFill)
+                    .frame(width: 10, height: 10)
+                Text("Filled date = saved workout log")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .padding(14)
+        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.fwbLine, lineWidth: 1) }
+        .accessibilityIdentifier("workoutHistory.dateFilter")
+    }
+
+    private func monthButton(_ label: String, icon: String, offset: Int) -> some View {
+        Button {
+            guard let nextMonth = calendar.date(byAdding: .month, value: offset, to: monthStart) else { return }
+            visibleMonth = nextMonth
+        } label: {
+            Image(systemName: icon)
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(width: 38, height: 38)
+                .background(Color.fwbCard, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func dayButton(_ date: Date, day: Int, count: Int) -> some View {
+        let isSelected = hasSelection && calendar.isDate(date, inSameDayAs: selectedDate)
+        return Button {
+            selectedDate = date
+            hasSelection = true
+        } label: {
+            Text("\(day)")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(count > 0 ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fit)
+                .background(count > 0 ? Color.fwbAccentFill : Color.clear, in: Circle())
+                .overlay { Circle().stroke(isSelected ? Color.fwbLime : Color.clear, lineWidth: 2).padding(1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+        .accessibilityValue(count == 0 ? "No saved workout logs" : "\(count) saved workout \(count == 1 ? "log" : "logs")")
+        .accessibilityHint("Show logs from this date")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 private struct WorkoutHistoryHeading: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let sessionCount: Int
@@ -1040,6 +1129,7 @@ private struct WorkoutHistorySessionDeck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index = 0
     let sessions: [WorkoutHistorySession]
+    let clientEmail: String
     let deletingSessionID: String?
     let allowsDeletion: Bool
     let copyWorkout: (WorkoutHistorySession) -> Void
@@ -1064,7 +1154,7 @@ private struct WorkoutHistorySessionDeck: View {
                 deckButton("Next workout", icon: "arrow.right", step: 1)
             }
             if sessions.indices.contains(safeIndex) {
-                WorkoutHistorySessionCard(session: sessions[safeIndex], deletingSessionID: deletingSessionID,
+                WorkoutHistorySessionCard(session: sessions[safeIndex], clientEmail: clientEmail, deletingSessionID: deletingSessionID,
                                           allowsDeletion: allowsDeletion, copyWorkout: copyWorkout, deleteWorkout: deleteWorkout)
                     .id(sessions[safeIndex].id)
                     .background {
@@ -1115,6 +1205,7 @@ private struct WorkoutHistorySessionDeck: View {
 private struct WorkoutHistorySessionCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let session: WorkoutHistorySession
+    let clientEmail: String
     let deletingSessionID: String?
     let allowsDeletion: Bool
     let copyWorkout: (WorkoutHistorySession) -> Void
@@ -1255,7 +1346,7 @@ private struct WorkoutHistorySessionCard: View {
 
     private var viewExercises: some View {
         NavigationLink {
-            WorkoutHistoryDetailView(session: session)
+            WorkoutHistoryDetailView(session: session, clientEmail: clientEmail)
         } label: {
             HStack(spacing: 6) {
                 Text("View Exercises").underline(color: Color.fwbLime)
@@ -1295,7 +1386,28 @@ private struct WorkoutHistorySessionCard: View {
 }
 
 struct WorkoutHistoryDetailView: View {
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     let session: WorkoutHistorySession
+    let clientEmail: String?
+    private let correctionService: WorkoutHistoryCorrectionService
+    @State private var currentSession: WorkoutHistorySession
+    @State private var selectedSet: WorkoutHistoryEditSelection?
+
+    private var canEditSavedSession: Bool {
+        guard let sessionID = currentSession.sessionID else { return true }
+        return activeWorkoutStore?.session?.id != sessionID
+    }
+
+    @MainActor init(
+        session: WorkoutHistorySession,
+        clientEmail: String? = nil,
+        correctionService: WorkoutHistoryCorrectionService? = nil
+    ) {
+        self.session = session
+        self.clientEmail = clientEmail
+        self.correctionService = correctionService ?? SupabaseWorkoutHistoryCorrectionService()
+        _currentSession = State(initialValue: session)
+    }
 
     var body: some View {
         ZStack {
@@ -1304,18 +1416,26 @@ struct WorkoutHistoryDetailView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(WorkoutHistoryFormat.date(session.entryDate))
+                        Text(WorkoutHistoryFormat.date(currentSession.entryDate))
                             .font(FWBFont.footnote.bold())
                             .foregroundStyle(Color.fwbLime)
-                        Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (session.gymName.map { " · \($0)" } ?? ""))
+                        Text(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (currentSession.gymName.map { " · \($0)" } ?? ""))
                             .font(FWBFont.title.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)
                     }
 
-                    WorkoutHistorySummary(session: session)
+                    WorkoutHistorySummary(session: currentSession)
 
-                    ForEach(session.exercises) { exercise in
-                        WorkoutHistoryExerciseCard(exercise: exercise)
+                    if clientEmail != nil && !canEditSavedSession {
+                        Text("This workout is still active. Correct its sets in Workouts before finishing.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+
+                    ForEach(currentSession.exercises) { exercise in
+                        WorkoutHistoryExerciseCard(exercise: exercise, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
+                            selectedSet = WorkoutHistoryEditSelection(record: record)
+                        })
                     }
                 }
                 .padding(16)
@@ -1324,6 +1444,172 @@ struct WorkoutHistoryDetailView: View {
         .navigationTitle("Workout Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .sheet(item: $selectedSet) { selection in
+            if let clientEmail {
+                WorkoutHistorySetEditor(
+                    record: selection.record,
+                    clientEmail: clientEmail,
+                    correctionService: correctionService
+                ) { corrected in
+                    currentSession = WorkoutHistorySession(
+                        entryDate: currentSession.entryDate,
+                        workoutTitle: currentSession.workoutTitle,
+                        records: currentSession.records.map { $0.rowID == corrected.rowID ? corrected : $0 }
+                    )
+                    NotificationCenter.default.post(name: .fwbForegroundRefresh, object: nil)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkoutHistoryEditSelection: Identifiable {
+    let id = UUID()
+    let record: WorkoutHistoryRecord
+}
+
+private struct WorkoutHistorySetEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let record: WorkoutHistoryRecord
+    let clientEmail: String
+    let correctionService: WorkoutHistoryCorrectionService
+    let onSaved: (WorkoutHistoryRecord) -> Void
+
+    @State private var weightText: String
+    @State private var repsText: String
+    @State private var notesText: String
+    @State private var caloriesText: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    init(
+        record: WorkoutHistoryRecord,
+        clientEmail: String,
+        correctionService: WorkoutHistoryCorrectionService,
+        onSaved: @escaping (WorkoutHistoryRecord) -> Void
+    ) {
+        self.record = record
+        self.clientEmail = clientEmail
+        self.correctionService = correctionService
+        self.onSaved = onSaved
+        _weightText = State(initialValue: WorkoutHistoryFormat.number(record.weightUsed))
+        _repsText = State(initialValue: record.reps.map(WorkoutHistoryFormat.number) ?? "")
+        _notesText = State(initialValue: record.isCardio ? record.cardioDetails.notes : record.notes ?? "")
+        _caloriesText = State(initialValue: record.isCardio ? record.cardioDetails.calories : "")
+    }
+
+    private var weightValue: Double? { Double(weightText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private var repsValue: Double? {
+        let value = repsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : Double(value)
+    }
+    private var caloriesValue: Double? {
+        let value = caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : Double(value)
+    }
+    private var savedNotes: String? {
+        let value = record.isCardio
+            ? CardioLogCodec.buildNotes(calories: caloriesText, notes: notesText)
+            : notesText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+    private var isValid: Bool {
+        guard let weightValue, weightValue.isFinite, weightValue >= 0, weightValue <= 99_999 else { return false }
+        let repsInput = repsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !repsInput.isEmpty && (repsValue == nil || !repsValue!.isFinite || repsValue! < 0 || repsValue! > 1_000) { return false }
+        if !record.isCardio, let repsValue, repsValue.rounded() != repsValue { return false }
+        if !record.isCardio && weightValue == 0 && (repsValue ?? 0) == 0 { return false }
+        let caloriesInput = caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if record.isCardio && !caloriesInput.isEmpty
+            && (caloriesValue == nil || !caloriesValue!.isFinite || caloriesValue! < 0) { return false }
+        return true
+    }
+    private var hasChanges: Bool {
+        weightValue != record.weightUsed || repsValue != record.reps || savedNotes != record.notes
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(record.exerciseName.fwbTitleCased)
+                        .font(FWBFont.headline)
+                    Text(record.isCardio ? "Cardio entry" : record.isWarmUp
+                         ? "Warm-up \(record.warmUpOrdinal ?? 1)" : "Set \(record.setNumber)")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                Section {
+                    LabeledContent(record.isCardio ? "Minutes" : "Weight (lb)") {
+                        TextField("0", text: $weightText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("workoutHistory.editWeight")
+                    }
+                    LabeledContent(record.isCardio ? "Distance (mi)" : "Reps") {
+                        TextField("0", text: $repsText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("workoutHistory.editReps")
+                    }
+                    if record.isCardio {
+                        LabeledContent("Calories") {
+                            TextField("Optional", text: $caloriesText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                    TextField("Notes", text: $notesText, axis: .vertical)
+                        .lineLimit(2...5)
+                } header: {
+                    Text("Correct saved values")
+                } footer: {
+                    Text("Saved corrections update your workout history and personal records in Progress.")
+                }
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbBackground)
+            .navigationTitle("Edit workout log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if isSaving { ProgressView() }
+                        else { Text("Save") }
+                    }
+                    .disabled(isSaving || !isValid || !hasChanges)
+                    .accessibilityIdentifier("workoutHistory.saveCorrection")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    @MainActor private func save() async {
+        guard !isSaving, isValid, hasChanges, let weightValue else { return }
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        do {
+            let corrected = try await correctionService.correct(
+                record, email: clientEmail, weightUsed: weightValue, reps: repsValue, notes: savedNotes
+            )
+            onSaved(corrected)
+            dismiss()
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription
+                ?? "The correction could not be saved. Check your connection and try again."
+        }
     }
 }
 
@@ -1371,6 +1657,7 @@ private struct WorkoutHistorySummary: View {
 
 private struct WorkoutHistoryExerciseCard: View {
     let exercise: WorkoutHistoryExercise
+    let onEdit: ((WorkoutHistoryRecord) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1398,6 +1685,19 @@ private struct WorkoutHistoryExerciseCard: View {
 
             ForEach(Array(exercise.records.enumerated()), id: \.offset) { index, record in
                 WorkoutHistorySetRow(record: record)
+                if let onEdit, record.rowID != nil, record.updatedAt != nil {
+                    Button {
+                        onEdit(record)
+                    } label: {
+                        Label(record.isCardio ? "Edit entry" : record.isWarmUp
+                              ? "Edit warm-up \(record.warmUpOrdinal ?? 1)" : "Edit set \(record.setNumber)", systemImage: "pencil")
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workoutHistory.editSet")
+                }
 
                 if index < exercise.records.count - 1 {
                     FWBRule(color: Color.fwbLine.opacity(0.6))
