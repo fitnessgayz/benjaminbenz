@@ -36,7 +36,7 @@ class ReleaseSupportTest < Minitest::Test
   end
 
   def test_client_release_guard_rejects_another_private_repository
-    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push", "GITHUB_REPOSITORY" => "fitnessgayz/benjaminbenz"}
+    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "workflow_dispatch", "GITHUB_REPOSITORY" => "fitnessgayz/benjaminbenz"}
     assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
   end
   def test_app_bundle_version_uses_release_build_setting
@@ -44,18 +44,18 @@ class ReleaseSupportTest < Minitest::Test
     assert_match %r{<key>CFBundleVersion</key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)</string>}, info_plist
   end
 
-  def test_external_testflight_distribution_has_a_bounded_wait
+  def test_external_testflight_distribution_does_not_notify_testers
     assert_equal "FWB Client Beta", FWBRelease::TESTFLIGHT_GROUP
     assert_equal 3_600, FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
     assert_equal(
       {
         build_number: "100.42.1",
         app_version: "1.0.1",
-        changelog: "Automated beta build 100.42.1 from main.",
+        changelog: "Beta build 100.42.1 from main.",
         skip_waiting_for_build_processing: false,
         distribute_external: true,
         groups: ["FWB Client Beta"],
-        notify_external_testers: true,
+        notify_external_testers: false,
         submit_beta_review: true,
         wait_processing_interval: 30,
         wait_processing_timeout_duration: 3_600
@@ -108,7 +108,7 @@ class ReleaseSupportTest < Minitest::Test
   end
 
   def test_private_branch_guard_rejects_public_repository_without_network
-    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push"}
+    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "workflow_dispatch"}
     error = assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => false}}) }
     assert_includes error.message, "private repository"
   end
@@ -116,6 +116,12 @@ class ReleaseSupportTest < Minitest::Test
   def test_branch_guard_rejects_manual_dispatch_from_another_branch
     env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/feature", "GITHUB_EVENT_NAME" => "workflow_dispatch"}
     assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
+  end
+
+  def test_push_to_main_cannot_release
+    env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push"}
+    error = assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
+    assert_includes error.message, "manual dispatch"
   end
 
   def test_pull_request_cannot_release

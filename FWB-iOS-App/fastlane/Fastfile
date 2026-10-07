@@ -108,7 +108,7 @@ platform :ios do
       if ENV["GITHUB_STEP_SUMMARY"]
         File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") do |file|
           file.puts "Uploaded **FWB Training #{version} (#{build_number})** to App Store Connect."
-          file.puts "Added the processed build to **#{FWBRelease::TESTFLIGHT_GROUP}** and requested external distribution with tester notifications enabled."
+          file.puts "Added the processed build to **#{FWBRelease::TESTFLIGHT_GROUP}** without automatic tester email. Notify testers manually in App Store Connect when ready."
           file.puts "Sentry debug symbols uploaded."
         end
       end

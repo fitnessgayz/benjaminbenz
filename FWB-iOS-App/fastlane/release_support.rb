@@ -53,11 +53,11 @@ module FWBRelease
     {
       build_number: build_number,
       app_version: version,
-      changelog: "Automated beta build #{build_number} from main.",
+      changelog: "Beta build #{build_number} from main.",
       skip_waiting_for_build_processing: false,
       distribute_external: true,
       groups: [TESTFLIGHT_GROUP],
-      notify_external_testers: true,
+      notify_external_testers: false,
       submit_beta_review: true,
       wait_processing_interval: 30,
       wait_processing_timeout_duration: TESTFLIGHT_PROCESSING_TIMEOUT
@@ -83,8 +83,8 @@ module FWBRelease
   def self.require_private_main!(env = ENV, event = nil)
     raise "Release requires GitHub Actions." unless env["GITHUB_ACTIONS"] == "true"
     raise "Release requires main." unless env["GITHUB_REF"] == "refs/heads/main"
-    unless %w[push workflow_dispatch].include?(env["GITHUB_EVENT_NAME"])
-      raise "Release only runs for a push or manual dispatch."
+    unless env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+      raise "Release only runs by manual dispatch."
     end
     event ||= JSON.parse(File.read(env.fetch("GITHUB_EVENT_PATH")))
     raise "Release requires a private repository." unless event.dig("repository", "private") == true

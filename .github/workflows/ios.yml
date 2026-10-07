@@ -59,11 +59,12 @@ jobs:
       github.repository == 'fitnessgayz/fwb-ios' &&
       github.event.repository.private == true &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
     # Private/main/event checks also run inside the release lane before upload.
+    # Build uploads require an explicit Run workflow action on main.
     # Queue uploads; never cancel an archive/upload already in progress.
     concurrency:
       group: ios-testflight-fwb-client

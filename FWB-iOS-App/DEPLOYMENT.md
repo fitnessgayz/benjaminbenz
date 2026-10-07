@@ -1,6 +1,6 @@
 # TestFlight and Sentry setup
 
-The iOS workflow tests pull requests, then signs and uploads trusted `main` builds to TestFlight. It also uploads the matching dSYM files to Sentry. Signing credentials and the Sentry upload token live in GitHub **repository secrets**. This setup works with GitHub Free and does not use a GitHub deployment environment.
+The iOS workflow tests pull requests and pushes to `main`. Signed TestFlight uploads require a manual **Run workflow** action on `main`. It also uploads the matching dSYM files to Sentry. Signing credentials and the Sentry upload token live in GitHub **repository secrets**. This setup works with GitHub Free and does not use a GitHub deployment environment.
 
 This guide prepares the new client app. Its Apple app entry is **FWB Training Client**, app ID **6818409888**. The legacy app ID **6804362327** and `com.benjaminbenz.fwbcoach` are reserved for the coach app released from `fitnessgayz/benjaminbenz`.
 
@@ -142,13 +142,13 @@ A failed upload may have updated earlier settings; rerun the selected component 
 
 ## 5. Run the release and enable external client distribution
 
-After completing the cutover checklist and re-enabling the workflow, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, or push any change to `main`. Pull requests touching iOS/pipeline files run unsigned checks. Signed uploads run only for `fitnessgayz/fwb-ios`'s trusted `main` branch after tests pass and the release job verifies that the repository is still private.
+After completing the cutover checklist and re-enabling the workflow, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, only when you want to prepare a beta build. Pull requests and pushes to `main` run unsigned checks. Signed uploads run only for a manually started workflow on `fitnessgayz/fwb-ios`'s trusted `main` branch after tests pass and the release job verifies that the repository is still private.
 
 Xcode and the release guard share the authoritative baseline `100.33.1 (1047.1)` for the iPhone, Watch, and Widgets targets. CI refuses to archive if any target drifts from that pairing. After validation, CI queries App Store Connect and derives a unique higher build number, so the first upload after build `1047.1` is at least `1047.1.1`. Update the constants in `fastlane/release_support.rb`, every Xcode target, and this table together only when intentionally moving to a new release line. Avoid manually uploading the same build number while CI is running.
 
 In App Store Connect, open the existing app → **TestFlight** and wait for Apple's processing. Address any export-compliance or account-agreement questions there. A successful upload does not itself invite every tester.
 
-Create the external **FWB Client Beta** group on the new client app, not on the legacy coach app. If Apple first requires an internal group, create a client build-processing group without adding testers. Supply beta review contact and dedicated review credentials privately in App Store Connect. The workflow waits up to one hour for processing, assigns the exact build to the external group, requests beta review, and enables notifications to its existing testers. Apple's approval remains required before external testers can install; this does not publish to the public App Store. See Apple's [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
+Create the external **FWB Client Beta** group on the new client app, not on the legacy coach app. If Apple first requires an internal group, create a client build-processing group without adding testers. Supply beta review contact and dedicated review credentials privately in App Store Connect. The workflow waits up to one hour for processing, assigns the exact build to the external group, and requests beta review without automatically emailing testers. When you want testers to receive the build, choose **Notify Testers** for that build in App Store Connect. Apple's approval remains required before external testers can install; this does not publish to the public App Store. See Apple's [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
 
 ## 6. Verify diagnostics and update the privacy disclosure
 
