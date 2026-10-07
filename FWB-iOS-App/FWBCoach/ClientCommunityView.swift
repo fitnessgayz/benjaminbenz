@@ -225,12 +225,19 @@ struct ClientCommunityView: View {
 
     private var wallContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("FWB Wall")
-                .font(FWBFont.title3.weight(.bold))
-                .foregroundStyle(Color.fwbHeading)
-            Text("Recent workouts, gym visits, and challenge wins clients share.")
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 8) {
+                Text("FWB Wall")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                Spacer(minLength: 4)
+                NavigationLink {
+                    CommunitySettingsView(account: account)
+                } label: {
+                    Label("Sharing choices", systemImage: "slider.horizontal.3")
+                        .font(FWBFont.caption.weight(.semibold))
+                }
+                .accessibilityIdentifier("community.wall.manageSharing")
+            }
             if community.profile == nil {
                 Text("Join Community in Settings to give props to another client's win.")
                     .font(FWBFont.footnote)
@@ -626,8 +633,13 @@ struct CommunitySettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                profileCard
-                sharingCard
+                if community.profile == nil {
+                    profileCard
+                    sharingCard
+                } else {
+                    sharingCard
+                    profileCard
+                }
             }
             .padding(FWBLayout.pagePadding)
         }
