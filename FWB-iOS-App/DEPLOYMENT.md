@@ -1,6 +1,6 @@
 # TestFlight and Sentry setup
 
-The iOS workflow tests pull requests and pushes to `main`. Signed TestFlight uploads require a manual **Run workflow** action on `main`. It also uploads the matching dSYM files to Sentry. Signing credentials and the Sentry upload token live in GitHub **repository secrets**. This setup works with GitHub Free and does not use a GitHub deployment environment.
+The iOS workflow tests pull requests and pushes to `main`. After tests pass on `main`, it automatically signs and uploads a TestFlight build without emailing external testers. A manual **Run workflow** action on `main` can also start a release. It uploads the matching dSYM files to Sentry. Signing credentials and the Sentry upload token live in GitHub **repository secrets**. This setup works with GitHub Free and does not use a GitHub deployment environment.
 
 This guide prepares the new client app. Its Apple app entry is **FWB Training Client**, app ID **6818409888**. The legacy app ID **6804362327** and `com.benjaminbenz.fwbcoach` are reserved for the coach app released from `fitnessgayz/benjaminbenz`.
 
@@ -142,7 +142,7 @@ A failed upload may have updated earlier settings; rerun the selected component 
 
 ## 5. Run the release and enable external client distribution
 
-After completing the cutover checklist and re-enabling the workflow, use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, only when you want to prepare a beta build. Pull requests and pushes to `main` run unsigned checks. Signed uploads run only for a manually started workflow on `fitnessgayz/fwb-ios`'s trusted `main` branch after tests pass and the release job verifies that the repository is still private.
+After completing the cutover checklist and re-enabling the workflow, pushes to `main` automatically run unsigned checks and then sign and upload a TestFlight build if tests pass. You can also use GitHub **Actions → iOS TestFlight → Run workflow**, choosing `main`, to start a release manually. Pull requests run unsigned checks only. Signed uploads run only for `fitnessgayz/fwb-ios`'s trusted `main` branch after the release job verifies that the repository is still private. Neither path automatically emails external testers.
 
 Xcode and the release guard share the authoritative baseline `100.33.1 (1047.1)` for the iPhone, Watch, and Widgets targets. CI refuses to archive if any target drifts from that pairing. After validation, CI queries App Store Connect and derives a unique higher build number, so the first upload after build `1047.1` is at least `1047.1.1`. Update the constants in `fastlane/release_support.rb`, every Xcode target, and this table together only when intentionally moving to a new release line. Avoid manually uploading the same build number while CI is running.
 

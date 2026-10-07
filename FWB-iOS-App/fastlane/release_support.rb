@@ -83,8 +83,8 @@ module FWBRelease
   def self.require_private_main!(env = ENV, event = nil)
     raise "Release requires GitHub Actions." unless env["GITHUB_ACTIONS"] == "true"
     raise "Release requires main." unless env["GITHUB_REF"] == "refs/heads/main"
-    unless env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
-      raise "Release only runs by manual dispatch."
+    unless %w[push workflow_dispatch].include?(env["GITHUB_EVENT_NAME"])
+      raise "Release only runs for a push or manual dispatch."
     end
     event ||= JSON.parse(File.read(env.fetch("GITHUB_EVENT_PATH")))
     raise "Release requires a private repository." unless event.dig("repository", "private") == true

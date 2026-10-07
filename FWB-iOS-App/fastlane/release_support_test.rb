@@ -118,10 +118,10 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
   end
 
-  def test_push_to_main_cannot_release
+  def test_push_to_main_passes_event_guard
     env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push"}
-    error = assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
-    assert_includes error.message, "manual dispatch"
+    error = assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => false}}) }
+    assert_includes error.message, "private repository"
   end
 
   def test_pull_request_cannot_release
