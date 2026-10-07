@@ -4,6 +4,7 @@ import UIKit
 enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     case today = "home"
     case workouts
+    case gym
     case logs
     case progress
     case community
@@ -18,7 +19,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     static var account: Self { .notifications }
 
     static let dockTabs: [Self] = [
-        .today, .workouts, .logs, .progress, .community, .notifications
+        .today, .workouts, .gym, .logs, .progress, .community, .notifications
     ]
 
     var id: String { rawValue }
@@ -27,6 +28,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .today: return "Home"
         case .workouts: return "Workouts"
+        case .gym: return "Gym"
         case .logs: return "Logs"
         case .progress: return "Progress"
         case .community: return "Community"
@@ -42,6 +44,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .today: return "NavHome"
         case .workouts: return "NavWorkouts"
+        case .gym: return "NavGym"
         case .logs: return "NavLogs"
         case .progress: return "NavProgress"
         case .community: return "NavCommunity"
@@ -401,6 +404,11 @@ struct ClientRootView: View {
         case .workouts:
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil)
+        case .gym:
+            ClientGymView(account: account, previewMode: programStore.isPreview) {
+                guard dailyReadiness.state == .loaded, modal == nil else { return }
+                modal = .daily(.checkIn)
+            }
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:

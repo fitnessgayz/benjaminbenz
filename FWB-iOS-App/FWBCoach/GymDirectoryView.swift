@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import PhotosUI
 import Supabase
 import SwiftUI
@@ -111,6 +112,7 @@ private struct GymPlacePayload: Encodable {
     let name: String
     let latitude: Double
     let longitude: Double
+    let address: String
     let created_by: UUID
 }
 
@@ -134,15 +136,20 @@ struct GymDirectoryView: View {
     @State private var reviews: [GymReview] = []
     @State private var photoURLs: [String: URL] = [:]
     @State private var hotelsOnly = false
+    @State private var searchAddress = ""
     @State private var searching = false
     @State private var saving = false
-    @State private var message = "Your exact location is used for this search and is not saved. Suggested places share an approximate map location."
+    @State private var resolvingAddress = false
+    @State private var message = "Search near your location, address, or ZIP code. Your search location is not saved."
     @State private var rating = 0
     @State private var reviewText = ""
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var isConfirmingReviewDelete = false
     @State private var addedName = ""
+    @State private var addedAddress = ""
     @State private var addedKind = "gym"
+    @State private var resolvedAddress: String?
+    @State private var resolvedCoordinates: GymCoordinates?
 
     private let client = AppConfiguration.supabase
 
@@ -154,16 +161,30 @@ struct GymDirectoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Find gyms and hotels with mapped gyms near you. Clients can add reviews and photos.")
+                    Text("Find gyms and hotels with mapped gyms, then add reviews and photos.")
                         .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
+                    TextField("Address or ZIP code", text: $searchAddress)
+                        .textContentType(.fullStreetAddress)
+                        .submitLabel(.search)
+                        .onSubmit { Task { await searchByAddress() } }
+                        .accessibilityIdentifier("gym.search.address")
+                    Button { Task { await searchByAddress() } } label: {
+                        Label(searching ? "Searching…" : "Search address or ZIP", systemImage: "magnifyingglass")
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(searching || searchAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("gym.search.submit")
                     Button { location.request() } label: {
                         Label(searching ? "Searching…" : "Search near me", systemImage: "location")
                     }
-                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .buttonStyle(FWBSecondaryButtonStyle())
                     .disabled(searching)
+                    if let error = location.error {
+                        Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                    }
                     Toggle("Hotels with gyms only", isOn: $hotelsOnly)
-                    Text(location.error ?? message)
+                    Text(message)
                         .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
                         .accessibilityAddTraits(.updatesFrequently)
@@ -186,22 +207,40 @@ struct GymDirectoryView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    if location.coordinates != nil {
-                        DisclosureGroup("Can’t find a gym? Add it here") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Add a place only while you are at a public gym or hotel. Its approximate map location (about 1 km) is visible to other signed-in clients.")
-                                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                                TextField("Gym or hotel name", text: $addedName)
-                                    .textInputAutocapitalization(.words)
-                                Picker("Place type", selection: $addedKind) {
-                                    Text("Gym").tag("gym")
-                                    Text("Hotel with gym").tag("hotel_gym")
+                    DisclosureGroup("Can’t find a gym? Add it here") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Add a public gym or hotel using its street address. Its approximate map location and address are visible to other signed-in clients.")
+                                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                            TextField("Gym or hotel name", text: $addedName)
+                                .textInputAutocapitalization(.words)
+                                .accessibilityIdentifier("gym.add.name")
+                            TextField("Street address, city, state, ZIP", text: $addedAddress)
+                                .textContentType(.fullStreetAddress)
+                                .textInputAutocapitalization(.words)
+                                .onChange(of: addedAddress) { _, _ in
+                                    resolvedAddress = nil
+                                    resolvedCoordinates = nil
                                 }
-                                Button("Add at my location") { Task { await addPlace() } }
-                                    .disabled(addedName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || saving)
+                                .accessibilityIdentifier("gym.add.address")
+                            Picker("Place type", selection: $addedKind) {
+                                Text("Gym").tag("gym")
+                                Text("Hotel with gym").tag("hotel_gym")
                             }
-                            .padding(.top, 8)
+                            Button(resolvingAddress ? "Finding address…" : "Verify address") {
+                                Task { await resolveAddedAddress() }
+                            }
+                            .disabled(resolvingAddress || saving || addedAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if let resolvedAddress {
+                                Text("Matched address: \(resolvedAddress)")
+                                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                            }
+                            Button("Add gym") { Task { await addPlace() } }
+                                .buttonStyle(FWBPrimaryButtonStyle())
+                                .disabled(addedName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
+                                          resolvedCoordinates == nil || saving || resolvingAddress)
+                                .accessibilityIdentifier("gym.add.submit")
                         }
+                        .padding(.top, 8)
                     }
                     Link("Place data © OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                         .font(FWBFont.footnote)
@@ -215,7 +254,7 @@ struct GymDirectoryView: View {
             .sheet(item: $selected) { place in placeDetail(place) }
             .onChange(of: location.coordinates) { _, coordinates in
                 guard let coordinates else { return }
-                Task { await search(coordinates) }
+                Task { await search(coordinates, label: "near you") }
             }
         }
     }
@@ -298,18 +337,70 @@ struct GymDirectoryView: View {
         }
     }
 
-    private func search(_ coordinates: GymCoordinates) async {
+    private func mapAddress(_ query: String) async throws -> MKMapItem? {
+        let request = MKLocalSearch.Request(naturalLanguageQuery: query)
+        request.resultTypes = .address
+        return try await MKLocalSearch(request: request).start().mapItems.first
+    }
+
+    private func searchByAddress() async {
+        let query = searchAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, !searching else { return }
         searching = true
-        message = "Searching nearby gyms…"
+        message = "Finding \(query)…"
         defer { searching = false }
+        do {
+            guard let item = try await mapAddress(query) else {
+                message = "Address or ZIP code not found. Try a more complete location."
+                return
+            }
+            let coordinate = item.placemark.coordinate
+            await loadPlaces(near: GymCoordinates(latitude: coordinate.latitude, longitude: coordinate.longitude),
+                             label: "near \(query)")
+        } catch {
+            message = "Could not find that address or ZIP code. Try again."
+        }
+    }
+
+    private func search(_ coordinates: GymCoordinates, label: String) async {
+        guard !searching else { return }
+        searching = true
+        message = "Searching gyms \(label)…"
+        defer { searching = false }
+        await loadPlaces(near: coordinates, label: label)
+    }
+
+    private func loadPlaces(near coordinates: GymCoordinates, label: String) async {
         do {
             let body: [String: AnyJSON] = ["latitude": .double(coordinates.latitude), "longitude": .double(coordinates.longitude)]
             let response: GymSearchResult = try await client.functions.invoke("gym-search",
                 options: FunctionInvokeOptions(body: body, timeoutInterval: 20))
             places = response.places
-            message = "\(places.count) nearby gyms found\(response.stale ? " (cached results)" : "")."
+            message = "\(places.count) gyms found \(label)\(response.stale ? " (cached results)" : "")."
         } catch {
-            message = "Nearby search is unavailable right now. Try again shortly."
+            message = "Gym search is unavailable right now. Try again shortly."
+        }
+    }
+
+    private func resolveAddedAddress() async {
+        let query = addedAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, !resolvingAddress else { return }
+        resolvingAddress = true
+        defer { resolvingAddress = false }
+        do {
+            guard let item = try await mapAddress(query),
+                  item.placemark.subThoroughfare != nil,
+                  item.placemark.thoroughfare != nil else {
+                message = "Enter a complete street address. A ZIP code alone cannot locate a gym precisely."
+                return
+            }
+            guard addedAddress.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+            let coordinate = item.placemark.coordinate
+            resolvedCoordinates = GymCoordinates(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            resolvedAddress = String((item.placemark.title ?? query).prefix(300))
+            message = "Address verified. Review the match, then add the gym."
+        } catch {
+            message = "Could not verify that street address. Try a more complete address."
         }
     }
 
@@ -376,7 +467,7 @@ struct GymDirectoryView: View {
     }
 
     private func addPlace() async {
-        guard let coordinates = location.coordinates, !saving else { return }
+        guard let coordinates = resolvedCoordinates, let address = resolvedAddress, !saving else { return }
         saving = true
         defer { saving = false }
         do {
@@ -387,12 +478,17 @@ struct GymDirectoryView: View {
             let approximateLongitude = (coordinates.longitude * 100).rounded() / 100
             let payload = GymPlacePayload(kind: addedKind,
                 name: String(addedName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180)),
-                latitude: approximateLatitude, longitude: approximateLongitude, created_by: user.id)
+                latitude: approximateLatitude, longitude: approximateLongitude,
+                address: address, created_by: user.id)
             let place: GymPlace = try await client.from("gym_places").insert(payload)
                 .select("id,source,osm_type,osm_id,kind,name,latitude,longitude,address")
                 .single().execute().value
             places.insert(place, at: 0)
             addedName = ""
+            addedAddress = ""
+            resolvedAddress = nil
+            resolvedCoordinates = nil
+            message = "Gym added."
             await select(place)
         } catch {
             message = "Could not add gym. Try again."

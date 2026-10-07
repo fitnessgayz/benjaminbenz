@@ -10,7 +10,6 @@ struct ClientDashboardView: View {
     var dailyReadiness: DailyReadinessStore? = nil
     var openDailyCheckIn: ((DailyCheckInEntry) -> Void)? = nil
     @State private var isShowingNotificationInbox = false
-    @State private var isShowingGymDirectory = false
 
     var body: some View {
         ZStack {
@@ -30,7 +29,6 @@ struct ClientDashboardView: View {
                         VStack(spacing: 16) {
                             ResumeWorkoutCard()
                             GymCheckInCard(account: account, previewMode: store.isPreview)
-                            gymDirectoryButton
                             dailyCheckInCard
                             WeeklyCoachCheckInCard(clientEmail: account.email)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
@@ -72,7 +70,6 @@ struct ClientDashboardView: View {
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
             NotificationInboxView(store: notificationStore)
         }
-        .sheet(isPresented: $isShowingGymDirectory) { GymDirectoryView() }
         .refreshable {
             await store.reload()
             await notificationStore.reload()
@@ -86,7 +83,6 @@ struct ClientDashboardView: View {
                 ClientGreeting(program: program)
                 ResumeWorkoutCard()
                 GymCheckInCard(account: account, previewMode: store.isPreview)
-                gymDirectoryButton
                 dailyCheckInCard
                 WeeklyCoachCheckInCard(clientEmail: account.email)
                 ClientHomeSnapshots(store: store, program: program, account: account)
@@ -102,15 +98,6 @@ struct ClientDashboardView: View {
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
         }
-    }
-
-    private var gymDirectoryButton: some View {
-        Button { isShowingGymDirectory = true } label: {
-            Label("Explore nearby gyms & reviews", systemImage: "mappin.and.ellipse")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(FWBPrimaryButtonStyle())
-        .disabled(store.isPreview)
     }
 
     @ViewBuilder private var dailyCheckInCard: some View {

@@ -314,6 +314,38 @@ struct GymCheckInCard: View {
     }
 }
 
+struct ClientGymView: View {
+    let account: SignedInAccount
+    let previewMode: Bool
+    let openDailyCheckIn: () -> Void
+    @State private var isShowingGymDirectory = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                GymCheckInCard(account: account, previewMode: previewMode)
+                Button("Daily check-in", action: openDailyCheckIn)
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(previewMode)
+                    .accessibilityIdentifier("gym.dailyCheckIn.open")
+                Button { isShowingGymDirectory = true } label: {
+                    Label("Explore nearby gyms & reviews", systemImage: "mappin.and.ellipse")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(previewMode)
+                .accessibilityIdentifier("gym.directory.open")
+            }
+            .padding(16)
+        }
+        .background(Color.fwbBackground)
+        .navigationTitle("Gym")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $isShowingGymDirectory) { GymDirectoryView() }
+        .accessibilityIdentifier("gym.tab")
+    }
+}
+
 /// Remember a dismissed gym prompt for this client and local calendar day.
 struct GymCheckInPromptHistory {
     let defaults: UserDefaults
