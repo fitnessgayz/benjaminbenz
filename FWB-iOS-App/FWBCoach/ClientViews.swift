@@ -298,6 +298,7 @@ struct WorkoutLibraryView: View {
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
     @State private var newlySavedProgramID: UUID?
+    @State private var isShowingGymDirectory = false
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @ObservedObject var store: ClientProgramStore
     let messagingStore: MessagingInboxStore?
@@ -370,6 +371,9 @@ struct WorkoutLibraryView: View {
             await exerciseLibraryStore.reload()
         }
         .task { await exerciseLibraryStore.loadIfNeeded() }
+        .sheet(isPresented: $isShowingGymDirectory) {
+            GymDirectoryView()
+        }
         .onChange(of: clientEmail) { _, _ in
             newlySavedProgramID = nil
             isChoosingGenerator = false
@@ -496,6 +500,17 @@ struct WorkoutLibraryView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("formCheck.history")
+
+                    Button { isShowingGymDirectory = true } label: {
+                        WorkoutTrainingChoiceCard(
+                            title: "Find a Gym",
+                            description: "Search nearby gyms and hotel gyms, read reviews, or add a place.",
+                            icon: "mappin.and.ellipse"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isPreview)
+                    .accessibilityIdentifier("gym.directory.open")
                 }
                 .padding(FWBLayout.pagePadding)
             }
