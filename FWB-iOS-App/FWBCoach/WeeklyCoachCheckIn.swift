@@ -284,82 +284,61 @@ final class WeeklyCoachCheckInStore: ObservableObject {
     }
 }
 
-struct WeeklyCoachCheckInCard: View {
+struct WeeklyCoachCheckInLink: View {
     @StateObject private var store: WeeklyCoachCheckInStore
+    @State private var isShowingCheckIn = false
 
     init(clientEmail: String) {
         _store = StateObject(wrappedValue: WeeklyCoachCheckInStore(clientEmail: clientEmail))
     }
 
     var body: some View {
-        Group {
-            if store.current == nil {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("WEEKLY COACH CHECK-IN")
-                                .font(FWBFont.footnote.bold())
-                                .tracking(1.2)
-                                .foregroundStyle(Color.fwbLime)
-                            Text(store.weekRangeLabel)
-                                .font(FWBFont.title3.weight(.black))
-                                .foregroundStyle(Color.fwbWarmWhite)
-                        }
-                        Spacer()
-                        Image(systemName: "bubble.left.and.bubble.right.fill")
-                            .font(FWBFont.title2.weight(.semibold))
-                            .foregroundStyle(Color.fwbLime)
-                    }
-
-                    content
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
-                .transition(.opacity.combined(with: .move(edge: .top)))
-                .accessibilityIdentifier("weeklyCheckIn.dashboardCard")
-            }
-        }
-        .task { await store.load() }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch store.state {
-        case .idle, .loading:
-            ProgressView()
-                .tint(.fwbLime)
-                .frame(maxWidth: .infinity, minHeight: 62)
-        case .failed(let message):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(message)
-                    .font(FWBFont.footnote)
+        HStack(spacing: 8) {
+            switch store.state {
+            case .idle, .loading:
+                ProgressView()
+                    .tint(.fwbLime)
+                    .accessibilityHidden(true)
+                Text("Loading weekly check-in…")
                     .foregroundStyle(Color.fwbMuted)
-                Button("TRY AGAIN") { Task { await store.load() } }
-                    .font(FWBFont.footnote.bold())
+            case .failed:
+                Button { Task { await store.load() } } label: {
+                    Text("Retry weekly check-in")
+                        .underline()
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
                     .foregroundStyle(Color.fwbLime)
+                    .accessibilityHint("Reloads this week's check-in")
+            case .loaded:
+                Button {
+                    isShowingCheckIn = true
+                } label: {
+                    Text(store.current == nil ? "Weekly coach check-in" : "Weekly coach check-in completed")
+                        .underline()
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("weeklyCheckIn.start")
             }
-        case .loaded:
-            dueContent
         }
-    }
-
-    private var dueContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Share your wins, challenges, recovery, and any limitations once this week.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            NavigationLink {
+        .font(FWBFont.subheadline.weight(.semibold))
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .task { await store.load() }
+        .sheet(isPresented: $isShowingCheckIn) {
+            NavigationStack {
                 WeeklyCoachCheckInView(store: store)
-            } label: {
-                Label("START WEEKLY CHECK-IN", systemImage: "arrow.right")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { isShowingCheckIn = false }
+                        }
+                    }
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .accessibilityIdentifier("weeklyCheckIn.start")
+            .tint(Color.fwbLime)
         }
     }
-
 }
 
 struct WeeklyCoachCheckInView: View {

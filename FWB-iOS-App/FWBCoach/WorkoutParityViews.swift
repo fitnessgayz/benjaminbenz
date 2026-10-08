@@ -740,6 +740,7 @@ private struct WorkoutParityNameEditor: View {
     @FocusState private var isFocused: Bool
     @State private var pendingName: String?
     @State private var matchingSuggestions: [String] = []
+    @State private var hidesSuggestionsAfterSelection = false
 
     private var displayedName: String { pendingName ?? exercise.name }
 
@@ -747,6 +748,7 @@ private struct WorkoutParityNameEditor: View {
         Binding(get: { displayedName }, set: {
             pendingName = $0
             matchingSuggestions = []
+            hidesSuggestionsAfterSelection = false
         })
     }
 
@@ -758,7 +760,7 @@ private struct WorkoutParityNameEditor: View {
 
     private func updateSuggestions() {
         let query = displayedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        matchingSuggestions = isFocused && !query.isEmpty
+        matchingSuggestions = isFocused && !hidesSuggestionsAfterSelection && !query.isEmpty
             ? ExerciseSuggestionLibrary.matches(query: query, within: suggestions, limit: 5)
             : []
     }
@@ -772,6 +774,7 @@ private struct WorkoutParityNameEditor: View {
                 VStack(spacing: 0) {
                     ForEach(matchingSuggestions, id: \.self) { suggestion in
                         Button {
+                            hidesSuggestionsAfterSelection = true
                             pendingName = nil
                             matchingSuggestions = []
                             rename(suggestion)

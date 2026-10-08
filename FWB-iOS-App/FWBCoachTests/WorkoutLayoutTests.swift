@@ -3,7 +3,7 @@ import XCTest
 
 final class WorkoutLayoutTests: XCTestCase {
     func testClientDockKeepsGymSearchInsideWorkouts() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .community, .notifications])
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .notifications])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
     }
@@ -13,6 +13,7 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.sessions))
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.stats))
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.nutrition))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.community))
         XCTAssertTrue(ClientRootTab.allCases.contains(.stats))
         XCTAssertTrue(ClientRootTab.allCases.contains(.nutrition))
     }
@@ -20,6 +21,18 @@ final class WorkoutLayoutTests: XCTestCase {
     func testCanonicalClientBrandCopy() {
         XCTAssertEqual(FWBBrand.productName, "FWB Training")
         XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")
+    }
+
+    func testWorkoutStreakAllowsTodayToBeInProgressAndStopsAtMissingDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let today = calendar.date(from: DateComponents(year: 2026, month: 10, day: 8))!
+        XCTAssertEqual(ClientWorkoutStreak.count(workoutDays: ["2026-10-07", "2026-10-06", "2026-10-04"],
+            today: today, calendar: calendar), 2)
+        XCTAssertEqual(ClientWorkoutStreak.count(workoutDays: ["2026-10-08", "2026-10-07", "2026-10-06"],
+            today: today, calendar: calendar), 3)
+        XCTAssertEqual(ClientWorkoutStreak.count(workoutDays: ["2026-10-06"],
+            today: today, calendar: calendar), 0)
     }
 
     private let programID = UUID(uuidString: "A6875577-72B1-4EB5-85F1-85A856CA93F0")!

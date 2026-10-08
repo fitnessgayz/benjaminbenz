@@ -7,8 +7,8 @@ struct ClientDashboardView: View {
     @ObservedObject var messagingStore: MessagingInboxStore
     @ObservedObject var profilePhotoStore: ProfilePhotoStore
     let openProfile: () -> Void
-    var dailyReadiness: DailyReadinessStore? = nil
-    var openDailyCheckIn: ((DailyCheckInEntry) -> Void)? = nil
+    @ObservedObject var dailyReadiness: DailyReadinessStore
+    let openDailyCheckIn: (DailyCheckInEntry) -> Void
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -27,10 +27,16 @@ struct ClientDashboardView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
+                            ClientHomeWeekPlanner(
+                                clientEmail: account.email,
+                                assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                                suggestedExercises: ExerciseLibrary.items.map(\.exercise),
+                                previewMode: store.isPreview
+                            )
+                            ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                             ResumeWorkoutCard()
                             GymCheckInCard(account: account, previewMode: store.isPreview)
-                            dailyCheckInCard
-                            WeeklyCoachCheckInCard(clientEmail: account.email)
+                            checkInLinks
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -81,15 +87,16 @@ struct ClientDashboardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
+                ClientHomeWeekPlanner(
+                    clientEmail: account.email,
+                    assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                    suggestedExercises: ExerciseLibrary.items.map(\.exercise) + program.workouts.flatMap(\.exercises),
+                    previewMode: store.isPreview
+                )
+                ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                 ResumeWorkoutCard()
                 GymCheckInCard(account: account, previewMode: store.isPreview)
-                dailyCheckInCard
-                WeeklyCoachCheckInCard(clientEmail: account.email)
-                ClientHomeSnapshots(store: store, program: program, account: account)
-
-                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
-                    CoachNoteCard(program: program)
-                }
+                checkInLinks
             }
             .padding(16)
         }
@@ -100,12 +107,208 @@ struct ClientDashboardView: View {
         }
     }
 
-    @ViewBuilder private var dailyCheckInCard: some View {
-        if let dailyReadiness, let openDailyCheckIn {
-            DailyCheckInHomeCard(store: dailyReadiness, open: openDailyCheckIn)
-        } else {
-            ReadinessDashboardCard(clientEmail: account.email)
+    private var checkInLinks: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DailyCheckInHomeLink(store: dailyReadiness, open: openDailyCheckIn)
+            WeeklyCoachCheckInLink(clientEmail: account.email)
         }
+        .accessibilityIdentifier("home.checkInLinks")
+    }
+}
+
+enum ClientWorkoutStreak {
+    static func count(workoutDays: Set<String>, today: Date, calendar: Calendar) -> Int {
+        func key(_ date: Date) -> String {
+            ReadinessCheckIn.localDateKey(for: date, calendar: calendar)
+        }
+        var day = calendar.startOfDay(for: today)
+        // A workout today is optional until the day ends.
+        if !workoutDays.contains(key(day)) {
+            day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        }
+        var count = 0
+        while workoutDays.contains(key(day)) {
+            count += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = previous
+        }
+        return count
+    }
+}
+
+private struct ClientHomeWeekPlanner: View {
+    let clientEmail: String
+    let assignedWorkouts: [Workout]
+    let suggestedExercises: [Exercise]
+    let previewMode: Bool
+
+    @StateObject private var history = WorkoutHistoryStore()
+    @State private var entries: [CalendarWorkoutEntry] = []
+    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var today = Calendar.current.startOfDay(for: Date())
+    @State private var calendarMessage: String?
+    @Environment(\.clientNavigationTabIsSelected) private var isSelected
+
+    private var weekDates: [Date] {
+        let calendar = Calendar.current
+        let daysSinceMonday = (calendar.component(.weekday, from: today) + 5) % 7
+        let monday = calendar.date(byAdding: .day, value: -daysSinceMonday, to: today) ?? today
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    private var workoutDays: Set<String> { Set(history.sessions.map(\.entryDate)) }
+    private var selectedPlans: [CalendarWorkoutEntry] {
+        entries.filter { $0.date == key(selectedDate) }
+    }
+    private var selectedWorkouts: [WorkoutHistorySession] {
+        history.sessions.filter { $0.entryDate == key(selectedDate) }
+    }
+    private var streak: Int {
+        ClientWorkoutStreak.count(workoutDays: workoutDays, today: today, calendar: .current)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 27, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 56, height: 56)
+                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 17))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    if !previewMode && (history.state == .idle || history.state == .loading && history.sessions.isEmpty) {
+                        Text("Loading workout streak…")
+                            .font(FWBFont.title3.weight(.bold))
+                    } else if case .failed = history.state {
+                        Text("Workout streak unavailable")
+                            .font(FWBFont.title3.weight(.bold))
+                    } else {
+                        Text("\(streak)-day workout streak")
+                            .font(FWBFont.title3.weight(.bold))
+                    }
+                    Text("Days with a logged workout. Today counts once you log one.")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fwbCard()
+            .accessibilityIdentifier("home.workoutStreak")
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("This week")
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                    Spacer(minLength: 4)
+                    if let first = weekDates.first, let last = weekDates.last {
+                        Text("\(first.formatted(.dateTime.month(.abbreviated).day()))–\(last.formatted(.dateTime.day()))")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+
+                HStack(spacing: 4) {
+                    ForEach(weekDates, id: \.self) { date in
+                        let dayKey = key(date)
+                        let completed = workoutDays.contains(dayKey)
+                        let planned = entries.contains { $0.date == dayKey }
+                        Button { selectedDate = date } label: {
+                            VStack(spacing: 5) {
+                                Text(date.formatted(.dateTime.weekday(.abbreviated)))
+                                    .font(FWBFont.caption2)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                Text(date.formatted(.dateTime.day()))
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                Image(systemName: completed ? "checkmark.circle.fill" : planned ? "circle.fill" : "circle")
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(completed || planned ? Color.fwbLime : Color.fwbMuted)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(Calendar.current.isDate(date, inSameDayAs: selectedDate)
+                                ? Color.fwbAccentFill.opacity(0.25) : Color.fwbSurfaceSoft,
+                                in: RoundedRectangle(cornerRadius: 9))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(completed ? "workout logged" : planned ? "workout planned" : "no workout planned")")
+                        .accessibilityAddTraits(Calendar.current.isDate(date, inSameDayAs: selectedDate) ? .isSelected : [])
+                    }
+                }
+                .accessibilityIdentifier("home.weekPlanner.days")
+
+                NavigationLink {
+                    ClientWorkoutCalendarView(clientEmail: clientEmail,
+                        assignedWorkouts: assignedWorkouts,
+                        suggestedExercises: suggestedExercises,
+                        previewMode: previewMode,
+                        selectedDate: selectedDate)
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(selectedWorkouts.first?.workoutTitle ?? selectedPlans.first?.plan.displayTitle ?? "No workout planned")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            Text(selectedWorkouts.isEmpty ? (selectedPlans.isEmpty ? "Choose a workout in your planner" : "Planned for \(selectedDate.formatted(.dateTime.weekday(.wide)))") : "\(selectedWorkouts.count) logged \(selectedWorkouts.count == 1 ? "workout" : "workouts")")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(Color.fwbLime)
+                    }
+                    .padding(12)
+                    .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.weekPlanner.openCalendar")
+                if let calendarMessage {
+                    Text(calendarMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .fwbCard()
+            .accessibilityIdentifier("home.weekPlanner")
+        }
+        .onAppear { reloadCalendar() }
+        .task { await refresh() }
+        .onChange(of: isSelected) { _, selected in
+            if selected { Task { await refresh() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CalendarWorkoutStorage.didChange)) { _ in reloadCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
+            if isSelected { Task { await refresh() } }
+        }
+    }
+
+    private func key(_ date: Date) -> String {
+        ReadinessCheckIn.localDateKey(for: date, calendar: .current)
+    }
+
+    private func reloadCalendar() {
+        today = Calendar.current.startOfDay(for: Date())
+        guard !previewMode else { return }
+        do {
+            entries = try CalendarWorkoutStorage.load(clientEmail: clientEmail)
+            calendarMessage = nil
+        } catch {
+            calendarMessage = "Your planned workouts could not be loaded. Open the planner to try again."
+        }
+    }
+
+    private func refresh() async {
+        today = Calendar.current.startOfDay(for: Date())
+        guard !previewMode else { return }
+        await history.reload(email: clientEmail)
+        calendarMessage = nil
+        do { try await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
+        catch {
+            reloadCalendar()
+            calendarMessage = "Showing plans saved on this device. Cloud sync will retry later."
+            return
+        }
+        reloadCalendar()
     }
 }
 
@@ -137,67 +340,6 @@ private struct ClientGreeting: View {
                 .padding(.vertical, 7)
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
         }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ClientHomeSnapshots: View {
-    @ObservedObject var store: ClientProgramStore
-    let program: ClientProgram
-    let account: SignedInAccount
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeading(kicker: "Your dashboard", title: "Today at a glance")
-            cards
-        }
-    }
-
-    @ViewBuilder
-    private var cards: some View {
-        NavigationLink { ClientStatsView(account: account) } label: {
-            ClientSnapshotCard(title: "Stats + Measurements", icon: "ruler")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.stats")
-
-        NavigationLink { NutritionTargetsView(store: store) } label: {
-            ClientSnapshotCard(title: "Calories + Macros", icon: "fork.knife")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.nutrition")
-
-        NavigationLink { ProgressDashboardView(clientEmail: account.email) } label: {
-            ClientSnapshotCard(title: "Training Report", icon: "chart.bar.fill")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.progress")
-    }
-}
-
-private struct ClientSnapshotCard: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(FWBFont.title3.weight(.semibold))
-                .foregroundStyle(Color.fwbLime)
-                .frame(width: 32)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(FWBFont.subheadline.weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(FWBFont.caption.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(Color.fwbWarmWhite)
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-        .fwbCard()
         .accessibilityElement(children: .combine)
     }
 }
@@ -486,6 +628,9 @@ struct WorkoutLibraryView: View {
                             if let program = store.program {
                                 Text(program.programTitle)
                                     .font(FWBFont.title2.weight(.bold))
+                                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
+                                    CoachNoteCard(program: program)
+                                }
                             }
                         }
                         ForEach(Array(workouts.enumerated()), id: \.element.id) { index, workout in
@@ -1800,6 +1945,17 @@ private struct ClientWorkoutCalendarView: View {
     @State private var movingEntry: CalendarWorkoutEntry?
     @State private var moveDate = Date()
     @State private var errorMessage: String?
+
+    init(clientEmail: String, assignedWorkouts: [Workout], suggestedExercises: [Exercise],
+         previewMode: Bool, selectedDate: Date = Date()) {
+        self.clientEmail = clientEmail
+        self.assignedWorkouts = assignedWorkouts
+        self.suggestedExercises = suggestedExercises
+        self.previewMode = previewMode
+        let day = Calendar.current.startOfDay(for: selectedDate)
+        _month = State(initialValue: day)
+        _selectedDate = State(initialValue: day)
+    }
 
     private var monthStart: Date {
         Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: month)) ?? month

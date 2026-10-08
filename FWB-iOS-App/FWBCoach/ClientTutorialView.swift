@@ -253,9 +253,9 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Home, Workouts, Logs, Progress, Community, and Settings are all visible in the navigation bar at the bottom. Tap an icon to open its section.",
+            message: "Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
             destinations: [
-                .init(icon: "hand.tap", title: "Tap To Explore", detail: "All six tabs fit on screen. Find stats, food, and other tools in Settings."),
+                .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
                 .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
             ]
         ),
@@ -294,7 +294,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Pick Straight sets, Superset, or Circuit. Use plus and minus to set the exercise count and select each exercise.",
+            message: "Pick Straight sets, Superset, or Circuit. Open Organize exercises to add, remove, reorder, and group the moves in your workout.",
             demo: .addExercise
         ),
         Self(
@@ -472,7 +472,6 @@ private struct ClientTutorialDemoView: View {
                     demoNavItem("Workouts", icon: "dumbbell.fill", selected: true)
                     demoNavItem("Logs", icon: "list.bullet.clipboard", selected: false)
                     demoNavItem("Progress", icon: "chart.line.uptrend.xyaxis", selected: false)
-                    demoNavItem("Community", icon: "person.2", selected: false)
                     demoNavItem("Settings", icon: "gearshape", selected: false)
                 }
                 Text("During a workout, tap the selected Workouts icon to open your exercise list.")
@@ -517,16 +516,7 @@ private struct ClientTutorialDemoView: View {
                     formatButton("Superset", selected: true)
                     formatButton("Circuit", selected: false)
                 }
-                HStack(spacing: 8) {
-                    countButton("minus")
-                    HStack(spacing: 7) {
-                        Text("EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
-                        Text("2").font(FWBFont.headline.bold())
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
-                    countButton("plus")
-                }
+                demoAction("Organize exercises", icon: "list.bullet", highlighted: false)
                 HStack {
                     demoHeading("EXERCISES")
                     Spacer()
@@ -534,6 +524,7 @@ private struct ClientTutorialDemoView: View {
                 }
                 compactExerciseField("A1", "Barbell Bench Press")
                 compactExerciseField("A2", "Chest-Supported Dumbbell Row")
+                demoAction("Add exercise", icon: "plus", highlighted: true)
             }
 
         case .workoutFormats:

@@ -665,6 +665,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var exerciseNavigationRequest: ExerciseNavigationRequest?
     @State private var pendingNavigationTarget: String?
     @State private var pendingAddExerciseFromNavigation = false
+    @State private var pendingAddExerciseFromSequence = false
     @State private var pendingFinishWorkoutFromNavigation = false
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
@@ -696,7 +697,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityMediaRequest: ExerciseMediaViewerRequest?
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
-    @State private var parityRemovePicker = false
     @State private var parityResetPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
@@ -833,12 +833,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if isCustomWorkout {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
                         paritySessionControls
-                        WorkoutParityCountStepper(
-                            label: "Exercises", count: exercises.count,
-                            onMinus: { parityRemovePicker = true },
-                            onPlus: { exerciseEditorRequest = ExerciseEditorRequest(mode: .add(.newCircuit)) }
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
                     } else {
                         paritySessionControls
                     }
@@ -854,10 +848,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                         Spacer(minLength: 0)
                         Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
-                            Label("Exercises & groups", systemImage: "list.bullet")
+                            Label("Organize exercises", systemImage: "list.bullet")
                         }
                         .buttonStyle(LoggerCompactButtonStyle())
-                        .disabled(exercises.isEmpty)
                         .accessibilityIdentifier("workout.editSequence")
                     }
                     if commentsExpanded && coachAccountID == nil {
@@ -868,7 +861,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         parityGroupView(group)
                             .id("workout.parity.\(group.id)")
                     }
-                    if exercises.isEmpty && !isCustomWorkout { LoggerEmptyState() }
+                    if exercises.isEmpty { LoggerEmptyState() }
                     if !isCustomWorkout { customExerciseActions }
 
 
@@ -1191,10 +1184,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $sequenceEditorRequest) { _ in
+        .sheet(item: $sequenceEditorRequest, onDismiss: {
+            if pendingAddExerciseFromSequence {
+                pendingAddExerciseFromSequence = false
+                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+            }
+        }) { _ in
             WorkoutSequenceEditorView(
                 exercises: $exercises,
-                assignments: $groupAssignments
+                assignments: $groupAssignments,
+                onAddExercise: { pendingAddExerciseFromSequence = true },
+                onRemoveExercise: deleteExercise
             )
         }
         .sheet(item: $formCheckContext) { context in
@@ -1271,13 +1271,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             ) { weights in
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
-            }
-        }
-        .confirmationDialog("Remove an exercise", isPresented: $parityRemovePicker, titleVisibility: .visible) {
-            ForEach(exercises) { exercise in
-                Button(exercise.name.isEmpty ? "Exercise \(displayExerciseLabel(exercise))" : exercise.name, role: .destructive) {
-                    pendingExerciseRemoval = exercise
-                }
             }
         }
         .confirmationDialog("Reset this workout draft?", isPresented: $parityResetPrompt, titleVisibility: .visible) {
@@ -1604,10 +1597,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func prepareParitySession() {
-        if isCustomWorkout && exercises.isEmpty {
-            let count = customWorkoutFormat == .single ? 6 : customWorkoutFormat == .superset ? 10 : 15
-            for _ in 0..<count { _ = parityAppendBlank() }
-        }
         if isCustomWorkout && groupAssignments.isEmpty {
             groupAssignments = customWorkoutFormat == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
@@ -1623,31 +1612,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityRestRound = nil
     }
 
-    @discardableResult
-    private func parityAppendBlank(assignment: WorkoutGroupAssignment? = nil) -> Exercise {
-        let exercise = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
-        exercises.append(exercise)
-        drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
-        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
-        if let assignment { groupAssignments[exercise.id] = assignment }
-        return exercise
-    }
-
     private func parityChangeGroup(_ group: WorkoutParityGroup, to format: CustomWorkoutFormat) {
         guard isCustomWorkout else { return }
         for exercise in group.exercises { groupAssignments.removeValue(forKey: exercise.id) }
         guard format != .single else { return }
         let assignment = WorkoutGroupAssignment(id: "CUSTOM_\(format.rawValue.uppercased())_\(UUID().uuidString)", kind: format == .superset ? .superset : .circuit, label: "\(format.title) \(group.number)")
         for exercise in group.exercises { groupAssignments[exercise.id] = assignment }
-        let minimum = format == .superset ? 2 : 3
-        for _ in group.exercises.count..<max(group.exercises.count, minimum) {
-            let added = parityAppendBlank(assignment: assignment)
-            if let oldIndex = exercises.firstIndex(where: { $0.id == added.id }),
-               let groupEnd = exercises.lastIndex(where: { group.exercises.contains($0) }) {
-                exercises.remove(at: oldIndex)
-                exercises.insert(added, at: groupEnd + 1)
-            }
-        }
     }
 
     private func parityRemoveRound(_ group: WorkoutParityGroup) {
@@ -3320,14 +3290,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 groupAssignments[exercise.id] = assignment
                 pendingSlotAssignment = nil
             }
-            if isCustomWorkout && customWorkoutFormat != .single && pendingSlotAssignment == nil {
-                let assignment = groupAssignments[exercise.id]
-                let required = customWorkoutFormat == .superset ? 2 : 3
-                let existing = exercises.filter { groupAssignments[$0.id] == assignment }.count
-                if let assignment, existing < required {
-                    for _ in existing..<required { _ = parityAppendBlank(assignment: assignment) }
-                }
-            }
             offerHistoryCopy(for: exercise)
         case .substitute(let exercise):
             substituteExercise(exercise, with: exerciseName)
@@ -4469,18 +4431,27 @@ private struct WorkoutSequenceEditorView: View {
 
     @Binding var exercises: [Exercise]
     @Binding var assignments: [String: WorkoutGroupAssignment]
+    let onAddExercise: () -> Void
+    let onRemoveExercise: (Exercise) -> Void
+    @State private var exerciseToRemove: Exercise?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text("Drag exercises into the order you want. Put two or more exercises in the same superset or circuit to turn on guided rounds.")
+                    Text("Add exercises, drag them into order, and group two or more in a superset or circuit to turn on guided rounds.")
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
                         .listRowBackground(Color.fwbCard)
                 }
 
                 Section("WORKOUT ORDER") {
+                    if exercises.isEmpty {
+                        Text("No exercises yet. Add your first exercise below.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                            .listRowBackground(Color.fwbCard)
+                    }
                     ForEach(exercises) { exercise in
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
@@ -4518,7 +4489,38 @@ private struct WorkoutSequenceEditorView: View {
             .scrollContentBackground(.hidden)
             .background(Color.fwbBackground)
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Sequence & Groups")
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Button {
+                        onAddExercise()
+                        dismiss()
+                    } label: {
+                        Label("Add exercise", systemImage: "plus")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("workout.sequence.addExercise")
+
+                    if !exercises.isEmpty {
+                        Menu {
+                            ForEach(exercises) { exercise in
+                                Button(exercise.name.isEmpty ? exercise.code.uppercased() : exercise.name, role: .destructive) {
+                                    exerciseToRemove = exercise
+                                }
+                            }
+                        } label: {
+                            Label("Remove exercise", systemImage: "minus.circle")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("workout.sequence.removeExercise")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.fwbBackground)
+            }
+            .navigationTitle("Organize Exercises")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
@@ -4539,6 +4541,18 @@ private struct WorkoutSequenceEditorView: View {
                     exercises: exercises,
                     assignments: assignments
                 )
+            }
+            .confirmationDialog("Remove exercise?", isPresented: Binding(
+                get: { exerciseToRemove != nil },
+                set: { if !$0 { exerciseToRemove = nil } }
+            ), titleVisibility: .visible) {
+                Button("Remove Exercise", role: .destructive) {
+                    if let exerciseToRemove { onRemoveExercise(exerciseToRemove) }
+                    exerciseToRemove = nil
+                }
+                Button("Cancel", role: .cancel) { exerciseToRemove = nil }
+            } message: {
+                Text("This removes the exercise and its current set entries from this workout only. The original program stays unchanged.")
             }
         }
     }
@@ -7182,6 +7196,7 @@ private struct ExerciseNameAutocompleteField: View {
     let accessibilityIdentifier: String
 
     @FocusState private var isFocused: Bool
+    @State private var selectedSuggestionKey: String?
 
     private var matches: [String] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
@@ -7190,10 +7205,11 @@ private struct ExerciseNameAutocompleteField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isFocused && !matches.isEmpty {
+            if isFocused && selectedSuggestionKey != ExerciseNameIdentity.key(for: text) && !matches.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(matches, id: \.self) { suggestion in
                         Button {
+                            selectedSuggestionKey = ExerciseNameIdentity.key(for: suggestion)
                             text = suggestion
                             onSuggestionSelected()
                             isFocused = false
@@ -7229,6 +7245,11 @@ private struct ExerciseNameAutocompleteField: View {
         .onAppear {
             if autoFocus {
                 isFocused = true
+            }
+        }
+        .onChange(of: text) { updatedName in
+            if selectedSuggestionKey != ExerciseNameIdentity.key(for: updatedName) {
+                selectedSuggestionKey = nil
             }
         }
     }
