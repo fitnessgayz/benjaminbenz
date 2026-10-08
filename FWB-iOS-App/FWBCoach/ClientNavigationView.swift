@@ -567,7 +567,9 @@ private struct ClientDockButtonStyle: ButtonStyle {
 }
 
 private struct ClientNavigationDock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    @State private var contentBounds: CGRect?
     let selection: ClientRootTab
     let isExpanded: Bool
     let unreadCount: Int
@@ -575,7 +577,12 @@ private struct ClientNavigationDock: View {
     let select: (ClientRootTab) -> Void
     let expand: () -> Void
 
+    private var itemWidth: CGFloat { max(80, labelSize * 8) }
     private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
+    private var contentWidth: CGFloat {
+        CGFloat(ClientRootTab.dockTabs.count) * itemWidth
+            + CGFloat(ClientRootTab.dockTabs.count - 1) * 4 + 16
+    }
 
     var body: some View {
         Group {
@@ -594,19 +601,53 @@ private struct ClientNavigationDock: View {
     }
 
     private var expandedDock: some View {
-        HStack(spacing: 0) {
-            ForEach(ClientRootTab.dockTabs) { tab in
-                tabButton(tab)
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(ClientRootTab.dockTabs) { tab in
+                            tabButton(tab).id(tab)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background {
+                        GeometryReader { contentGeometry in
+                            Color.clear.preference(
+                                key: ClientDockContentBoundsPreferenceKey.self,
+                                value: contentGeometry.frame(in: .global)
+                            )
+                        }
+                    }
+                }
+                .onPreferenceChange(ClientDockContentBoundsPreferenceKey.self) { contentBounds = $0 }
+                .onAppear { proxy.scrollTo(selection, anchor: .center) }
+                .onChange(of: selection) { tab in
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(tab, anchor: .center)
+                    }
+                }
+                .onChange(of: geometry.size.width) { _ in
+                    proxy.scrollTo(selection, anchor: .center)
+                }
+                .onChange(of: labelSize) { _ in
+                    proxy.scrollTo(selection, anchor: .center)
+                }
+                .modifier(ClientDockGlassBackground(shape: RoundedRectangle(cornerRadius: 30)))
+                .clipShape(RoundedRectangle(cornerRadius: 30))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 30)
+                        .stroke(ClientDockStyle.border, lineWidth: 1)
+                }
+                .overlay(alignment: .trailing) {
+                    if hasTrailingOverflow(in: geometry.frame(in: .global)) {
+                        scrollCue
+                    }
+                }
+                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .modifier(ClientDockGlassBackground(shape: RoundedRectangle(cornerRadius: 30)))
-        .overlay {
-            RoundedRectangle(cornerRadius: 30)
-                .stroke(ClientDockStyle.border, lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
+        .frame(height: itemHeight + 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("client.navigation.dock")
     }
@@ -639,10 +680,9 @@ private struct ClientNavigationDock: View {
                     .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
                     .foregroundStyle(isSelected ? ClientDockStyle.accent : ClientDockStyle.inactive)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.9)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: itemHeight)
+            .frame(width: itemWidth, height: itemHeight)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if isSelected {
@@ -664,6 +704,33 @@ private struct ClientNavigationDock: View {
         .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
+    }
+
+    private func hasTrailingOverflow(in viewport: CGRect) -> Bool {
+        guard let contentBounds else { return contentWidth > viewport.width + 4 }
+        return contentBounds.maxX > viewport.maxX + 4
+    }
+
+    private var scrollCue: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(ClientDockStyle.inactive)
+                .frame(width: 28, height: 46)
+                .background(ClientDockStyle.surface, in: Capsule())
+                .overlay { Capsule().stroke(ClientDockStyle.border, lineWidth: 1) }
+                .padding(.trailing, 7)
+        }
+        .frame(width: 62)
+        .frame(maxHeight: .infinity)
+        .background(LinearGradient(
+            colors: [ClientDockStyle.surface.opacity(0), ClientDockStyle.surface],
+            startPoint: .leading, endPoint: .trailing
+        ))
+        .clipShape(RoundedRectangle(cornerRadius: 30))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var collapsedDock: some View {
@@ -698,4 +765,11 @@ private struct ClientNavigationDock: View {
             .accessibilityHidden(true)
     }
 
+}
+
+private struct ClientDockContentBoundsPreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect?
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let next = nextValue() { value = next }
+    }
 }
