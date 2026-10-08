@@ -7196,6 +7196,7 @@ private struct ExerciseNameAutocompleteField: View {
     let accessibilityIdentifier: String
 
     @FocusState private var isFocused: Bool
+    @State private var selectedSuggestionKey: String?
 
     private var matches: [String] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
@@ -7204,10 +7205,11 @@ private struct ExerciseNameAutocompleteField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isFocused && !matches.isEmpty {
+            if isFocused && selectedSuggestionKey != ExerciseNameIdentity.key(for: text) && !matches.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(matches, id: \.self) { suggestion in
                         Button {
+                            selectedSuggestionKey = ExerciseNameIdentity.key(for: suggestion)
                             text = suggestion
                             onSuggestionSelected()
                             isFocused = false
@@ -7243,6 +7245,11 @@ private struct ExerciseNameAutocompleteField: View {
         .onAppear {
             if autoFocus {
                 isFocused = true
+            }
+        }
+        .onChange(of: text) { updatedName in
+            if selectedSuggestionKey != ExerciseNameIdentity.key(for: updatedName) {
+                selectedSuggestionKey = nil
             }
         }
     }
