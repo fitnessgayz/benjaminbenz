@@ -79,8 +79,9 @@ struct ClientCommunityView: View {
     @State private var challengeTarget = 3
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(account: SignedInAccount) {
+    init(account: SignedInAccount, opensChallenges: Bool = false) {
         self.account = account
+        _section = State(initialValue: opensChallenges ? .challenges : .wall)
         _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
     }
 
@@ -817,6 +818,112 @@ struct CommunitySettingsView: View {
     }
 }
 
+struct ClientHomeCommunityPreview: View {
+    let account: SignedInAccount
+    let previewMode: Bool
+    @StateObject private var community: ClientCommunityStore
+    @Environment(\.clientNavigationTabIsSelected) private var isSelected
+
+    init(account: SignedInAccount, previewMode: Bool) {
+        self.account = account
+        self.previewMode = previewMode
+        _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Community")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                NavigationLink("See all →") { ClientCommunityView(account: account) }
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityIdentifier("home.community.open")
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                if let event = community.wallEvents.first {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(CommunityAvatar.emoji(for: event.avatarID))
+                            .font(FWBFont.title3)
+                            .frame(width: 38, height: 38)
+                            .background(Color.fwbSurfaceSoft, in: Circle())
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(event.nickname) shared a win")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                            Text(event.headline)
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                            HStack(spacing: 12) {
+                                if event.canGiveProps && !event.gaveProps && !event.isOwn {
+                                    Button("👏 Give props") {
+                                        Task { await community.giveWallProps(to: event) }
+                                    }
+                                    .disabled(community.wallBusy)
+                                    .accessibilityIdentifier("home.community.props")
+                                } else if event.gaveProps {
+                                    Text("👏 Props given")
+                                }
+                                if let date = event.occurredDate {
+                                    Text(date, style: .relative)
+                                }
+                            }
+                            .font(FWBFont.caption.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    Divider().overlay(Color.fwbLine).padding(.vertical, 10)
+                } else {
+                    Text(previewMode ? "Shared wins will appear here." : community.wallMessage.isEmpty ? "No shared wins in the past 3 days." : community.wallMessage)
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                        .padding(.bottom, 12)
+                }
+
+                NavigationLink {
+                    ClientCommunityView(account: account, opensChallenges: true)
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(Color.fwbLime)
+                            .frame(width: 38, height: 38)
+                            .background(Color.fwbSurfaceSoft, in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Today's challenge")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            Text("Choose an easy day or workout day in Community.")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                            Text("Explore challenge →")
+                                .font(FWBFont.caption.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.community.challenge")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fwbCard()
+        }
+        .accessibilityIdentifier("home.community")
+        .task { if !previewMode { await community.loadHomePreview() } }
+        .onChange(of: isSelected) { _, selected in
+            if selected && !previewMode { Task { await community.loadHomePreview() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
+            if !previewMode { Task { await community.loadHomePreview() } }
+        }
+    }
+}
+
 private struct CommunityProfile: Decodable {
     let userID: UUID
     let displayName: String
@@ -1136,6 +1243,11 @@ private final class ClientCommunityStore: ObservableObject {
                 wallMessage = "The FWB Wall could not load. Try opening Community again."
             }
         }
+    }
+
+    func loadHomePreview() async {
+        guard authorized else { return }
+        await loadWall()
     }
 
     func load() async {

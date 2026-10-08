@@ -253,9 +253,9 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Home, Workouts, Logs, Progress, Community, and Settings are all visible in the navigation bar at the bottom. Tap an icon to open its section.",
+            message: "Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
             destinations: [
-                .init(icon: "hand.tap", title: "Tap To Explore", detail: "All six tabs fit on screen. Find stats, food, and other tools in Settings."),
+                .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
                 .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
             ]
         ),
@@ -472,7 +472,6 @@ private struct ClientTutorialDemoView: View {
                     demoNavItem("Workouts", icon: "dumbbell.fill", selected: true)
                     demoNavItem("Logs", icon: "list.bullet.clipboard", selected: false)
                     demoNavItem("Progress", icon: "chart.line.uptrend.xyaxis", selected: false)
-                    demoNavItem("Community", icon: "person.2", selected: false)
                     demoNavItem("Settings", icon: "gearshape", selected: false)
                 }
                 Text("During a workout, tap the selected Workouts icon to open your exercise list.")

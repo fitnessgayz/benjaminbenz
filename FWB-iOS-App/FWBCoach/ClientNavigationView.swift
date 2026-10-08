@@ -18,7 +18,7 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
     static var account: Self { .notifications }
 
     static let dockTabs: [Self] = [
-        .today, .workouts, .logs, .progress, .community, .notifications
+        .today, .workouts, .logs, .progress, .notifications
     ]
 
     var id: String { rawValue }
@@ -585,7 +585,7 @@ private struct ClientNavigationDock: View {
     let select: (ClientRootTab) -> Void
     let expand: () -> Void
 
-    private var itemWidth: CGFloat { max(80, labelSize * 8) }
+    private var itemWidth: CGFloat { max(68, labelSize * 6.2) }
     private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
     private var scrollButtonWidth: CGFloat { 44 }
     private var contentWidth: CGFloat {
