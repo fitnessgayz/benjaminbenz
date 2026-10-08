@@ -4,6 +4,7 @@ What to test in this update:
 - Open the workout exercise sheet to edit and reorder exercises, and confirm an unnamed slot does not show another exercise's previous weights.
 - Import a Fitbod workout that includes a zero-duration row; it should import successfully.
 - On Home, swipe through activity rewards, and look for Atari on Home and after finishing a workout.
+- On workout and Progress share cards, choose which badges, gym visits, and workout stats to include before sharing.
 - In a superset workout, the electric-gold outline should mark the next round's weight and reps boxes as you log. It should advance after Log Round.
 - Open Community to browse the compact Wall, and try the sharing controls in Settings.
 - Open a trainer-assigned workout and tap an exercise in its list; it should jump to that exercise's logger.
