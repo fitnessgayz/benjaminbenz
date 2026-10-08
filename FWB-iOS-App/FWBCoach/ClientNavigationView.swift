@@ -567,6 +567,14 @@ private struct ClientDockButtonStyle: ButtonStyle {
 }
 
 private struct ClientNavigationDock: View {
+    private enum ScrollDirection: Equatable {
+        case left, right
+
+        var symbol: String { self == .left ? "chevron.left" : "chevron.right" }
+        var label: String { self == .left ? "Scroll tabs left" : "Scroll tabs right" }
+        var anchor: UnitPoint { self == .left ? .leading : .trailing }
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     @State private var contentBounds: CGRect?
@@ -579,6 +587,7 @@ private struct ClientNavigationDock: View {
 
     private var itemWidth: CGFloat { max(80, labelSize * 8) }
     private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
+    private var scrollButtonWidth: CGFloat { 44 }
     private var contentWidth: CGFloat {
         CGFloat(ClientRootTab.dockTabs.count) * itemWidth
             + CGFloat(ClientRootTab.dockTabs.count - 1) * 4 + 16
@@ -603,21 +612,31 @@ private struct ClientNavigationDock: View {
     private var expandedDock: some View {
         GeometryReader { geometry in
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(ClientRootTab.dockTabs) { tab in
-                            tabButton(tab).id(tab)
+                let needsScrolling = contentWidth > geometry.size.width
+                let viewport = geometry.frame(in: .global).insetBy(dx: needsScrolling ? scrollButtonWidth : 0, dy: 0)
+                HStack(spacing: 0) {
+                    if needsScrolling {
+                        scrollButton(.left, proxy: proxy, viewport: viewport)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(ClientRootTab.dockTabs) { tab in
+                                tabButton(tab).id(tab)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background {
+                            GeometryReader { contentGeometry in
+                                Color.clear.preference(
+                                    key: ClientDockContentBoundsPreferenceKey.self,
+                                    value: contentGeometry.frame(in: .global)
+                                )
+                            }
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background {
-                        GeometryReader { contentGeometry in
-                            Color.clear.preference(
-                                key: ClientDockContentBoundsPreferenceKey.self,
-                                value: contentGeometry.frame(in: .global)
-                            )
-                        }
+                    if needsScrolling {
+                        scrollButton(.right, proxy: proxy, viewport: viewport)
                     }
                 }
                 .onPreferenceChange(ClientDockContentBoundsPreferenceKey.self) { contentBounds = $0 }
@@ -638,11 +657,6 @@ private struct ClientNavigationDock: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 30)
                         .stroke(ClientDockStyle.border, lineWidth: 1)
-                }
-                .overlay(alignment: .trailing) {
-                    if hasTrailingOverflow(in: geometry.frame(in: .global)) {
-                        scrollCue
-                    }
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
             }
@@ -706,31 +720,47 @@ private struct ClientNavigationDock: View {
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
 
-    private func hasTrailingOverflow(in viewport: CGRect) -> Bool {
-        guard let contentBounds else { return contentWidth > viewport.width + 4 }
-        return contentBounds.maxX > viewport.maxX + 4
+    private func scrollButton(_ direction: ScrollDirection, proxy: ScrollViewProxy, viewport: CGRect) -> some View {
+        let canScroll = hasOverflow(direction, in: viewport)
+        return Button {
+            guard let target = tabToReveal(direction, in: viewport) else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                proxy.scrollTo(target, anchor: direction.anchor)
+            }
+        } label: {
+            Image(systemName: direction.symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(ClientDockStyle.inactive)
+                .frame(width: scrollButtonWidth, height: itemHeight + 8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canScroll)
+        .opacity(canScroll ? 1 : 0.35)
+        .accessibilityLabel(direction.label)
+        .accessibilityIdentifier(direction == .left ? "client.navigation.scrollLeft" : "client.navigation.scrollRight")
     }
 
-    private var scrollCue: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(ClientDockStyle.inactive)
-                .frame(width: 28, height: 46)
-                .background(ClientDockStyle.surface, in: Capsule())
-                .overlay { Capsule().stroke(ClientDockStyle.border, lineWidth: 1) }
-                .padding(.trailing, 7)
-        }
-        .frame(width: 62)
-        .frame(maxHeight: .infinity)
-        .background(LinearGradient(
-            colors: [ClientDockStyle.surface.opacity(0), ClientDockStyle.surface],
-            startPoint: .leading, endPoint: .trailing
-        ))
-        .clipShape(RoundedRectangle(cornerRadius: 30))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    private func hasOverflow(_ direction: ScrollDirection, in viewport: CGRect) -> Bool {
+        guard let contentBounds else { return direction == .right && contentWidth > viewport.width + 4 }
+        let firstTabX = contentBounds.minX + 8
+        let lastTabRight = firstTabX + CGFloat(ClientRootTab.dockTabs.count - 1) * (itemWidth + 4) + itemWidth
+        return direction == .left ? firstTabX < viewport.minX - 2 : lastTabRight > viewport.maxX + 2
+    }
+
+    private func tabToReveal(_ direction: ScrollDirection, in viewport: CGRect) -> ClientRootTab? {
+        guard let contentBounds else { return nil }
+        let firstTabX = contentBounds.minX + 8
+        let tabs = ClientRootTab.dockTabs
+        let indices = Array(tabs.indices)
+        let candidates = direction == .left ? Array(indices.reversed()) : indices
+        guard let index = candidates.first(where: { index in
+            let tabLeft = firstTabX + CGFloat(index) * (itemWidth + 4)
+            return direction == .left
+                ? tabLeft < viewport.minX - 2
+                : tabLeft + itemWidth > viewport.maxX + 2
+        }) else { return nil }
+        return tabs[index]
     }
 
     private var collapsedDock: some View {
