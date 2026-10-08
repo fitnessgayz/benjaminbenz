@@ -148,13 +148,13 @@ enum WorkoutCSVParser {
             let poundsValue = positiveNumber(firstValue(row, ["weightlbs", "weightlb"]))
             let kilogramsValue = positiveNumber(row["weightkg"])
             let weightValue = fitbod ? kilogramsValue : poundsValue ?? kilogramsValue ?? positiveNumber(row["weight"])
-            guard reps != nil || duration != nil || weightValue != nil else { skipped += 1; continue }
+            guard (reps ?? 0) > 0 || duration != nil || (weightValue ?? 0) > 0 else { skipped += 1; continue }
             let isPounds = (hevy || generic) && poundsValue != nil
                 || (poundsValue == nil && kilogramsValue == nil && usesSelectedWeightUnit && weightUnit == .pounds)
             let weight = ((weightValue ?? 0) * (isPounds ? 1 : 2.2046226218) * 100).rounded() / 100
             let rawType = row["settype"]?.lowercased() ?? ""
             let isWarmup = rawType == "warmup" || (row["iswarmup"] ?? "").lowercased() == "true"
-            let setType = duration != nil && reps == nil && weightValue == nil ? "timed"
+            let setType = duration != nil && (reps ?? 0) == 0 && (weightValue ?? 0) == 0 ? "timed"
                 : isWarmup ? "warm_up" : rawType == "dropset" ? "drop"
                 : rawType == "failure" ? "failure" : "working"
             let detailNotes = hevy

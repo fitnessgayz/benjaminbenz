@@ -38,13 +38,16 @@ final class WorkoutCSVImportTests: XCTestCase {
         2026-03-02 10:30,Squat,8,80,0,false
         2026-03-02 10:30,Plank,,,0.0,false
         2026-03-02 10:30,Plank,,,45,false
+        2026-03-02 10:30,Running,0,0.0,0.0,false
+        2026-03-02 10:30,Running,0,0.0,60,false
         """
         let preview = try WorkoutCSVParser.parse(csv)
-        XCTAssertEqual(preview.sets.count, 2)
-        XCTAssertEqual(preview.skipped, 1)
-        XCTAssertEqual(preview.sets.map(\.setType), ["working", "timed"])
+        XCTAssertEqual(preview.sets.count, 3)
+        XCTAssertEqual(preview.skipped, 2)
+        XCTAssertEqual(preview.sets.map(\.setType), ["working", "timed", "timed"])
         XCTAssertNil(preview.sets[0].duration)
         XCTAssertEqual(preview.sets[1].duration, 45)
+        XCTAssertEqual(preview.sets[2].duration, 60)
         XCTAssertTrue(preview.sets.allSatisfy { $0.duration == nil || $0.duration! > 0 })
     }
 
