@@ -192,7 +192,7 @@ private struct ClientHomeWeekPlanner: View {
                         Image(systemName: "chevron.left").frame(width: 32, height: 44)
                     }
                     .disabled(selectedMetric == 0)
-                    .accessibilityLabel("Previous Home metric")
+                    .accessibilityLabel("Previous reward")
                     TabView(selection: $selectedMetric) {
                         activityMetric(icon: "flame.fill", color: Color(red: 1, green: 0.83, blue: 0), value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
                         activityMetric(icon: "checkmark.seal.fill", color: Color(red: 0.56, green: 0.9, blue: 0.39), value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
@@ -204,7 +204,7 @@ private struct ClientHomeWeekPlanner: View {
                         Image(systemName: "chevron.right").frame(width: 32, height: 44)
                     }
                     .disabled(selectedMetric == 2)
-                    .accessibilityLabel("Next Home metric")
+                    .accessibilityLabel("Next reward")
                 }
                 HStack(spacing: 6) {
                     ForEach(0..<3) { index in
@@ -321,6 +321,8 @@ private struct ClientHomeWeekPlanner: View {
         }
         .frame(maxWidth: .infinity, minHeight: 127)
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(color.opacity(0.45), lineWidth: 1.5))
+        .shadow(color: color.opacity(0.2), radius: 0, y: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(value) \(label). \(detail)")
     }
