@@ -151,6 +151,15 @@ private struct ClientHomeActivityTotals: Decodable {
     }
 }
 
+private enum AtariHomePose: Equatable {
+    case greeting
+    case celebrating
+    case encouraging
+
+    var column: CGFloat { self == .celebrating ? 1 : 0 }
+    var row: CGFloat { self == .encouraging ? 1 : 0 }
+}
+
 private struct ClientHomeWeekPlanner: View {
     let clientEmail: String
     let assignedWorkouts: [Workout]
@@ -194,12 +203,12 @@ private struct ClientHomeWeekPlanner: View {
                     .disabled(selectedMetric == 0)
                     .accessibilityLabel("Previous reward")
                     TabView(selection: $selectedMetric) {
-                        activityMetric(icon: "flame.fill", color: Color(red: 1, green: 0.83, blue: 0), value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
-                        activityMetric(icon: "checkmark.seal.fill", color: Color(red: 0.56, green: 0.9, blue: 0.39), value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
-                        activityMetric(icon: "figure.walk", color: Color(red: 0.46, green: 0.75, blue: 0.96), value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
+                        activityMetric(pose: .greeting, color: Color(red: 1, green: 0.83, blue: 0), value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
+                        activityMetric(pose: .celebrating, color: Color(red: 0.56, green: 0.9, blue: 0.39), value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
+                        activityMetric(pose: .encouraging, color: Color(red: 0.46, green: 0.75, blue: 0.96), value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(height: 137)
+                    .frame(height: 187)
                     Button { selectedMetric = min(2, selectedMetric + 1) } label: {
                         Image(systemName: "chevron.right").frame(width: 32, height: 44)
                     }
@@ -308,18 +317,25 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
-    private func activityMetric(icon: String, color: Color, value: String, label: String, detail: String) -> some View {
+    private func activityMetric(pose: AtariHomePose, color: Color, value: String, label: String, detail: String) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Color.black).frame(width: 47, height: 47)
-                .background(color, in: RoundedRectangle(cornerRadius: 15))
-                .accessibilityHidden(true)
+            GeometryReader { geometry in
+                Image("AtariExpressions")
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: geometry.size.width * 2, height: geometry.size.height * 2)
+                    .offset(x: -geometry.size.width * pose.column,
+                            y: -geometry.size.height * pose.row)
+            }
+            .frame(width: 82, height: 86)
+            .clipped()
+            .accessibilityHidden(true)
             Text("\(value) \(label)").font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
                 .lineLimit(2).minimumScaleFactor(0.8)
             Text(detail).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 127)
+        .frame(maxWidth: .infinity, minHeight: 177)
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(color.opacity(0.45), lineWidth: 1.5))
         .shadow(color: color.opacity(0.2), radius: 0, y: 4)
