@@ -144,6 +144,7 @@ enum WorkoutCSVParser {
             guard setNumber <= 200 else { skipped += 1; continue }
             let reps = positiveNumber(firstValue(row, ["reps", "repetitions"]))
             let duration = positiveNumber(firstValue(row, hevy ? ["durationseconds"] : fitbod ? ["durations"] : ["durationseconds", "seconds", "durations"]))
+                .flatMap { $0 > 0 ? $0 : nil }
             let poundsValue = positiveNumber(firstValue(row, ["weightlbs", "weightlb"]))
             let kilogramsValue = positiveNumber(row["weightkg"])
             let weightValue = fitbod ? kilogramsValue : poundsValue ?? kilogramsValue ?? positiveNumber(row["weight"])
