@@ -2,7 +2,7 @@ import SwiftUI
 
 enum DailyCheckInEntry: String { case welcome, checkIn, workout }
 
-struct DailyCheckInHomeCard: View {
+struct DailyCheckInHomeLink: View {
     @ObservedObject var store: DailyReadinessStore
     let open: (DailyCheckInEntry) -> Void
     private var today: ReadinessCheckIn? {
@@ -10,30 +10,40 @@ struct DailyCheckInHomeCard: View {
         return checkIn
     }
 
-    @ViewBuilder
     var body: some View {
-        if today == nil {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("DAILY CHECK-IN", systemImage: "face.smiling")
-                    .font(FWBFont.caption.weight(.bold)).foregroundStyle(Color.fwbLime)
-                Text("How are you feeling today?")
-                    .font(FWBFont.title3.weight(.bold))
-                if store.state == .idle || store.state == .loading {
-                    ProgressView("Loading today’s check-in…")
-                } else if case .failed(let message) = store.state {
-                    Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-                    Button("Retry check-in") { Task { await store.load() } }.foregroundStyle(Color.fwbLime)
-                } else {
-                    Text("Check in with your mood and energy, then find a session that fits today.")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                    Button("Check in") { open(.checkIn) }
-                        .buttonStyle(FWBPrimaryButtonStyle()).accessibilityIdentifier("daily.home.checkIn")
+        HStack(spacing: 8) {
+            switch store.state {
+            case .idle, .loading:
+                ProgressView()
+                    .tint(.fwbLime)
+                    .accessibilityHidden(true)
+                Text("Loading daily check-in…")
+                    .foregroundStyle(Color.fwbMuted)
+            case .failed:
+                Button { Task { await store.load() } } label: {
+                    Text("Retry daily check-in")
+                        .underline()
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityHint("Reloads today's check-in")
+            case .loaded:
+                Button {
+                    open(today == nil ? .checkIn : .workout)
+                } label: {
+                    Text(today == nil ? "Daily check-in" : "Daily check-in completed")
+                        .underline()
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("daily.home.checkIn")
             }
-            .foregroundStyle(Color.fwbWarmWhite)
-            .fwbCard()
-            .transition(.opacity.combined(with: .move(edge: .top)))
         }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 
@@ -254,7 +264,7 @@ struct DailyCheckInAuditRootView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    DailyCheckInHomeCard(store: readiness) { entry = $0 }
+                    DailyCheckInHomeLink(store: readiness) { entry = $0 }
                     GymCheckInCard(account: Self.account, previewMode: true)
                 }.padding(16)
             }.navigationTitle("Home").background(Color.fwbBackground)

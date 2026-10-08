@@ -7,8 +7,8 @@ struct ClientDashboardView: View {
     @ObservedObject var messagingStore: MessagingInboxStore
     @ObservedObject var profilePhotoStore: ProfilePhotoStore
     let openProfile: () -> Void
-    var dailyReadiness: DailyReadinessStore? = nil
-    var openDailyCheckIn: ((DailyCheckInEntry) -> Void)? = nil
+    @ObservedObject var dailyReadiness: DailyReadinessStore
+    let openDailyCheckIn: (DailyCheckInEntry) -> Void
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -36,8 +36,7 @@ struct ClientDashboardView: View {
                             ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                             ResumeWorkoutCard()
                             GymCheckInCard(account: account, previewMode: store.isPreview)
-                            dailyCheckInCard
-                            WeeklyCoachCheckInCard(clientEmail: account.email)
+                            checkInLinks
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -97,8 +96,7 @@ struct ClientDashboardView: View {
                 ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                 ResumeWorkoutCard()
                 GymCheckInCard(account: account, previewMode: store.isPreview)
-                dailyCheckInCard
-                WeeklyCoachCheckInCard(clientEmail: account.email)
+                checkInLinks
             }
             .padding(16)
         }
@@ -109,12 +107,12 @@ struct ClientDashboardView: View {
         }
     }
 
-    @ViewBuilder private var dailyCheckInCard: some View {
-        if let dailyReadiness, let openDailyCheckIn {
-            DailyCheckInHomeCard(store: dailyReadiness, open: openDailyCheckIn)
-        } else {
-            ReadinessDashboardCard(clientEmail: account.email)
+    private var checkInLinks: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DailyCheckInHomeLink(store: dailyReadiness, open: openDailyCheckIn)
+            WeeklyCoachCheckInLink(clientEmail: account.email)
         }
+        .accessibilityIdentifier("home.checkInLinks")
     }
 }
 
