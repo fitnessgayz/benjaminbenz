@@ -99,11 +99,6 @@ struct ClientDashboardView: View {
                 GymCheckInCard(account: account, previewMode: store.isPreview)
                 dailyCheckInCard
                 WeeklyCoachCheckInCard(clientEmail: account.email)
-                ClientHomeSnapshots(store: store, program: program, account: account)
-
-                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
-                    CoachNoteCard(program: program)
-                }
             }
             .padding(16)
         }
@@ -347,67 +342,6 @@ private struct ClientGreeting: View {
                 .padding(.vertical, 7)
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
         }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ClientHomeSnapshots: View {
-    @ObservedObject var store: ClientProgramStore
-    let program: ClientProgram
-    let account: SignedInAccount
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeading(kicker: "Your dashboard", title: "Today at a glance")
-            cards
-        }
-    }
-
-    @ViewBuilder
-    private var cards: some View {
-        NavigationLink { ClientStatsView(account: account) } label: {
-            ClientSnapshotCard(title: "Stats + Measurements", icon: "ruler")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.stats")
-
-        NavigationLink { NutritionTargetsView(store: store) } label: {
-            ClientSnapshotCard(title: "Calories + Macros", icon: "fork.knife")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.nutrition")
-
-        NavigationLink { ProgressDashboardView(clientEmail: account.email) } label: {
-            ClientSnapshotCard(title: "Training Report", icon: "chart.bar.fill")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.snapshot.progress")
-    }
-}
-
-private struct ClientSnapshotCard: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(FWBFont.title3.weight(.semibold))
-                .foregroundStyle(Color.fwbLime)
-                .frame(width: 32)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(FWBFont.subheadline.weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(FWBFont.caption.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(Color.fwbWarmWhite)
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-        .fwbCard()
         .accessibilityElement(children: .combine)
     }
 }
@@ -696,6 +630,9 @@ struct WorkoutLibraryView: View {
                             if let program = store.program {
                                 Text(program.programTitle)
                                     .font(FWBFont.title2.weight(.bold))
+                                if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
+                                    CoachNoteCard(program: program)
+                                }
                             }
                         }
                         ForEach(Array(workouts.enumerated()), id: \.element.id) { index, workout in
