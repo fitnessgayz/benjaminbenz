@@ -262,6 +262,22 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: [bodyweight]), bodyweight)
     }
 
+    func testUnnamedCustomSlotDoesNotShowHistoryFromReusedExerciseCode() {
+        let unnamed = Exercise(code: "A1", name: " \n ")
+        let prior = record(press, weight: 45, reps: 10, date: "2026-10-07")
+        let session = WorkoutHistorySession(entryDate: "2026-10-07", workoutTitle: "Previous workout", records: [prior])
+
+        XCTAssertNil(WorkoutParityModel.personalRecord(for: unnamed, history: [prior]))
+        XCTAssertTrue(WorkoutParityModel.recentHistory(for: unnamed, sessions: [session],
+            through: "2026-10-08", excluding: nil).isEmpty)
+
+        let reference = WorkoutEntryReferenceData.make(exercises: [unnamed], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [session])
+        XCTAssertNil(reference.personalRecord(for: unnamed, setType: .working))
+        XCTAssertTrue(reference.previousRecords(for: unnamed).isEmpty)
+        XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: [prior]), prior)
+    }
+
     func testGymLocationKeepsMachineRecordsSeparate() {
         let downtown = record(press, weight: 80, reps: 8, gym: "Downtown Gym")
         let uptown = record(press, weight: 120, reps: 8, gym: "Uptown Gym")

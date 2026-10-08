@@ -3797,6 +3797,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func previousResults(for exercise: Exercise) -> [Int: WorkoutHistoryRecord] {
         var results: [Int: WorkoutHistoryRecord] = [:]
+        guard !ExerciseNameIdentity.key(for: exercise.name).isEmpty else { return results }
 
         for session in achievementHistoryStore.sessions where session.entryDate < dateString {
             for record in session.records where results[record.setNumber] == nil {
