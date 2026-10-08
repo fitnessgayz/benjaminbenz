@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 struct ClientDashboardView: View {
     @ObservedObject var store: ClientProgramStore
@@ -116,23 +117,37 @@ struct ClientDashboardView: View {
     }
 }
 
-enum ClientWorkoutStreak {
+enum ClientWorkoutWeekStreak {
     static func count(workoutDays: Set<String>, today: Date, calendar: Calendar) -> Int {
         func key(_ date: Date) -> String {
             ReadinessCheckIn.localDateKey(for: date, calendar: calendar)
         }
-        var day = calendar.startOfDay(for: today)
-        // A workout today is optional until the day ends.
-        if !workoutDays.contains(key(day)) {
-            day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        func hasWorkout(in week: Date) -> Bool {
+            (0..<7).contains { offset in
+                guard let day = calendar.date(byAdding: .day, value: offset, to: week) else { return false }
+                return workoutDays.contains(key(day))
+            }
         }
+        let weekday = (calendar.component(.weekday, from: today) + 5) % 7
+        var week = calendar.date(byAdding: .day, value: -weekday, to: calendar.startOfDay(for: today)) ?? today
+        // The current week remains in progress until a workout is logged.
+        if !hasWorkout(in: week) { week = calendar.date(byAdding: .weekOfYear, value: -1, to: week) ?? week }
         var count = 0
-        while workoutDays.contains(key(day)) {
+        while hasWorkout(in: week) {
             count += 1
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previous
+            guard let previous = calendar.date(byAdding: .weekOfYear, value: -1, to: week) else { break }
+            week = previous
         }
         return count
+    }
+}
+
+private struct ClientHomeActivityTotals: Decodable {
+    let challengeStreak: Int
+    let gymVisits: Int
+
+    enum CodingKeys: String, CodingKey {
+        case challengeStreak = "challenge_streak", gymVisits = "gym_visits"
     }
 }
 
@@ -147,6 +162,8 @@ private struct ClientHomeWeekPlanner: View {
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var calendarMessage: String?
+    @State private var activityTotals: ClientHomeActivityTotals?
+    @State private var selectedMetric = 0
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
 
     private var weekDates: [Date] {
@@ -164,37 +181,43 @@ private struct ClientHomeWeekPlanner: View {
         history.sessions.filter { $0.entryDate == key(selectedDate) }
     }
     private var streak: Int {
-        ClientWorkoutStreak.count(workoutDays: workoutDays, today: today, calendar: .current)
+        ClientWorkoutWeekStreak.count(workoutDays: workoutDays, today: today, calendar: .current)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 27, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .frame(width: 56, height: 56)
-                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 17))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    if !previewMode && (history.state == .idle || history.state == .loading && history.sessions.isEmpty) {
-                        Text("Loading workout streak…")
-                            .font(FWBFont.title3.weight(.bold))
-                    } else if case .failed = history.state {
-                        Text("Workout streak unavailable")
-                            .font(FWBFont.title3.weight(.bold))
-                    } else {
-                        Text("\(streak)-day workout streak")
-                            .font(FWBFont.title3.weight(.bold))
+            VStack(spacing: 9) {
+                HStack(spacing: 4) {
+                    Button { selectedMetric = max(0, selectedMetric - 1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 32, height: 44)
                     }
-                    Text("Days with a logged workout. Today counts once you log one.")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
+                    .disabled(selectedMetric == 0)
+                    .accessibilityLabel("Previous reward")
+                    TabView(selection: $selectedMetric) {
+                        activityMetric(icon: "flame.fill", color: Color(red: 1, green: 0.83, blue: 0), value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
+                        activityMetric(icon: "checkmark.seal.fill", color: Color(red: 0.56, green: 0.9, blue: 0.39), value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
+                        activityMetric(icon: "figure.walk", color: Color(red: 0.46, green: 0.75, blue: 0.96), value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(height: 137)
+                    Button { selectedMetric = min(2, selectedMetric + 1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 32, height: 44)
+                    }
+                    .disabled(selectedMetric == 2)
+                    .accessibilityLabel("Next reward")
                 }
+                HStack(spacing: 6) {
+                    ForEach(0..<3) { index in
+                        Capsule().fill(index == selectedMetric ? Color.fwbAccentFill : Color.fwbMuted.opacity(0.45))
+                            .frame(width: index == selectedMetric ? 17 : 7, height: 7)
+                    }
+                }
+                .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .tint(Color.fwbAccentFill)
             .fwbCard()
-            .accessibilityIdentifier("home.workoutStreak")
+            .accessibilityIdentifier("home.activityMetrics")
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -280,6 +303,28 @@ private struct ClientHomeWeekPlanner: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             if isSelected { Task { await refresh() } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange)) { _ in
+            if isSelected { Task { await loadActivityTotals() } }
+        }
+    }
+
+    private func activityMetric(icon: String, color: Color, value: String, label: String, detail: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 24, weight: .bold))
+                .foregroundStyle(Color.black).frame(width: 47, height: 47)
+                .background(color, in: RoundedRectangle(cornerRadius: 15))
+                .accessibilityHidden(true)
+            Text("\(value) \(label)").font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
+                .lineLimit(2).minimumScaleFactor(0.8)
+            Text(detail).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 127)
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(color.opacity(0.45), lineWidth: 1.5))
+        .shadow(color: color.opacity(0.2), radius: 0, y: 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value) \(label). \(detail)")
     }
 
     private func key(_ date: Date) -> String {
@@ -300,7 +345,9 @@ private struct ClientHomeWeekPlanner: View {
     private func refresh() async {
         today = Calendar.current.startOfDay(for: Date())
         guard !previewMode else { return }
+        async let totals: Void = loadActivityTotals()
         await history.reload(email: clientEmail)
+        await totals
         calendarMessage = nil
         do { try await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
         catch {
@@ -309,6 +356,19 @@ private struct ClientHomeWeekPlanner: View {
             return
         }
         reloadCalendar()
+    }
+
+    private func loadActivityTotals() async {
+        let client = AppConfiguration.supabase
+        guard client.auth.currentUser?.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            == clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return }
+        do {
+            let rows: [ClientHomeActivityTotals] = try await client.rpc("client_home_activity_totals",
+                params: ["p_local_day": key(Date())]).execute().value
+            activityTotals = rows.first
+        } catch {
+            activityTotals = nil
+        }
     }
 }
 
