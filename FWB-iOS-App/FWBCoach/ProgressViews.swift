@@ -54,7 +54,7 @@ private struct ProgressDashboardContent: View {
             return Calendar.current.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
         }.count
 
-        return ProgressShareSummary(
+        var summary = ProgressShareSummary(
             kicker: "MY FWB PROGRESS",
             headline: "PROGRESS\nIN MOTION.",
             message: "Consistency is the win. Keep showing up.",
@@ -67,6 +67,12 @@ private struct ProgressDashboardContent: View {
             weeklyGoal: max(weeklyWorkoutGoal, 1),
             caption: "Building consistency with FWB Training: \(snapshot.workoutCount) workouts completed and \(snapshot.personalBestCount) personal bests established."
         )
+        let achievements = ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today)
+        summary.badges = achievements.badges.filter(\.unlocked)
+            .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
+            .prefix(2).map(\.title)
+        summary.workoutCount = snapshot.workoutCount
+        return summary
     }
 
     var body: some View {
