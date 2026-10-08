@@ -1,5 +1,6 @@
 What to test in this update:
 
+- In Workouts → Log Custom Workout, start a fresh workout. Straight Sets shows 6 empty exercise slots, Superset 10, and Circuit 12. Choose Exercise and Organize exercises → Add exercise should open the library and fill the next empty slot.
 - In a superset workout, the electric-gold outline should mark the next round's weight and reps boxes as you log. It should advance after Log Round.
 - Open Community to browse the compact Wall, and try the sharing controls in Settings.
 - Open a trainer-assigned workout and tap an exercise in its list; it should jump to that exercise's logger.

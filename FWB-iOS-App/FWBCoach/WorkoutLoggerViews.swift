@@ -857,6 +857,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
 
+                    if isCustomWorkout {
+                        Button {
+                            presentExercisePicker()
+                        } label: {
+                            Label(
+                                exercises.contains(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                                    ? "Choose exercise" : "Add exercise",
+                                systemImage: "plus"
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("workout.addExercise")
+                    }
+
                     ForEach(parityGroups) { group in
                         parityGroupView(group)
                             .id("workout.parity.\(group.id)")
@@ -1155,7 +1170,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $exerciseNavigationRequest, onDismiss: {
             if pendingAddExerciseFromNavigation {
                 pendingAddExerciseFromNavigation = false
-                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+                presentExercisePickerAfterSheetDismissal()
             }
             if pendingFinishWorkoutFromNavigation {
                 pendingFinishWorkoutFromNavigation = false
@@ -1187,7 +1202,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $sequenceEditorRequest, onDismiss: {
             if pendingAddExerciseFromSequence {
                 pendingAddExerciseFromSequence = false
-                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+                presentExercisePickerAfterSheetDismissal()
             }
         }) { _ in
             WorkoutSequenceEditorView(
@@ -1597,6 +1612,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func prepareParitySession() {
+        if isCustomWorkout && exercises.isEmpty {
+            let count: Int = switch customWorkoutFormat {
+            case .single: 6
+            case .superset: 10
+            case .circuit: 12
+            }
+            for _ in 0..<count {
+                let exercise = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
+                exercises.append(exercise)
+                drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
+            }
+            groupAssignments = customWorkoutFormat == .circuit
+                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
+                : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
+        }
         if isCustomWorkout && groupAssignments.isEmpty {
             groupAssignments = customWorkoutFormat == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
@@ -1610,6 +1640,26 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
+    }
+
+    private func presentExercisePickerAfterSheetDismissal() {
+        Task { @MainActor in
+            // Give the closing sheet time to release its presentation before
+            // showing the picker. Presenting both in the same update can drop it.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            presentExercisePicker()
+        }
+    }
+
+    private func presentExercisePicker() {
+        if isCustomWorkout, let emptySlot = exercises.first(where: {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            exerciseEditorRequest = ExerciseEditorRequest(mode: .chooseName(emptySlot, search: ""))
+        } else {
+            exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+        }
     }
 
     private func parityChangeGroup(_ group: WorkoutParityGroup, to format: CustomWorkoutFormat) {
