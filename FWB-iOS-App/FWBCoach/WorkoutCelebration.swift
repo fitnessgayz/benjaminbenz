@@ -545,6 +545,10 @@ struct WorkoutCelebrationView: View {
                     .font(.headline)
                     .foregroundStyle(Color.black.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer(minLength: 0)
+                    AtariMascotView(pose: .celebrating, width: 104, height: 109)
+                }
             }
             .padding(20)
         }

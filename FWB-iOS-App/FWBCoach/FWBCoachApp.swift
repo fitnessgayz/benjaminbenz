@@ -21,6 +21,8 @@ struct FWBCoachApp: App {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--gym-checkin-animation-audit") {
             GymCheckInAnimationAuditView()
+        } else if ProcessInfo.processInfo.arguments.contains("--progress-share-audit") {
+            ProgressShareAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--achievements-audit") {
             ClientAchievementAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--daily-checkin-audit") || ProcessInfo.processInfo.arguments.contains("--daily-home-audit") {

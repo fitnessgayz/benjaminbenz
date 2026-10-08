@@ -630,8 +630,10 @@ enum WorkoutParityModel {
 
     private static func matches(_ record: WorkoutHistoryRecord, _ exercise: Exercise) -> Bool {
         let name = ExerciseNameIdentity.key(for: exercise.name)
-        if !name.isEmpty { return ExerciseNameIdentity.key(for: record.exerciseName) == name }
-        return !exercise.code.isEmpty && record.exerciseCode == exercise.code
+        // Slot codes such as A1 and A2 are reused across custom workouts. An
+        // unnamed slot has no exercise identity to match against history.
+        guard !name.isEmpty else { return false }
+        return ExerciseNameIdentity.key(for: record.exerciseName) == name
     }
 
     private static func fill(

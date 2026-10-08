@@ -842,19 +842,34 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             Button { commentsExpanded.toggle() } label: {
                                 Label("Comments", systemImage: "bubble.left")
                             }
-                            .buttonStyle(LoggerCompactButtonStyle())
+                            .buttonStyle(LoggerCompactButtonStyle(electricBlue: true))
                             .accessibilityIdentifier("workout.commentsToggle")
                             .disabled(previewMode)
                         }
                         Spacer(minLength: 0)
                         Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
-                            Label("Organize exercises", systemImage: "list.bullet")
+                            Label("Organize and add exercise", systemImage: "list.bullet")
                         }
-                        .buttonStyle(LoggerCompactButtonStyle())
+                        .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
                         .accessibilityIdentifier("workout.editSequence")
                     }
                     if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
+                    }
+
+                    if isCustomWorkout {
+                        Button {
+                            presentExercisePicker()
+                        } label: {
+                            Label(
+                                exercises.contains(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                                    ? "Choose exercise" : "Add exercise",
+                                systemImage: "plus"
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("workout.addExercise")
                     }
 
                     ForEach(parityGroups) { group in
@@ -1155,7 +1170,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $exerciseNavigationRequest, onDismiss: {
             if pendingAddExerciseFromNavigation {
                 pendingAddExerciseFromNavigation = false
-                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+                presentExercisePickerAfterSheetDismissal()
             }
             if pendingFinishWorkoutFromNavigation {
                 pendingFinishWorkoutFromNavigation = false
@@ -1173,13 +1188,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }) { _ in
             WorkoutExerciseNavigationSheet(
                 rows: exerciseNavigationRows,
+                exercises: $exercises,
+                assignments: $groupAssignments,
                 onSelect: { row in
                     navigationTargetExerciseID = row.id
                     pendingNavigationTarget = row.target
                 },
                 onAddExercise: { pendingAddExerciseFromNavigation = true },
+                onRename: { row, name in
+                    guard let exercise = exercises.first(where: { $0.id == row.id }) else { return }
+                    renameExercise(code: exercise.code, to: name.fwbTitleCased)
+                },
                 onFinishWorkout: { pendingFinishWorkoutFromNavigation = true },
-                isFinishing: isWorkoutEntryLocked
+                isFinishing: isWorkoutEntryLocked,
+                canEdit: !isWorkoutEntryLocked && !previewMode
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -1187,7 +1209,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $sequenceEditorRequest, onDismiss: {
             if pendingAddExerciseFromSequence {
                 pendingAddExerciseFromSequence = false
-                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+                presentExercisePickerAfterSheetDismissal()
             }
         }) { _ in
             WorkoutSequenceEditorView(
@@ -1597,6 +1619,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func prepareParitySession() {
+        if isCustomWorkout && exercises.isEmpty {
+            let count: Int = switch customWorkoutFormat {
+            case .single: 6
+            case .superset: 10
+            case .circuit: 12
+            }
+            for _ in 0..<count {
+                let exercise = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
+                exercises.append(exercise)
+                drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
+            }
+            groupAssignments = customWorkoutFormat == .circuit
+                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
+                : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
+        }
         if isCustomWorkout && groupAssignments.isEmpty {
             groupAssignments = customWorkoutFormat == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
@@ -1610,6 +1647,26 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
+    }
+
+    private func presentExercisePickerAfterSheetDismissal() {
+        Task { @MainActor in
+            // Give the closing sheet time to release its presentation before
+            // showing the picker. Presenting both in the same update can drop it.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            presentExercisePicker()
+        }
+    }
+
+    private func presentExercisePicker() {
+        if isCustomWorkout, let emptySlot = exercises.first(where: {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            exerciseEditorRequest = ExerciseEditorRequest(mode: .chooseName(emptySlot, search: ""))
+        } else {
+            exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+        }
     }
 
     private func parityChangeGroup(_ group: WorkoutParityGroup, to format: CustomWorkoutFormat) {
@@ -3797,6 +3854,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func previousResults(for exercise: Exercise) -> [Int: WorkoutHistoryRecord] {
         var results: [Int: WorkoutHistoryRecord] = [:]
+        guard !ExerciseNameIdentity.key(for: exercise.name).isEmpty else { return results }
 
         for session in achievementHistoryStore.sessions where session.entryDate < dateString {
             for record in session.records where results[record.setNumber] == nil {
@@ -4335,53 +4393,142 @@ private struct WorkoutGroupFooter: View {
 private struct WorkoutExerciseNavigationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let rows: [WorkoutExerciseNavigationRow]
+    @Binding var exercises: [Exercise]
+    @Binding var assignments: [String: WorkoutGroupAssignment]
     let onSelect: (WorkoutExerciseNavigationRow) -> Void
     let onAddExercise: () -> Void
+    let onRename: (WorkoutExerciseNavigationRow, String) -> Void
     let onFinishWorkout: () -> Void
     let isFinishing: Bool
+    let canEdit: Bool
+    @State private var editingRowID: String?
+    @State private var editedName = ""
+    @State private var renamedTitles: [String: String] = [:]
+    @State private var isOrganizing = false
+
+    private var orderedRows: [WorkoutExerciseNavigationRow] {
+        rows.sorted { first, second in
+            (exercises.firstIndex(where: { $0.id == first.id }) ?? .max)
+                < (exercises.firstIndex(where: { $0.id == second.id }) ?? .max)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 7) {
-                    ForEach(rows) { row in
-                        Button {
-                            onSelect(row)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(row.label)
-                                    .font(FWBFont.sized(12).weight(.semibold))
-                                    .foregroundStyle(Color.fwbWarmWhite)
-                                    .frame(width: 32, height: 32)
-                                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.title)
-                                        .font(FWBFont.sized(14).weight(.semibold))
-                                        .foregroundStyle(Color.fwbWarmWhite)
-                                    if let group = row.group {
-                                        Text(group).font(FWBFont.sized(11)).foregroundStyle(Color.fwbMuted)
+                    ForEach(orderedRows) { row in
+                        VStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                Button {
+                                    onSelect(row)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text(row.label)
+                                            .font(FWBFont.sized(12).weight(.semibold))
+                                            .foregroundStyle(Color.fwbWarmWhite)
+                                            .frame(width: 32, height: 32)
+                                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(renamedTitles[row.id] ?? row.title)
+                                                .font(FWBFont.sized(14).weight(.semibold))
+                                                .foregroundStyle(Color.fwbWarmWhite)
+                                            if let group = assignments[row.id]?.label ?? row.group {
+                                                Text(group).font(FWBFont.sized(11)).foregroundStyle(Color.fwbMuted)
+                                            }
+                                        }
+                                        Spacer(minLength: 5)
+                                        Text("\(row.completed)/\(row.total)")
+                                            .font(FWBFont.sized(11).weight(.medium))
+                                            .foregroundStyle(Color.fwbMuted)
+                                        Image(systemName: row.total > 0 && row.completed == row.total ? "checkmark.circle.fill" : "chevron.right")
+                                            .font(FWBFont.sized(12).weight(.semibold))
+                                            .foregroundStyle(Color.fwbLime)
                                     }
+                                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
                                 }
-                                Spacer(minLength: 5)
-                                Text("\(row.completed)/\(row.total)")
-                                    .font(FWBFont.sized(11).weight(.medium))
-                                    .foregroundStyle(Color.fwbMuted)
-                                Image(systemName: row.total > 0 && row.completed == row.total ? "checkmark.circle.fill" : "chevron.right")
-                                    .font(FWBFont.sized(12).weight(.semibold))
-                                    .foregroundStyle(Color.fwbLime)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(row.title), \(row.completed) of \(row.total) sets complete")
+                                .accessibilityHint("Jump to this exercise in your workout")
+                                .accessibilityIdentifier("workout.exerciseJump.\(row.id)")
+                                if canEdit {
+                                    Button {
+                                        editingRowID = row.id
+                                        let currentName = renamedTitles[row.id] ?? row.title
+                                        editedName = currentName == "Exercise" ? "" : currentName
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                            .foregroundStyle(Color.fwbLime)
+                                            .frame(width: 44, height: 44)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Edit \(row.title) name")
+                                    .accessibilityIdentifier("workout.exerciseNavigation.rename.\(row.id)")
+                                }
                             }
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 58)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                            .contentShape(Rectangle())
+                            if editingRowID == row.id {
+                                HStack(spacing: 8) {
+                                    TextField("Exercise name", text: $editedName)
+                                        .textInputAutocapitalization(.words)
+                                        .autocorrectionDisabled()
+                                        .submitLabel(.done)
+                                        .onSubmit { saveName(for: row) }
+                                        .foregroundStyle(Color.fwbWarmWhite)
+                                        .padding(8)
+                                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
+                                        .accessibilityIdentifier("workout.exerciseNavigation.nameInput")
+                                    Button("Save") { saveName(for: row) }
+                                        .disabled(editedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    Button("Cancel") { editingRowID = nil }
+                                }
+                                .font(FWBFont.sized(13).weight(.semibold))
+                                .tint(Color.fwbLime)
+                                .padding(.bottom, 10)
+                            }
+                            if isOrganizing && canEdit {
+                                HStack(spacing: 10) {
+                                    let position = orderedRows.firstIndex(where: { $0.id == row.id }) ?? 0
+                                    Button { move(row, by: -1) } label: {
+                                        Label("Up", systemImage: "arrow.up")
+                                    }
+                                    .disabled(position == 0)
+                                    Button { move(row, by: 1) } label: {
+                                        Label("Down", systemImage: "arrow.down")
+                                    }
+                                    .disabled(position == orderedRows.count - 1)
+                                    Menu {
+                                        Button("No group") { assignments.removeValue(forKey: row.id) }
+                                        Section("Superset") {
+                                            ForEach(WorkoutSequencePlanner.editableGroupIDs, id: \.self) { groupID in
+                                                Button("Superset \(groupID)") {
+                                                    assignments[row.id] = WorkoutGroupAssignment(
+                                                        id: groupID, kind: .superset, label: "Superset \(groupID)")
+                                                }
+                                            }
+                                        }
+                                        Section("Circuit") {
+                                            ForEach(WorkoutSequencePlanner.editableGroupIDs, id: \.self) { groupID in
+                                                Button("Circuit \(groupID)") {
+                                                    assignments[row.id] = WorkoutGroupAssignment(
+                                                        id: groupID, kind: .circuit, label: "Circuit \(groupID)")
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        Label(assignments[row.id]?.label ?? "No group", systemImage: "square.stack.3d.up")
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .font(FWBFont.sized(12).weight(.semibold))
+                                .tint(Color.fwbLime)
+                                .padding(.bottom, 10)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(row.title), \(row.completed) of \(row.total) sets complete")
-                        .accessibilityHint("Jump to this \(row.group == nil ? "exercise" : "group") in your workout")
-                        .accessibilityIdentifier("workout.exerciseJump.\(row.id)")
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
                     }
                 }
                 .padding(16)
@@ -4397,6 +4544,7 @@ private struct WorkoutExerciseNavigationSheet: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(!canEdit)
                     .accessibilityIdentifier("workout.exerciseNavigation.addExercise")
 
                     Button {
@@ -4417,12 +4565,39 @@ private struct WorkoutExerciseNavigationSheet: View {
             .navigationTitle("Workout exercises")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(isOrganizing ? "Done organizing" : "Organize") { isOrganizing.toggle() }
+                        .disabled(!canEdit)
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityIdentifier("workout.exerciseNavigation.organize")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
         }
         .accessibilityIdentifier("workout.exerciseNavigation")
+        .onDisappear {
+            if canEdit {
+                assignments = WorkoutSequencePlanner.normalizedAssignments(exercises: exercises, assignments: assignments)
+            }
+        }
+    }
+
+    private func move(_ row: WorkoutExerciseNavigationRow, by offset: Int) {
+        guard let position = orderedRows.firstIndex(where: { $0.id == row.id }),
+              orderedRows.indices.contains(position + offset),
+              let source = exercises.firstIndex(where: { $0.id == row.id }),
+              let target = exercises.firstIndex(where: { $0.id == orderedRows[position + offset].id }) else { return }
+        exercises.swapAt(source, target)
+    }
+
+    private func saveName(for row: WorkoutExerciseNavigationRow) {
+        let name = editedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        onRename(row, name)
+        renamedTitles[row.id] = name.fwbTitleCased
+        editingRowID = nil
     }
 }
 
@@ -7369,11 +7544,14 @@ private struct EmptyWorkoutSetGrid: View {
 
 private struct LoggerCompactButtonStyle: ButtonStyle {
     var accented = false
+    var electricBlue = false
+    var allowWrap = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.sized(12).weight(.semibold))
-            .lineLimit(1)
-            .foregroundStyle(accented ? Color.black : Color.fwbWarmWhite)
+            .lineLimit(allowWrap ? 2 : 1)
+            .minimumScaleFactor(0.85)
+            .foregroundStyle(accented ? Color.black : electricBlue ? Color.fwbLime : Color.fwbWarmWhite)
             .padding(.horizontal, 9)
             .frame(minHeight: 44)
             .background(accented ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))

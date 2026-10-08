@@ -37,7 +37,7 @@ struct WorkoutParityAuditRootView: View {
 }
 
 private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
-    case straight, superset, circuit, assigned, overflow
+    case straight, superset, circuit, empty, assigned, overflow
 
     var id: String { rawValue }
 
@@ -56,6 +56,7 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
         case .straight: "Straight"
         case .superset: "Superset"
         case .circuit: "Circuit"
+        case .empty: "Empty"
         case .assigned: "Assigned"
         case .overflow: "Long text"
         }
@@ -64,7 +65,7 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
     var format: CustomWorkoutFormat? {
         switch self {
         case .straight: .single
-        case .superset: .superset
+        case .superset, .empty: .superset
         case .circuit: .circuit
         case .assigned, .overflow: nil
         }
@@ -101,6 +102,11 @@ private enum WorkoutParityAuditScenario: String, CaseIterable, Identifiable {
                     exercise("C2", "Push-Up", sets: 3, reps: "8–12"),
                     exercise("C3", "One-Arm Dumbbell Row", sets: 3, reps: "10/side")
                 ]
+            )
+        case .empty:
+            Workout(
+                id: UUID(uuidString: "38DCE5B9-DC5B-4430-AB0B-52531F312106")!,
+                title: "Custom Workout", format: "custom", exercises: []
             )
         case .overflow:
             Workout(
