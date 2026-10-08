@@ -294,7 +294,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Pick Straight sets, Superset, or Circuit. Use plus and minus to set the exercise count and select each exercise.",
+            message: "Pick Straight sets, Superset, or Circuit. Open Organize exercises to add, remove, reorder, and group the moves in your workout.",
             demo: .addExercise
         ),
         Self(
@@ -516,16 +516,7 @@ private struct ClientTutorialDemoView: View {
                     formatButton("Superset", selected: true)
                     formatButton("Circuit", selected: false)
                 }
-                HStack(spacing: 8) {
-                    countButton("minus")
-                    HStack(spacing: 7) {
-                        Text("EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
-                        Text("2").font(FWBFont.headline.bold())
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
-                    countButton("plus")
-                }
+                demoAction("Organize exercises", icon: "list.bullet", highlighted: false)
                 HStack {
                     demoHeading("EXERCISES")
                     Spacer()
@@ -533,6 +524,7 @@ private struct ClientTutorialDemoView: View {
                 }
                 compactExerciseField("A1", "Barbell Bench Press")
                 compactExerciseField("A2", "Chest-Supported Dumbbell Row")
+                demoAction("Add exercise", icon: "plus", highlighted: true)
             }
 
         case .workoutFormats:
