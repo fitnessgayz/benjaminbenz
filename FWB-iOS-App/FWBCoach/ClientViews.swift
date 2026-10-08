@@ -151,13 +151,34 @@ private struct ClientHomeActivityTotals: Decodable {
     }
 }
 
-private enum AtariHomePose: Equatable {
+enum AtariMascotPose: Equatable {
     case greeting
     case celebrating
     case encouraging
+    case resting
 
-    var column: CGFloat { self == .celebrating ? 1 : 0 }
-    var row: CGFloat { self == .encouraging ? 1 : 0 }
+    var column: CGFloat { self == .celebrating || self == .resting ? 1 : 0 }
+    var row: CGFloat { self == .encouraging || self == .resting ? 1 : 0 }
+}
+
+struct AtariMascotView: View {
+    let pose: AtariMascotPose
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            Image("AtariExpressions")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: geometry.size.width * 2, height: geometry.size.height * 2)
+                .offset(x: -geometry.size.width * pose.column,
+                        y: -geometry.size.height * pose.row)
+        }
+        .frame(width: width, height: height)
+        .clipped()
+        .accessibilityHidden(true)
+    }
 }
 
 private struct ClientHomeWeekPlanner: View {
@@ -317,19 +338,9 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
-    private func activityMetric(pose: AtariHomePose, color: Color, value: String, label: String, detail: String) -> some View {
+    private func activityMetric(pose: AtariMascotPose, color: Color, value: String, label: String, detail: String) -> some View {
         VStack(spacing: 5) {
-            GeometryReader { geometry in
-                Image("AtariExpressions")
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: geometry.size.width * 2, height: geometry.size.height * 2)
-                    .offset(x: -geometry.size.width * pose.column,
-                            y: -geometry.size.height * pose.row)
-            }
-            .frame(width: 82, height: 86)
-            .clipped()
-            .accessibilityHidden(true)
+            AtariMascotView(pose: pose, width: 82, height: 86)
             Text("\(value) \(label)").font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
                 .lineLimit(2).minimumScaleFactor(0.8)
             Text(detail).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
