@@ -358,16 +358,19 @@ enum WorkoutParityModel {
         groups: [WorkoutParityGroup], drafts: [WorkoutSetDraft]
     ) -> (groupID: String, round: Int)? {
         for group in groups {
-            let count = roundCount(group: group, drafts: drafts)
-            guard count > 0 else { continue }
-            for round in 1...count {
-                let rows = roundDrafts(group: group, round: round, drafts: drafts)
-                if rows.contains(where: { !$0.isCompleted }) {
-                    return (group.id, round)
-                }
+            if let round = nextUnloggedRound(group: group, drafts: drafts) {
+                return (group.id, round)
             }
         }
         return nil
+    }
+
+    static func nextUnloggedRound(group: WorkoutParityGroup, drafts: [WorkoutSetDraft]) -> Int? {
+        let count = roundCount(group: group, drafts: drafts)
+        guard count > 0 else { return nil }
+        return (1...count).first { round in
+            roundDrafts(group: group, round: round, drafts: drafts).contains { !$0.isCompleted }
+        }
     }
 
     /// Working-round logging includes fully entered optional warm-ups without
