@@ -2013,8 +2013,10 @@ struct CalendarWorkoutPlan: Codable {
     let format: String
     let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
     let historyRecords: [CalendarWorkoutHistorySet]?
+    let warmUpCount: Int?
+    let workingSetCount: Int?
 
-    init(_ workout: Workout, source: Source) {
+    init(_ workout: Workout, source: Source, warmUpCount: Int? = nil, workingSetCount: Int? = nil) {
         self.source = source
         sourceID = workout.id
         title = workout.title
@@ -2022,6 +2024,13 @@ struct CalendarWorkoutPlan: Codable {
         format = workout.format
         exercises = workout.exercises.map { .init($0, assignment: nil) }
         historyRecords = nil
+        self.warmUpCount = warmUpCount
+        self.workingSetCount = workingSetCount
+    }
+
+    init(_ launch: GeneratedWorkoutLaunch) {
+        self.init(launch.workout, source: .generated,
+                  warmUpCount: launch.warmUpCount, workingSetCount: launch.workingSetCount)
     }
 
     init(historySession: WorkoutHistorySession) {
@@ -2035,6 +2044,8 @@ struct CalendarWorkoutPlan: Codable {
         historyRecords = historySession.records
             .filter { !$0.isCardio && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame }
             .map(CalendarWorkoutHistorySet.init)
+        warmUpCount = nil
+        workingSetCount = nil
     }
 
     static func custom() -> CalendarWorkoutPlan {
@@ -2237,6 +2248,8 @@ private struct ClientWorkoutCalendarView: View {
                                 previewMode: previewMode,
                                 initialDate: selectedDate,
                                 isGeneratedWorkout: entry.plan.source == .generated,
+                                generatedWarmUpCount: entry.plan.warmUpCount,
+                                generatedWorkingSetCount: entry.plan.workingSetCount,
                                 scheduledWorkoutID: entry.id
                             ) { EmptyView() }
                         } label: {
@@ -2298,7 +2311,7 @@ private struct ClientWorkoutCalendarView: View {
                         }
                         NavigationLink {
                             WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, plannedDate: selectedDate) { launch in
-                                add(.init(launch.workout, source: .generated))
+                                add(.init(launch))
                             }
                         } label: {
                             Label("Generate day workout", systemImage: "sparkles")
@@ -2316,7 +2329,7 @@ private struct ClientWorkoutCalendarView: View {
                                 .fontWeight(.semibold)
                             ForEach(program.sessions) { session in
                                 Button("\(program.title) · \(session.dayTitle): \(session.launch.title)") {
-                                    add(.init(session.launch.workout, source: .generated))
+                                    add(.init(session.launch))
                                 }
                             }
                         }
@@ -2324,7 +2337,7 @@ private struct ClientWorkoutCalendarView: View {
                     }
                     Section("Saved single workouts") {
                         ForEach(savedGenerated.filter { !$0.isArchived }) { launch in
-                            Button(launch.title) { add(.init(launch.workout, source: .generated)) }
+                            Button(launch.title) { add(.init(launch)) }
                         }
                         if savedGenerated.filter({ !$0.isArchived }).isEmpty {
                             Text("Generate a workout and tap Save plan to use it here.")
@@ -2425,7 +2438,7 @@ private struct ClientWorkoutCalendarView: View {
             for session in program.sessions {
                 guard let date = calendar.date(byAdding: .day, value: session.weekday, to: monday) else { continue }
                 let key = dateKey(date)
-                let plan = CalendarWorkoutPlan(session.launch.workout, source: .generated)
+                let plan = CalendarWorkoutPlan(session.launch)
                 guard !items.contains(where: { $0.date == key && $0.plan.sourceID == plan.sourceID }) else { continue }
                 items.append(.init(date: key, plan: plan))
             }

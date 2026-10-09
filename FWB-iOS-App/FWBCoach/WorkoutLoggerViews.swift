@@ -623,6 +623,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
     let isGeneratedWorkout: Bool
+    let generatedWarmUpCount: Int?
+    let generatedWorkingSetCount: Int?
     let scheduledWorkoutID: UUID?
     let coachAccountID: UUID?
 
@@ -720,6 +722,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         previewFormat: CustomWorkoutFormat? = nil,
         initialDate: Date? = nil,
         isGeneratedWorkout: Bool = false,
+        generatedWarmUpCount: Int? = nil,
+        generatedWorkingSetCount: Int? = nil,
         scheduledWorkoutID: UUID? = nil,
         coachAccountID: UUID? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
@@ -734,6 +738,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
         self.isGeneratedWorkout = isGeneratedWorkout
+        self.generatedWarmUpCount = generatedWarmUpCount
+        self.generatedWorkingSetCount = generatedWorkingSetCount
         self.scheduledWorkoutID = scheduledWorkoutID
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
@@ -745,7 +751,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         if previewMode { _restTimerStore = State(initialValue: RestTimerStore(notificationScheduler: WorkoutParityPreviewNotifications())) }
 #endif
         _exercises = State(initialValue: workout.exercises)
-        _drafts = State(initialValue: Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout))
+        _drafts = State(initialValue: Self.makeDrafts(
+            for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout,
+            warmUpCount: generatedWarmUpCount, workingSetCount: generatedWorkingSetCount
+        ))
 #if DEBUG
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-empty-card-audit") {
             var previewExercises = workout.exercises
@@ -763,7 +772,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             _drafts = State(initialValue: entries)
         }
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
-            var entries = Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout)
+            var entries = Self.makeDrafts(for: workout.exercises, isGeneratedWorkout: isGeneratedWorkout,
+                                          warmUpCount: generatedWarmUpCount, workingSetCount: generatedWorkingSetCount)
             if let first = entries.firstIndex(where: { $0.setType == .working }) { entries[first].weight = "41" }
             _drafts = State(initialValue: entries)
         }
@@ -1536,7 +1546,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout,
-            canAdjustStraightSetCounts: isCustomWorkout && !isGeneratedWorkout,
+            canAdjustSetCounts: isCustomWorkout || isGeneratedWorkout,
             ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
@@ -1550,8 +1560,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 changeFormat: { parityChangeGroup(group, to: $0) },
                 addRound: { group.exercises.forEach { addSet(to: $0) } },
                 removeRound: { parityRemoveRound(group) },
-                setWarmUpCount: { paritySetStraightCount($0, warmUp: true, in: group) },
-                setWorkingSetCount: { paritySetStraightCount($0, warmUp: false, in: group) },
+                setWarmUpCount: { paritySetGroupCount($0, warmUp: true, in: group) },
+                setWorkingSetCount: { paritySetGroupCount($0, warmUp: false, in: group) },
                 logRound: { parityLogRound(group, round: $0) },
                 skipWarmUp: {
                     parityValidation[group.id] = nil
@@ -1636,9 +1646,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
                 : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
         }
-        if !(isCustomWorkout && !isGeneratedWorkout && customWorkoutFormat == .single) {
-            for exercise in exercises where !drafts.contains(where: { matches($0, exercise) && $0.isWarmUp }) {
-                drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        let desiredWarmUps = isGeneratedWorkout ? (generatedWarmUpCount ?? 1)
+            : (isCustomWorkout && customWorkoutFormat == .single ? 0 : 1)
+        if desiredWarmUps > 0 {
+            for exercise in exercises {
+                let existing = drafts.filter { matches($0, exercise) && $0.isWarmUp }
+                guard existing.count < desiredWarmUps else { continue }
+                let lastNumber = max(existing.map(\.setNumber).max() ?? WorkoutSetNumber.warmUpBase,
+                                     WorkoutSetNumber.warmUpBase)
+                for offset in 1...(desiredWarmUps - existing.count) {
+                    drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: lastNumber + offset, setType: .warmUp))
+                }
             }
         }
         restTimerStore.dismiss()
@@ -1689,11 +1707,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityValidation[group.id] = nil
     }
 
-    private func paritySetStraightCount(_ count: Int, warmUp: Bool, in group: WorkoutParityGroup) {
-        guard isCustomWorkout, !isGeneratedWorkout, group.format == .single,
-              let exercise = group.exercises.first else { return }
-        guard let resized = WorkoutParityModel.resizedStraightSetDrafts(
-            for: exercise, warmUp: warmUp, count: count, drafts: drafts
+    private func paritySetGroupCount(_ count: Int, warmUp: Bool, in group: WorkoutParityGroup) {
+        guard isCustomWorkout || isGeneratedWorkout else { return }
+        guard let resized = WorkoutParityModel.resizedGroupSetDrafts(
+            group: group, warmUp: warmUp, count: count, drafts: drafts
         ) else {
             parityValidation[group.id] = warmUp
                 ? "Those warm-up sets have entries. Clear them before reducing the warm-up count."
@@ -2004,9 +2021,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         paritySessionStarted = false
         parityFinishedAt = nil
         parityMessage = nil
-        exercises = isCustomWorkout ? [] : workout.exercises
-        drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
-        groupAssignments = isCustomWorkout ? [:] : WorkoutSequencePlanner.inferredAssignments(for: workout)
+        exercises = isCustomWorkout && !isGeneratedWorkout ? [] : workout.exercises
+        drafts = initialDrafts(for: exercises)
+        groupAssignments = isCustomWorkout && !isGeneratedWorkout ? [:] : WorkoutSequencePlanner.inferredAssignments(for: workout)
         prepareParitySession()
     }
 
@@ -2965,7 +2982,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var shouldPersistDraft: Bool {
-        let defaultDrafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
+        let defaultDrafts = initialDrafts(for: exercises)
         return WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
@@ -3691,7 +3708,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             drafts = []
         } else {
             exercises = workout.exercises
-            drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
+            drafts = initialDrafts(for: exercises)
         }
 
         let records = await logStore.load(
@@ -3713,7 +3730,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             )
             // Retain exactly the saved sets when reopening a finished generated session.
             drafts = logStore.completedAt == nil
-                ? Self.makeDrafts(for: exercises, isGeneratedWorkout: true)
+                ? initialDrafts(for: exercises)
                 : []
         }
 
@@ -3775,7 +3792,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
         if isCustomWorkout && exercises.isEmpty && !(isGeneratedWorkout && logStore.completedAt != nil) {
             exercises = workout.exercises
-            drafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
+            drafts = initialDrafts(for: exercises)
         }
 
         if let recovered = await offlineSyncStore.restoreDraft(
@@ -3830,15 +3847,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private static func makeDrafts(for exercises: [Exercise], isGeneratedWorkout: Bool = false) -> [WorkoutSetDraft] {
+    private func initialDrafts(for exercises: [Exercise]) -> [WorkoutSetDraft] {
+        Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout,
+                        warmUpCount: generatedWarmUpCount, workingSetCount: generatedWorkingSetCount)
+    }
+
+    private static func makeDrafts(
+        for exercises: [Exercise],
+        isGeneratedWorkout: Bool = false,
+        warmUpCount: Int? = nil,
+        workingSetCount: Int? = nil
+    ) -> [WorkoutSetDraft] {
         let drafts = exercises.flatMap { exercise in
-            (1...setCount(from: exercise.prescription)).map {
+            let count = isGeneratedWorkout ? (workingSetCount ?? setCount(from: exercise.prescription))
+                : setCount(from: exercise.prescription)
+            let working = (1...max(count, 1)).map {
                 WorkoutSetDraft(
                     exercise: exercise,
                     setNumber: $0,
                     setType: isGeneratedWorkout ? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise) : .working
                 )
             }
+            let warmUps = isGeneratedWorkout && warmUpCount != nil
+                ? (0..<max(warmUpCount ?? 0, 0)).map {
+                    WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp($0 + 1), setType: .warmUp)
+                }
+                : []
+            return working + warmUps
         }
         return drafts
     }

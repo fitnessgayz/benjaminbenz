@@ -28,6 +28,8 @@ struct WorkoutGeneratorView: View {
     @State private var presentedFocusPicker: FocusPickerDestination?
     @State private var selectedFormat: CustomWorkoutFormat = .single
     @State private var circuitExerciseCount = 3
+    @State private var warmUpCount = 1
+    @State private var workingSetCount = 3
 
     private enum FocusPickerDestination: String, Identifiable {
         case focus
@@ -99,6 +101,11 @@ struct WorkoutGeneratorView: View {
                     } else {
                         preferencesCard
                         equipmentCard
+                        WorkoutGenerationStructurePicker(
+                            format: Binding(get: { selectedFormat }, set: { selectedFormat = $0; preparedLaunch = nil }),
+                            warmUpCount: Binding(get: { warmUpCount }, set: { warmUpCount = $0; preparedLaunch = nil }),
+                            workingSetCount: Binding(get: { workingSetCount }, set: { workingSetCount = $0; preparedLaunch = nil })
+                        )
                         historyStatus
 
                         if let generationError {
@@ -149,11 +156,11 @@ struct WorkoutGeneratorView: View {
                         Button(preparedLaunch == nil ? (plannedDate == nil ? "Save plan" : "Add to workout calendar") : (plannedDate == nil ? "Plan saved" : "Added to calendar"), action: savePlan)
                             .buttonStyle(FWBSecondaryButtonStyle())
                             .accessibilityIdentifier("workout.generator.savePlan")
-                            .disabled(preparedLaunch != nil)
+                            .disabled(preparedLaunch != nil || !canSaveSelectedFormat)
                         if onPlanSaved == nil {
                             Button("Use this workout", action: useWorkout)
                                 .buttonStyle(FWBPrimaryButtonStyle())
-                                .disabled(selectedLaunch != nil)
+                                .disabled(selectedLaunch != nil || !canSaveSelectedFormat)
                                 .accessibilityIdentifier("workout.generator.use")
                         }
                     }
@@ -174,7 +181,9 @@ struct WorkoutGeneratorView: View {
                     previewMode: isPreview,
                     previewFormat: launch.format,
                     initialDate: Date(),
-                    isGeneratedWorkout: true
+                    isGeneratedWorkout: true,
+                    generatedWarmUpCount: launch.warmUpCount,
+                    generatedWorkingSetCount: launch.workingSetCount
                 ) {
                     EmptyView()
                 }
@@ -515,6 +524,9 @@ struct WorkoutGeneratorView: View {
                     .font(FWBFont.title2.weight(.bold))
                 Text("\(currentPlan.exercises.count) exercises · About \(currentPlan.estimatedMinutes) min")
                     .font(FWBFont.subheadline.weight(.semibold))
+                Text("\(selectedFormat.title) · \(warmUpCount) warm-up · \(workingSetCount) sets")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
                 Text("Review the targets and swap any exercise before you start.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
@@ -522,7 +534,7 @@ struct WorkoutGeneratorView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("workout.generator.summary")
 
-            generatedFormatPicker(currentPlan)
+            circuitSizePicker(currentPlan)
 
             ForEach(Array(currentPlan.exercises.enumerated()), id: \.element.id) { index, exercise in
                 exerciseCard(exercise, number: index + 1, in: currentPlan)
@@ -536,43 +548,10 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private func generatedFormatPicker(_ currentPlan: GeneratedWorkoutPlan) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Workout format")
-                .font(FWBFont.headline.weight(.bold))
-            Text("Choose how the generated exercises are grouped when you start logging.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-
-            HStack(spacing: 8) {
-                ForEach(CustomWorkoutFormat.allCases) { format in
-                    Button {
-                        selectedFormat = format
-                        preparedLaunch = nil
-                    } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: format.systemImage)
-                            Text(format.title)
-                                .font(FWBFont.caption.weight(.bold))
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .foregroundStyle(selectedFormat == format ? Color.black : Color.fwbWarmWhite)
-                        .frame(maxWidth: .infinity, minHeight: 68)
-                        .background(selectedFormat == format ? Color.fwbAccentFill : Color.fwbSurface,
-                                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
-                                .stroke(selectedFormat == format ? Color.fwbAccentFill : Color.fwbLine, lineWidth: 1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(format == .circuit && currentPlan.exercises.count < 3)
-                    .accessibilityIdentifier("workout.generator.format.\(format.rawValue)")
-                }
-            }
-
-            if selectedFormat == .circuit {
+    @ViewBuilder
+    private func circuitSizePicker(_ currentPlan: GeneratedWorkoutPlan) -> some View {
+        if selectedFormat == .circuit {
+            VStack(alignment: .leading, spacing: 12) {
                 let maximum = min(6, currentPlan.exercises.count)
                 if maximum >= 3 {
                     Stepper(value: $circuitExerciseCount, in: 3...maximum) {
@@ -592,8 +571,13 @@ struct WorkoutGeneratorView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
+            .fwbCard()
         }
-        .fwbCard()
+    }
+
+    private var canSaveSelectedFormat: Bool {
+        guard let plan else { return false }
+        return selectedFormat != .circuit || plan.exercises.count >= 3
     }
 
     private func exerciseCard(
@@ -608,7 +592,7 @@ struct WorkoutGeneratorView: View {
             history: history,
             now: Date()
         )
-        let exercise = generated.exercise(code: "preview-\(generated.id.uuidString)")
+        let exercise = generated.withSets(workingSetCount).exercise(code: "preview-\(generated.id.uuidString)")
         // Generated exercises contain only the engine's validated demo URLs.
         let demoURL = exercise.video.isEmpty ? exercise.demoURL : URL(string: exercise.video)
 
@@ -675,13 +659,17 @@ struct WorkoutGeneratorView: View {
         launchError = nil
         preparedLaunch = nil
         do {
-            plan = try WorkoutGenerator.generate(
+            let generated = try WorkoutGenerator.generate(
                 library: library,
                 history: history,
                 preferences: preferences,
                 seed: UInt64.random(in: .min ... .max),
                 now: Date()
             )
+            plan = generated
+            if generated.exercises.count >= 3 {
+                circuitExerciseCount = min(circuitExerciseCount, min(6, generated.exercises.count))
+            }
             generationVersion += 1
         } catch {
             plan = nil
@@ -702,12 +690,14 @@ struct WorkoutGeneratorView: View {
     }
 
     private func savePlan() {
-        guard let plan, preparedLaunch == nil else { return }
+        guard let plan, preparedLaunch == nil, canSaveSelectedFormat else { return }
         launchError = nil
         let launch = GeneratedWorkoutLaunch(
             plan: plan,
             format: selectedFormat,
-            circuitSize: circuitExerciseCount
+            circuitSize: circuitExerciseCount,
+            warmUpCount: warmUpCount,
+            workingSetCount: workingSetCount
         )
         do {
             if !isPreview {

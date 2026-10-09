@@ -2,6 +2,30 @@ import XCTest
 @testable import FWBCoach
 
 final class GeneratedWorkoutLaunchTests: XCTestCase {
+    func testGeneratedSetChoicesSurviveSavedLaunchAndCalendar() throws {
+        let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), format: .single,
+                                            warmUpCount: 0, workingSetCount: 5)
+        let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self,
+                                                from: JSONEncoder().encode(launch))
+        XCTAssertEqual(restored.warmUpCount, 0)
+        XCTAssertEqual(restored.workingSetCount, 5)
+        XCTAssertTrue(restored.workout.exercises.allSatisfy { $0.prescription.contains("x 5 sets") })
+
+        let calendar = try JSONDecoder().decode(CalendarWorkoutPlan.self,
+            from: JSONEncoder().encode(CalendarWorkoutPlan(restored)))
+        XCTAssertEqual(calendar.warmUpCount, 0)
+        XCTAssertEqual(calendar.workingSetCount, 5)
+        XCTAssertEqual(calendar.workout.id, launch.id)
+
+        var oldJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(launch)) as? [String: Any])
+        oldJSON.removeValue(forKey: "warmUpCount")
+        oldJSON.removeValue(forKey: "workingSetCount")
+        let legacy = try JSONDecoder().decode(GeneratedWorkoutLaunch.self,
+            from: JSONSerialization.data(withJSONObject: oldJSON))
+        XCTAssertNil(legacy.warmUpCount)
+        XCTAssertNil(legacy.workingSetCount)
+    }
+
     func testCalendarCanScheduleCopiedLogAndBlankCustomWorkout() throws {
         let loggedSet = WorkoutHistoryRecord(
             entryDate: "2026-10-08", workoutTitle: "Upper Body", exerciseCode: "B01",

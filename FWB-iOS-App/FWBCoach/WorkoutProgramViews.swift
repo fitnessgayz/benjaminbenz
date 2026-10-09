@@ -154,9 +154,14 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
+            WorkoutGenerationStructurePicker(
+                format: Binding(get: { answers.format }, set: { answers.format = $0 }),
+                warmUpCount: Binding(get: { answers.selectedWarmUpCount }, set: { answers.selectedWarmUpCount = $0 }),
+                workingSetCount: Binding(get: { answers.selectedWorkingSetCount }, set: { answers.selectedWorkingSetCount = $0 })
+            )
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Plan Preferences").font(FWBFont.headline.weight(.bold))
-                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.goal.title) · \(answers.focus.title)\n\(answers.experience.title)")
+                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.goal.title) · \(answers.focus.title)\n\(answers.experience.title) · \(answers.format.title)\n\(answers.selectedWarmUpCount) warm-up · \(answers.selectedWorkingSetCount) sets")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
@@ -252,6 +257,80 @@ struct WorkoutProgramGeneratorView: View {
         libraryLoaded = false
         if retry { await libraryStore.reload() } else { await libraryStore.loadIfNeeded() }
         libraryLoaded = true
+    }
+}
+
+struct WorkoutGenerationStructurePicker: View {
+    @Binding var format: CustomWorkoutFormat
+    @Binding var warmUpCount: Int
+    @Binding var workingSetCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Workout format")
+                .font(FWBFont.headline.weight(.bold))
+            HStack(spacing: 8) {
+                ForEach(CustomWorkoutFormat.allCases) { option in
+                    Button {
+                        format = option
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: option.systemImage)
+                            Text(option.title)
+                                .font(FWBFont.caption.weight(.bold))
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(format == option ? Color.black : Color.fwbWarmWhite)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .background(format == option ? Color.fwbAccentFill : Color.fwbSurface,
+                                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(format == option ? .isSelected : [])
+                    .accessibilityIdentifier("workout.generation.format.\(option.rawValue)")
+                }
+            }
+            Text(format.guide)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 8) {
+                countMenu("Warm-up", value: $warmUpCount, options: 0...3)
+                countMenu("Sets", value: $workingSetCount, options: 1...10)
+            }
+        }
+        .fwbCard()
+    }
+
+    private func countMenu(_ title: String, value: Binding<Int>, options: ClosedRange<Int>) -> some View {
+        Menu {
+            ForEach(options, id: \.self) { count in
+                Button(count == value.wrappedValue ? "\(count) ✓" : "\(count)") {
+                    value.wrappedValue = count
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title.uppercased())
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(Color.fwbMuted)
+                HStack {
+                    Text("\(value.wrappedValue)")
+                        .font(FWBFont.title3.weight(.bold))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                }
+                .foregroundStyle(title == "Sets" ? Color.black : Color.fwbWarmWhite)
+                .padding(11)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(title == "Sets" ? Color.fwbAccentFill : Color.fwbSurface,
+                            in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("\(title) \(value.wrappedValue)")
+        .accessibilityIdentifier(title == "Sets" ? "workout.generation.setCount" : "workout.generation.warmUpCount")
     }
 }
 
@@ -391,6 +470,11 @@ struct WorkoutProgramDetailView: View {
             Text("\(session.dayTitle) · \(session.launch.title)").font(FWBFont.headline.weight(.bold))
             Text("\(session.launch.exercises.count) exercises · About \(session.launch.estimatedMinutes) min")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if let warmUps = session.launch.warmUpCount, let sets = session.launch.workingSetCount {
+                Text("\(session.launch.format.title) · \(warmUps) warm-up · \(sets) sets")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+            }
             DisclosureGroup("View Exercises", isExpanded: Binding(
                 get: { expandedSessions.contains(session.id) },
                 set: { expanded in
@@ -420,7 +504,9 @@ struct WorkoutProgramDetailView: View {
                     WorkoutLoggingView(
                         workout: session.launch.workout, clientEmail: clientEmail,
                         suggestedExercises: suggestedExercises, previewMode: previewMode,
-                        previewFormat: session.launch.format, initialDate: Date(), isGeneratedWorkout: true
+                        previewFormat: session.launch.format, initialDate: Date(), isGeneratedWorkout: true,
+                        generatedWarmUpCount: session.launch.warmUpCount,
+                        generatedWorkingSetCount: session.launch.workingSetCount
                     ) { EmptyView() }
                 } label: {
                     Label("Start Workout", systemImage: "play.fill")

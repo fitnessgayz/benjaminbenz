@@ -1,13 +1,8 @@
 What to test in this update:
 
-- In Workout calendar, tap Add workout to this day. Schedule a blank Custom workout, repeat a completed workout log, or choose Generate day workout. Save a generated plan and confirm it appears on the selected date.
-- Open a workout scheduled from a previous log. Its exercises and prior weights and reps should be ready to edit; logging the new session must keep the original log intact.
-- In Log Custom Workout, tap Add exercise 1. The full exercise search should open. Choose an exercise and confirm it fills the slot, with the next empty slot labeled Add exercise 2. Check Straight Sets, Superset, and Circuit.
-- During set entry, Log Set should respond promptly even while background sync is running.
-- In the bottom navigation, the selected Workouts icon uses electric gold and no longer has a blue line beneath it. Check light and dark mode.
-- In Workouts → Choose Your Workout → Trainer Prescribed Workouts, use the larger gold Back to workout choices button.
-- In Log Custom Workout → Straight Sets, use the compact Warm-up and Sets menus side by side. Warm-up allows 0–3; Sets allows 1–10. A new custom exercise starts with 0 warm-ups and 3 working sets.
-- Enter weights or reps, then change the counts. Existing entries should stay in place, and a populated row should not disappear if you select a lower count.
-- Superset, Circuit, and trainer-assigned workouts should keep their existing round and set controls.
+- In Log Custom Workout, choose Superset or Circuit. Use the side-by-side Warm-up and Sets menus to set 0–3 warm-ups and 1–10 working sets. Check that the counts apply across the grouped exercises and entered values remain in place.
+- In Generate Today's Workout and Generate Workout Plan, choose Straight Sets, Superset, or Circuit before generating. Set warm-up and working-set counts, then save, schedule, and log the workout. Confirm your choices carry through.
+- Check in at the gym from the calendar card or reminder prompt. Enter a gym name if you want to, or leave it blank. A saved name should appear with today's check-in.
+- Check that bottom navigation icons are evenly spaced and the selected icon has no underline in light or dark mode. Tap Progress twice to see the stats and measurements snapshot, then open its full page.
 
-Please report navigation, set-count, or saved-workout issues through TestFlight feedback.
+Please report any workout, check-in, or navigation issues through TestFlight feedback.

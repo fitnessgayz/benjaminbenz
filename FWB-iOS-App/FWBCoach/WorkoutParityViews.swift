@@ -90,7 +90,7 @@ struct WorkoutParityCountStepper: View {
     }
 }
 
-struct WorkoutParityStraightSetCountMenus: View {
+struct WorkoutParitySetCountMenus: View {
     let warmUpCount: Int
     let workingSetCount: Int
     let onWarmUpCount: (Int) -> Void
@@ -204,7 +204,7 @@ struct WorkoutParityGroupView: View {
     let labels: [String: String]
     let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
-    var canAdjustStraightSetCounts = false
+    var canAdjustSetCounts = false
     var ignoresUnusedExercises = false
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
@@ -250,9 +250,9 @@ struct WorkoutParityGroupView: View {
                 if isCustom && showInlineGrouping { groupingControls }
                 exerciseKey
                 separator
-                if canAdjustStraightSetCounts && group.format == .single {
-                    WorkoutParityStraightSetCountMenus(
-                        warmUpCount: warmUpDrafts.count,
+                if canAdjustSetCounts {
+                    WorkoutParitySetCountMenus(
+                        warmUpCount: WorkoutParityModel.warmUpCount(group: group, drafts: drafts),
                         workingSetCount: roundCount,
                         onWarmUpCount: actions.setWarmUpCount,
                         onWorkingSetCount: actions.setWorkingSetCount

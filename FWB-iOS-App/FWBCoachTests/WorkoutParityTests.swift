@@ -208,6 +208,54 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(reduced.map(\.id), Array(legacy.prefix(10)).map(\.id))
     }
 
+    func testSupersetAndCircuitCountMenusResizeEveryExercise() throws {
+        for format in [CustomWorkoutFormat.superset, .circuit] {
+            let exercises = format == .superset ? [press, row] : [press, row, squat]
+            let group = WorkoutParityGroup(id: "custom:\(format.rawValue)", number: 1,
+                format: format, exercises: exercises, title: format.title)
+            let first = draft(press, set: 1, weight: "45", reps: "8")
+            let initial = [first] + exercises.flatMap { exercise in
+                (exercise.code == press.code ? 2...3 : 1...3).map { draft(exercise, set: $0) }
+            } + exercises.map { draft($0, set: WorkoutSetNumber.warmUp(1)) }
+
+            XCTAssertEqual(WorkoutParityModel.warmUpCount(group: group, drafts: initial), 1)
+            let warmUps = try XCTUnwrap(WorkoutParityModel.resizedGroupSetDrafts(
+                group: group, warmUp: true, count: 3, drafts: initial))
+            let expanded = try XCTUnwrap(WorkoutParityModel.resizedGroupSetDrafts(
+                group: group, warmUp: false, count: 10, drafts: warmUps))
+            XCTAssertEqual(WorkoutParityModel.warmUpCount(group: group, drafts: expanded), 3)
+            XCTAssertEqual(WorkoutParityModel.roundCount(group: group, drafts: expanded), 10)
+            for exercise in exercises {
+                XCTAssertEqual(expanded.filter { $0.exerciseCode == exercise.code && $0.isWarmUp }.count, 3)
+                XCTAssertEqual(expanded.filter { $0.exerciseCode == exercise.code && !$0.isWarmUp }.count, 10)
+            }
+            XCTAssertEqual(expanded.first?.id, first.id)
+            XCTAssertEqual(expanded.first?.weight, "45")
+
+            let reduced = try XCTUnwrap(WorkoutParityModel.resizedGroupSetDrafts(
+                group: group, warmUp: false, count: 1, drafts: expanded))
+            XCTAssertEqual(WorkoutParityModel.roundCount(group: group, drafts: reduced), 1)
+            XCTAssertEqual(reduced.first?.id, first.id)
+            XCTAssertEqual(reduced.first?.reps, "8")
+        }
+    }
+
+    func testGroupedCountReductionIsAtomicWhenCompanionSetHasAnEntry() {
+        let group = pairedGroup()
+        let initial = [draft(press, set: 1), draft(press, set: 2),
+                       draft(row, set: 1), draft(row, set: 2, weight: "30")]
+        XCTAssertNil(WorkoutParityModel.resizedGroupSetDrafts(
+            group: group, warmUp: false, count: 1, drafts: initial))
+        XCTAssertEqual(initial.count, 4)
+        XCTAssertEqual(WorkoutParityModel.roundCount(group: group, drafts: initial), 2)
+
+        let warmUps = [draft(press, set: WorkoutSetNumber.warmUp(1)),
+                       draft(row, set: WorkoutSetNumber.warmUp(1), weight: "15")]
+        XCTAssertNil(WorkoutParityModel.resizedGroupSetDrafts(
+            group: group, warmUp: true, count: 0, drafts: warmUps))
+        XCTAssertEqual(WorkoutParityModel.warmUpCount(group: group, drafts: warmUps), 1)
+    }
+
     func testSetLayoutPersistenceDetectsRedistributionAndWarmUpAtSameTotal() {
         let baseline = (1...3).map { draft(press, set: $0) }
             + (1...3).map { draft(row, set: $0) }

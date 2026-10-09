@@ -10,10 +10,18 @@ extension Notification.Name {
 struct GymVisit: Codable, Equatable {
     let clientEmail: String
     let entryDate: String
+    let gymName: String?
+
+    init(clientEmail: String, entryDate: String, gymName: String? = nil) {
+        self.clientEmail = clientEmail
+        self.entryDate = entryDate
+        self.gymName = gymName
+    }
 
     enum CodingKeys: String, CodingKey {
         case clientEmail = "client_email"
         case entryDate = "entry_date"
+        case gymName = "gym_name"
     }
 }
 
@@ -72,7 +80,7 @@ protocol GymCheckInBackend {
     var currentAccount: SignedInAccount? { get }
     func verifyAccount(_ account: SignedInAccount) async throws
     func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit]
-    func saveVisit(account: SignedInAccount, date: String) async throws -> GymVisit
+    func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit
 }
 
 @MainActor
@@ -99,7 +107,7 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
         try requireCurrentAccount(account)
         // One visit per day: a month plus its boundary week fits within 42 rows.
         let rows: [GymVisit] = try await client.from("client_gym_checkins")
-            .select("client_email,entry_date")
+            .select("client_email,entry_date,gym_name")
             .eq("client_email", value: normalized(account.email))
             .gte("entry_date", value: start)
             .lte("entry_date", value: end)
@@ -110,9 +118,9 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
         return rows
     }
 
-    func saveVisit(account: SignedInAccount, date: String) async throws -> GymVisit {
+    func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         try requireCurrentAccount(account)
-        let visit = GymVisit(clientEmail: normalized(account.email), entryDate: date)
+        let visit = GymVisit(clientEmail: normalized(account.email), entryDate: date, gymName: gymName)
         // This table deliberately has no UPDATE grant. The same insert-only,
         // conflict-ignore contract as the web app makes repeated taps/devices safe.
         try await client.from("client_gym_checkins")
@@ -120,8 +128,10 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
             .execute()
         try requireCurrentAccount(account)
         let rows = try await visits(account: account, from: date, through: date)
-        guard rows.contains(visit) else { throw GymCheckInError.notConfirmed }
-        return visit
+        guard let confirmed = rows.first(where: { $0.clientEmail == visit.clientEmail && $0.entryDate == visit.entryDate }) else {
+            throw GymCheckInError.notConfirmed
+        }
+        return confirmed
     }
 
     private func requireCurrentAccount(_ account: SignedInAccount) throws {
@@ -140,6 +150,7 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
 @MainActor
 final class GymCheckInStore: ObservableObject {
     @Published private(set) var checkedDates: Set<String> = []
+    @Published private(set) var visitsByDate: [String: GymVisit] = [:]
     @Published private(set) var today: String
     @Published private(set) var week: GymCheckInWeek
     @Published private(set) var month: GymCheckInMonth
@@ -157,6 +168,7 @@ final class GymCheckInStore: ObservableObject {
     private var revision = 0
 
     var isCheckedInToday: Bool { checkedDates.contains(today) }
+    var todayGymName: String? { visitsByDate[today]?.gymName }
     var weeklyCount: Int { checkedDates.intersection(week.dates).count }
     var monthlyCount: Int { checkedDates.intersection(month.dates).count }
 
@@ -219,6 +231,7 @@ final class GymCheckInStore: ObservableObject {
                 return
             }
             checkedDates = Set(visits.map(\.entryDate))
+            visitsByDate = Dictionary(uniqueKeysWithValues: visits.map { ($0.entryDate, $0) })
             hasLoaded = true
         } catch is CancellationError {
             // A disappearing account/view must never publish another account's result.
@@ -230,7 +243,7 @@ final class GymCheckInStore: ObservableObject {
     }
 
     @discardableResult
-    func checkIn() async -> Bool {
+    func checkIn(gymName: String? = nil) async -> Bool {
         guard !previewMode, !isSaving else { return false }
         updateDate()
         guard isCurrentAccount else {
@@ -252,14 +265,17 @@ final class GymCheckInStore: ObservableObject {
             try Task.checkCancellation()
             guard request == revision else { return false }
             try requireAccount()
-            let confirmed = try await backend.saveVisit(account: account, date: date)
+            let cleanedGymName = gymName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let selectedGymName = cleanedGymName.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
+            let confirmed = try await backend.saveVisit(account: account, date: date, gymName: selectedGymName)
             try Task.checkCancellation()
             guard request == revision else { return false }
             try requireAccount()
-            guard confirmed == GymVisit(clientEmail: account.email, entryDate: date) else {
+            guard confirmed.clientEmail == account.email, confirmed.entryDate == date else {
                 throw GymCheckInError.notConfirmed
             }
             checkedDates.insert(date)
+            visitsByDate[date] = confirmed
             notificationCenter.post(name: .fwbGymCheckInDidChange, object: self, userInfo: ["accountID": account.id])
             // No workout completion, session balance, or readiness mutation occurs here.
             isSaving = false
@@ -291,6 +307,7 @@ final class GymCheckInStore: ObservableObject {
         let nextMonth = GymCheckInMonth(date: date, calendar: calendar())
         if nextWeek != week || nextMonth != month {
             checkedDates = []
+            visitsByDate = [:]
             hasLoaded = false
         }
         today = nextDate
@@ -300,6 +317,7 @@ final class GymCheckInStore: ObservableObject {
 
     private func clearAccountData() {
         checkedDates = []
+        visitsByDate = [:]
         hasLoaded = false
     }
 }
@@ -338,6 +356,7 @@ struct GymCheckInPromptHistory {
 struct GymCheckInPromptView: View {
     @ObservedObject var store: GymCheckInStore
     let close: () -> Void
+    @State private var gymName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -354,9 +373,14 @@ struct GymCheckInPromptView: View {
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            TextField("Gym name (optional)", text: $gymName)
+                .textInputAutocapitalization(.words)
+                .padding(12)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                .accessibilityIdentifier("gym.prompt.gymName")
             Button {
                 Task {
-                    if await store.checkIn() {
+                    if await store.checkIn(gymName: gymName) {
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         close()
                     }
@@ -395,6 +419,7 @@ private struct GymCheckInCardContent: View {
     @State private var isPulsing = false
     @State private var haloProgress: CGFloat = 0
     @State private var isMonthExpanded = false
+    @State private var gymName = ""
     private let dayTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     init(account: SignedInAccount, previewMode: Bool, backend: (any GymCheckInBackend)? = nil, previewReduceMotion: Bool = false) {
@@ -427,6 +452,11 @@ private struct GymCheckInCardContent: View {
             Text("Track your gym visits, one day at a time.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
+            if store.isCheckedInToday, let savedGym = store.todayGymName {
+                Text("Checked in at \(savedGym)")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+            }
 
             HStack {
                 Text(isMonthExpanded ? store.month.title : "This Week")
@@ -468,9 +498,17 @@ private struct GymCheckInCardContent: View {
             .accessibilityValue(isMonthExpanded ? "Month expanded" : "Week view")
             .accessibilityIdentifier("gym.calendar.toggle")
 
+            if !store.isCheckedInToday {
+                TextField("Gym name (optional)", text: $gymName)
+                    .textInputAutocapitalization(.words)
+                    .padding(12)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                    .accessibilityIdentifier("gym.checkIn.gymName")
+            }
+
             Button {
                 Task {
-                    guard await store.checkIn() else { return }
+                    guard await store.checkIn(gymName: gymName) else { return }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     UIAccessibility.post(notification: .announcement, argument: "Gym check-in complete. You showed up today.")
                     guard !reduceMotion else { return }
@@ -697,12 +735,12 @@ private final class GymCheckInAnimationBackend: GymCheckInBackend {
     func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit] {
         rows.filter { $0.entryDate >= start && $0.entryDate <= end }
     }
-    func saveVisit(account: SignedInAccount, date: String) async throws -> GymVisit {
+    func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         try await Task.sleep(for: .milliseconds(350))
         if ProcessInfo.processInfo.arguments.contains("--gym-checkin-failure-audit") {
             throw GymCheckInError.notConfirmed
         }
-        let visit = GymVisit(clientEmail: account.email, entryDate: date)
+        let visit = GymVisit(clientEmail: account.email, entryDate: date, gymName: gymName)
         rows.append(visit)
         return visit
     }

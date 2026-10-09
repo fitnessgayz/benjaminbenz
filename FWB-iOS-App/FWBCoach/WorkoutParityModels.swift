@@ -354,6 +354,31 @@ enum WorkoutParityModel {
         }.max() ?? 0
     }
 
+    static func warmUpCount(group: WorkoutParityGroup, drafts: [WorkoutSetDraft]) -> Int {
+        group.exercises.map { exercise in
+            drafts.filter { WorkoutSequencePlanner.matches($0, exercise) && $0.isWarmUp }.count
+        }.max() ?? 0
+    }
+
+    /// A grouped count applies to every exercise. Resize on a local copy so a
+    /// populated trailing set in any exercise leaves the whole group unchanged.
+    static func resizedGroupSetDrafts(
+        group: WorkoutParityGroup,
+        warmUp: Bool,
+        count: Int,
+        drafts: [WorkoutSetDraft]
+    ) -> [WorkoutSetDraft]? {
+        guard !group.exercises.isEmpty else { return nil }
+        var result = drafts
+        for exercise in group.exercises {
+            guard let resized = resizedStraightSetDrafts(
+                for: exercise, warmUp: warmUp, count: count, drafts: result
+            ) else { return nil }
+            result = resized
+        }
+        return result
+    }
+
     /// Resize one custom straight-set exercise without disturbing existing set IDs,
     /// values, or saved rows. A populated trailing row must be cleared first.
     static func resizedStraightSetDrafts(
@@ -378,11 +403,12 @@ enum WorkoutParityModel {
         var result = drafts
         let base = warmUp ? WorkoutSetNumber.warmUpBase : 0
         let lastNumber = max(existing.map(\.setNumber).max() ?? base, base)
+        let addedSetType: WorkoutSetType = warmUp ? .warmUp : (existing.first?.setType ?? .working)
         for offset in 1...(count - existing.count) {
             result.append(WorkoutSetDraft(
                 exercise: exercise,
                 setNumber: lastNumber + offset,
-                setType: warmUp ? .warmUp : .working
+                setType: addedSetType
             ))
         }
         return result

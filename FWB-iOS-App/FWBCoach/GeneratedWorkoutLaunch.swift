@@ -9,6 +9,8 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
     let formatRaw: String?
     let circuitSize: Int?
+    let warmUpCount: Int?
+    let workingSetCount: Int?
     // Optional keeps launch files written before archiving readable.
     var archivedAt: Date? = nil
 
@@ -18,6 +20,8 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         plan: GeneratedWorkoutPlan,
         format: CustomWorkoutFormat = .single,
         circuitSize: Int = 3,
+        warmUpCount: Int? = nil,
+        workingSetCount: Int? = nil,
         createdAt: Date = Date(),
         id: UUID = UUID()
     ) {
@@ -27,6 +31,9 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         estimatedMinutes = plan.estimatedMinutes
         formatRaw = format.rawValue
         self.circuitSize = format == .circuit ? min(max(circuitSize, 3), 6) : nil
+        let selectedWorkingSetCount = workingSetCount.map { min(max($0, 1), 10) }
+        self.warmUpCount = warmUpCount.map { min(max($0, 0), 3) }
+        self.workingSetCount = selectedWorkingSetCount
         let selectedExercises = format == .circuit
             ? Array(plan.exercises.prefix(min(max(circuitSize, 3), 6)))
             : plan.exercises
@@ -46,7 +53,8 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
                 assignment = WorkoutGroupAssignment(id: "GENERATED_CIRCUIT_1", kind: .circuit, label: "Circuit 1")
             }
             return OfflineWorkoutSession.ExerciseSnapshot(
-                exercise.exercise(code: Self.exerciseCode(index: index, format: format)), assignment: assignment
+                (selectedWorkingSetCount.map { exercise.withSets($0) } ?? exercise)
+                    .exercise(code: Self.exerciseCode(index: index, format: format)), assignment: assignment
             )
         }
     }

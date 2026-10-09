@@ -100,10 +100,11 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
+        case notifications, progressSnapshot, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
+            case .progressSnapshot: "progress-snapshot"
             case .daily: "daily"
             case .gym: "gym"
             case .detectedWorkout(let id): "detected-workout-\(id.uuidString)"
@@ -326,6 +327,15 @@ struct ClientRootView: View {
                             }
                         }
                 }.tint(Color.fwbLime)
+            case .progressSnapshot:
+                NavigationStack {
+                    ClientStatsSnapshotView(account: account)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { modal = nil }
+                            }
+                        }
+                }.tint(Color.fwbLime)
             case .daily(let entry):
                 DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
                     modal = nil
@@ -466,6 +476,11 @@ struct ClientRootView: View {
     }
 
     private func selectTab(_ tab: ClientRootTab) {
+        if tab == .progress, selectedTab == .progress,
+           modal == nil, !isPresentingTutorial {
+            modal = .progressSnapshot
+            return
+        }
         if tab == .workouts, selectedTab == .workouts,
            workoutExerciseListAvailability[tab.rawValue] == true {
             NotificationCenter.default.post(
@@ -542,91 +557,37 @@ private struct ClientDockButtonStyle: ButtonStyle {
 }
 
 private struct ClientNavigationDock: View {
-    private enum ScrollDirection: Equatable {
-        case left, right
-
-        var symbol: String { self == .left ? "chevron.left" : "chevron.right" }
-        var label: String { self == .left ? "Scroll tabs left" : "Scroll tabs right" }
-        var anchor: UnitPoint { self == .left ? .leading : .trailing }
-    }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
-    @State private var contentBounds: CGRect?
     let selection: ClientRootTab
     let unreadCount: Int
     let workoutExerciseListAvailable: Bool
     let select: (ClientRootTab) -> Void
 
-    private var itemWidth: CGFloat { max(68, labelSize * 6.2) }
     private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
-    private var scrollButtonWidth: CGFloat { 44 }
-    private var contentWidth: CGFloat {
-        CGFloat(ClientRootTab.dockTabs.count) * itemWidth
-            + CGFloat(ClientRootTab.dockTabs.count - 1) * 4 + 16
-    }
 
     var body: some View {
         expandedDock
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("FWB Training sections")
     }
 
     private var expandedDock: some View {
-        GeometryReader { geometry in
-            ScrollViewReader { proxy in
-                let needsScrolling = contentWidth > geometry.size.width
-                let viewport = geometry.frame(in: .global).insetBy(dx: needsScrolling ? scrollButtonWidth : 0, dy: 0)
-                HStack(spacing: 0) {
-                    if needsScrolling {
-                        scrollButton(.left, proxy: proxy, viewport: viewport)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(ClientRootTab.dockTabs) { tab in
-                                tabButton(tab).id(tab)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background {
-                            GeometryReader { contentGeometry in
-                                Color.clear.preference(
-                                    key: ClientDockContentBoundsPreferenceKey.self,
-                                    value: contentGeometry.frame(in: .global)
-                                )
-                            }
-                        }
-                    }
-                    if needsScrolling {
-                        scrollButton(.right, proxy: proxy, viewport: viewport)
-                    }
-                }
-                .onPreferenceChange(ClientDockContentBoundsPreferenceKey.self) { contentBounds = $0 }
-                .onAppear { proxy.scrollTo(selection, anchor: .center) }
-                .onChange(of: selection) { tab in
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(tab, anchor: .center)
-                    }
-                }
-                .onChange(of: geometry.size.width) { _ in
-                    proxy.scrollTo(selection, anchor: .center)
-                }
-                .onChange(of: labelSize) { _ in
-                    proxy.scrollTo(selection, anchor: .center)
-                }
-                .modifier(ClientDockGlassBackground(shape: RoundedRectangle(cornerRadius: 30)))
-                .clipShape(RoundedRectangle(cornerRadius: 30))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 30)
-                        .stroke(ClientDockStyle.border, lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
+        HStack(spacing: 0) {
+            ForEach(ClientRootTab.dockTabs) { tab in
+                tabButton(tab)
             }
         }
-        .frame(height: itemHeight + 8)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .modifier(ClientDockGlassBackground(shape: RoundedRectangle(cornerRadius: 30)))
+        .clipShape(RoundedRectangle(cornerRadius: 30))
+        .overlay {
+            RoundedRectangle(cornerRadius: 30)
+                .stroke(ClientDockStyle.border, lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("client.navigation.dock")
     }
@@ -661,7 +622,8 @@ private struct ClientNavigationDock: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
             }
-            .frame(width: itemWidth, height: itemHeight)
+            .frame(maxWidth: .infinity)
+            .frame(height: itemHeight)
             .contentShape(Rectangle())
             .overlay(alignment: .topTrailing) {
                 if tab == .notifications && unreadCount > 0 {
@@ -672,52 +634,9 @@ private struct ClientNavigationDock: View {
         .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab == .stats ? "Stats and measurements" : tab.title)
         .accessibilityValue(tab == .notifications && unreadCount > 0 ? "\(unreadCount) unread notifications" : "")
-        .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
+        .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : tab == .progress && isSelected ? "Show stats and measurements snapshot" : "Open \(tab.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
-    }
-
-    private func scrollButton(_ direction: ScrollDirection, proxy: ScrollViewProxy, viewport: CGRect) -> some View {
-        let canScroll = hasOverflow(direction, in: viewport)
-        return Button {
-            guard let target = tabToReveal(direction, in: viewport) else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                proxy.scrollTo(target, anchor: direction.anchor)
-            }
-        } label: {
-            Image(systemName: direction.symbol)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(ClientDockStyle.inactive)
-                .frame(width: scrollButtonWidth, height: itemHeight + 8)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!canScroll)
-        .opacity(canScroll ? 1 : 0.35)
-        .accessibilityLabel(direction.label)
-        .accessibilityIdentifier(direction == .left ? "client.navigation.scrollLeft" : "client.navigation.scrollRight")
-    }
-
-    private func hasOverflow(_ direction: ScrollDirection, in viewport: CGRect) -> Bool {
-        guard let contentBounds else { return direction == .right && contentWidth > viewport.width + 4 }
-        let firstTabX = contentBounds.minX + 8
-        let lastTabRight = firstTabX + CGFloat(ClientRootTab.dockTabs.count - 1) * (itemWidth + 4) + itemWidth
-        return direction == .left ? firstTabX < viewport.minX - 2 : lastTabRight > viewport.maxX + 2
-    }
-
-    private func tabToReveal(_ direction: ScrollDirection, in viewport: CGRect) -> ClientRootTab? {
-        guard let contentBounds else { return nil }
-        let firstTabX = contentBounds.minX + 8
-        let tabs = ClientRootTab.dockTabs
-        let indices = Array(tabs.indices)
-        let candidates = direction == .left ? Array(indices.reversed()) : indices
-        guard let index = candidates.first(where: { index in
-            let tabLeft = firstTabX + CGFloat(index) * (itemWidth + 4)
-            return direction == .left
-                ? tabLeft < viewport.minX - 2
-                : tabLeft + itemWidth > viewport.maxX + 2
-        }) else { return nil }
-        return tabs[index]
     }
 
     private var unreadBadge: some View {
@@ -730,11 +649,4 @@ private struct ClientNavigationDock: View {
             .accessibilityHidden(true)
     }
 
-}
-
-private struct ClientDockContentBoundsPreferenceKey: PreferenceKey {
-    static var defaultValue: CGRect?
-    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
-        if let next = nextValue() { value = next }
-    }
 }

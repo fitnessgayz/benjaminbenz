@@ -643,6 +643,33 @@ final class WorkoutGeneratorTests: XCTestCase {
         }
     }
 
+    func testWeeklyProgramCarriesSelectedFormatAndSetCountsIntoSessions() throws {
+        for format in [CustomWorkoutFormat.single, .superset, .circuit] {
+            var answers = WorkoutProgramAnswers(daysPerWeek: 1, minutes: 60)
+            answers.format = format
+            answers.selectedWarmUpCount = 2
+            answers.selectedWorkingSetCount = 5
+            let program = try WorkoutProgramGenerator.generate(answers: answers,
+                library: library(), seed: 42, now: now)
+            let session = try XCTUnwrap(program.sessions.first)
+            XCTAssertEqual(session.launch.format, format)
+            XCTAssertEqual(session.launch.warmUpCount, 2)
+            XCTAssertEqual(session.launch.workingSetCount, 5)
+            XCTAssertTrue(session.launch.workout.exercises.allSatisfy { $0.prescription.contains("x 5 sets") })
+        }
+    }
+
+    func testOlderWeeklyPlanAnswersDefaultToStraightSetsAndThreeSets() throws {
+        let previousAnswers = try JSONSerialization.data(withJSONObject: [
+            "daysPerWeek": 3, "goal": "muscle", "focus": "balanced",
+            "experience": "regular", "minutes": 45, "equipment": ["full_gym"]
+        ])
+        let answers = try JSONDecoder().decode(WorkoutProgramAnswers.self, from: previousAnswers)
+        XCTAssertEqual(answers.format, .single)
+        XCTAssertEqual(answers.selectedWarmUpCount, 1)
+        XCTAssertEqual(answers.selectedWorkingSetCount, 3)
+    }
+
     func testWeeklyPlanEmphasisChangesSplitAndPreservesBalancedTraining() throws {
         for (focus, first): (WorkoutProgramFocus, String) in [(.upperBody, "Upper Body"), (.lowerBody, "Lower Body")] {
             let answers = WorkoutProgramAnswers(daysPerWeek: 3, focus: focus)

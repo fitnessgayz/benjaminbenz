@@ -66,6 +66,25 @@ struct WorkoutProgramAnswers: Codable, Equatable {
     var experience: WorkoutProgramExperience = .regular
     var minutes = 45
     var equipment: Set<WorkoutGenerationEquipment> = [.fullGym]
+    // Optional fields keep saved plans from older app builds decodable.
+    var formatRaw: String? = nil
+    var warmUpCount: Int? = nil
+    var workingSetCount: Int? = nil
+
+    var format: CustomWorkoutFormat {
+        get { CustomWorkoutFormat(rawValue: formatRaw ?? "") ?? .single }
+        set { formatRaw = newValue.rawValue }
+    }
+
+    var selectedWarmUpCount: Int {
+        get { warmUpCount ?? 1 }
+        set { warmUpCount = newValue }
+    }
+
+    var selectedWorkingSetCount: Int {
+        get { workingSetCount ?? 3 }
+        set { workingSetCount = newValue }
+    }
 }
 
 struct GeneratedWorkoutProgram: Codable, Identifiable, Equatable {
@@ -94,7 +113,8 @@ enum WorkoutProgramGenerator {
         now: Date = Date()
     ) throws -> GeneratedWorkoutProgram {
         guard (1...6).contains(answers.daysPerWeek), WorkoutGenerator.durations.contains(answers.minutes),
-              !answers.equipment.isEmpty else { throw GenerationError.invalidAnswers }
+              !answers.equipment.isEmpty, (0...3).contains(answers.selectedWarmUpCount),
+              (1...10).contains(answers.selectedWorkingSetCount) else { throw GenerationError.invalidAnswers }
         let days = [[0], [0, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]][answers.daysPerWeek - 1]
         let split = sessionFocuses(answers)
         let sessions = try days.enumerated().map { index, weekday in
@@ -125,7 +145,16 @@ enum WorkoutProgramGenerator {
                     preferences: plan.preferences, estimatedMinutes: plan.estimatedMinutes,
                     exercises: plan.exercises, notes: plan.notes, recentHistoryUsed: plan.recentHistoryUsed
                 )
-                return GeneratedWorkoutProgram.Session(weekday: weekday, launch: GeneratedWorkoutLaunch(plan: namedPlan, createdAt: now))
+                guard answers.format != .circuit || namedPlan.exercises.count >= 3 else {
+                    throw GenerationError.circuitNeedsExercises
+                }
+                return GeneratedWorkoutProgram.Session(weekday: weekday, launch: GeneratedWorkoutLaunch(
+                    plan: namedPlan, format: answers.format,
+                    circuitSize: min(6, namedPlan.exercises.count),
+                    warmUpCount: answers.selectedWarmUpCount,
+                    workingSetCount: answers.selectedWorkingSetCount,
+                    createdAt: now
+                ))
             } catch {
                 throw GenerationError.session(index + 1, error.localizedDescription)
             }
@@ -151,10 +180,11 @@ enum WorkoutProgramGenerator {
     }
 
     enum GenerationError: LocalizedError {
-        case invalidAnswers, session(Int, String)
+        case invalidAnswers, circuitNeedsExercises, session(Int, String)
         var errorDescription: String? {
             switch self {
             case .invalidAnswers: "Choose 1–6 workouts per week, a session length, and your available equipment."
+            case .circuitNeedsExercises: "Circuit workouts need at least three exercises. Choose a longer session or another format."
             case .session(let day, let message): "Day \(day) couldn’t be created. \(message)"
             }
         }

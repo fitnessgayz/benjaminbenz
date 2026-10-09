@@ -130,6 +130,19 @@ final class GymCheckInTests: XCTestCase {
         XCTAssertEqual(store.weeklyCount, 1)
     }
 
+    func testOptionalGymNameIsTrimmedSavedAndShownForToday() async {
+        let backend = GymBackend(account: account)
+        let store = makeStore(backend)
+        let saved = await store.checkIn(gymName: "  Downtown Fitness  ")
+        XCTAssertTrue(saved)
+        XCTAssertEqual(backend.writes, [GymVisit(clientEmail: account.email,
+                                                  entryDate: "2026-09-25", gymName: "Downtown Fitness")])
+        XCTAssertEqual(store.todayGymName, "Downtown Fitness")
+        let duplicate = await store.checkIn(gymName: "Another gym")
+        XCTAssertTrue(duplicate)
+        XCTAssertEqual(backend.writes.count, 1)
+    }
+
     func testMismatchedServerConfirmationCannotShowSuccess() async {
         for row in [GymVisit(clientEmail: "other@example.com", entryDate: "2026-09-25"), visit("2026-09-24")] {
             let backend = GymBackend(account: account)
@@ -347,9 +360,9 @@ private final class GymBackend: GymCheckInBackend {
         await beforeRead?()
         return result
     }
-    func saveVisit(account: SignedInAccount, date: String) async throws -> GymVisit {
+    func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         events.append("save")
-        let row = GymVisit(clientEmail: account.email, entryDate: date)
+        let row = GymVisit(clientEmail: account.email, entryDate: date, gymName: gymName)
         writes.append(row)
         await beforeWrite?()
         if let writeError { throw writeError }

@@ -770,6 +770,87 @@ private struct ClientStatsPoint: Identifiable {
 }
 
 @MainActor
+struct ClientStatsSnapshotView: View {
+    let account: SignedInAccount
+    @StateObject private var store = ClientStatsStore()
+
+    private struct SnapshotMetric: Identifiable {
+        let metric: ClientStatsMetric
+        let value: Double
+        let entryDate: String
+
+        var id: ClientStatsMetric { metric }
+    }
+
+    private var latestMetrics: [SnapshotMetric] {
+        let newestFirst = store.measurements.sorted { $0.entryDate > $1.entryDate }
+        return ClientStatsMetric.allCases.compactMap { metric in
+            guard let entry = newestFirst.first(where: { metric.value(in: $0) != nil }),
+                  let value = metric.value(in: entry) else { return nil }
+            return SnapshotMetric(metric: metric, value: value, entryDate: entry.entryDate)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Your latest measurements")
+                    .font(FWBFont.headline.bold())
+
+                switch store.state {
+                case .idle, .loading:
+                    ProgressView("Loading measurements")
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                case .loaded where latestMetrics.isEmpty:
+                    ContentUnavailableView("No measurements yet", systemImage: "chart.xyaxis.line",
+                                           description: Text("Add a measurement to see it here."))
+                case .loaded:
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(latestMetrics) { item in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.metric.shortTitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.fwbMuted)
+                                Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
+                                    .font(FWBFont.headline.bold())
+                                    .foregroundStyle(Color.fwbHeading)
+                                Text(ClientStatsStore.apiDateFormatter.date(from: item.entryDate)?
+                                    .formatted(date: .abbreviated, time: .omitted) ?? item.entryDate)
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                case .offline(let message), .failed(let message):
+                    Text(message)
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                }
+
+                NavigationLink {
+                    ClientStatsView(account: account, store: store)
+                } label: {
+                    Text("View stats & measurements")
+                        .font(FWBFont.headline.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.fwbLime)
+            }
+            .padding(20)
+        }
+        .background(Color.fwbBackground)
+        .navigationTitle("Progress snapshot")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await store.loadIfNeeded(email: account.email) }
+    }
+}
+
+@MainActor
 struct ClientStatsView: View {
     let account: SignedInAccount
 

@@ -167,7 +167,7 @@ struct GeneratedWorkoutExercise: Identifiable, Equatable {
         )
     }
 
-    fileprivate func withSets(_ count: Int) -> Self {
+    func withSets(_ count: Int) -> Self {
         Self(source: source, sets: count, reps: reps, restSeconds: restSeconds)
     }
 }
