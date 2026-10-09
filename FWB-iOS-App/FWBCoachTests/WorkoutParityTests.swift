@@ -150,6 +150,64 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: -1, drafts: drafts).isEmpty)
     }
 
+    func testStraightSetMenusAddWarmUpsAndWorkingSetsWithoutChangingEnteredRows() throws {
+        let first = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "45", reps: "8")
+        let initial = [first, draft(press, set: 2), draft(press, set: 3)]
+        let withWarmUps = try XCTUnwrap(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: true, count: 3, drafts: initial
+        ))
+        XCTAssertEqual(withWarmUps.filter(\.isWarmUp).map(\.setNumber), [1001, 1002, 1003])
+        let expanded = try XCTUnwrap(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 10, drafts: withWarmUps
+        ))
+        XCTAssertEqual(expanded.filter { !$0.isWarmUp }.count, 10)
+        XCTAssertEqual(expanded.first?.id, first.id)
+        XCTAssertEqual(expanded.first?.weight, "45")
+
+        let reduced = try XCTUnwrap(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 1, drafts: expanded
+        ))
+        XCTAssertEqual(reduced.filter { !$0.isWarmUp }.map(\.id), [first.id])
+        XCTAssertEqual(reduced.filter(\.isWarmUp).count, 3)
+        XCTAssertEqual(reduced.first?.reps, "8")
+    }
+
+    func testStraightSetMenusRefuseToRemoveEnteredOrCompletedRows() throws {
+        let warmUp = WorkoutSetDraft(exercise: press, setNumber: WorkoutSetNumber.warmUp(1),
+                                     weight: "20", setType: .warmUp)
+        var last = draft(press, set: 3)
+        last.isCompleted = true
+        let current = [draft(press, set: 1), draft(press, set: 2), last, warmUp]
+        XCTAssertNil(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: true, count: 0, drafts: current
+        ))
+        XCTAssertNil(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 2, drafts: current
+        ))
+        XCTAssertNil(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 11, drafts: current
+        ))
+        XCTAssertNil(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: true, count: 4, drafts: current
+        ))
+        XCTAssertEqual(current.count, 4)
+    }
+
+    func testStraightSetMenuPreservesLegacyCountAboveNewLimit() throws {
+        var legacy = (1...11).map { draft(press, set: $0) }
+        legacy[10].weight = "70"
+        XCTAssertNil(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 10, drafts: legacy
+        ))
+        XCTAssertEqual(legacy.count, 11)
+        legacy[10].weight = ""
+        let reduced = try XCTUnwrap(WorkoutParityModel.resizedStraightSetDrafts(
+            for: press, warmUp: false, count: 10, drafts: legacy
+        ))
+        XCTAssertEqual(reduced.count, 10)
+        XCTAssertEqual(reduced.map(\.id), Array(legacy.prefix(10)).map(\.id))
+    }
+
     func testActiveOutlineAdvancesFromLastSupersetRoundToNextExercise() {
         let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
         let groups = WorkoutParityModel.groups(exercises: [press, row, squat], assignments: [

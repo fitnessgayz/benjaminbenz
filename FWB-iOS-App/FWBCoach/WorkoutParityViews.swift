@@ -8,6 +8,8 @@ struct WorkoutParityActions {
     var changeFormat: (CustomWorkoutFormat) -> Void
     var addRound: () -> Void
     var removeRound: () -> Void
+    var setWarmUpCount: (Int) -> Void
+    var setWorkingSetCount: (Int) -> Void
     var logRound: (Int) -> Void
     var skipWarmUp: () -> Void
     var estimateOneRepMax: (Int, Bool) -> Void
@@ -88,6 +90,79 @@ struct WorkoutParityCountStepper: View {
     }
 }
 
+struct WorkoutParityStraightSetCountMenus: View {
+    let warmUpCount: Int
+    let workingSetCount: Int
+    let onWarmUpCount: (Int) -> Void
+    let onWorkingSetCount: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            countMenu("Warm-up", count: warmUpCount, values: 0...3,
+                      accented: false, action: onWarmUpCount)
+            countMenu("Sets", count: workingSetCount, values: 1...10,
+                      accented: true, action: onWorkingSetCount)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(WorkoutParityStyle.cream)
+    }
+
+    private func countMenu(
+        _ title: String,
+        count: Int,
+        values: ClosedRange<Int>,
+        accented: Bool,
+        action: @escaping (Int) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(values, id: \.self) { value in
+                Button {
+                    action(value)
+                } label: {
+                    if value == count {
+                        Label("\(value)", systemImage: "checkmark")
+                    } else {
+                        Text("\(value)")
+                    }
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title.uppercased())
+                    .font(WorkoutParityStyle.heading(11))
+                    .tracking(0.7)
+                    .foregroundStyle(WorkoutParityStyle.muted)
+                HStack(spacing: 4) {
+                    Text("\(count)")
+                        .font(WorkoutParityStyle.heading(21))
+                        .monospacedDigit()
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(FWBFont.sized(13).weight(.heavy))
+                }
+                .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
+                .padding(.horizontal, 11)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper,
+                            in: RoundedRectangle(cornerRadius: 10))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink,
+                                lineWidth: 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("\(title) \(count)")
+        .accessibilityHint("Choose \(title.lowercased()) count")
+        .accessibilityIdentifier(accented ? "workout.parity.setCount" : "workout.parity.warmUpCount")
+    }
+}
+
 struct WorkoutParityFormatPicker: View {
     @Binding var selection: CustomWorkoutFormat
 
@@ -129,6 +204,7 @@ struct WorkoutParityGroupView: View {
     let labels: [String: String]
     let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
+    var canAdjustStraightSetCounts = false
     var ignoresUnusedExercises = false
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
@@ -175,12 +251,21 @@ struct WorkoutParityGroupView: View {
                 if isCustom && showInlineGrouping { groupingControls }
                 exerciseKey
                 separator
-                WorkoutParityCountStepper(
-                    label: group.format == .single ? "Sets" : "Rounds",
-                    count: roundCount,
-                    onMinus: actions.removeRound,
-                    onPlus: actions.addRound
-                )
+                if canAdjustStraightSetCounts && group.format == .single {
+                    WorkoutParityStraightSetCountMenus(
+                        warmUpCount: warmUpDrafts.count,
+                        workingSetCount: roundCount,
+                        onWarmUpCount: actions.setWarmUpCount,
+                        onWorkingSetCount: actions.setWorkingSetCount
+                    )
+                } else {
+                    WorkoutParityCountStepper(
+                        label: group.format == .single ? "Sets" : "Rounds",
+                        count: roundCount,
+                        onMinus: actions.removeRound,
+                        onPlus: actions.addRound
+                    )
+                }
                 if !warmUpDrafts.isEmpty { setSection(round: 0, rows: warmUpDrafts) }
                 ForEach(1...roundCount, id: \.self) { round in
                     setSection(round: round, rows: rows(in: round))
