@@ -195,6 +195,7 @@ private struct ClientHomeWeekPlanner: View {
     @State private var activityTotals: ClientHomeActivityTotals?
     @State private var selectedMetric = 0
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var weekDates: [Date] {
         let calendar = Calendar.current
@@ -216,25 +217,31 @@ private struct ClientHomeWeekPlanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 9) {
-                HStack(spacing: 4) {
+            VStack(spacing: 8) {
+                HStack(spacing: 0) {
                     Button { selectedMetric = max(0, selectedMetric - 1) } label: {
-                        Image(systemName: "chevron.left").frame(width: 32, height: 44)
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
                     }
                     .disabled(selectedMetric == 0)
                     .accessibilityLabel("Previous reward")
                     TabView(selection: $selectedMetric) {
-                        activityMetric(pose: .greeting, color: Color(red: 1, green: 0.83, blue: 0), value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
-                        activityMetric(pose: .celebrating, color: Color(red: 0.56, green: 0.9, blue: 0.39), value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
-                        activityMetric(pose: .encouraging, color: Color(red: 0.46, green: 0.75, blue: 0.96), value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
+                        activityMetric(pose: .greeting, value: history.state == .idle || history.state == .loading && history.sessions.isEmpty ? "—" : "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
+                        activityMetric(pose: .celebrating, value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
+                        activityMetric(pose: .encouraging, value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(height: 187)
+                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 260 : 102)
                     Button { selectedMetric = min(2, selectedMetric + 1) } label: {
-                        Image(systemName: "chevron.right").frame(width: 32, height: 44)
+                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }
                     .disabled(selectedMetric == 2)
                     .accessibilityLabel("Next reward")
+                }
+                .padding(4)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
+                        .strokeBorder(Color.fwbLine, lineWidth: 1)
                 }
                 HStack(spacing: 6) {
                     ForEach(0..<3) { index in
@@ -246,7 +253,6 @@ private struct ClientHomeWeekPlanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .tint(Color.fwbAccentFill)
-            .fwbCard()
             .accessibilityIdentifier("home.activityMetrics")
 
             VStack(alignment: .leading, spacing: 14) {
@@ -338,18 +344,31 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
-    private func activityMetric(pose: AtariMascotPose, color: Color, value: String, label: String, detail: String) -> some View {
-        VStack(spacing: 5) {
-            AtariMascotView(pose: pose, width: 82, height: 86)
-            Text("\(value) \(label)").font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-                .lineLimit(2).minimumScaleFactor(0.8)
-            Text(detail).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+    private func activityMetric(pose: AtariMascotPose, value: String, label: String, detail: String) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
+
+        return layout {
+            AtariMascotView(pose: pose, width: dynamicTypeSize.isAccessibilitySize ? 58 : 62,
+                            height: dynamicTypeSize.isAccessibilitySize ? 62 : 66)
+            Text(value)
+                .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 25 : 30, weight: .heavy))
+                .foregroundStyle(Color(red: 0.38, green: 0.74, blue: 1))
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, minHeight: 177)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(color.opacity(0.45), lineWidth: 1.5))
-        .shadow(color: color.opacity(0.2), radius: 0, y: 4)
+        .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 176 : 94)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(value) \(label). \(detail)")
     }
