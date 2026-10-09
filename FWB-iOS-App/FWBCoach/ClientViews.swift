@@ -733,11 +733,19 @@ struct WorkoutLibraryView: View {
                             Button {
                                 programSelected = false
                             } label: {
-                                Label("Trainer Prescribed Workouts", systemImage: "arrow.left")
-                                    .font(FWBFont.subheadline.weight(.semibold))
+                                Label("Back to workout choices", systemImage: "arrow.left")
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 48)
+                                    .background(
+                                        Color.fwbAccentFill,
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    )
                             }
                             .buttonStyle(.plain)
-                            .foregroundStyle(Color.fwbLime)
+                            .accessibilityHint("Returns to the workout selection screen")
+                            .accessibilityIdentifier("workout.backToChoices")
                             if let program = store.program {
                                 Text(program.programTitle)
                                     .font(FWBFont.title2.weight(.bold))

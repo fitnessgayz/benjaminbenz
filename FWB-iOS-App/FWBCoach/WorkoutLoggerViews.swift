@@ -1542,6 +1542,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout,
+            canAdjustStraightSetCounts: isCustomWorkout && !isGeneratedWorkout,
             ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
@@ -1555,6 +1556,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 changeFormat: { parityChangeGroup(group, to: $0) },
                 addRound: { group.exercises.forEach { addSet(to: $0) } },
                 removeRound: { parityRemoveRound(group) },
+                setWarmUpCount: { paritySetStraightCount($0, warmUp: true, in: group) },
+                setWorkingSetCount: { paritySetStraightCount($0, warmUp: false, in: group) },
                 logRound: { parityLogRound(group, round: $0) },
                 skipWarmUp: {
                     parityValidation[group.id] = nil
@@ -1639,8 +1642,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
                 : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
         }
-        for exercise in exercises where !drafts.contains(where: { matches($0, exercise) && $0.isWarmUp }) {
-            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        if !(isCustomWorkout && !isGeneratedWorkout && customWorkoutFormat == .single) {
+            for exercise in exercises where !drafts.contains(where: { matches($0, exercise) && $0.isWarmUp }) {
+                drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+            }
         }
         restTimerStore.dismiss()
         parityValidation = [:]
@@ -1687,6 +1692,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         let ids = Set(rows.map(\.id))
         drafts.removeAll { ids.contains($0.id) }
+        parityValidation[group.id] = nil
+    }
+
+    private func paritySetStraightCount(_ count: Int, warmUp: Bool, in group: WorkoutParityGroup) {
+        guard isCustomWorkout, !isGeneratedWorkout, group.format == .single,
+              let exercise = group.exercises.first else { return }
+        guard let resized = WorkoutParityModel.resizedStraightSetDrafts(
+            for: exercise, warmUp: warmUp, count: count, drafts: drafts
+        ) else {
+            parityValidation[group.id] = warmUp
+                ? "Those warm-up sets have entries. Clear them before reducing the warm-up count."
+                : "Those sets have entries. Clear them before reducing the set count."
+            return
+        }
+        focusedField = nil
+        parityFocusedField = nil
+        withAnimation(.easeOut(duration: 0.18)) { drafts = resized }
         parityValidation[group.id] = nil
     }
 
@@ -2950,11 +2972,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var shouldPersistDraft: Bool {
-        WorkoutGym.cleaned(gymName) != nil ||
+        let defaultDrafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
+        return WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
             groupAssignments != WorkoutSequencePlanner.inferredAssignments(for: workout) ||
-            drafts.count != Self.makeDrafts(for: exercises).count
+            !WorkoutParityModel.matchesSetLayout(drafts, baseline: defaultDrafts)
     }
 
     private var shouldAutosaveProgress: Bool {
@@ -3393,7 +3416,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         )
         exercises.append(exercise)
         drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
-        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        if !(isCustomWorkout && !isGeneratedWorkout && customWorkoutFormat == .single) {
+            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        }
 
         guard isCustomWorkout else { return exercise }
         switch customWorkoutFormat {

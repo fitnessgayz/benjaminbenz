@@ -354,6 +354,52 @@ enum WorkoutParityModel {
         }.max() ?? 0
     }
 
+    /// Resize one custom straight-set exercise without disturbing existing set IDs,
+    /// values, or saved rows. A populated trailing row must be cleared first.
+    static func resizedStraightSetDrafts(
+        for exercise: Exercise,
+        warmUp: Bool,
+        count: Int,
+        drafts: [WorkoutSetDraft]
+    ) -> [WorkoutSetDraft]? {
+        guard (warmUp ? 0...3 : 1...10).contains(count) else { return nil }
+        let existing = drafts.filter {
+            WorkoutSequencePlanner.matches($0, exercise) && $0.isWarmUp == warmUp
+        }.sorted { $0.setNumber < $1.setNumber }
+        if count == existing.count { return drafts }
+
+        if count < existing.count {
+            let removed = existing.suffix(existing.count - count)
+            guard removed.allSatisfy({ !$0.isCompleted && !$0.containsEntry }) else { return nil }
+            let removedIDs = Set(removed.map(\.id))
+            return drafts.filter { !removedIDs.contains($0.id) }
+        }
+
+        var result = drafts
+        let base = warmUp ? WorkoutSetNumber.warmUpBase : 0
+        let lastNumber = max(existing.map(\.setNumber).max() ?? base, base)
+        for offset in 1...(count - existing.count) {
+            result.append(WorkoutSetDraft(
+                exercise: exercise,
+                setNumber: lastNumber + offset,
+                setType: warmUp ? .warmUp : .working
+            ))
+        }
+        return result
+    }
+
+    /// Compare the persisted set arrangement rather than its total count.
+    /// Moving one set between exercises can leave the total unchanged.
+    static func matchesSetLayout(_ drafts: [WorkoutSetDraft], baseline: [WorkoutSetDraft]) -> Bool {
+        guard drafts.count == baseline.count else { return false }
+        return zip(drafts, baseline).allSatisfy { current, expected in
+            current.exerciseCode == expected.exerciseCode &&
+                current.exerciseName == expected.exerciseName &&
+                current.setNumber == expected.setNumber &&
+                current.setType == expected.setType
+        }
+    }
+
     static func nextUnloggedRound(
         groups: [WorkoutParityGroup], drafts: [WorkoutSetDraft]
     ) -> (groupID: String, round: Int)? {
