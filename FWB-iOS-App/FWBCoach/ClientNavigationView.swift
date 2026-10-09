@@ -128,8 +128,6 @@ struct ClientRootView: View {
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
-    @State private var isNavigationExpanded = true
-    @State private var previousTabPress: ClientRootTab?
     @State private var isKeyboardVisible = false
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
@@ -239,11 +237,9 @@ struct ClientRootView: View {
             if !isKeyboardVisible {
                 ClientNavigationDock(
                     selection: selectedTab,
-                    isExpanded: isNavigationExpanded,
                     unreadCount: notificationStore.unreadCount,
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
-                    select: selectTab,
-                    expand: expandNavigation
+                    select: selectTab
                 )
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -336,7 +332,6 @@ struct ClientRootView: View {
                     workoutProgramOverviewRequest = UUID()
                     visitedTabs.insert(.workouts)
                     selectedTab = .workouts
-                    previousTabPress = nil
                 }
             case .gym:
                 GymCheckInPromptView(store: gymCheckIn) { modal = nil }
@@ -449,7 +444,6 @@ struct ClientRootView: View {
             pendingNotificationInbox = false
             visitedTabs.insert(.logs)
             selectedTab = .logs
-            previousTabPress = nil
             // Present the imported activity directly while preserving any retained
             // navigation stack or unfinished workout underneath it.
             modal = .detectedWorkout(detected.healthkitID)
@@ -474,7 +468,6 @@ struct ClientRootView: View {
     private func selectTab(_ tab: ClientRootTab) {
         if tab == .workouts, selectedTab == .workouts,
            workoutExerciseListAvailability[tab.rawValue] == true {
-            previousTabPress = nil
             NotificationCenter.default.post(
                 name: Notification.Name("fwbWorkoutExerciseListRequested"),
                 object: nil,
@@ -483,19 +476,13 @@ struct ClientRootView: View {
             return
         }
 
-        let shouldCollapse = selectedTab == tab && previousTabPress == tab
         visitedTabs.insert(tab)
         selectedTab = tab
-        previousTabPress = shouldCollapse ? nil : tab
-        if shouldCollapse {
-            isNavigationExpanded = false
-        }
     }
 
     private func openWorkout(_ route: ClientWorkoutRoute) {
         visitedTabs.insert(.workouts)
         selectedTab = .workouts
-        previousTabPress = nil
         routedWorkout = route
     }
 
@@ -506,10 +493,6 @@ struct ClientRootView: View {
         )
     }
 
-    private func expandNavigation() {
-        previousTabPress = nil
-        isNavigationExpanded = true
-    }
 }
 
 private enum ClientDockStyle {
@@ -579,11 +562,9 @@ private struct ClientNavigationDock: View {
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     @State private var contentBounds: CGRect?
     let selection: ClientRootTab
-    let isExpanded: Bool
     let unreadCount: Int
     let workoutExerciseListAvailable: Bool
     let select: (ClientRootTab) -> Void
-    let expand: () -> Void
 
     private var itemWidth: CGFloat { max(68, labelSize * 6.2) }
     private var itemHeight: CGFloat { max(64, 40 + labelSize * 1.2 + 11) }
@@ -594,19 +575,11 @@ private struct ClientNavigationDock: View {
     }
 
     var body: some View {
-        Group {
-            if isExpanded {
-                expandedDock
-                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .bottomLeading)))
-            } else {
-                collapsedDock
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: 720, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("FWB Training sections")
+        expandedDock
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("FWB Training sections")
     }
 
     private var expandedDock: some View {
@@ -761,28 +734,6 @@ private struct ClientNavigationDock: View {
                 : tabLeft + itemWidth > viewport.maxX + 2
         }) else { return nil }
         return tabs[index]
-    }
-
-    private var collapsedDock: some View {
-        Button(action: expand) {
-            Image(selection.iconAsset)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 30, height: 30)
-                .foregroundStyle(ClientDockStyle.accent)
-                .frame(width: 62, height: 62)
-                .modifier(ClientDockGlassBackground(shape: Circle()))
-                .overlay { Circle().stroke(ClientDockStyle.accent, lineWidth: 2) }
-                .overlay(alignment: .topTrailing) {
-                    if unreadCount > 0 { unreadBadge }
-                }
-                .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
-        }
-        .buttonStyle(ClientDockButtonStyle())
-        .accessibilityLabel("Open navigation, \(selection.title) selected")
-        .accessibilityValue(unreadCount > 0 ? "\(unreadCount) unread notifications" : "")
-        .accessibilityIdentifier("client.navigation.expand")
     }
 
     private var unreadBadge: some View {

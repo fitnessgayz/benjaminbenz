@@ -391,7 +391,7 @@ private struct ClientTutorialPage {
             atariPose: .sitting,
             destinations: [
                 .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
-                .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
+                .init(icon: "list.bullet", title: "Open your exercise list", detail: "During a workout, tap the selected Workouts icon again to open your exercise list.")
             ]
         ),
         Self(
