@@ -156,9 +156,21 @@ enum AtariMascotPose: Equatable {
     case celebrating
     case encouraging
     case resting
+    case bellyUp
+    case sitting
+    case smallDumbbell
 
-    var column: CGFloat { self == .celebrating || self == .resting ? 1 : 0 }
-    var row: CGFloat { self == .encouraging || self == .resting ? 1 : 0 }
+    var assetName: String {
+        switch self {
+        case .greeting: "AtariGreeting"
+        case .celebrating: "AtariCelebrating"
+        case .encouraging: "AtariWalking"
+        case .resting: "AtariBellyDown"
+        case .bellyUp: "AtariBellyUp"
+        case .sitting: "AtariSitting"
+        case .smallDumbbell: "AtariSmallDumbbell"
+        }
+    }
 }
 
 struct AtariMascotView: View {
@@ -167,17 +179,12 @@ struct AtariMascotView: View {
     let height: CGFloat
 
     var body: some View {
-        GeometryReader { geometry in
-            Image("AtariExpressions")
-                .resizable()
-                .interpolation(.high)
-                .frame(width: geometry.size.width * 2, height: geometry.size.height * 2)
-                .offset(x: -geometry.size.width * pose.column,
-                        y: -geometry.size.height * pose.row)
-        }
-        .frame(width: width, height: height)
-        .clipped()
-        .accessibilityHidden(true)
+        Image(pose.assetName)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: width, height: height)
+            .accessibilityHidden(true)
     }
 }
 

@@ -272,6 +272,7 @@ private struct ClientTutorialPage {
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
             message: "Hi, I’m Atari! I’ll show you around. Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
+            atariPose: .sitting,
             destinations: [
                 .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
                 .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
@@ -281,7 +282,7 @@ private struct ClientTutorialPage {
             icon: "dumbbell.fill",
             title: "Open Workouts",
             message: "Let’s start in Workouts. Tap it in the bottom navigation to choose a trainer program, log a custom workout, generate a workout, or open Cardio & Mobility.",
-            atariPose: .encouraging,
+            atariPose: .smallDumbbell,
             demo: .workoutsTab,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume Your Workout", detail: "Use Resume workout on Home or Logs. Your workout opens in Workouts with logged sets preserved."),
@@ -362,7 +363,7 @@ private struct ClientTutorialPage {
             icon: "figure.run",
             title: "Cardio & mobility",
             message: "Taking a different path today? In Workouts, tap Cardio & Mobility. Choose Cardio to log an activity, or Mobility for stretching and recovery.",
-            atariPose: .resting,
+            atariPose: .bellyUp,
             demo: .cardio,
             destinations: [
                 .init(icon: "figure.run", title: "Cardio", detail: "Choose an activity, enter duration and any distance or calories, then save and finish."),
