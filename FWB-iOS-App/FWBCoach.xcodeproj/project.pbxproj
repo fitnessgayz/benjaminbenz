@@ -60,6 +60,7 @@
 		924BD9B15A5ECBA3C669E89E /* ActiveWorkoutSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3CD1E896ADDA8D6FCDF953 /* ActiveWorkoutSession.swift */; };
 		94919A6C76B7EB85417AB68C /* CoachAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2D185E2A8DD75C7822C2259 /* CoachAuthTests.swift */; };
 		97D647EC3B638B0099C093E2 /* ClientAchievementsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 207E1840C679C8FF689135F9 /* ClientAchievementsTests.swift */; };
+		CA1100000000000000000001 /* CommunityAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1100000000000000000002 /* CommunityAvatarTests.swift */; };
 		9B389997FD6E5F430BAE2DE0 /* ActiveWorkoutSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD36E0CD364FA9CC5660C14 /* ActiveWorkoutSessionTests.swift */; };
 		9F31AC5DE9E5437EB548CE09 /* CoachWorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88C7F89AEC367EE70E533190 /* CoachWorkspaceStore.swift */; };
 		A10000000000000000000001 /* FWBCoachApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FWBCoachApp.swift */; };
@@ -226,6 +227,7 @@
 		1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGenerator.swift; sourceTree = "<group>"; };
 		20738EA7B6C943230A85B069 /* CoachSharedHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachSharedHealthView.swift; sourceTree = "<group>"; };
 		207E1840C679C8FF689135F9 /* ClientAchievementsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientAchievementsTests.swift; sourceTree = "<group>"; };
+		CA1100000000000000000002 /* CommunityAvatarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityAvatarTests.swift; sourceTree = "<group>"; };
 		244B63ECC068B430C01BD09D /* WorkoutProgressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutProgressionTests.swift; sourceTree = "<group>"; };
 		285FFF1BD2F57176E0D53AFC /* AppleHealthImportRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthImportRepository.swift; sourceTree = "<group>"; };
 		31531AC8F99F7E300B280465 /* AppleFeaturesAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleFeaturesAudit.swift; sourceTree = "<group>"; };
@@ -592,6 +594,7 @@
 				E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */,
 				D20F7B3E9C164A8D812F1006 /* WorkoutCSVImportTests.swift */,
 				207E1840C679C8FF689135F9 /* ClientAchievementsTests.swift */,
+				CA1100000000000000000002 /* CommunityAvatarTests.swift */,
 				BBA100000000000000000003 /* QuarterlyGoalsTests.swift */,
 				FC2000000000000000000006 /* FeedbackParityTests.swift */,
 				FC2000000000000000000005 /* RestTimerNotificationTests.swift */,
@@ -935,6 +938,7 @@
 				A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */,
 				D20F7B3E9C164A8D812F1005 /* WorkoutCSVImportTests.swift in Sources */,
 				97D647EC3B638B0099C093E2 /* ClientAchievementsTests.swift in Sources */,
+				CA1100000000000000000001 /* CommunityAvatarTests.swift in Sources */,
 				BBA200000000000000000003 /* QuarterlyGoalsTests.swift in Sources */,
 				FA1988EECD454043B0C851BA /* ProfilePhotoProcessorTests.swift in Sources */,
 				076C083B038147B5A658F233 /* ProfilePhotoTests.swift in Sources */,
