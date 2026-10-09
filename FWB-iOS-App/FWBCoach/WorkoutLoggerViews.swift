@@ -2972,11 +2972,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var shouldPersistDraft: Bool {
-        WorkoutGym.cleaned(gymName) != nil ||
+        let defaultDrafts = Self.makeDrafts(for: exercises, isGeneratedWorkout: isGeneratedWorkout)
+        return WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
             groupAssignments != WorkoutSequencePlanner.inferredAssignments(for: workout) ||
-            drafts.count != Self.makeDrafts(for: exercises).count
+            !WorkoutParityModel.matchesSetLayout(drafts, baseline: defaultDrafts)
     }
 
     private var shouldAutosaveProgress: Bool {

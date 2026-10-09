@@ -388,6 +388,18 @@ enum WorkoutParityModel {
         return result
     }
 
+    /// Compare the persisted set arrangement rather than its total count.
+    /// Moving one set between exercises can leave the total unchanged.
+    static func matchesSetLayout(_ drafts: [WorkoutSetDraft], baseline: [WorkoutSetDraft]) -> Bool {
+        guard drafts.count == baseline.count else { return false }
+        return zip(drafts, baseline).allSatisfy { current, expected in
+            current.exerciseCode == expected.exerciseCode &&
+                current.exerciseName == expected.exerciseName &&
+                current.setNumber == expected.setNumber &&
+                current.setType == expected.setType
+        }
+    }
+
     static func nextUnloggedRound(
         groups: [WorkoutParityGroup], drafts: [WorkoutSetDraft]
     ) -> (groupID: String, round: Int)? {

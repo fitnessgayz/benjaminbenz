@@ -208,6 +208,21 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(reduced.map(\.id), Array(legacy.prefix(10)).map(\.id))
     }
 
+    func testSetLayoutPersistenceDetectsRedistributionAndWarmUpAtSameTotal() {
+        let baseline = (1...3).map { draft(press, set: $0) }
+            + (1...3).map { draft(row, set: $0) }
+        let redistributed = (1...4).map { draft(press, set: $0) }
+            + (1...2).map { draft(row, set: $0) }
+        let withWarmUp = (1...2).map { draft(press, set: $0) }
+            + [WorkoutSetDraft(exercise: press, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp)]
+            + (1...3).map { draft(row, set: $0) }
+        XCTAssertEqual(redistributed.count, baseline.count)
+        XCTAssertEqual(withWarmUp.count, baseline.count)
+        XCTAssertTrue(WorkoutParityModel.matchesSetLayout(baseline, baseline: baseline))
+        XCTAssertFalse(WorkoutParityModel.matchesSetLayout(redistributed, baseline: baseline))
+        XCTAssertFalse(WorkoutParityModel.matchesSetLayout(withWarmUp, baseline: baseline))
+    }
+
     func testActiveOutlineAdvancesFromLastSupersetRoundToNextExercise() {
         let assignment = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Superset A")
         let groups = WorkoutParityModel.groups(exercises: [press, row, squat], assignments: [
