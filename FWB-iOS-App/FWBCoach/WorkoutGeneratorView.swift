@@ -4,6 +4,8 @@ import SwiftUI
 struct WorkoutGeneratorView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
+    let plannedDate: Date?
+    let onPlanSaved: ((GeneratedWorkoutLaunch) -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @StateObject private var libraryStore = ExerciseLibraryStore()
@@ -37,9 +39,11 @@ struct WorkoutGeneratorView: View {
     private var previewHistory: [WorkoutHistorySession] = []
     #endif
 
-    init(clientEmail: String, suggestedExercises: [Exercise] = [], initialPreferences: WorkoutGenerationPreferences = .init()) {
+    init(clientEmail: String, suggestedExercises: [Exercise] = [], initialPreferences: WorkoutGenerationPreferences = .init(), plannedDate: Date? = nil, onPlanSaved: ((GeneratedWorkoutLaunch) -> Void)? = nil) {
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
+        self.plannedDate = plannedDate
+        self.onPlanSaved = onPlanSaved
         _preferences = State(initialValue: initialPreferences.normalized)
         _strengthIntensity = State(initialValue: initialPreferences.intensity)
     }
@@ -48,6 +52,8 @@ struct WorkoutGeneratorView: View {
     init(previewLibrary: [ApprovedExercise], previewHistory: [WorkoutHistorySession] = [], previewSavedLaunches: [GeneratedWorkoutLaunch] = [], initialPreferences: WorkoutGenerationPreferences = .init(), clientEmail: String = "workout-generator-preview@example.com") {
         self.clientEmail = clientEmail
         suggestedExercises = []
+        plannedDate = nil
+        onPlanSaved = nil
         self.previewLibrary = previewLibrary
         self.previewHistory = previewHistory
         _savedLaunches = State(initialValue: previewSavedLaunches)
@@ -126,7 +132,7 @@ struct WorkoutGeneratorView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Generate Today’s Workout")
+        .navigationTitle(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
@@ -140,14 +146,16 @@ struct WorkoutGeneratorView: View {
                                 .foregroundStyle(Color.fwbRed)
                                 .accessibilityIdentifier("workout.generator.saveError")
                         }
-                        Button(preparedLaunch == nil ? "Save plan" : "Plan saved", action: savePlan)
+                        Button(preparedLaunch == nil ? (plannedDate == nil ? "Save plan" : "Add to workout calendar") : (plannedDate == nil ? "Plan saved" : "Added to calendar"), action: savePlan)
                             .buttonStyle(FWBSecondaryButtonStyle())
                             .accessibilityIdentifier("workout.generator.savePlan")
                             .disabled(preparedLaunch != nil)
-                        Button("Use this workout", action: useWorkout)
-                            .buttonStyle(FWBPrimaryButtonStyle())
-                            .disabled(selectedLaunch != nil)
-                            .accessibilityIdentifier("workout.generator.use")
+                        if onPlanSaved == nil {
+                            Button("Use this workout", action: useWorkout)
+                                .buttonStyle(FWBPrimaryButtonStyle())
+                                .disabled(selectedLaunch != nil)
+                                .accessibilityIdentifier("workout.generator.use")
+                        }
                     }
                     .padding(FWBLayout.pagePadding)
                 }
@@ -204,9 +212,12 @@ struct WorkoutGeneratorView: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What Do You Want To Train Today?")
+            Text(plannedDate.map { "Plan a Workout for \($0.formatted(date: .abbreviated, time: .omitted))" }
+                 ?? "What Do You Want To Train Today?")
                 .font(FWBFont.title2.weight(.bold))
-            Text("Need a workout for today? Choose your focus, time, and equipment, then review and start a single session.")
+            Text(plannedDate == nil
+                 ? "Need a workout for today? Choose your focus, time, and equipment, then review and start a single session."
+                 : "Choose your focus, time, and equipment, then save the session to the selected day.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
         }
@@ -705,6 +716,7 @@ struct WorkoutGeneratorView: View {
             savedLaunches.insert(launch, at: 0)
             savedLaunchError = nil
             preparedLaunch = launch
+            onPlanSaved?(launch)
             if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
         } catch {
             launchError = "This workout couldn’t be saved for later. Please try again."

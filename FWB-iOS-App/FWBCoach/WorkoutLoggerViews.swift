@@ -449,7 +449,7 @@ private struct ExerciseEditorRequest: Identifiable {
         case .substitute:
             return "Substitute Exercise"
         case .chooseName:
-            return "Exercise Library"
+            return "Search exercises"
         }
     }
 
@@ -855,21 +855,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
-                    }
-
-                    if isCustomWorkout {
-                        Button {
-                            presentExercisePicker()
-                        } label: {
-                            Label(
-                                exercises.contains(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                                    ? "Choose exercise" : "Add exercise",
-                                systemImage: "plus"
-                            )
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                        }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .accessibilityIdentifier("workout.addExercise")
                     }
 
                     ForEach(parityGroups) { group in
@@ -1445,7 +1430,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var paritySessionControls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             if paritySessionStarted {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = max(0, Int((parityFinishedAt ?? context.date).timeIntervalSince(startedAt)))
@@ -1453,14 +1438,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .monospacedDigit().font(FWBFont.headline.weight(.bold))
                         .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
                 }
+                Spacer(minLength: 0)
             } else {
-                Button("START WORKOUT") { parityStart() }
-                    .buttonStyle(FWBPrimaryButtonStyle())
-                    .accessibilityIdentifier("workout.start")
+                Color.clear
+                    .frame(width: 48, height: 1)
+                    .accessibilityHidden(true)
+                Button { parityStart() } label: {
+                    Text("START WORKOUT")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.start")
             }
-            Spacer(minLength: 0)
             Button("Reset") { parityResetPrompt = true }
                 .font(FWBFont.footnote.weight(.bold))
+                .frame(width: 48)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("workout.parity.reset")
         }
         .foregroundStyle(Color.fwbWarmWhite)
@@ -1546,7 +1540,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
-            isSaving: isWorkoutEntryLocked, isSyncing: isSyncing,
+            isSaving: isWorkoutEntryLocked,
             validationMessage: parityValidation[group.id],
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
@@ -1807,7 +1801,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
-        guard didLoadSession, paritySavingGroup == nil, !isSyncing else { return }
+        // A previous set can still be syncing to the web. This set is queued on
+        // the iPhone first, so network latency must not block its Log action.
+        guard didLoadSession, paritySavingGroup == nil else { return }
         let rows = WorkoutParityModel.rowsToLog(
             group: group, round: round, drafts: drafts,
             ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout
@@ -2698,9 +2694,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var customBlankSlots: some View {
         if isCustomWorkout && customWorkoutFormat == .single {
             ForEach(exercises.count..<max(exercises.count, 6), id: \.self) { index in
-                CustomBlankExerciseSlot(number: index + 1, suggestions: suggestionNames, suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels) { name in
-                    let exercise = insertCustomExercise(code: nextAddedExerciseCode(), name: name, placement: .currentGroup)
-                    offerHistoryCopy(for: exercise)
+                CustomBlankExerciseSlot(number: index + 1) {
+                    pendingSlotAssignment = nil
+                    exerciseEditorRequest = ExerciseEditorRequest(mode: .add(.currentGroup))
                 }
             }
         }
@@ -2722,12 +2718,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 Text("0 / 0 complete").font(FWBFont.sized(11).weight(.semibold)).foregroundStyle(Color.fwbMuted)
             }
             ForEach(0..<count, id: \.self) { slot in
-                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, suggestions: suggestionNames, suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels, showsSetGrid: false, displayLabel: labels[slot]) { name in
-                    let existingAssignments = groupAssignments
-                    let exercise = insertCustomExercise(code: nextAddedExerciseCode(), name: name, placement: .currentGroup)
-                    groupAssignments = existingAssignments
-                    groupAssignments[exercise.id] = assignment
-                    offerHistoryCopy(for: exercise)
+                CustomBlankExerciseSlot(number: (number - 1) * count + slot + 1, showsSetGrid: false, displayLabel: labels[slot]) {
+                    pendingSlotAssignment = assignment
+                    exerciseEditorRequest = ExerciseEditorRequest(mode: .add(.currentGroup))
                 }
             }
             Text("3 rounds")
@@ -7465,48 +7458,34 @@ private struct ExerciseNameAutocompleteField: View {
 // enter the persisted exercise or set arrays, so autosave cannot create empty logs.
 private struct CustomBlankExerciseSlot: View {
     let number: Int
-    let suggestions: [String]
-    let suggestionMuscleLabels: [String: String]
     var showsSetGrid = true
     var displayLabel: String? = nil
-    let onAdd: (String) -> Void
-    @State private var name = ""
-    @FocusState private var isFocused: Bool
-
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    let onChoose: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isFocused && !trimmedName.isEmpty {
-                ForEach(Array(ExerciseSuggestionLibrary.matches(query: trimmedName, within: suggestions).prefix(5)), id: \.self) { suggestion in
-                    Button { commit(suggestion) } label: {
-                        WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
-                    }
-                    .font(FWBFont.sized(13))
-                    .buttonStyle(.plain)
-                }
-            }
             HStack(spacing: 8) {
                 Text(displayLabel ?? String(number))
                     .font(FWBFont.sized(12).weight(.semibold))
                     .frame(width: 28, height: 28)
                     .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
-                TextField("Input exercise name here", text: $name)
-                    .font(FWBFont.sized(14))
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($isFocused)
-                    .submitLabel(.done)
-                    .onSubmit { commit(trimmedName) }
-                    .accessibilityLabel("Exercise \(displayLabel ?? String(number)) name")
-                    .accessibilityHint("Choose or enter a name before editing weight, reps, or effort.")
-                    .accessibilityIdentifier("customWorkout.blankExercise.\(number)")
-                if !trimmedName.isEmpty {
-                    Button { commit(trimmedName) } label: { Image(systemName: "plus.circle.fill").frame(width: 44, height: 44) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.fwbLime)
-                        .accessibilityLabel("Add \(trimmedName)")
+                Button(action: onChoose) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                        Text("Add exercise \(number)")
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(FWBFont.sized(14).weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLime.opacity(0.7), lineWidth: 1) }
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens exercise search")
+                .accessibilityIdentifier("customWorkout.blankExercise.\(number)")
             }
             .frame(minHeight: 44)
             if showsSetGrid {
@@ -7521,12 +7500,6 @@ private struct CustomBlankExerciseSlot: View {
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.fwbLine, lineWidth: 1) }
     }
 
-    private func commit(_ value: String) {
-        guard !value.isEmpty else { return }
-        onAdd(value)
-        name = ""
-        isFocused = false
-    }
 }
 
 // Read-only placeholders show the pending grid without presenting inactive

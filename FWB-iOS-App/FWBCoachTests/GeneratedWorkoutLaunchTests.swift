@@ -2,6 +2,42 @@ import XCTest
 @testable import FWBCoach
 
 final class GeneratedWorkoutLaunchTests: XCTestCase {
+    func testCalendarCanScheduleCopiedLogAndBlankCustomWorkout() throws {
+        let loggedSet = WorkoutHistoryRecord(
+            entryDate: "2026-10-08", workoutTitle: "Upper Body", exerciseCode: "B01",
+            exerciseName: "Bench Press", setNumber: 1, weightUsed: 135,
+            reps: 8, notes: "steady", updatedAt: Date(timeIntervalSince1970: 1_760_000_000)
+        )
+        let history = WorkoutHistorySession(
+            entryDate: "2026-10-08", workoutTitle: "Upper Body", records: [loggedSet]
+        )
+        let copied = CalendarWorkoutPlan(historySession: history)
+        let restored = try JSONDecoder().decode(
+            CalendarWorkoutPlan.self, from: JSONEncoder().encode(copied)
+        )
+        XCTAssertEqual(restored.source, .history)
+        XCTAssertEqual(restored.displayTitle, "Upper Body")
+        let seedSession = try XCTUnwrap(restored.seedSession)
+        XCTAssertEqual(seedSession.records.first?.weightUsed, 135)
+        XCTAssertEqual(seedSession.records.first?.reps, 8)
+        XCTAssertEqual(seedSession.records.first?.notes, "steady")
+        XCTAssertEqual(restored.workout.exercises.map(\.name), ["Bench Press"])
+        let draft = try XCTUnwrap(WorkoutHistoryCopyPlan.seedDrafts(
+            session: seedSession, exercises: restored.workout.exercises
+        ).first)
+        XCTAssertEqual(draft.weight, "135")
+        XCTAssertEqual(draft.reps, "8")
+        XCTAssertFalse(draft.isCompleted)
+
+        let custom = CalendarWorkoutPlan.custom()
+        XCTAssertEqual(custom.sourceLabel, "Custom workout")
+        XCTAssertEqual(custom.displayTitle, "Custom Workout")
+        XCTAssertEqual(custom.workout.title.fwbWorkoutDisplayTitle, "Custom Workout")
+        XCTAssertNotEqual(custom.workout.title, CalendarWorkoutPlan.custom().workout.title)
+        XCTAssertTrue(custom.workout.exercises.isEmpty)
+        XCTAssertNil(custom.seedSession)
+    }
+
     func testCloudPlanOutboxKeepsLatestOfflineMutationAndDeleteTombstone() throws {
         let email = "cloud-plan-\(UUID())@example.com"
         let launch = GeneratedWorkoutLaunch(plan: try fixturePlan())

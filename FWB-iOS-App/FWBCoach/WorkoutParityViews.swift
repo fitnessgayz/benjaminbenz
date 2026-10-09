@@ -209,7 +209,6 @@ struct WorkoutParityGroupView: View {
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
-    let isSyncing: Bool
     let validationMessage: String?
     let restTimer: RestTimerStore
     let restingRound: Int?
@@ -322,9 +321,6 @@ struct WorkoutParityGroupView: View {
                         WorkoutParityNameEditor(
                             exercise: exercise,
                             label: labels[exercise.code] ?? "\((group.exercises.firstIndex(of: exercise) ?? 0) + 1)",
-                            suggestions: suggestions,
-                            suggestionMuscleLabels: suggestionMuscleLabels,
-                            rename: { actions.rename(exercise, $0) },
                             browseLibrary: { actions.browseLibrary(exercise, $0) },
                             delete: { actions.deleteExercise(exercise) }
                         )
@@ -594,7 +590,7 @@ struct WorkoutParityGroupView: View {
             }
             WorkoutParityRoundAction(
                 restTimer: restTimer, isResting: restingRound == round,
-                isSaving: isSaving || isSyncing, completed: completed, warmUp: warmUp,
+                isSaving: isSaving, completed: completed, warmUp: warmUp,
                 logTitle: logTitle(round: round, completed: completed),
                 identifier: "workout.parity.log.\(group.id).\(round)",
                 skipIdentifier: "workout.parity.skipWarmUp.\(group.id)",
@@ -817,97 +813,36 @@ struct WorkoutExerciseSuggestionLabel: View {
 private struct WorkoutParityNameEditor: View {
     let exercise: Exercise
     let label: String
-    let suggestions: [String]
-    let suggestionMuscleLabels: [String: String]
-    let rename: (String) -> Void
     let browseLibrary: (String) -> Void
     let delete: () -> Void
-    @FocusState private var isFocused: Bool
-    @State private var pendingName: String?
-    @State private var matchingSuggestions: [String] = []
-    @State private var hidesSuggestionsAfterSelection = false
-
-    private var displayedName: String { pendingName ?? exercise.name }
-
-    private var nameBinding: Binding<String> {
-        Binding(get: { displayedName }, set: {
-            pendingName = $0
-            matchingSuggestions = []
-            hidesSuggestionsAfterSelection = false
-        })
-    }
-
-    private func commitPendingName() {
-        guard let pendingName else { return }
-        if pendingName != exercise.name { rename(pendingName) }
-        self.pendingName = nil
-    }
-
-    private func updateSuggestions() {
-        let query = displayedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        matchingSuggestions = isFocused && !hidesSuggestionsAfterSelection && !query.isEmpty
-            ? ExerciseSuggestionLibrary.matches(query: query, within: suggestions, limit: 5)
-            : []
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Exercise \(label)")
                 .font(FWBFont.sized(13).weight(.semibold))
                 .foregroundStyle(WorkoutParityStyle.muted)
-            if isFocused {
-                VStack(spacing: 0) {
-                    ForEach(matchingSuggestions, id: \.self) { suggestion in
-                        Button {
-                            hidesSuggestionsAfterSelection = true
-                            pendingName = nil
-                            matchingSuggestions = []
-                            rename(suggestion)
-                            isFocused = false
-                        } label: {
-                            WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
-                                .padding(.horizontal, 12)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workout.parity.suggestion.\(suggestion)")
-                        FWBRule()
-                    }
-                    Button {
-                        let search = displayedName
-                        pendingName = nil
-                        isFocused = false
-                        browseLibrary(search)
-                    } label: {
-                        HStack {
-                            Text("More")
-                                .font(FWBFont.sized(14).weight(.bold))
-                            Spacer()
-                            Image(systemName: "arrow.right")
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("More exercises, browse by muscle")
-                    .accessibilityIdentifier("workout.parity.name.more.\(exercise.code)")
-                }
-                .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-            }
             HStack(alignment: .top, spacing: 8) {
-                TextField("Input exercise name here", text: nameBinding, axis: .vertical)
+                Button { browseLibrary(exercise.name) } label: {
+                    HStack(spacing: 8) {
+                        if exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Image(systemName: "plus")
+                            Text("Add exercise \(label)")
+                        } else {
+                            Text(exercise.name)
+                                .foregroundStyle(WorkoutParityStyle.ink)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                    }
                     .font(WorkoutParityStyle.heading(16))
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($isFocused)
+                    .foregroundStyle(Color.fwbLime)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 49)
                     .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.ink, lineWidth: 1) }
-                    .accessibilityLabel("Exercise \(label) name")
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens exercise search")
                     .accessibilityIdentifier("workout.parity.name.\(exercise.code)")
                 Button(role: .destructive, action: delete) {
                     Image(systemName: "trash")
@@ -921,25 +856,6 @@ private struct WorkoutParityNameEditor: View {
                 .accessibilityLabel("Delete exercise \(label)")
             }
         }
-        .task(id: "\(isFocused)|\(displayedName)") {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            updateSuggestions()
-        }
-        .task(id: pendingName) {
-            guard pendingName != nil else { return }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            commitPendingName()
-        }
-        .onChange(of: isFocused) { focused in
-            if !focused {
-                commitPendingName()
-                matchingSuggestions = []
-            }
-        }
-        .onChange(of: suggestions) { _ in updateSuggestions() }
-        .onDisappear { commitPendingName() }
     }
 }
 

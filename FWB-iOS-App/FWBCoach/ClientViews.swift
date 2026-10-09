@@ -1958,14 +1958,61 @@ private struct WorkoutPreviewEditor: View {
 
 // A planned workout is separate from the gym visit and from the completed log.
 // Snapshotting the exercises keeps a planned session usable if the coach edits a program.
+struct CalendarWorkoutHistorySet: Codable {
+    let entryDate: String
+    let workoutTitle: String
+    let exerciseCode: String
+    let exerciseName: String
+    let exerciseOrder: Int?
+    let setNumber: Int
+    let weightUsed: Double
+    let reps: Double?
+    let durationSeconds: Double?
+    let notes: String?
+    let effortScale: WorkoutEffortScale?
+    let effortValue: Double?
+    let setType: WorkoutSetType?
+    let progressionTarget: WorkoutProgressionConfig?
+
+    init(_ record: WorkoutHistoryRecord) {
+        entryDate = record.entryDate
+        workoutTitle = record.workoutTitle
+        exerciseCode = record.exerciseCode
+        exerciseName = record.exerciseName
+        exerciseOrder = record.exerciseOrder
+        setNumber = record.setNumber
+        weightUsed = record.weightUsed
+        reps = record.reps
+        durationSeconds = record.durationSeconds
+        notes = record.notes
+        effortScale = record.effortScale
+        effortValue = record.effortValue
+        setType = record.setType
+        progressionTarget = record.progressionTarget
+    }
+
+    var record: WorkoutHistoryRecord {
+        WorkoutHistoryRecord(
+            entryDate: entryDate, workoutTitle: workoutTitle,
+            exerciseCode: exerciseCode, exerciseName: exerciseName,
+            exerciseOrder: exerciseOrder, setNumber: setNumber,
+            weightUsed: weightUsed, reps: reps, notes: notes,
+            effortScale: effortScale, effortValue: effortValue,
+            setType: setType, durationSeconds: durationSeconds,
+            progressionTarget: progressionTarget
+        )
+    }
+}
+
 struct CalendarWorkoutPlan: Codable {
-    enum Source: String, Codable { case assigned, generated }
+    enum Source: String, Codable { case assigned, generated, history, custom }
     let source: Source
     let sourceID: UUID
     let title: String
     let focus: String
     let format: String
     let exercises: [OfflineWorkoutSession.ExerciseSnapshot]
+    let historyRecords: [CalendarWorkoutHistorySet]?
 
     init(_ workout: Workout, source: Source) {
         self.source = source
@@ -1974,9 +2021,52 @@ struct CalendarWorkoutPlan: Codable {
         focus = workout.focus
         format = workout.format
         exercises = workout.exercises.map { .init($0, assignment: nil) }
+        historyRecords = nil
     }
 
-    var displayTitle: String { source == .generated ? focus : title }
+    init(historySession: WorkoutHistorySession) {
+        let copy = WorkoutHistoryCopyPlan(session: historySession)
+        source = .history
+        sourceID = copy.workout.id
+        title = copy.workout.title
+        focus = copy.workout.focus
+        format = copy.workout.format
+        exercises = copy.workout.exercises.map { .init($0, assignment: nil) }
+        historyRecords = historySession.records
+            .filter { !$0.isCardio && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame }
+            .map(CalendarWorkoutHistorySet.init)
+    }
+
+    static func custom() -> CalendarWorkoutPlan {
+        let id = UUID()
+        return CalendarWorkoutPlan(
+            Workout(id: id, title: "Custom Workout · \(id.uuidString.lowercased())",
+                    focus: "Build your own", format: "custom", exercises: []),
+            source: .custom
+        )
+    }
+
+    var displayTitle: String {
+        if source == .generated { return focus }
+        if source == .history { return historyRecords?.first?.workoutTitle.fwbWorkoutDisplayTitle ?? title }
+        if source == .custom { return "Custom Workout" }
+        return title
+    }
+
+    var sourceLabel: String {
+        switch source {
+        case .assigned: return "Coach assigned"
+        case .generated: return "Generated plan"
+        case .history: return "From workout log"
+        case .custom: return "Custom workout"
+        }
+    }
+
+    var seedSession: WorkoutHistorySession? {
+        guard source == .history, let historyRecords, let first = historyRecords.first else { return nil }
+        return WorkoutHistorySession(entryDate: first.entryDate, workoutTitle: first.workoutTitle,
+                                     records: historyRecords.map(\.record))
+    }
 
     var workout: Workout {
         Workout(id: sourceID, title: title, focus: focus, format: format, exercises: exercises.map(\.exercise))
@@ -2143,6 +2233,7 @@ private struct ClientWorkoutCalendarView: View {
                                 workout: entry.plan.workout,
                                 clientEmail: clientEmail,
                                 suggestedExercises: suggestedExercises,
+                                seedSession: entry.plan.seedSession,
                                 previewMode: previewMode,
                                 initialDate: selectedDate,
                                 isGeneratedWorkout: entry.plan.source == .generated,
@@ -2152,7 +2243,7 @@ private struct ClientWorkoutCalendarView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.plan.displayTitle)
                                     .font(FWBFont.subheadline.weight(.bold))
-                                Text(entry.completedAt == nil ? "\(entry.plan.source == .assigned ? "Coach assigned" : "Generated plan") · Planned" : "Completed")
+                                Text(entry.completedAt == nil ? "\(entry.plan.sourceLabel) · Planned" : "Completed")
                                     .font(FWBFont.footnote)
                                     .foregroundStyle(Color.fwbMuted)
                             }
@@ -2201,6 +2292,18 @@ private struct ClientWorkoutCalendarView: View {
         .sheet(isPresented: $showingPlanPicker) {
             NavigationStack {
                 List {
+                    Section("Create for this day") {
+                        Button("Custom workout", systemImage: "plus.circle") {
+                            add(.custom())
+                        }
+                        NavigationLink {
+                            WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, plannedDate: selectedDate) { launch in
+                                add(.init(launch.workout, source: .generated))
+                            }
+                        } label: {
+                            Label("Generate day workout", systemImage: "sparkles")
+                        }
+                    }
                     Section("Coach assigned") {
                         ForEach(assignedWorkouts) { workout in
                             Button(workout.title) { add(.init(workout, source: .assigned)) }
@@ -2225,6 +2328,18 @@ private struct ClientWorkoutCalendarView: View {
                         }
                         if savedGenerated.filter({ !$0.isArchived }).isEmpty {
                             Text("Generate a workout and tap Save plan to use it here.")
+                        }
+                    }
+                    Section("Existing workout logs") {
+                        ForEach(historyStore.sessions.filter { session in
+                            session.records.contains { !$0.isCardio && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame }
+                        }) { session in
+                            Button("\(session.workoutTitle.fwbWorkoutDisplayTitle) · \(session.entryDate)") {
+                                add(.init(historySession: session))
+                            }
+                        }
+                        if historyStore.sessions.isEmpty {
+                            Text("Your completed workouts will appear here.")
                         }
                     }
                 }
