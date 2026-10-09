@@ -80,7 +80,7 @@ struct ClientTutorialView: View {
 
     private var header: some View {
         HStack {
-            Text("FWB APP TOUR")
+            Text("TOUR WITH ATARI")
                 .font(FWBFont.footnote.bold())
                 .tracking(1.1)
                 .foregroundStyle(Color.fwbLime)
@@ -156,6 +156,7 @@ struct ClientTutorialView: View {
 }
 
 private struct ClientTutorialPageView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let page: ClientTutorialPage
 
     var body: some View {
@@ -165,17 +166,6 @@ private struct ClientTutorialPageView: View {
 
                 if let demo = page.demo {
                     ClientTutorialDemoView(demo: demo)
-                } else {
-                    ZStack {
-                        Circle()
-                            .fill(Color.fwbAccentFill.opacity(0.14))
-                            .frame(width: 132, height: 132)
-
-                        Image(systemName: page.icon)
-                            .font(.system(size: 54, weight: .semibold))
-                            .foregroundStyle(Color.fwbLime)
-                    }
-                    .accessibilityHidden(true)
                 }
 
                 VStack(spacing: 9) {
@@ -184,11 +174,17 @@ private struct ClientTutorialPageView: View {
                         .foregroundStyle(Color.fwbHeading)
                         .multilineTextAlignment(.center)
 
-                    Text(page.message)
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 8) {
+                            AtariMascotView(pose: page.atariPose, width: 72, height: 76)
+                            atariMessage
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: 12) {
+                            AtariMascotView(pose: page.atariPose, width: 72, height: 76)
+                            atariMessage
+                        }
+                    }
                 }
 
                 if !page.destinations.isEmpty {
@@ -213,6 +209,27 @@ private struct ClientTutorialPageView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+    }
+
+    private var atariMessage: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("ATARI SAYS")
+                .font(FWBFont.caption.weight(.heavy))
+                .tracking(0.7)
+                .foregroundStyle(Color(red: 0.46, green: 0.75, blue: 0.96))
+
+            Text(page.message)
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbWarmWhite)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.fwbLine, lineWidth: 1)
+        }
     }
 }
 
@@ -246,6 +263,7 @@ private struct ClientTutorialPage {
     let icon: String
     let title: String
     let message: String
+    var atariPose: AtariMascotPose = .greeting
     var demo: ClientTutorialDemo? = nil
     var destinations: [ClientTutorialDestination] = []
 
@@ -253,7 +271,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
+            message: "Hi, I’m Atari! I’ll show you around. Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
             destinations: [
                 .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
                 .init(icon: "chevron.down", title: "Tap Twice To Minimize", detail: "Tap the selected icon twice to minimize the navigation bar. Tap the round icon to expand it again. During a workout, Workouts opens your exercise list.")
@@ -262,7 +280,8 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workouts",
-            message: "Tap Workouts in the bottom navigation. Choose a trainer program, log a custom workout, generate a workout, or open Cardio & Mobility.",
+            message: "Let’s start in Workouts. Tap it in the bottom navigation to choose a trainer program, log a custom workout, generate a workout, or open Cardio & Mobility.",
+            atariPose: .encouraging,
             demo: .workoutsTab,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume Your Workout", detail: "Use Resume workout on Home or Logs. Your workout opens in Workouts with logged sets preserved."),
@@ -272,13 +291,14 @@ private struct ClientTutorialPage {
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "The Generate Workout card offers a weekly plan or today’s session. Cardio & Mobility opens either type of session from one place.",
+            message: "Want a plan or just today’s session? The Generate Workout card offers both. Cardio & Mobility opens either type of session from one place.",
+            atariPose: .encouraging,
             demo: .workoutChoices
         ),
         Self(
             icon: "calendar.badge.plus",
             title: "Plan workouts on the calendar",
-            message: "In Workouts, open Workout calendar. Pick a date and tap Add workout to this day. Choose a coach workout, a saved weekly program, or a saved single workout; tap the planned card when you're ready to train.",
+            message: "I’ll help you plan ahead. In Workouts, open Workout calendar, pick a date, and tap Add workout to this day. Choose a coach workout or a saved program; tap the planned card when you're ready to train.",
             destinations: [
                 .init(icon: "calendar", title: "Pick a day", detail: "Dates with planned or completed workouts are marked in the calendar."),
                 .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar."),
@@ -288,55 +308,61 @@ private struct ClientTutorialPage {
         Self(
             icon: "mappin.and.ellipse",
             title: "Choose gym location",
-            message: "Before starting a trainer, generated, or custom workout, enter the gym you're using. If you train at different gyms, use a consistent name for each so machine weights and past results stay tied to the right place. Enter Home or Outdoors for those sessions. One location applies to the whole workout.",
+            message: "Before we start, enter the gym you're using. Keep each gym's name consistent so machine weights and past results stay tied to the right place. Enter Home or Outdoors for those sessions. One location applies to the whole workout.",
             demo: .gymLocation
         ),
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Pick Straight sets, Superset, or Circuit. Open Organize exercises to add, remove, reorder, and group the moves in your workout.",
+            message: "Let’s build your workout. Pick Straight sets, Superset, or Circuit. Open Organize exercises to add, remove, reorder, and group your moves.",
+            atariPose: .encouraging,
             demo: .addExercise
         ),
         Self(
             icon: "rectangle.3.group.fill",
             title: "Choose the right format",
-            message: "The format changes the order you perform and log exercises. Pick the structure that matches how you plan to train.",
+            message: "I’ll follow the format you choose. It changes the order you perform and log exercises, so pick the structure that matches your plan.",
             demo: .workoutFormats
         ),
         Self(
             icon: "number.square.fill",
             title: "Follow the workout card",
-            message: "The Exercises panel lists the moves in this card. Below it, a superset labels them A1 and A2, shows how many rounds are complete, and gives each move a row for weight, reps, and optional effort (RIR/RPE).",
+            message: "Here’s your workout card. The Exercises panel lists its moves. A superset labels them A1 and A2, shows completed rounds, and gives each move a row for weight, reps, and optional effort (RIR/RPE).",
+            atariPose: .encouraging,
             demo: .logWeightAndReps
         ),
         Self(
             icon: "slider.horizontal.3",
             title: "Use the card controls",
-            message: "Expand Exercises to edit a custom move, or tap a move below to see its details. Adjust the set or round count with plus and minus. Warm-ups are optional and do not count toward working volume; Exercise notes are at the bottom of the card.",
+            message: "Need to adjust something? Expand Exercises to edit a custom move, or tap a move below for details. Use plus and minus for sets or rounds. Warm-ups are optional and do not count toward working volume; Exercise notes are at the bottom.",
             demo: .cardControls
         ),
         Self(
             icon: "checkmark.square.fill",
             title: "Log the whole round",
-            message: "Enter results for each exercise, then tap Log Round. The button shows that numbered round as logged and the completion count updates. Straight sets use Log Set instead.",
+            message: "You’ve got this! Enter results for each exercise, then tap Log Round. I’ll show that numbered round as logged and update the completion count. Straight sets use Log Set instead.",
+            atariPose: .encouraging,
             demo: .completeSet
         ),
         Self(
             icon: "arrow.triangle.2.circlepath",
             title: "Continue through every round",
-            message: "The next round starts with your previous weight and reps. Adjust the values before logging; PR opens your exercise history when you want to compare past results. Gray suggestions are not logged until you enter results and tap Log Round.",
+            message: "Ready for the next round? I’ll carry over your previous weight and reps. Adjust them before logging; PR opens your exercise history. Gray suggestions are not logged until you enter results and tap Log Round.",
+            atariPose: .encouraging,
             demo: .nextRound
         ),
         Self(
             icon: "flag.checkered",
             title: "Finish the entire workout",
-            message: "Autosave protects your draft, but it does not complete the session. Scroll to the bottom and tap Save & finish workout so the workout appears as completed in Logs and Progress.",
+            message: "Nice work! Autosave protects your draft, but it does not complete the session. Scroll to the bottom and tap Save & finish workout so it appears as completed in Logs and Progress.",
+            atariPose: .celebrating,
             demo: .finishWorkout
         ),
         Self(
             icon: "figure.run",
             title: "Cardio & mobility",
-            message: "In Workouts, tap Cardio & Mobility. Choose Cardio to log an activity and finish it, or Mobility to start a stretching and recovery session.",
+            message: "Taking a different path today? In Workouts, tap Cardio & Mobility. Choose Cardio to log an activity, or Mobility for stretching and recovery.",
+            atariPose: .resting,
             demo: .cardio,
             destinations: [
                 .init(icon: "figure.run", title: "Cardio", detail: "Choose an activity, enter duration and any distance or calories, then save and finish."),
@@ -346,19 +372,19 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Custom Workout → Saved Workout Program.",
+            message: "Let’s make a weekly plan. Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Custom Workout → Saved Workout Program.",
             demo: .generatePlan
         ),
         Self(
             icon: "sparkles",
             title: "Generate today’s workout",
-            message: "Tap Generate Workout, then Generate Today’s Workout. Choose your focus, available equipment, time, and intensity, then review the session before starting it.",
+            message: "Only need today’s session? Tap Generate Workout, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review it before starting.",
             demo: .generateWorkout
         ),
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Open Logs to see the full Saved logs calendar. Gold circles mark dates with completed workouts. Tap a date to filter the sessions, then open a workout to review or correct a saved set.",
+            message: "Let’s look back at your training. Open Logs for the Saved logs calendar. Gold circles mark completed workout dates. Tap a date to filter sessions, then open a workout to review or correct a saved set.",
             destinations: [
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
                 .init(icon: "pencil", title: "Correct a result", detail: "Open a workout and tap Edit set next to an editable entry to fix weight, reps, or effort."),
@@ -370,7 +396,8 @@ private struct ClientTutorialPage {
         Self(
             icon: "chart.line.uptrend.xyaxis",
             title: "See your progress",
-            message: "Progress turns logged training into strength trends, workout volume, and personal bests. Record measurements and progress photos in Stats, which you can open from Settings.",
+            message: "Look how far you’ve come! Progress shows your strength trends, workout volume, and personal bests. Record measurements and progress photos in Stats, which you can open from Settings.",
+            atariPose: .celebrating,
             destinations: [
                 .init(icon: "chart.line.uptrend.xyaxis", title: "Progress", detail: "Compare strength results and training volume over time."),
                 .init(icon: "ruler.fill", title: "Stats & measurements", detail: "Record measurements and progress photos, then compare changes.")
@@ -379,7 +406,8 @@ private struct ClientTutorialPage {
         Self(
             icon: "person.2.fill",
             title: "Explore Community",
-            message: "Community has Your XP & Badges, shared progress, Connections, and Challenges. Pick Easy day or Workout day for a daily challenge; logged workouts and gym check-ins can complete eligible challenges automatically.",
+            message: "Let’s celebrate together! Community has Your XP & Badges, shared progress, Connections, and Challenges. Pick Easy day or Workout day for a daily challenge; logged workouts and gym check-ins can complete eligible challenges automatically.",
+            atariPose: .celebrating,
             demo: .community,
             destinations: [
                 .init(icon: "person.badge.plus", title: "Connections", detail: "Join with a nickname and avatar, exchange invite codes, and accept friends before sending props or private seven-day challenges."),
@@ -389,7 +417,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "house.fill",
             title: "Everything else",
-            message: "Home is your daily snapshot. Find Food, PAR-Q, Sessions, Stats, Apple Health imports, Apple Watch, and notifications in Settings.",
+            message: "I’ll help you find the rest. Home is your daily snapshot. Food, PAR-Q, Sessions, Stats, Apple Health imports, Apple Watch, and notifications are in Settings.",
             destinations: [
                 .init(icon: "house.fill", title: "Home", detail: "See today’s priorities, readiness prompts, check-ins, and coaching updates."),
                 .init(icon: "fork.knife", title: "Food", detail: "View the daily calorie and macro targets set for your plan."),
@@ -399,7 +427,8 @@ private struct ClientTutorialPage {
         Self(
             icon: "gearshape.fill",
             title: "You’re ready",
-            message: "Settings is where you personalize the app, get help, and return to this tour whenever you want a refresher.",
+            message: "You’re ready! I’ll be here when you want a refresher. Open Settings to personalize the app, get help, or take this tour again.",
+            atariPose: .celebrating,
             destinations: [
                 .init(icon: "gearshape.fill", title: "Settings", detail: "Manage workout settings, Apple Health, notifications, privacy, support, and your account."),
                 .init(icon: "questionmark.circle.fill", title: "Replay this tour", detail: "Open Settings and tap “How to use the app” at any time.")
