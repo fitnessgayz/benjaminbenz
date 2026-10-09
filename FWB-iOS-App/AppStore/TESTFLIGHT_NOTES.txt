@@ -1,17 +1,9 @@
 What to test in this update:
 
-- In Workouts → Log Custom Workout, start a fresh workout. Straight Sets shows 6 empty exercise slots, Superset 10, and Circuit 12. Choose Exercise and Organize exercises → Add exercise should open the library and fill the next empty slot.
-- Open the workout exercise sheet to edit and reorder exercises, and confirm an unnamed slot does not show another exercise's previous weights.
-- Import a Fitbod workout that includes a zero-duration row; it should import successfully.
-- On Home, swipe through activity rewards, and look for Atari on Home and after finishing a workout.
-- On workout and Progress share cards, choose which badges, gym visits, and workout stats to include before sharing.
-- In a superset workout, the electric-gold outline should mark the next round's weight and reps boxes as you log. It should advance after Log Round.
-- Open Community to browse the compact Wall, and try the sharing controls in Settings.
-- Open a trainer-assigned workout and tap an exercise in its list; it should jump to that exercise's logger.
-- The bottom navigation has six tabs. Find a Gym is now at the bottom of Workouts → Choose Your Workout; gym check-ins remain available on Home and Logs.
-- In Workouts → Workout calendar, select a date and schedule a coach workout, a saved weekly program, or a saved single workout. Open the planned card to train, or use its menu to move or remove it.
-- Log sets and rounds, then tap Save & finish workout. The gold outline should advance to the next round, set, or exercise as you log.
-- In Logs, filled calendar dates show saved workouts. Tap a date to filter the sessions; open a workout and use Edit set to correct an autosaved weight, reps, or effort value.
-- Settings → How to use the app now explains calendar planning and saved-log corrections. A captioned calendar and logging video is available for release review.
+- In the bottom navigation, the selected Workouts icon uses electric gold and no longer has a blue line beneath it. Check light and dark mode.
+- In Workouts → Choose Your Workout → Trainer Prescribed Workouts, use the larger gold Back to workout choices button.
+- In Log Custom Workout → Straight Sets, use the compact Warm-up and Sets menus side by side. Warm-up allows 0–3; Sets allows 1–10. A new custom exercise starts with 0 warm-ups and 3 working sets.
+- Enter weights or reps, then change the counts. Existing entries should stay in place, and a populated row should not disappear if you select a lower count.
+- Superset, Circuit, and trainer-assigned workouts should keep their existing round and set controls.
 
-Please report workout highlighting, Community, navigation, calendar sync, or log-editing issues through TestFlight feedback.
+Please report navigation, set-count, or saved-workout issues through TestFlight feedback.
