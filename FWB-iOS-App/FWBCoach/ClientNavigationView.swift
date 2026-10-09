@@ -663,14 +663,6 @@ private struct ClientNavigationDock: View {
             }
             .frame(width: itemWidth, height: itemHeight)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(ClientDockStyle.accent)
-                        .frame(width: 24, height: 4)
-                        .padding(.bottom, 1)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if tab == .notifications && unreadCount > 0 {
                     unreadBadge.padding(.top, 3).padding(.trailing, 4)
