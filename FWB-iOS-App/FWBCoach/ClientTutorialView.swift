@@ -54,7 +54,7 @@ struct ClientTutorialView: View {
 
                 controls
                     .padding(.horizontal, FWBLayout.pagePadding)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 6)
             }
         }
         .font(FWBFont.body)
@@ -93,16 +93,16 @@ struct ClientTutorialView: View {
                 .accessibilityIdentifier("client.tutorial.skip")
         }
         .padding(.horizontal, FWBLayout.pagePadding)
-        .padding(.top, 12)
+        .padding(.top, 6)
     }
 
     private var controls: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 8) {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(pages.indices, id: \.self) { index in
                     Capsule()
                         .fill(index == selectedPage ? Color.fwbAccentFill : Color.fwbLine)
-                        .frame(width: index == selectedPage ? 24 : 8, height: 8)
+                        .frame(width: index == selectedPage ? 20 : 6, height: 6)
                         .animation(reduceMotion || clientMotionDisabled ? nil : .easeInOut(duration: 0.2), value: selectedPage)
                         .accessibilityHidden(true)
                 }
@@ -110,10 +110,13 @@ struct ClientTutorialView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Page \(selectedPage + 1) of \(pages.count)")
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+
                 if selectedPage > 0 {
                     Button("Back") { move(to: selectedPage - 1) }
-                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .buttonStyle(TutorialNavigationButtonStyle(primary: false))
+                        .frame(maxWidth: 120)
                         .accessibilityIdentifier("client.tutorial.back")
                 }
 
@@ -124,24 +127,30 @@ struct ClientTutorialView: View {
                         move(to: selectedPage + 1)
                     }
                 }
-                .buttonStyle(FWBPrimaryButtonStyle())
+                .buttonStyle(TutorialNavigationButtonStyle(primary: true))
+                .frame(maxWidth: selectedPage == pages.count - 1 ? 190 : 120)
                 .accessibilityIdentifier("client.tutorial.next")
+
+                Spacer(minLength: 0)
             }
 
-            VStack(spacing: 6) {
-                Text("You can replay this anytime in Settings → How to use the app.")
-                    .font(FWBFont.caption)
+            HStack(spacing: 5) {
+                Text("Replay in Settings")
                     .foregroundStyle(Color.fwbMuted)
-                    .multilineTextAlignment(.center)
+
+                Text("·")
+                    .foregroundStyle(Color.fwbMuted)
 
                 Button("Don't show this again") {
                     isConfirmingSuppression = true
                 }
-                .font(FWBFont.caption.weight(.semibold))
                 .foregroundStyle(Color.fwbMuted)
                 .accessibilityHint("Stops this tutorial from opening automatically when you log in")
                 .accessibilityIdentifier("client.tutorial.dontShowAgain")
             }
+            .font(FWBFont.caption2)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
     }
 
@@ -155,76 +164,174 @@ struct ClientTutorialView: View {
     }
 }
 
+private struct TutorialNavigationButtonStyle: ButtonStyle {
+    let primary: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(FWBFont.subheadline.weight(.bold))
+            .foregroundStyle(primary ? Color.black : Color.fwbLime)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(
+                primary ? Color.fwbAccentFill : Color.fwbCard,
+                in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
+                    .stroke(primary ? Color.fwbAccentFill : Color.fwbLime, lineWidth: 1)
+            }
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
 private struct ClientTutorialPageView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selectedDestination: ClientTutorialDestination?
+    @State private var selectedDemo: ClientTutorialDemo?
     let page: ClientTutorialPage
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
-                Spacer(minLength: 12)
-
-                if let demo = page.demo {
-                    ClientTutorialDemoView(demo: demo)
-                }
-
-                VStack(spacing: 9) {
-                    Text(page.title)
-                        .font(FWBFont.title.weight(.black))
-                        .foregroundStyle(Color.fwbHeading)
-                        .multilineTextAlignment(.center)
-
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 8) {
-                            AtariMascotView(pose: page.atariPose, width: 72, height: 76)
-                            atariMessage
-                        }
-                    } else {
-                        HStack(alignment: .top, spacing: 12) {
-                            AtariMascotView(pose: page.atariPose, width: 72, height: 76)
-                            atariMessage
-                        }
-                    }
-                }
-
-                if !page.destinations.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(Array(page.destinations.enumerated()), id: \.offset) { index, destination in
-                            TutorialDestinationRow(destination: destination)
-                            if index < page.destinations.count - 1 {
-                                Divider().overlay(Color.fwbLine)
-                            }
-                        }
-                    }
-                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
-                            .stroke(Color.fwbLine, lineWidth: 1)
-                    }
-                }
-
-                Spacer(minLength: 12)
+        ViewThatFits(in: .vertical) {
+            pageContent(compact: false)
+            pageContent(compact: true)
+            pageContent(compact: true, inlineDemo: false)
+            ScrollView {
+                pageContent(compact: true, inlineDemo: false)
             }
-            .frame(maxWidth: 620)
-            .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $selectedDemo) { demo in
+            NavigationStack {
+                VStack {
+                    ClientTutorialDemoView(demo: demo)
+                    Spacer()
+                }
+                .padding(FWBLayout.pagePadding)
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .navigationTitle("Example")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { selectedDemo = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $selectedDestination) { destination in
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(destination.title, systemImage: destination.icon)
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Text(destination.detail)
+                        .font(FWBFont.body)
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .navigationTitle("Tour tip")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { selectedDestination = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
     }
 
-    private var atariMessage: some View {
+    private func pageContent(compact: Bool, inlineDemo: Bool = true) -> some View {
+        VStack(spacing: compact ? 10 : 18) {
+            if let demo = page.demo {
+                if inlineDemo {
+                    ClientTutorialDemoView(demo: demo)
+                } else {
+                    Button {
+                        selectedDemo = demo
+                    } label: {
+                        Label("View example", systemImage: "play.rectangle")
+                            .font(FWBFont.footnote.weight(.bold))
+                            .foregroundStyle(Color.fwbLime)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            VStack(spacing: compact ? 6 : 9) {
+                Text(page.title)
+                    .font((compact ? FWBFont.title2 : FWBFont.title).weight(.black))
+                    .foregroundStyle(Color.fwbHeading)
+                    .multilineTextAlignment(.center)
+
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 6) {
+                        AtariMascotView(pose: page.atariPose, width: 56, height: 60)
+                        atariMessage(compact: compact)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: compact ? 8 : 12) {
+                        AtariMascotView(
+                            pose: page.atariPose,
+                            width: compact ? 56 : 72,
+                            height: compact ? 60 : 76
+                        )
+                        atariMessage(compact: compact)
+                    }
+                }
+            }
+
+            if !page.destinations.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(page.destinations.enumerated()), id: \.offset) { index, destination in
+                        if compact {
+                            Button {
+                                selectedDestination = destination
+                            } label: {
+                                TutorialDestinationRow(destination: destination, compact: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(destination.title). \(destination.detail)")
+                            .accessibilityHint("Opens the full tip")
+                        } else {
+                            TutorialDestinationRow(destination: destination, compact: false)
+                        }
+                        if index < page.destinations.count - 1 {
+                            Divider().overlay(Color.fwbLine)
+                        }
+                    }
+                }
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
+                        .stroke(Color.fwbLine, lineWidth: 1)
+                }
+            }
+        }
+        .padding(.vertical, compact ? 2 : 8)
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func atariMessage(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("ATARI SAYS")
-                .font(FWBFont.caption.weight(.heavy))
+                .font((compact ? FWBFont.caption2 : FWBFont.caption).weight(.heavy))
                 .tracking(0.7)
                 .foregroundStyle(Color(red: 0.46, green: 0.75, blue: 0.96))
 
             Text(page.message)
-                .font(FWBFont.subheadline)
+                .font(compact ? FWBFont.footnote : FWBFont.subheadline)
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(compact ? 10 : 14)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -235,27 +342,36 @@ private struct ClientTutorialPageView: View {
 
 private struct TutorialDestinationRow: View {
     let destination: ClientTutorialDestination
+    let compact: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: compact ? 9 : 14) {
             Image(systemName: destination.icon)
-                .font(FWBFont.headline.weight(.semibold))
+                .font((compact ? FWBFont.subheadline : FWBFont.headline).weight(.semibold))
                 .foregroundStyle(Color.fwbLime)
-                .frame(width: 28, height: 28)
+                .frame(width: compact ? 22 : 28, height: compact ? 22 : 28)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 Text(destination.title)
-                    .font(FWBFont.subheadline.weight(.bold))
+                    .font((compact ? FWBFont.footnote : FWBFont.subheadline).weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text(destination.detail)
-                    .font(FWBFont.caption)
+                    .font(compact ? FWBFont.caption2 : FWBFont.caption)
                     .foregroundStyle(Color.fwbWarmWhite.opacity(0.82))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(compact ? 1 : nil)
+                    .fixedSize(horizontal: false, vertical: !compact)
             }
 
             Spacer(minLength: 0)
+
+            if compact {
+                Image(systemName: "chevron.right")
+                    .font(FWBFont.caption2.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+            }
         }
-        .padding(16)
+        .padding(.horizontal, compact ? 10 : 16)
+        .padding(.vertical, compact ? 7 : 16)
     }
 }
 
@@ -438,7 +554,7 @@ private struct ClientTutorialPage {
     ]
 }
 
-private enum ClientTutorialDemo {
+private enum ClientTutorialDemo: Hashable, Identifiable {
     case workoutsTab
     case workoutChoices
     case gymLocation
@@ -453,6 +569,8 @@ private enum ClientTutorialDemo {
     case generatePlan
     case generateWorkout
     case community
+
+    var id: Self { self }
 }
 
 private struct ClientTutorialDemoView: View {
@@ -464,7 +582,7 @@ private struct ClientTutorialDemoView: View {
     var body: some View {
         ZStack(alignment: handAlignment) {
             demoContent
-                .padding(12)
+                .padding(demo == .community ? 8 : 12)
                 .frame(maxWidth: .infinity, minHeight: demoHeight)
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
                 .overlay {
@@ -728,7 +846,7 @@ private struct ClientTutorialDemoView: View {
             }
 
         case .community:
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 6) {
                 demoHeading("COMMUNITY")
                 demoAction("Your XP & Badges", icon: "medal", highlighted: false)
                 Text("Shared progress")
@@ -815,7 +933,7 @@ private struct ClientTutorialDemoView: View {
         case .logWeightAndReps, .cardControls:
             return 280
         case .community:
-            return 248
+            return 228
         case .workoutChoices:
             return 246
         default:
@@ -1036,10 +1154,12 @@ private struct ClientTutorialDemoView: View {
     }
 }
 
-private struct ClientTutorialDestination {
+private struct ClientTutorialDestination: Identifiable {
     let icon: String
     let title: String
     let detail: String
+
+    var id: String { title }
 }
 
 #Preview {
