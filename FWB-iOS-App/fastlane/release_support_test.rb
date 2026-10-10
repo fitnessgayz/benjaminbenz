@@ -20,11 +20,11 @@ class ReleaseSupportTest < Minitest::Test
 
     targets.first.build_configurations.last.build_settings["CURRENT_PROJECT_VERSION"] = "8"
     error = assert_raises(RuntimeError) { FWBRelease.validate_release_version!(project) }
-    assert_includes error.message, "100.33.1 (1124.1.0)"
+    assert_includes error.message, "100.33.1 (1172.1.0)"
   end
 
   def test_next_build_advances_from_confirmed_testflight_baseline
-    assert_equal "1124.1.1", FWBRelease.next_build_number(latest: "1124.1.0", run_number: 1, run_attempt: 1)
+    assert_equal "1172.1.1", FWBRelease.next_build_number(latest: "1172.1.0", run_number: 1, run_attempt: 1)
   end
 
   def test_client_and_coach_release_targets_are_separate

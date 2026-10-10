@@ -150,6 +150,7 @@ final class SessionStore: ObservableObject {
     // The shipping client app cannot open the coach workspace, including on restore.
     private let requiredRole: AccountRole?
     private let prepareForSignOut: @MainActor () async -> Void
+    private let recordClientLogin: @MainActor () async -> Void
     private let verifiedClients: VerifiedClientSessionStore
     private var didRestore = false
     private var operationVersion = 0
@@ -168,13 +169,17 @@ final class SessionStore: ObservableObject {
             RestTimerNotificationManager.shared.cancel()
             await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
         }
+        recordClientLogin = {
+            _ = try? await AppConfiguration.supabase.rpc("record_client_login_notification").execute()
+        }
     }
 
-    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}) {
+    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}, recordClientLogin: @escaping @MainActor () async -> Void = {}) {
         self.authentication = authentication
         self.requiredRole = requiredRole
         self.verifiedClients = verifiedClients ?? VerifiedClientSessionStore()
         self.prepareForSignOut = prepareForSignOut
+        self.recordClientLogin = recordClientLogin
     }
 
 #if DEBUG
@@ -183,6 +188,7 @@ final class SessionStore: ObservableObject {
         requiredRole = .client
         verifiedClients = VerifiedClientSessionStore()
         prepareForSignOut = {}
+        recordClientLogin = {}
         state = .signedIn(previewAccount)
         didRestore = true
     }
@@ -484,6 +490,9 @@ final class SessionStore: ObservableObject {
             verifiedClients.remember(account)
             acceptsSessionEvents = true
             state = .signedIn(account)
+            if case .signIn = operation, !account.isCoach {
+                await recordClientLogin()
+            }
         } catch {
             guard version == operationVersion else { return }
             if error is CancellationError || Task.isCancelled {

@@ -26,6 +26,10 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
     let id: UUID
     let clientEmail: String
     let clientName: String
+    let accountType: String
+    let membershipType: String
+    let membershipRequestedType: String?
+    let firstLoginQuestionnaireCompletedAt: String?
     let initials: String
     let programTitle: String
     let programSummary: String
@@ -48,6 +52,10 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         case id
         case clientEmail = "client_email"
         case clientName = "client_name"
+        case accountType = "account_type"
+        case membershipType = "membership_type"
+        case membershipRequestedType = "membership_requested_type"
+        case firstLoginQuestionnaireCompletedAt = "first_login_questionnaire_completed_at"
         case initials
         case programTitle = "program_title"
         case programSummary = "program_summary"
@@ -72,11 +80,18 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         coachNoteTitle: String, coachNoteBody: String, nutritionPlan: NutritionPlan?,
         workouts: [Workout], updatedAt: String?, syncSource: String?, sourceVersion: Int?,
         assignedWorkouts: [Workout]? = nil, clientWorkoutLayout: ClientWorkoutLayout? = nil,
-        rawAssignedWorkouts: WorkoutLayoutJSON? = nil
+        rawAssignedWorkouts: WorkoutLayoutJSON? = nil, accountType: String = "client",
+        membershipType: String = "personal_training",
+        membershipRequestedType: String? = nil,
+        firstLoginQuestionnaireCompletedAt: String? = nil
     ) {
         self.id = id
         self.clientEmail = clientEmail
         self.clientName = clientName
+        self.accountType = accountType
+        self.membershipType = membershipType
+        self.membershipRequestedType = membershipRequestedType
+        self.firstLoginQuestionnaireCompletedAt = firstLoginQuestionnaireCompletedAt
         self.initials = initials
         self.programTitle = programTitle
         self.programSummary = programSummary
@@ -101,6 +116,10 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         id = try container.decode(UUID.self, forKey: .id)
         clientEmail = try container.decode(String.self, forKey: .clientEmail)
         clientName = try container.decodeIfPresent(String.self, forKey: .clientName) ?? "Client"
+        accountType = try container.decodeIfPresent(String.self, forKey: .accountType) ?? "unknown"
+        membershipType = try container.decodeIfPresent(String.self, forKey: .membershipType) ?? "unknown"
+        membershipRequestedType = try container.decodeIfPresent(String.self, forKey: .membershipRequestedType)
+        firstLoginQuestionnaireCompletedAt = try container.decodeIfPresent(String.self, forKey: .firstLoginQuestionnaireCompletedAt)
         initials = try container.decodeIfPresent(String.self, forKey: .initials) ?? ""
         programTitle = try container.decodeIfPresent(String.self, forKey: .programTitle) ?? "Your Program"
         programSummary = try container.decodeIfPresent(String.self, forKey: .programSummary) ?? ""
@@ -160,7 +179,10 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
             sourceVersion: ContinuitySync.sourceVersion,
             assignedWorkouts: assignedWorkouts,
             clientWorkoutLayout: clientWorkoutLayout,
-            rawAssignedWorkouts: rawAssignedWorkouts
+            rawAssignedWorkouts: rawAssignedWorkouts, accountType: accountType,
+            membershipType: membershipType,
+            membershipRequestedType: membershipRequestedType,
+            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt
         )
     }
 
@@ -183,7 +205,10 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
             workouts: layout.apply(to: assignedWorkouts, source: workoutSource),
             updatedAt: updatedAt, syncSource: syncSource, sourceVersion: sourceVersion,
             assignedWorkouts: assignedWorkouts, clientWorkoutLayout: layout,
-            rawAssignedWorkouts: workoutSource
+            rawAssignedWorkouts: workoutSource, accountType: accountType,
+            membershipType: membershipType,
+            membershipRequestedType: membershipRequestedType,
+            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt
         )
     }
 

@@ -126,6 +126,10 @@ private struct CloudSavedPlanRow: Codable {
     }
 }
 
+private struct WebFitnessPlanMarker: Decodable {
+    let source: String
+}
+
 private struct CloudScheduleRow: Codable {
     let id: UUID
     let ownerUserID: UUID
@@ -216,8 +220,10 @@ final class WorkoutCloudSync {
             guard let snapshot = row.snapshotJSON else { return nil }
             return try WorkoutCloudJournal.decode(GeneratedWorkoutLaunch.self, json: snapshot)
         }
-        let programs = try remote.filter { !$0.isDeleted && $0.planKind == "program" }.map { row -> GeneratedWorkoutProgram in
+        let programs = try remote.filter { !$0.isDeleted && $0.planKind == "program" }.compactMap { row -> GeneratedWorkoutProgram? in
             guard let snapshot = row.snapshotJSON else { throw CocoaError(.fileReadCorruptFile) }
+            if let marker = try? WorkoutCloudJournal.decode(WebFitnessPlanMarker.self, json: snapshot),
+               marker.source == "fitness-plan" { return nil }
             return try WorkoutCloudJournal.decode(GeneratedWorkoutProgram.self, json: snapshot)
         }
         let legacyIDs = Set(remote.filter { !$0.isDeleted && $0.planKind == "session" && $0.snapshotJSON == nil }.map(\.id))

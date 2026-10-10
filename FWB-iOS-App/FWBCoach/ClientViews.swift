@@ -682,7 +682,7 @@ struct WorkoutLibraryView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "calendar.badge.plus")
                                 .font(FWBFont.title3)
-                                .foregroundStyle(Color.fwbLime)
+                                .foregroundStyle(Color.fwbWorkoutAccent)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Workout calendar")
                                     .font(FWBFont.subheadline.weight(.bold))
@@ -796,6 +796,19 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("formCheck.history")
 
+                    NavigationLink {
+                        WorkoutPlanHelpView(clientEmail: clientEmail, programStore: store)
+                    } label: {
+                        WorkoutTrainingChoiceCard(
+                            title: "Need Help With a Workout Plan?",
+                            description: "Share your goals and get a coach-reviewed or app-generated weekly plan.",
+                            icon: "sparkles",
+                            titleColor: .fwbWorkoutAccent
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.planHelp.open")
+
                     Button { isShowingGymDirectory = true } label: {
                         WorkoutTrainingChoiceCard(
                             title: "Find a Gym",
@@ -825,7 +838,7 @@ struct WorkoutLibraryView: View {
 
     private func workoutUtilityLabel(_ title: String, icon: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(Color.fwbLime)
+            Image(systemName: icon).foregroundStyle(Color.fwbWorkoutAccent)
             Text(title).foregroundStyle(Color.fwbWarmWhite)
         }
         .font(FWBFont.footnote.weight(.semibold))
@@ -872,8 +885,7 @@ struct WorkoutLibraryView: View {
                 WorkoutTrainingChoiceCard(
                     title: "Generate Workout",
                     description: "Build a weekly plan or create a workout for today.",
-                    icon: "sparkles",
-                    accent: .fwbLime
+                    icon: "sparkles"
                 )
             }
             .buttonStyle(.plain)
@@ -1043,7 +1055,9 @@ struct WorkoutTrainingChoiceCard: View {
     let title: String
     let description: String
     let icon: String
-    var accent: Color = .fwbLime
+    var titleColor: Color = .fwbHeading
+    var accent: Color = .fwbWorkoutAccent
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
 
@@ -1053,13 +1067,16 @@ struct WorkoutTrainingChoiceCard: View {
                 .font(.system(size: min(iconSize * 0.48, 27), weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: min(iconSize, 54), height: min(iconSize, 54))
-                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(
+                    colorScheme == .dark ? Color.fwbInkDeep : Color.fwbWorkoutAccent.opacity(0.1),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbHeading)
+                    .foregroundStyle(titleColor)
                 Text(description)
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
@@ -1410,6 +1427,26 @@ struct AccountView: View {
 
                     ProfilePhotoAccountCard(account: account, store: profilePhotoStore)
                         .id(account.id)
+
+                    if let program = programStore.program {
+                        let membership = program.accountType == "beta_tester" ? "App access only" :
+                            (["personal_training": "Personal training", "online_training": "Online training",
+                              "app_access_only": "App access only"][program.membershipType] ?? "Not set")
+                        Text("Membership: \(membership)")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbMuted)
+                            .accessibilityIdentifier("settings.membership")
+                        if program.accountType != "beta_tester",
+                           let requested = program.membershipRequestedType,
+                           requested != program.membershipType,
+                           let requestedLabel = ["personal_training": "Personal training",
+                                                 "online_training": "Online training"][requested] {
+                            Text("\(requestedLabel) requested · Awaiting Benjamin's confirmation")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbWorkoutAccent)
+                                .accessibilityIdentifier("settings.membershipPending")
+                        }
+                    }
 
                     VStack(spacing: 0) {
                         NavigationLink {

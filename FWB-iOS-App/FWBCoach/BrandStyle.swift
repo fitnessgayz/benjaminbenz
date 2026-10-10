@@ -79,6 +79,16 @@ extension Color {
     // Client headings use electric blue on dark surfaces and a deeper blue on
     // light surfaces. Gold remains the fill for primary actions.
     static let fwbAccentFill = fwbBrandPrimary
+    // Workout plan guidance uses readable blue on light surfaces and the
+    // established electric gold accent in dark appearance.
+    static let fwbWorkoutAccent = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
+            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
+    })
+    static let fwbWorkoutAccentInk = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .black : .white
+    })
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)
@@ -211,6 +221,8 @@ struct FWBCardModifier: ViewModifier {
 }
 
 struct FWBPrimaryButtonStyle: ButtonStyle {
+    var fill: Color = .fwbAccentFill
+    var ink: Color = .black
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
@@ -218,14 +230,14 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.black)
+            .foregroundStyle(ink)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .padding(.horizontal, 16)
-            .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-                    .stroke(Color.fwbAccentFill, lineWidth: 1)
+                    .stroke(fill, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
             .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.985 : 1)
@@ -234,6 +246,7 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
 }
 
 struct FWBSecondaryButtonStyle: ButtonStyle {
+    var accent: Color = .fwbLime
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
@@ -241,14 +254,14 @@ struct FWBSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
-            .foregroundStyle(Color.fwbLime)
+            .foregroundStyle(accent)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 50)
             .padding(.horizontal, 16)
             .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-                    .stroke(Color.fwbLime, lineWidth: 1)
+                    .stroke(accent, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.42)
             .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.985 : 1)

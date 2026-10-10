@@ -270,6 +270,21 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertFalse(store.isSubmitting)
     }
 
+    func testClientLoginAlertRunsOnlyForExplicitSignIn() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: nil)
+        auth.signInResult = .success(session)
+        var alerts = 0
+        let store = SessionStore(authentication: auth, recordClientLogin: { alerts += 1 })
+        await store.restoreSession()
+        XCTAssertEqual(alerts, 0)
+
+        await store.signIn(email: session.user.email!, password: "synthetic-password")
+        XCTAssertEqual(alerts, 1)
+        await store.refreshSession()
+        XCTAssertEqual(alerts, 1)
+    }
+
     func testProfileCannotSignInWithoutPassword() async {
         let auth = SessionAuthenticationStub(session: nil)
         let store = SessionStore(authentication: auth)

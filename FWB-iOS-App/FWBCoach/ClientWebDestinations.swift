@@ -475,6 +475,10 @@ private struct QuestionnaireField: Identifiable {
             .init(key: "why_now", label: "Why now", limit: 4000),
             .init(key: "goal_plan", label: "Plan for achieving goals", limit: 4000),
             .init(key: "daily_nutrition", label: "Daily nutrition", limit: 4000),
+            .init(key: "macro_calories", label: "Daily calories", limit: 5),
+            .init(key: "macro_protein", label: "Daily protein (g)", limit: 4),
+            .init(key: "macro_carbs", label: "Daily carbs (g)", limit: 4),
+            .init(key: "macro_fat", label: "Daily fat (g)", limit: 4),
             .init(key: "fitness_apps", label: "Fitness apps", limit: 1000),
             .init(key: "commitment_level", label: "Commitment level", limit: 4, choices: ["1", "2", "3", "4", "5"]),
             .init(key: "ready_for_change", label: "Ready for a change today?", limit: 20, choices: ["Yes", "No", "Maybe"])
@@ -486,12 +490,18 @@ private struct QuestionnaireField: Identifiable {
             .init(key: "recreational_activities", label: "Recreational activities", limit: 3000),
             .init(key: "hobbies", label: "Hobbies", limit: 3000),
             .init(key: "pain_or_injuries", label: "Pain or injuries", limit: 4000),
+            .init(key: "avoid_movements", label: "Movements to avoid", limit: 2000),
+            .init(key: "strengthen_weaknesses", label: "Weak areas to strengthen", limit: 2000),
             .init(key: "surgeries", label: "Surgeries", limit: 4000),
             .init(key: "sleep_schedule", label: "Sleep schedule", limit: 1000)
         ]),
         ("Training logistics", [
             .init(key: "castro_fitness", label: "Able to train at Castro Fitness, Market Street?", limit: 20),
             .init(key: "home_equipment", label: "Home workout equipment", limit: 3000),
+            .init(key: "training_frequency", label: "Training days per week", limit: 2, choices: ["1", "2", "3", "4", "5", "6"]),
+            .init(key: "training_experience", label: "Training experience", limit: 40, choices: ["beginner", "regular", "experienced"]),
+            .init(key: "training_minutes", label: "Minutes per workout", limit: 3, choices: ["20", "30", "45", "60"]),
+            .init(key: "training_equipment", label: "Available equipment", limit: 40, choices: ["full_gym", "dumbbell", "bodyweight"]),
             .init(key: "availability_days", label: "Preferred days", limit: 120, aliases: ["Availability by day"]),
             .init(key: "availability_times", label: "Preferred days and times", limit: 3000, aliases: ["Availability by time"]),
             .init(key: "additional_notes", label: "Anything else", limit: 4000)

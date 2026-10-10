@@ -85,6 +85,13 @@ struct WorkoutProgramAnswers: Codable, Equatable {
         get { workingSetCount ?? 3 }
         set { workingSetCount = newValue }
     }
+    var goalDetails: String? = nil
+    var avoidMovements: String? = nil
+    var strengthenWeaknesses: String? = nil
+    var macroCalories: Int? = nil
+    var macroProtein: Int? = nil
+    var macroCarbs: Int? = nil
+    var macroFat: Int? = nil
 }
 
 struct GeneratedWorkoutProgram: Codable, Identifiable, Equatable {
