@@ -100,54 +100,10 @@ struct CoachAppView: View {
                 LoginView(sessionStore: sessionStore)
                     .task { await sessionStore.signOut() }
             } else {
-                ClientFirstLoginGateView(sessionStore: sessionStore, account: account)
+                ClientRootView(sessionStore: sessionStore, account: account)
                     .id(account.id)
             }
         }
-    }
-}
-
-/// The server's completion timestamp is the source of truth across iOS and web.
-/// The app tour is mounted only after the intake is complete.
-private struct ClientFirstLoginGateView: View {
-    @ObservedObject var sessionStore: SessionStore
-    let account: SignedInAccount
-    @StateObject private var programStore = ClientProgramStore()
-    @State private var completedInThisSession = false
-
-    var body: some View {
-        Group {
-            if completedInThisSession || programStore.program?.firstLoginQuestionnaireCompletedAt != nil {
-                ClientRootView(sessionStore: sessionStore, account: account, programStore: programStore)
-            } else if let program = programStore.program {
-                NavigationStack {
-                    WorkoutPlanHelpView(
-                        clientEmail: account.email, programStore: programStore,
-                        firstLoginMode: true, onFirstLoginComplete: {
-                            completedInThisSession = true
-                            Task { await programStore.reload() }
-                        }
-                    )
-                    .id(program.id)
-                }
-            } else {
-                VStack(spacing: 18) {
-                    ProgressView()
-                    Text(programStore.state == .loading || programStore.state == .idle
-                         ? "Loading your profile…"
-                         : "Your client profile could not be loaded. Check your connection and retry.")
-                        .multilineTextAlignment(.center)
-                    if case .failed = programStore.state {
-                        Button("Retry") { Task { await programStore.reload() } }
-                            .buttonStyle(FWBPrimaryButtonStyle())
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.fwbBackground)
-            }
-        }
-        .task(id: account.id) { await programStore.loadIfNeeded() }
     }
 }
 

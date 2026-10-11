@@ -796,19 +796,6 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("formCheck.history")
 
-                    NavigationLink {
-                        WorkoutPlanHelpView(clientEmail: clientEmail, programStore: store)
-                    } label: {
-                        WorkoutTrainingChoiceCard(
-                            title: "Need Help With a Workout Plan?",
-                            description: "Share your goals and get a coach-reviewed or app-generated weekly plan.",
-                            icon: "sparkles",
-                            titleColor: .fwbWorkoutAccent
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workout.planHelp.open")
-
                     Button { isShowingGymDirectory = true } label: {
                         WorkoutTrainingChoiceCard(
                             title: "Find a Gym",
