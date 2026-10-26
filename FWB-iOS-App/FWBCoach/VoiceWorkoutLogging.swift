@@ -16,13 +16,14 @@ struct VoiceWorkoutSet: Identifiable {
 }
 
 enum VoiceWorkoutParser {
+    private static let setExpression = try! NSRegularExpression(
+        pattern: #"(\d+(?:\.\d+)?)\s*(?:lb|lbs|pounds?)?\s*(?:for|x|by)\s*(\d+)\s*(?:reps?)?"#,
+        options: [.caseInsensitive]
+    )
+
     static func parse(_ transcript: String, knownExercises: [String]) -> [VoiceWorkoutSet] {
-        let expression = try! NSRegularExpression(
-            pattern: #"(\d+(?:\.\d+)?)\s*(?:lb|lbs|pounds?)?\s*(?:for|x|by)\s*(\d+)\s*(?:reps?)?"#,
-            options: [.caseInsensitive]
-        )
         let source = transcript as NSString
-        let matches = expression.matches(in: transcript, range: NSRange(location: 0, length: source.length))
+        let matches = setExpression.matches(in: transcript, range: NSRange(location: 0, length: source.length))
         var previousEnd = 0
         var currentExercise = ""
         var entries: [VoiceWorkoutSet] = []
@@ -42,6 +43,12 @@ enum VoiceWorkoutParser {
             previousEnd = NSMaxRange(match.range)
         }
         return entries
+    }
+
+    static func hasUnparsedNumbers(_ transcript: String) -> Bool {
+        let range = NSRange(transcript.startIndex..<transcript.endIndex, in: transcript)
+        let remainder = setExpression.stringByReplacingMatches(in: transcript, range: range, withTemplate: " ")
+        return remainder.rangeOfCharacter(from: .decimalDigits) != nil
     }
 
     static func key(_ value: String) -> String {
@@ -70,15 +77,18 @@ final class VoiceWorkoutRecorder: ObservableObject {
     @Published var transcript = ""
     @Published var status = ""
     @Published var isRecording = false
+    @Published var isFinalizing = false
 
     private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en_US"))
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var tapInstalled = false
+    private var recognitionID = UUID()
 
-    func toggle() {
+    func toggle(knownExercises: [String]) {
         if isRecording { stop(); return }
+        guard !isFinalizing else { return }
         SFSpeechRecognizer.requestAuthorization { [weak self] authorization in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -95,7 +105,7 @@ final class VoiceWorkoutRecorder: ObservableObject {
                         #if targetEnvironment(simulator)
                         self.status = "Live recording needs a physical iPhone. You can type a transcript in Simulator."
                         #else
-                        self.start()
+                        self.start(knownExercises: knownExercises)
                         #endif
                     }
                 }
@@ -103,7 +113,7 @@ final class VoiceWorkoutRecorder: ObservableObject {
         }
     }
 
-    private func start() {
+    private func start(knownExercises: [String]) {
         task?.cancel()
         task = nil
         guard let recognizer, recognizer.isAvailable else {
@@ -116,6 +126,13 @@ final class VoiceWorkoutRecorder: ObservableObject {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
+            request.taskHint = .dictation
+            request.addsPunctuation = true
+            var seenPhrases = Set<String>()
+            request.contextualStrings = (knownExercises + ["bench press", "shoulder press", "squat", "deadlift", "reps", "pounds"])
+                .filter { seenPhrases.insert($0.lowercased()).inserted }
+                .prefix(100)
+                .map { $0 }
             self.request = request
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
@@ -125,51 +142,78 @@ final class VoiceWorkoutRecorder: ObservableObject {
             tapInstalled = true
             engine.prepare()
             try engine.start()
+            let currentID = UUID()
+            recognitionID = currentID
+            transcript = ""
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 DispatchQueue.main.async {
+                    guard let self, self.recognitionID == currentID else { return }
                     if let result {
-                        self?.transcript = result.bestTranscription.formattedString
+                        self.transcript = result.bestTranscription.formattedString
                         if result.isFinal {
-                            self?.task = nil
-                            if self?.isRecording == false { self?.status = "Transcript ready. Review your sets." }
+                            self.completeRecognition(status: self.transcript.isEmpty ? "No speech was detected. You can type a transcript instead." : "Transcript ready. Review your sets.")
+                            return
                         }
                     }
                     if let error {
-                        self?.status = error.localizedDescription
-                        self?.stop()
-                        self?.task = nil
+                        self.completeRecognition(status: "Speech recognition stopped: \(error.localizedDescription). Check or edit the transcript.")
                     }
                 }
             }
             isRecording = true
             status = "Listening…"
         } catch {
-            stop()
+            cancel()
             status = "Microphone could not start: \(error.localizedDescription)"
         }
     }
 
     func stop() {
-        let wasRecording = isRecording
+        guard isRecording else { return }
+        stopAudioCapture()
+        request?.endAudio()
+        task?.finish()
+        isRecording = false
+        isFinalizing = true
+        status = "Finishing transcription…"
+        let currentID = recognitionID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.recognitionID == currentID, self.isFinalizing else { return }
+            self.task?.cancel()
+            self.completeRecognition(status: "Final transcription timed out. Check or edit the text before reviewing sets.")
+        }
+    }
+
+    func cancel() {
+        recognitionID = UUID()
+        stopAudioCapture()
+        request?.endAudio()
+        task?.cancel()
+        task = nil
+        request = nil
+        isRecording = false
+        isFinalizing = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func stopAudioCapture() {
         if engine.isRunning { engine.stop() }
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
-        request?.endAudio()
-        request = nil
-        if wasRecording {
-            task?.finish()
-            status = "Recording stopped. Check the transcript, then review your sets."
-        }
-        isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    func cancel() {
-        stop()
-        task?.cancel()
+    private func completeRecognition(status message: String) {
+        stopAudioCapture()
+        request?.endAudio()
+        request = nil
         task = nil
+        isRecording = false
+        isFinalizing = false
+        status = message
+        recognitionID = UUID()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
@@ -180,6 +224,8 @@ struct VoiceWorkoutLoggingSheet: View {
     @StateObject private var recorder = VoiceWorkoutRecorder()
     @State private var entries: [VoiceWorkoutSet] = []
     @State private var message = ""
+    @State private var reviewRequested = false
+    @State private var hasUnparsedNumbers = false
 
     var body: some View {
         NavigationStack {
@@ -190,21 +236,27 @@ struct VoiceWorkoutLoggingSheet: View {
                     Text("Example: Bench press, 135 for 10, 145 for 8. Shoulder press, 50 for 10.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button {
-                        recorder.toggle()
+                        recorder.toggle(knownExercises: knownExercises)
                     } label: {
-                        Label(recorder.isRecording ? "Stop recording" : "Start recording", systemImage: recorder.isRecording ? "stop.circle.fill" : "mic.fill")
+                        Label(recorder.isFinalizing ? "Finishing transcription…" : recorder.isRecording ? "Stop recording" : "Start recording", systemImage: recorder.isRecording ? "stop.circle.fill" : "mic.fill")
                             .frame(maxWidth: .infinity).padding(12)
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(recorder.isFinalizing)
                     TextField("Transcript", text: $recorder.transcript, axis: .vertical)
                         .lineLimit(3...6).textFieldStyle(.roundedBorder)
+                        .disabled(recorder.isRecording || recorder.isFinalizing)
                     if !recorder.status.isEmpty { Text(recorder.status).font(.footnote).foregroundStyle(.secondary) }
                     Button("Review sets") {
-                        recorder.stop()
-                        entries = VoiceWorkoutParser.parse(recorder.transcript, knownExercises: knownExercises)
-                        message = entries.isEmpty ? "No sets found. Try the example format above." : "Check each exercise, weight, and rep count."
+                        if recorder.isRecording {
+                            reviewRequested = true
+                            recorder.stop()
+                        } else {
+                            reviewSets()
+                        }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(recorder.isFinalizing)
                     if !message.isEmpty { Text(message).font(.footnote) }
                     ForEach($entries) { $entry in
                         VStack(alignment: .leading, spacing: 8) {
@@ -218,7 +270,7 @@ struct VoiceWorkoutLoggingSheet: View {
                         }
                         .padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    if !entries.isEmpty {
+                    if !entries.isEmpty && !hasUnparsedNumbers {
                         Button("Add \(entries.count) sets to workout") {
                             guard entries.allSatisfy(\.isValid) else {
                                 message = "Enter an exercise, weight, and rep count for every set."
@@ -234,7 +286,22 @@ struct VoiceWorkoutLoggingSheet: View {
             .navigationTitle("Voice log")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
+        .onChange(of: recorder.isFinalizing) { _, finalizing in
+            guard !finalizing, reviewRequested else { return }
+            reviewRequested = false
+            reviewSets()
+        }
         .onDisappear { recorder.cancel() }
+    }
+
+    private func reviewSets() {
+        entries = VoiceWorkoutParser.parse(recorder.transcript, knownExercises: knownExercises)
+        hasUnparsedNumbers = VoiceWorkoutParser.hasUnparsedNumbers(recorder.transcript)
+        if hasUnparsedNumbers {
+            message = "Some numbers could not be read as sets. Correct the transcript (for example, change ‘5410’ to ‘50 for 10’), then tap Review sets again."
+        } else {
+            message = entries.isEmpty ? "No sets found. Check the transcript or try the example format above." : "Check each exercise, weight, and rep count."
+        }
     }
 }
 
