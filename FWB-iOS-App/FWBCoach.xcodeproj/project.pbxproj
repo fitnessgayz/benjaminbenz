@@ -72,6 +72,7 @@
 		A10000000000000000000009 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* LoginView.swift */; };
 		A1000000000000000000000A /* ClientViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ClientViews.swift */; };
 		A1000000000000000000000C /* WorkoutLoggerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* WorkoutLoggerViews.swift */; };
+		A1000000000000000000003F /* VoiceWorkoutLogging.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000003F /* VoiceWorkoutLogging.swift */; };
 		A10000000000000000000010 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* PrivacyInfo.xcprivacy */; };
 		A444D48BC8E253E91E3AF671 /* CoachProgressSaveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0541EBCCFB53DA998C8F8880 /* CoachProgressSaveTests.swift */; };
 		A6CECFAB9E7295641A923505 /* WorkoutGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5772CDF7999271A80BC815D /* WorkoutGeneratorTests.swift */; };
@@ -277,6 +278,7 @@
 		A2000000000000000000000B /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* ClientViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientViews.swift; sourceTree = "<group>"; };
 		A2000000000000000000000E /* WorkoutLoggerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLoggerViews.swift; sourceTree = "<group>"; };
+		A2000000000000000000003F /* VoiceWorkoutLogging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceWorkoutLogging.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A81000000000000000000001 /* WorkoutDetectionNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetectionNotifications.swift; sourceTree = "<group>"; };
 		A81000000000000000000003 /* WorkoutDetectionNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetectionNotificationTests.swift; sourceTree = "<group>"; };
@@ -511,6 +513,7 @@
 				FA2000000000000000000001 /* ClientNavigationView.swift */,
 				C02000000000000000000001 /* ClientCommunityView.swift */,
 				A2000000000000000000000E /* WorkoutLoggerViews.swift */,
+				A2000000000000000000003F /* VoiceWorkoutLogging.swift */,
 				F2000000000000000000000D /* WorkoutSequence.swift */,
 				C20000000000000000000001 /* WorkoutHistoryViews.swift */,
 				D20F7B3E9C164A8D812F1002 /* GymDirectoryView.swift */,
@@ -866,6 +869,7 @@
 				FA1000000000000000000001 /* ClientNavigationView.swift in Sources */,
 				C01000000000000000000001 /* ClientCommunityView.swift in Sources */,
 				A1000000000000000000000C /* WorkoutLoggerViews.swift in Sources */,
+				A1000000000000000000003F /* VoiceWorkoutLogging.swift in Sources */,
 				FC1000000000000000000003 /* WorkoutParityAudit.swift in Sources */,
 				FC1000000000000000000002 /* WorkoutParityViews.swift in Sources */,
 				FC1000000000000000000001 /* WorkoutParityModels.swift in Sources */,
