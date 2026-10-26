@@ -12,6 +12,7 @@ require "uri"
 # into shell commands, write them to the checkout, or include them in errors.
 module FWBRelease
   TESTFLIGHT_GROUP = "FWB Client Beta".freeze
+  VOICE_QA_REF = "refs/heads/codex/voice-workout-latest".freeze
   TESTFLIGHT_PROCESSING_TIMEOUT = 3_600
   APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze
@@ -86,6 +87,25 @@ module FWBRelease
     unless %w[push workflow_dispatch].include?(env["GITHUB_EVENT_NAME"])
       raise "Release only runs for a push or manual dispatch."
     end
+    require_private_repository!(env, event)
+  end
+
+  def self.require_private_voice_qa!(env = ENV, event = nil)
+    raise "Voice QA upload requires GitHub Actions." unless env["GITHUB_ACTIONS"] == "true"
+    raise "Voice QA upload requires the exact voice branch." unless env["GITHUB_REF"] == VOICE_QA_REF
+    raise "Voice QA upload requires manual dispatch." unless env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+    require_private_repository!(env, event)
+  end
+
+  def self.validate_source_commit!(env = ENV)
+    expected = env.fetch("GITHUB_SHA")
+    raise "Invalid GitHub source SHA." unless expected.match?(/\A[0-9a-f]{40}\z/)
+    actual, status = Open3.capture2("git", "rev-parse", "HEAD")
+    raise "Checkout differs from the dispatched source commit." unless status.success? && actual.strip == expected
+    true
+  end
+
+  def self.require_private_repository!(env, event)
     event ||= JSON.parse(File.read(env.fetch("GITHUB_EVENT_PATH")))
     raise "Release requires a private repository." unless event.dig("repository", "private") == true
     # Re-check current visibility, rather than trusting a possibly queued event.

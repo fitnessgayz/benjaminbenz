@@ -53,13 +53,15 @@ jobs:
           retention-days: 3
 
   testflight:
-    name: Sign, upload, and distribute to TestFlight
+    name: Sign and upload to TestFlight
     needs: tests
     if: >-
       github.repository == 'fitnessgayz/fwb-ios' &&
       github.event.repository.private == true &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      ((github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+       (github.ref == 'refs/heads/codex/voice-workout-latest' &&
+        github.event_name == 'workflow_dispatch'))
     runs-on: macos-26
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
@@ -92,7 +94,7 @@ jobs:
           bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3
           bash ../scripts/ios/install-sentry-cli.sh
-      - name: Archive, upload, and distribute to FWB Client Beta
+      - name: Archive and upload client app
         working-directory: FWB-iOS-App
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +111,12 @@ jobs:
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           SENTRY_URL: ${{ vars.SENTRY_URL || 'https://sentry.io' }}
-        run: bundle exec fastlane ios beta
+        run: |
+          if [[ "$GITHUB_REF" == 'refs/heads/codex/voice-workout-latest' ]]; then
+            bundle exec fastlane ios voice_qa
+          else
+            bundle exec fastlane ios beta
+          fi
       - name: Remove signing material and archives
         if: always()
         run: bash scripts/ios/cleanup-release.sh
