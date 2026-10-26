@@ -1,26 +1,6 @@
 import XCTest
 @testable import FWBCoach
 
-final class VoiceWorkoutLoggingTests: XCTestCase {
-    func testSeveralSpokenSetsAreParsedAcrossExercises() {
-        let transcript = "Bench press 135 for 10, 145 for 8. Shoulder press 50 for 10."
-        let sets = VoiceWorkoutParser.parse(transcript, knownExercises: [])
-
-        XCTAssertEqual(sets.map(\.exerciseName), ["Bench press", "Bench press", "Shoulder press"])
-        XCTAssertEqual(sets.map(\.weight), ["135", "145", "50"])
-        XCTAssertEqual(sets.map(\.reps), ["10", "8", "10"])
-        XCTAssertFalse(VoiceWorkoutParser.hasUnparsedNumbers(transcript))
-    }
-
-    func testMergedNumbersFromTesterTranscriptCannotBeSilentlyAdded() {
-        let transcript = "Branch press 135 for 10 shoulder press 5410"
-
-        XCTAssertEqual(VoiceWorkoutParser.parse(transcript, knownExercises: []).count, 1)
-        XCTAssertTrue(VoiceWorkoutParser.hasUnparsedNumbers(transcript))
-        XCTAssertFalse(VoiceWorkoutParser.hasUnparsedNumbers("Bench press 135 for 10 shoulder press 50 for 10"))
-    }
-}
-
 final class WorkoutLayoutTests: XCTestCase {
     func testClientDockKeepsGymSearchInsideWorkouts() {
         XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .notifications])

@@ -701,9 +701,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityEditingSet: UUID?
     @State private var parityResetPrompt = false
     @State private var paritySessionStarted = false
-    @State private var voiceLogPresented = false
-    @State private var voiceTipPresented = false
-    @State private var voiceOpenAfterTip = false
     @State private var parityFinishedAt: Date?
     @State private var parityResumeRestAfterFeedback = false
     @State private var parityEnergyBefore: Int?
@@ -1150,24 +1147,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 break
             }
         }
-        .sheet(isPresented: $voiceLogPresented) {
-            VoiceWorkoutLoggingSheet(
-                knownExercises: exercises.map(\.name).filter { !$0.isEmpty },
-                onApply: applyVoiceWorkoutSets
-            )
-        }
-        .sheet(isPresented: $voiceTipPresented, onDismiss: {
-            if voiceOpenAfterTip {
-                voiceOpenAfterTip = false
-                voiceLogPresented = true
-            }
-        }) {
-            VoiceWorkoutTipSheet { neverShowAgain, tryVoice in
-                if neverShowAgain { UserDefaults.standard.set(true, forKey: voiceTipPreferenceKey) }
-                voiceOpenAfterTip = tryVoice
-                voiceTipPresented = false
-            }
-        }
         .sheet(item: $exerciseEditorRequest, onDismiss: { pendingSlotAssignment = nil }) { request in
             ExercisePickerSheet(
                 request: request,
@@ -1481,15 +1460,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .accessibilityIdentifier("workout.start")
-            }
-            if coachAccountID == nil {
-                Button { voiceLogPresented = true } label: {
-                    Image(systemName: "mic.fill")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Voice log")
-                .accessibilityIdentifier("workout.voiceLog")
             }
             Button("Reset") { parityResetPrompt = true }
                 .font(FWBFont.footnote.weight(.bold))
@@ -1984,10 +1954,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         startedAt = Date()
         paritySessionStarted = true
         parityFinishedAt = nil
-        if isCustomWorkout && coachAccountID == nil && !voiceLogPresented &&
-            !UserDefaults.standard.bool(forKey: voiceTipPreferenceKey) {
-            voiceTipPresented = true
-        }
         if coachAccountID == nil {
             WorkoutGym.remember(gymName, for: clientEmail)
             recentGyms = WorkoutGym.recent(for: clientEmail)
@@ -1998,52 +1964,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             activeWorkoutStore.claim(owner: activeWorkoutOwner)
         }
         return true
-    }
-
-    private var voiceTipPreferenceKey: String {
-        "fwb.voiceWorkoutTipDismissed.v1.\(clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
-    }
-
-    private func applyVoiceWorkoutSets(_ entries: [VoiceWorkoutSet]) -> String? {
-        guard didLoadSession, !isWorkoutEntryLocked else { return "Workout is still loading or saving. Try again shortly." }
-        guard entries.allSatisfy(\.isValid) else { return "Review every exercise, weight, and rep count." }
-        if !isCustomWorkout {
-            let names = Set(exercises.map { VoiceWorkoutParser.key($0.name) })
-            if let missing = entries.first(where: { !names.contains(VoiceWorkoutParser.key($0.exerciseName)) }) {
-                return "Choose a workout exercise for \(missing.exerciseName) before adding sets."
-            }
-        }
-        focusedField = nil
-        guard parityStart() else { return parityMessage ?? "Choose a gym location before logging this workout." }
-        for entry in entries {
-            let key = VoiceWorkoutParser.key(entry.exerciseName)
-            var exercise = exercises.first { VoiceWorkoutParser.key($0.name) == key }
-            if exercise == nil && isCustomWorkout {
-                if let blank = exercises.first(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                    renameExercise(code: blank.code, to: entry.exerciseName)
-                    exercise = exercises.first { $0.code == blank.code }
-                } else {
-                    exercise = insertCustomExercise(
-                        code: nextAddedExerciseCode(), name: entry.exerciseName, placement: .currentGroup
-                    )
-                }
-            }
-            guard let exercise else { return "Could not add \(entry.exerciseName)." }
-            if let index = drafts.firstIndex(where: {
-                $0.exerciseCode == exercise.code && !$0.isWarmUp && !$0.isCompleted && !$0.containsEntry
-            }) {
-                drafts[index].weight = entry.weight
-                drafts[index].reps = entry.reps
-                drafts[index].isCompleted = true
-            } else {
-                let nextSet = (drafts.filter { $0.exerciseCode == exercise.code && !$0.isWarmUp }
-                    .map(\.setNumber).max() ?? 0) + 1
-                drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: nextSet,
-                    weight: entry.weight, reps: entry.reps, isCompleted: true))
-            }
-        }
-        persistActiveWorkout()
-        return nil
     }
 
     private func requireGymName() -> Bool {

@@ -1,7 +1,6 @@
 What to test in this update:
 
-- In a custom workout, record several spoken sets at once. Confirm the full transcript appears after stopping, and that Review sets identifies each exercise, weight, and rep count. Correct any recognition errors before adding sets.
-- Try a phrase such as “Bench press, 135 for 10. Shoulder press, 50 for 10.” If numbers merge in the transcript, confirm the app asks for a correction instead of silently omitting a set.
+- In a custom workout, confirm the Voice log button and introductory popup no longer appear. Start, log, and finish a workout using the regular controls.
 - In Community & sharing, type or paste one emoji as your avatar and save. Check that it appears on your Community profile, the Wall, connections, challenges, and any gym reviews. Preset avatars should still work.
 
-Please report voice logging or Community avatar issues through TestFlight feedback.
+Please report workout logging or Community avatar issues through TestFlight feedback.
