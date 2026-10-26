@@ -226,6 +226,7 @@ struct VoiceWorkoutLoggingSheet: View {
     @State private var message = ""
     @State private var reviewRequested = false
     @State private var hasUnparsedNumbers = false
+    @State private var reviewedTranscript = ""
 
     var body: some View {
         NavigationStack {
@@ -236,6 +237,10 @@ struct VoiceWorkoutLoggingSheet: View {
                     Text("Example: Bench press, 135 for 10, 145 for 8. Shoulder press, 50 for 10.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button {
+                        if !recorder.isRecording {
+                            entries = []
+                            reviewedTranscript = ""
+                        }
                         recorder.toggle(knownExercises: knownExercises)
                     } label: {
                         Label(recorder.isFinalizing ? "Finishing transcription…" : recorder.isRecording ? "Stop recording" : "Start recording", systemImage: recorder.isRecording ? "stop.circle.fill" : "mic.fill")
@@ -257,7 +262,11 @@ struct VoiceWorkoutLoggingSheet: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(recorder.isFinalizing)
-                    if !message.isEmpty { Text(message).font(.footnote) }
+                    if !entries.isEmpty && reviewedTranscript != recorder.transcript {
+                        Text("Transcript changed. Tap Review sets again before adding anything.").font(.footnote)
+                    } else if !message.isEmpty {
+                        Text(message).font(.footnote)
+                    }
                     ForEach($entries) { $entry in
                         VStack(alignment: .leading, spacing: 8) {
                             TextField("Exercise", text: $entry.exerciseName).textFieldStyle(.roundedBorder)
@@ -270,7 +279,7 @@ struct VoiceWorkoutLoggingSheet: View {
                         }
                         .padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    if !entries.isEmpty && !hasUnparsedNumbers {
+                    if !entries.isEmpty && !hasUnparsedNumbers && reviewedTranscript == recorder.transcript && !recorder.isRecording && !recorder.isFinalizing {
                         Button("Add \(entries.count) sets to workout") {
                             guard entries.allSatisfy(\.isValid) else {
                                 message = "Enter an exercise, weight, and rep count for every set."
@@ -296,6 +305,7 @@ struct VoiceWorkoutLoggingSheet: View {
 
     private func reviewSets() {
         entries = VoiceWorkoutParser.parse(recorder.transcript, knownExercises: knownExercises)
+        reviewedTranscript = recorder.transcript
         hasUnparsedNumbers = VoiceWorkoutParser.hasUnparsedNumbers(recorder.transcript)
         if hasUnparsedNumbers {
             message = "Some numbers could not be read as sets. Correct the transcript (for example, change ‘5410’ to ‘50 for 10’), then tap Review sets again."
