@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
+enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     case today = "home"
     case workouts
     case logs
@@ -50,6 +50,78 @@ enum ClientRootTab: String, CaseIterable, Hashable, Identifiable {
         case .questionnaire: return "NavQuestionnaire"
         case .sessions: return "NavSessions"
         case .notifications: return "NavSettings"
+        }
+    }
+}
+
+struct ClientDockLayout: Codable, Equatable {
+    private(set) var visible: [ClientRootTab]
+    private(set) var hidden: [ClientRootTab]
+
+    static let `default` = ClientDockLayout(visible: ClientRootTab.dockTabs, hidden: [])
+
+    init(visible: [ClientRootTab], hidden: [ClientRootTab]) {
+        let allowed = Set(ClientRootTab.dockTabs)
+        var seen = Set<ClientRootTab>()
+        self.visible = visible.filter { allowed.contains($0) && seen.insert($0).inserted }
+        self.hidden = hidden.filter { $0 != .notifications && allowed.contains($0) && seen.insert($0).inserted }
+        for tab in ClientRootTab.dockTabs where !seen.contains(tab) {
+            self.visible.append(tab)
+        }
+        if !self.visible.contains(.notifications) {
+            self.hidden.removeAll { $0 == .notifications }
+            self.visible.append(.notifications)
+        }
+    }
+
+    mutating func hide(_ tab: ClientRootTab) {
+        guard tab != .notifications, let index = visible.firstIndex(of: tab) else { return }
+        visible.remove(at: index)
+        hidden.append(tab)
+    }
+
+    mutating func show(_ tab: ClientRootTab) {
+        guard let index = hidden.firstIndex(of: tab) else { return }
+        hidden.remove(at: index)
+        visible.insert(tab, at: visible.firstIndex(of: .notifications) ?? visible.endIndex)
+    }
+
+    mutating func moveVisible(from offsets: IndexSet, to destination: Int) {
+        visible.move(fromOffsets: offsets, toOffset: destination)
+    }
+}
+
+@MainActor
+final class ClientDockPreferences: ObservableObject {
+    @Published private(set) var layout: ClientDockLayout
+    private let key: String
+    private let defaults: UserDefaults
+
+    init(accountID: UUID, defaults: UserDefaults = .standard) {
+        self.key = "fwb.clientDockLayout.v1.\(accountID.uuidString.lowercased())"
+        self.defaults = defaults
+        if let data = defaults.data(forKey: key),
+           let saved = try? JSONDecoder().decode(ClientDockLayout.self, from: data) {
+            layout = ClientDockLayout(visible: saved.visible, hidden: saved.hidden)
+        } else {
+            layout = .default
+        }
+    }
+
+    func hide(_ tab: ClientRootTab) { update { $0.hide(tab) } }
+    func show(_ tab: ClientRootTab) { update { $0.show(tab) } }
+    func moveVisible(from offsets: IndexSet, to destination: Int) {
+        update { $0.moveVisible(from: offsets, to: destination) }
+    }
+    func reset() { update { $0 = .default } }
+
+    private func update(_ change: (inout ClientDockLayout) -> Void) {
+        var next = layout
+        change(&next)
+        guard next != layout else { return }
+        layout = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: key)
         }
     }
 }
@@ -123,6 +195,7 @@ struct ClientRootView: View {
     @StateObject private var activeWorkout: ActiveWorkoutSessionStore
     @StateObject private var dailyReadiness: DailyReadinessStore
     @StateObject private var gymCheckIn: GymCheckInStore
+    @StateObject private var dockPreferences: ClientDockPreferences
     @State private var modal: Modal?
     @State private var pendingNotificationInbox = false
     @State private var refreshingCheckIns = false
@@ -163,8 +236,12 @@ struct ClientRootView: View {
             ? DailyReadinessStore(previewCheckIn: nil, clientEmail: account.email)
             : DailyReadinessStore(clientEmail: account.email))
         _gymCheckIn = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: programStore.isPreview))
-        _selectedTab = State(initialValue: initialTab)
-        _visitedTabs = State(initialValue: [initialTab])
+        let dockPreferences = ClientDockPreferences(accountID: account.id)
+        _dockPreferences = StateObject(wrappedValue: dockPreferences)
+        let startingTab = dockPreferences.layout.visible.contains(initialTab)
+            ? initialTab : dockPreferences.layout.visible.first ?? .notifications
+        _selectedTab = State(initialValue: startingTab)
+        _visitedTabs = State(initialValue: [startingTab])
         _isPresentingTutorial = State(initialValue: presentsTutorialOnLogin && !programStore.isPreview && ClientTutorialPreferences.shouldPresentOnLogin(for: account.id))
         _notificationStore = StateObject(
             wrappedValue: NotificationInboxStore(accountID: account.id)
@@ -237,6 +314,7 @@ struct ClientRootView: View {
             // generator forms and workout finishing controls.
             if !isKeyboardVisible {
                 ClientNavigationDock(
+                    tabs: dockPreferences.layout.visible,
                     selection: selectedTab,
                     unreadCount: notificationStore.unreadCount,
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
@@ -348,6 +426,11 @@ struct ClientRootView: View {
             }
         }
         .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshCheckIns() } } }
+        .onChange(of: dockPreferences.layout.visible) { visible in
+            if !visible.contains(selectedTab) {
+                selectTab(visible.first ?? .notifications)
+            }
+        }
         .fullScreenCover(isPresented: $isPresentingTutorial, onDismiss: {
             handleWorkoutIdleReminderRoute()
             handleSystemRoute()
@@ -426,7 +509,8 @@ struct ClientRootView: View {
                 sessionStore: sessionStore,
                 programStore: programStore,
                 notificationStore: notificationStore,
-                profilePhotoStore: profilePhotoStore
+                profilePhotoStore: profilePhotoStore,
+                dockPreferences: dockPreferences
             )
         }
     }
@@ -558,6 +642,7 @@ private struct ClientDockButtonStyle: ButtonStyle {
 
 private struct ClientNavigationDock: View {
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    let tabs: [ClientRootTab]
     let selection: ClientRootTab
     let unreadCount: Int
     let workoutExerciseListAvailable: Bool
@@ -575,7 +660,7 @@ private struct ClientNavigationDock: View {
 
     private var expandedDock: some View {
         HStack(spacing: 0) {
-            ForEach(ClientRootTab.dockTabs) { tab in
+            ForEach(tabs) { tab in
                 tabButton(tab)
             }
         }
@@ -649,4 +734,113 @@ private struct ClientNavigationDock: View {
             .accessibilityHidden(true)
     }
 
+}
+
+struct ClientDockCustomizationView: View {
+    @ObservedObject var preferences: ClientDockPreferences
+
+    var body: some View {
+        List {
+            Text("Drag to reorder. Tap the eye to hide a tab.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+            Section("SHOWN IN BOTTOM BAR") {
+                ForEach(preferences.layout.visible) { tab in
+                    HStack(spacing: 12) {
+                        tabIcon(tab)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tab.title)
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            if tab == .notifications {
+                                Text("Always shown")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                        }
+                        Spacer()
+                        if tab != .notifications {
+                            Button {
+                                preferences.hide(tab)
+                            } label: {
+                                Image(systemName: "eye")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Hide \(tab.title) tab")
+                            .accessibilityIdentifier("settings.tabs.hide.\(tab.rawValue)")
+                        }
+                    }
+                    .frame(minHeight: 50)
+                    .listRowBackground(Color.fwbCard)
+                    .accessibilityIdentifier("settings.tabs.shown.\(tab.rawValue)")
+                }
+                .onMove(perform: preferences.moveVisible)
+            }
+
+            Section("HIDDEN TABS") {
+                if preferences.layout.hidden.isEmpty {
+                    Text("All tabs are shown")
+                        .foregroundStyle(Color.fwbMuted)
+                        .listRowBackground(Color.fwbCard)
+                } else {
+                    ForEach(preferences.layout.hidden) { tab in
+                        HStack(spacing: 12) {
+                            tabIcon(tab)
+                            Text(tab.title)
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            Spacer()
+                            Button("Show") { preferences.show(tab) }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.fwbAccentFill)
+                                .foregroundStyle(Color.fwbBrandPrimaryInk)
+                                .accessibilityIdentifier("settings.tabs.show.\(tab.rawValue)")
+                        }
+                        .frame(minHeight: 50)
+                        .listRowBackground(Color.fwbCard)
+                    }
+                }
+            }
+
+            Section("PREVIEW") {
+                ClientNavigationDock(
+                    tabs: preferences.layout.visible,
+                    selection: .notifications,
+                    unreadCount: 0,
+                    workoutExerciseListAvailable: false,
+                    select: { _ in }
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                .listRowBackground(Color.fwbCard)
+            }
+
+            Button("Reset to default") { preferences.reset() }
+                .font(FWBFont.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("settings.tabs.reset")
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Customize bottom tabs")
+        .navigationBarTitleDisplayMode(.inline)
+        .tint(Color.fwbLime)
+    }
+
+    private func tabIcon(_ tab: ClientRootTab) -> some View {
+        Image(tab.iconAsset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(Color.fwbLime)
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
+    }
 }

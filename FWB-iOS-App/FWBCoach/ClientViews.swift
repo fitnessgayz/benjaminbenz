@@ -1371,6 +1371,7 @@ struct AccountView: View {
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
+    @ObservedObject var dockPreferences: ClientDockPreferences
     private let profilePhotoStore: ProfilePhotoStore?
     @State private var isShowingFood: Bool
 
@@ -1380,12 +1381,14 @@ struct AccountView: View {
         programStore: ClientProgramStore,
         notificationStore: NotificationInboxStore,
         initiallyShowFood: Bool = false,
-        profilePhotoStore: ProfilePhotoStore? = nil
+        profilePhotoStore: ProfilePhotoStore? = nil,
+        dockPreferences: ClientDockPreferences
     ) {
         self.account = account
         self.sessionStore = sessionStore
         self.programStore = programStore
         self.notificationStore = notificationStore
+        self.dockPreferences = dockPreferences
         self.profilePhotoStore = profilePhotoStore
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
@@ -1443,6 +1446,16 @@ struct AccountView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.appearance")
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
+                            ClientDockCustomizationView(preferences: dockPreferences)
+                        } label: {
+                            SettingsRow(title: "Customize bottom tabs", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.customizeBottomTabs")
 
                         Divider().overlay(Color.fwbLine)
 
