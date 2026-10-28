@@ -37,14 +37,14 @@ final class CoachAuthTests: XCTestCase {
         XCTAssertEqual(auth.signOutCount, 1)
     }
 
-    func testTutorialSuppressionIsPerAccountAndSkipDoesNotSuppress() throws {
+    func testTutorialSeenStateIsPerAccount() throws {
         let suite = "tutorial-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = UUID(), second = UUID()
         XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
         XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
-        ClientTutorialPreferences.suppressOnLogin(for: first, defaults: defaults)
+        ClientTutorialPreferences.markSeen(for: first, defaults: defaults)
         XCTAssertFalse(ClientTutorialPreferences.shouldPresentOnLogin(for: first, defaults: defaults))
         XCTAssertTrue(ClientTutorialPreferences.shouldPresentOnLogin(for: second, defaults: defaults))
     }

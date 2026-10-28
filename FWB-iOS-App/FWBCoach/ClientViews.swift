@@ -1555,9 +1555,7 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
-                            ClientTutorialView(onFinish: {}, onDontShowAgain: {
-                                ClientTutorialPreferences.suppressOnLogin(for: account.id)
-                            })
+                            ClientTutorialView(onFinish: {})
                         } label: {
                             SettingsRow(title: "How to use the app", icon: "questionmark.circle.fill", trailingIcon: "chevron.right")
                         }

@@ -7,10 +7,11 @@ enum ClientTutorialPreferences {
         !defaults.bool(forKey: suppressionKey(for: accountID))
     }
 
-    static func suppressOnLogin(for accountID: UUID, defaults: UserDefaults = .standard) {
+    static func markSeen(for accountID: UUID, defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: suppressionKey(for: accountID))
     }
 
+    // Keep the existing key so clients who opted out before this change stay opted out.
     private static func suppressionKey(for accountID: UUID) -> String {
         "fwb.clientTutorial.suppressOnLogin.v\(version).\(accountID.uuidString.lowercased())"
     }
@@ -21,19 +22,13 @@ struct ClientTutorialView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @State private var selectedPage = 0
-    @State private var isConfirmingSuppression = false
 
     let onFinish: () -> Void
-    let onDontShowAgain: () -> Void
 
     private let pages = ClientTutorialPage.all
 
-    init(
-        onFinish: @escaping () -> Void,
-        onDontShowAgain: @escaping () -> Void = {}
-    ) {
+    init(onFinish: @escaping () -> Void) {
         self.onFinish = onFinish
-        self.onDontShowAgain = onDontShowAgain
     }
 
     var body: some View {
@@ -63,19 +58,6 @@ struct ClientTutorialView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("client.tutorial")
-        .confirmationDialog(
-            "Don't show the tutorial at login?",
-            isPresented: $isConfirmingSuppression,
-            titleVisibility: .visible
-        ) {
-            Button("Don't show this again", role: .destructive) {
-                onDontShowAgain()
-                dismiss()
-            }
-            Button("Keep showing at login", role: .cancel) {}
-        } message: {
-            Text("You can still open the tutorial anytime from Settings → How to use the app.")
-        }
     }
 
     private var header: some View {
@@ -134,23 +116,11 @@ struct ClientTutorialView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 5) {
-                Text("Replay in Settings")
-                    .foregroundStyle(Color.fwbMuted)
-
-                Text("·")
-                    .foregroundStyle(Color.fwbMuted)
-
-                Button("Don't show this again") {
-                    isConfirmingSuppression = true
-                }
+            Text("Replay anytime from Settings → How to use the app")
                 .foregroundStyle(Color.fwbMuted)
-                .accessibilityHint("Stops this tutorial from opening automatically when you log in")
-                .accessibilityIdentifier("client.tutorial.dontShowAgain")
-            }
-            .font(FWBFont.caption2)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+                .font(FWBFont.caption2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 

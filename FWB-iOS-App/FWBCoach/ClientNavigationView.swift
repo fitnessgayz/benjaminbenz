@@ -440,9 +440,8 @@ struct ClientRootView: View {
             } else { Task { await refreshCheckIns() } }
         }) {
             ClientTutorialView(
-                onFinish: { isPresentingTutorial = false },
-                onDontShowAgain: {
-                    ClientTutorialPreferences.suppressOnLogin(for: account.id)
+                onFinish: {
+                    ClientTutorialPreferences.markSeen(for: account.id)
                     isPresentingTutorial = false
                 }
             )
