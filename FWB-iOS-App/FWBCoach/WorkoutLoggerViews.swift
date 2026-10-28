@@ -7249,7 +7249,7 @@ private struct ExercisePickerSheet: View {
                                                 dismiss()
                                             } label: {
                                                 HStack(spacing: 12) {
-                                                    Image(systemName: exerciseIcon(for: entry.name))
+                                                    Image(systemName: entry.iconSymbol)
                                                         .font(FWBFont.subheadline.weight(.bold))
                                                         .foregroundStyle(Color.fwbBrandPrimaryInk)
                                                         .frame(width: 34, height: 34)
@@ -7374,21 +7374,6 @@ private struct ExercisePickerSheet: View {
         }
 
         return "\(request.actionTitle): \(trimmedExerciseName)"
-    }
-
-    private func exerciseIcon(for name: String) -> String {
-        switch ExerciseLibrary.category(for: name) {
-        case "Mobility", "Stretching":
-            return "figure.flexibility"
-        case "Foam Rolling":
-            return "figure.cooldown"
-        case "Core":
-            return "figure.core.training"
-        case "Lower Body":
-            return "figure.strengthtraining.functional"
-        default:
-            return "figure.strengthtraining.traditional"
-        }
     }
 
     private var actionIcon: String {

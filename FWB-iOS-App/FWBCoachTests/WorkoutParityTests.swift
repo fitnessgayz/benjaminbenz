@@ -942,6 +942,25 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(catalog.sections(for: shoulderMatches, selectedMuscle: "Shoulders").map(\.muscle), ["Shoulders"])
     }
 
+    func testExerciseLibraryIconsUsePrimaryMuscleAndRetainCategoryFallback() {
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: ["Triceps Kickback", "Glute Kickback", "Unknown Stretch"],
+            approvedExercises: [
+                approvedExercise("Triceps Kickback", primaryMuscle: "triceps", secondaryMuscles: ["core"]),
+                approvedExercise("Glute Kickback", primaryMuscle: "glutes")
+            ])
+
+        XCTAssertEqual(catalog.entries[0].iconSymbol, "figure.boxing")
+        XCTAssertEqual(catalog.entries[1].iconSymbol, "figure.stairs")
+        XCTAssertNotEqual(catalog.entries[0].iconSymbol, catalog.entries[1].iconSymbol)
+        XCTAssertEqual(WorkoutExerciseBrowseCatalog.iconSymbol(for: "Other", category: "Stretching"), "figure.flexibility")
+
+        let targets = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
+            "Core", "Glutes", "Quads", "Hamstrings", "Calves", "Hips", "Neck", "Full Body"]
+        XCTAssertEqual(Set(targets.map { WorkoutExerciseBrowseCatalog.iconSymbol(for: $0, category: "Upper Body") }).count,
+            targets.count)
+    }
+
     private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = []) -> ApprovedExercise {
         ApprovedExercise(id: UUID(), name: name, aliases: aliases, primaryMuscle: primaryMuscle, secondaryMuscles: secondaryMuscles,
             equipment: "", difficulty: "", movementPattern: "", defaultSets: 3, defaultReps: "8",

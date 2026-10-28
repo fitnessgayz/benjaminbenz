@@ -9,6 +9,7 @@ struct WorkoutExerciseBrowseCatalog {
 
         var id: String { name }
         var muscleSummary: String { muscles.joined(separator: " · ") }
+        var iconSymbol: String { WorkoutExerciseBrowseCatalog.iconSymbol(for: primaryMuscle, category: category) }
     }
 
     struct Section: Identifiable {
@@ -25,6 +26,34 @@ struct WorkoutExerciseBrowseCatalog {
         "Core", "Glutes", "Quads", "Hamstrings", "Calves", "Hips",
         "Neck", "Full Body"
     ]
+
+    // Use the primary target, not the exercise category: a triceps kickback and a
+    // glute kickback should never receive the same generic strength icon.
+    static func iconSymbol(for muscle: String, category: String) -> String {
+        switch muscle {
+        case "Chest": return "lungs.fill"
+        case "Back": return "figure.rower"
+        case "Shoulders": return "figure.arms.open"
+        case "Biceps": return "dumbbell.fill"
+        case "Triceps": return "figure.boxing"
+        case "Forearms": return "hand.raised.fingers.spread.fill"
+        case "Core": return "figure.core.training"
+        case "Glutes": return "figure.stairs"
+        case "Quads": return "figure.run"
+        case "Hamstrings": return "figure.walk"
+        case "Calves": return "figure.skiing.downhill"
+        case "Hips": return "figure.dance"
+        case "Neck": return "figure.mind.and.body"
+        case "Full Body": return "figure.strengthtraining.functional"
+        default:
+            switch category {
+            case "Mobility", "Stretching": return "figure.flexibility"
+            case "Foam Rolling": return "figure.cooldown"
+            case "Core": return "figure.core.training"
+            default: return "figure.strengthtraining.traditional"
+            }
+        }
+    }
 
     init(names: [String], approvedExercises: [ApprovedExercise]) {
         var approvedByName: [String: ApprovedExercise] = [:]
