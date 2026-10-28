@@ -4,6 +4,40 @@ import Supabase
 
 @MainActor
 final class CoachAuthTests: XCTestCase {
+    func testClientSignupRequestRequiresValidContactDetails() {
+        let request = ClientSignupRequest(
+            name: "  Alex Smith ", email: " ALEX@example.com ", phone: " ", goals: " Build strength "
+        )
+        XCTAssertTrue(request.isValid)
+        XCTAssertEqual(request.name, "Alex Smith")
+        XCTAssertEqual(request.email, "alex@example.com")
+        XCTAssertEqual(request.goals, "Build strength")
+        XCTAssertFalse(ClientSignupRequest(name: "A", email: "bad", phone: "", goals: "").isValid)
+    }
+
+    func testClientSignupPostsRequestWithoutCreatingAnAuthSession() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SignupRequestURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { SignupRequestURLProtocol.handler = nil; session.invalidateAndCancel() }
+        SignupRequestURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/functions/v1/request-client-access")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "test-publishable-key")
+            let body = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readAllData())
+            let values = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(values["email"], "alex@example.com")
+            XCTAssertEqual(values["name"], "Alex Smith")
+            return (Data(#"{"message":"Request received."}"#.utf8), 200)
+        }
+        let service = ClientSignupService(
+            session: session,
+            endpoint: URL(string: "https://example.test/functions/v1/request-client-access")!,
+            apiKey: "test-publishable-key"
+        )
+        try await service.submit(ClientSignupRequest(name: "Alex Smith", email: "ALEX@example.com", phone: "", goals: ""))
+    }
+
     func testShippingClientPolicyRequiresClientRole() {
         XCTAssertEqual(AppConfiguration.requiredAccountRole, .client)
     }
@@ -293,6 +327,45 @@ final class CoachAuthTests: XCTestCase {
         }
         XCTFail("Asynchronous auth operation did not reach its expected checkpoint")
     }
+}
+
+private extension InputStream {
+    func readAllData() -> Data {
+        open()
+        defer { close() }
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = buffer.withUnsafeMutableBufferPointer {
+                read($0.baseAddress!, maxLength: $0.count)
+            }
+            if count <= 0 { break }
+            result.append(contentsOf: buffer.prefix(count))
+        }
+        return result
+    }
+}
+
+private final class SignupRequestURLProtocol: URLProtocol {
+    static var handler: ((URLRequest) throws -> (Data, Int))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            let handler = try XCTUnwrap(Self.handler)
+            let (data, status) = try handler(request)
+            let response = try XCTUnwrap(HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil))
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor
