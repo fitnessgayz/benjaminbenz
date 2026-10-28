@@ -427,6 +427,42 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(previous[1]?.firstValue, 80)
     }
 
+    func testCopyRecommendationsKeepEachGymsMostRecentWeightsSeparate() {
+        let downtownOld = WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout",
+            records: [record(press, weight: 70, reps: 10, date: "2026-09-20", gym: "Downtown Gym")])
+        let downtownNew = WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "Custom workout",
+            records: [record(press, weight: 80, reps: 8, gym: " downtown  gym ")])
+        let uptown = WorkoutHistorySession(entryDate: "2026-09-25", workoutTitle: "Custom workout",
+            records: [record(press, weight: 120, reps: 8, date: "2026-09-25", gym: "Uptown Gym")])
+        let legacy = WorkoutHistorySession(entryDate: "2026-09-26", workoutTitle: "Custom workout",
+            records: [record(press, weight: 150, reps: 8, date: "2026-09-26")])
+        let today = WorkoutHistorySession(entryDate: "2026-09-27", workoutTitle: "Custom workout",
+            records: [record(press, weight: 200, reps: 8, date: "2026-09-27", gym: "Downtown Gym")])
+
+        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+            before: "2026-09-27", sessions: [downtownOld, downtownNew, uptown, legacy, today],
+            currentGym: "Downtown Gym")
+
+        XCTAssertEqual(sources.count, 3)
+        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 150, 120])
+        XCTAssertEqual(sources.map(\.gymName), ["downtown gym", nil, "Uptown Gym"])
+        XCTAssertEqual(sources[0].records.count, 1)
+    }
+
+    func testCopyRecommendationsDoNotMixGymWeightsWithinOneSession() {
+        let session = WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "Custom workout",
+            records: [
+                record(press, weight: 80, reps: 8, set: 1, gym: "Downtown Gym"),
+                record(press, weight: 120, reps: 8, set: 2, gym: "Uptown Gym")
+            ])
+        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+            before: "2026-09-25", sessions: [session], currentGym: nil)
+
+        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 120])
+        XCTAssertEqual(sources.map { $0.records.count }, [1, 1])
+        XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym", "Uptown Gym"])
+    }
+
     func testCopyPRFillsEmptyFieldsWithoutOverwritingOtherMetricsOrCompletedRows() {
         var first = draft(press, set: 1, weight: "35")
         first.notes = "Keep my note"

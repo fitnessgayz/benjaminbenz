@@ -490,11 +490,10 @@ private struct WorkoutExerciseNavigationRow: Identifiable {
 
 private struct WorkoutHistoryCopyPromptRequest: Identifiable {
     let exercise: Exercise
-    let source: WorkoutExerciseCopySource
+    let sources: [WorkoutExerciseCopySource]
+    let currentGym: String?
 
-    var id: String {
-        "\(exercise.id)|\(source.entryDate)|\(source.workoutTitle)"
-    }
+    var id: String { exercise.id }
 }
 
 private struct WorkoutPRHistoryRequest: Identifiable {
@@ -1245,8 +1244,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .presentationDragIndicator(.hidden)
         }
         .sheet(item: $historyCopyPrompt) { request in
-            WorkoutHistoryCopyPromptView(request: request) {
-                copyLastWorkout(request.source, to: request.exercise)
+            WorkoutHistoryCopyPromptView(request: request) { source in
+                copyLastWorkout(source, to: request.exercise)
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
@@ -3489,10 +3488,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func presentHistoryCopyPrompt(for exercise: Exercise) {
         pendingHistoryCopyExerciseID = nil
-        guard let source = copySource(for: exercise) else { return }
+        let currentGym = coachAccountID == nil ? WorkoutGym.cleaned(gymName) : nil
+        let sources = WorkoutCopyHistory.recentExercises(
+            for: exercise,
+            workoutTitle: workout.title,
+            before: dateString,
+            sessions: achievementHistoryStore.sessions,
+            currentGym: currentGym
+        )
+        guard !sources.isEmpty else { return }
         historyCopyPrompt = WorkoutHistoryCopyPromptRequest(
             exercise: exercise,
-            source: source
+            sources: sources,
+            currentGym: currentGym
         )
     }
 
@@ -4859,7 +4867,7 @@ private struct WorkoutHistoryCopyPromptView: View {
     @Environment(\.dismiss) private var dismiss
 
     let request: WorkoutHistoryCopyPromptRequest
-    let onCopy: () -> Void
+    let onCopy: (WorkoutExerciseCopySource) -> Void
 
     var body: some View {
         ScrollView {
@@ -4870,7 +4878,7 @@ private struct WorkoutHistoryCopyPromptView: View {
                             .font(FWBFont.footnote.weight(.semibold))
                             .tracking(1.3)
                             .foregroundStyle(Color.fwbLime)
-                        Text("COPY LAST WORKOUT?")
+                        Text("CHOOSE PAST SETS")
                             .font(FWBFont.sized(24).weight(.bold))
 
                             .foregroundStyle(Color.fwbWarmWhite)
@@ -4892,52 +4900,66 @@ private struct WorkoutHistoryCopyPromptView: View {
                     .accessibilityLabel("Start fresh")
                 }
 
-                Text("You logged \(request.exercise.name.fwbTitleCased) before. Copy those set values into today’s workout?")
+                Text("You logged \(request.exercise.name.fwbTitleCased) before. Choose the gym and set values to copy into today’s workout.")
                     .font(FWBFont.subheadline.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(Self.formattedDate(request.source.entryDate).uppercased())
-                            .font(FWBFont.headline.weight(.semibold))
+                ForEach(Array(request.sources.enumerated()), id: \.offset) { index, source in
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(Self.formattedDate(source.entryDate).uppercased())
+                                .font(FWBFont.headline.weight(.semibold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            Text(source.workoutTitle.uppercased())
+                                .font(FWBFont.caption.weight(.bold))
+                                .tracking(0.5)
+                                .foregroundStyle(Color.fwbMuted)
+                                .lineLimit(2)
+                        }
 
-                            .foregroundStyle(Color.fwbWarmWhite)
-                        Text(request.source.workoutTitle.uppercased())
-                            .font(FWBFont.caption.weight(.bold))
-                            .tracking(0.5)
-                            .foregroundStyle(Color.fwbMuted)
-                            .lineLimit(2)
-                    }
-
-                    HStack(spacing: 6) {
-                        promptHeading("SET", width: 48)
-                        promptHeading("WEIGHT", width: nil)
-                        promptHeading("REPS", width: 66)
-                        promptHeading("RIR", width: 54)
-                    }
-
-                    VStack(spacing: 6) {
-                        ForEach(Array(request.source.records.enumerated()), id: \.offset) { _, record in
-                            HStack(spacing: 6) {
-                                promptValue(Self.setLabel(for: record), width: 48)
-                                promptValue(Self.formatted(record.weightUsed), width: nil)
-                                promptValue(record.reps.map(Self.formatted) ?? "—", width: 66)
-                                promptValue(Self.rirValue(for: record), width: 54)
+                        HStack(spacing: 8) {
+                            Label(source.gymName ?? "Gym not recorded", systemImage: "mappin.and.ellipse")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                                .lineLimit(2)
+                            if let currentGym = request.currentGym,
+                               WorkoutGym.matches(source.gymName, selectedGym: currentGym) {
+                                Text("CURRENT GYM")
+                                    .font(FWBFont.caption2.weight(.bold))
+                                    .foregroundStyle(Color.fwbMuted)
                             }
                         }
-                    }
-                }
-                .padding(14)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
 
-                Button("COPY LAST WORKOUT") {
-                    onCopy()
-                    dismiss()
+                        HStack(spacing: 6) {
+                            promptHeading("SET", width: 48)
+                            promptHeading("WEIGHT", width: nil)
+                            promptHeading("REPS", width: 66)
+                            promptHeading("RIR", width: 54)
+                        }
+
+                        VStack(spacing: 6) {
+                            ForEach(Array(source.records.enumerated()), id: \.offset) { _, record in
+                                HStack(spacing: 6) {
+                                    promptValue(Self.setLabel(for: record), width: 48)
+                                    promptValue(Self.formatted(record.weightUsed), width: nil)
+                                    promptValue(record.reps.map(Self.formatted) ?? "—", width: 66)
+                                    promptValue(Self.rirValue(for: record), width: 54)
+                                }
+                            }
+                        }
+
+                        Button("COPY THESE SETS") {
+                            onCopy(source)
+                            dismiss()
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier(index == 0 ? "workout.historyCopy.copy" : "workout.historyCopy.copy.\(index)")
+                    }
+                    .padding(14)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
                 }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityIdentifier("workout.historyCopy.copy")
 
                 Button("START FRESH") {
                     dismiss()
@@ -5831,7 +5853,8 @@ private struct WorkoutExerciseLogCard: View {
         guard let copySource else { return "No earlier saved result for this exercise" }
         let count = copySource.records.count
         let setLabel = count == 1 ? "1 SET" : "\(count) SETS"
-        return "FROM \(Self.copySourceDate(copySource.entryDate).uppercased()) · \(setLabel)"
+        let gymLabel = copySource.gymName ?? "GYM NOT RECORDED"
+        return "FROM \(Self.copySourceDate(copySource.entryDate).uppercased()) · \(gymLabel.uppercased()) · \(setLabel)"
     }
 
     private var copyDialogTitle: String {

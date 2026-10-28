@@ -1746,10 +1746,50 @@ struct WorkoutHistoryExercise: Identifiable, Equatable {
 struct WorkoutExerciseCopySource: Equatable {
     let entryDate: String
     let workoutTitle: String
+    let gymName: String?
     let records: [WorkoutHistoryRecord]
 }
 
 enum WorkoutCopyHistory {
+    static func recentExercises(
+        for exercise: Exercise,
+        workoutTitle: String,
+        before entryDate: String,
+        sessions: [WorkoutHistorySession],
+        currentGym: String?,
+        limit: Int = 3
+    ) -> [WorkoutExerciseCopySource] {
+        guard limit > 0 else { return [] }
+        let orderedSessions = sessions
+            .filter { $0.entryDate < entryDate }
+            .sorted { $0.entryDate > $1.entryDate }
+        var seenGyms = Set<String>()
+        var sources: [WorkoutExerciseCopySource] = []
+
+        for session in orderedSessions {
+            let allowCodeMatch = normalized(session.workoutTitle) == normalized(workoutTitle)
+            guard let source = firstSource(for: exercise, in: [session], allowCodeMatch: allowCodeMatch) else { continue }
+            for record in source.records {
+                let key = gymKey(record.gymName)
+                guard seenGyms.insert(key).inserted else { continue }
+                sources.append(WorkoutExerciseCopySource(
+                    entryDate: source.entryDate,
+                    workoutTitle: source.workoutTitle,
+                    gymName: WorkoutGym.cleaned(record.gymName),
+                    records: source.records.filter { gymKey($0.gymName) == key }
+                ))
+            }
+        }
+
+        // Keep the selected gym visible even when another gym has a newer entry.
+        if let currentGym = WorkoutGym.cleaned(currentGym),
+           let index = sources.firstIndex(where: { WorkoutGym.matches($0.gymName, selectedGym: currentGym) }) {
+            let currentSource = sources.remove(at: index)
+            sources.insert(currentSource, at: 0)
+        }
+        return Array(sources.prefix(limit))
+    }
+
     static func previousExercise(
         for exercise: Exercise,
         workoutTitle: String,
@@ -1789,6 +1829,7 @@ enum WorkoutCopyHistory {
             return WorkoutExerciseCopySource(
                 entryDate: session.entryDate,
                 workoutTitle: session.workoutTitle,
+                gymName: WorkoutGym.cleaned(match.gymName ?? session.gymName),
                 records: match.records.sorted { $0.setNumber < $1.setNumber }
             )
         }
@@ -1797,6 +1838,11 @@ enum WorkoutCopyHistory {
 
     private static func normalized(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func gymKey(_ name: String?) -> String {
+        WorkoutGym.cleaned(name)?
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) ?? ""
     }
 }
 
