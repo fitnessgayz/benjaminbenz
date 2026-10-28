@@ -464,6 +464,19 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym", "Uptown Gym"])
     }
 
+    func testCopyRecommendationsInheritUnambiguousSessionGym() {
+        let session = WorkoutHistorySession(entryDate: "2026-09-24", workoutTitle: "Custom workout",
+            records: [
+                record(press, weight: 80, reps: 8),
+                record(row, weight: 45, reps: 10, gym: "Downtown Gym")
+            ])
+        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+            before: "2026-09-25", sessions: [session], currentGym: "Downtown Gym")
+
+        XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym"])
+        XCTAssertEqual(sources.first?.records.first?.weightUsed, 80)
+    }
+
     func testCopyPRFillsEmptyFieldsWithoutOverwritingOtherMetricsOrCompletedRows() {
         var first = draft(press, set: 1, weight: "35")
         first.notes = "Keep my note"

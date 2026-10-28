@@ -1769,14 +1769,19 @@ enum WorkoutCopyHistory {
         for session in orderedSessions {
             let allowCodeMatch = normalized(session.workoutTitle) == normalized(workoutTitle)
             guard let source = firstSource(for: exercise, in: [session], allowCodeMatch: allowCodeMatch) else { continue }
+            let sessionGyms = Set(session.records.compactMap { WorkoutGym.cleaned($0.gymName) }.map { gymKey($0) })
+            let inheritedGym = sessionGyms.count == 1 ? session.gymName : nil
+            func gym(for record: WorkoutHistoryRecord) -> String? {
+                WorkoutGym.cleaned(record.gymName) ?? WorkoutGym.cleaned(inheritedGym)
+            }
             for record in source.records {
-                let key = gymKey(record.gymName)
+                let key = gymKey(gym(for: record))
                 guard seenGyms.insert(key).inserted else { continue }
                 sources.append(WorkoutExerciseCopySource(
                     entryDate: source.entryDate,
                     workoutTitle: source.workoutTitle,
-                    gymName: WorkoutGym.cleaned(record.gymName),
-                    records: source.records.filter { gymKey($0.gymName) == key }
+                    gymName: gym(for: record),
+                    records: source.records.filter { gymKey(gym(for: $0)) == key }
                 ))
             }
         }
