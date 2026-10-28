@@ -1,4 +1,5 @@
 import Supabase
+import SwiftUI
 import XCTest
 @testable import FWBCoach
 
@@ -950,15 +951,22 @@ final class WorkoutParityTests: XCTestCase {
                 approvedExercise("Glute Kickback", primaryMuscle: "glutes")
             ])
 
-        XCTAssertEqual(catalog.entries[0].iconSymbol, "figure.boxing")
-        XCTAssertEqual(catalog.entries[1].iconSymbol, "figure.stairs")
-        XCTAssertNotEqual(catalog.entries[0].iconSymbol, catalog.entries[1].iconSymbol)
-        XCTAssertEqual(WorkoutExerciseBrowseCatalog.iconSymbol(for: "Other", category: "Stretching"), "figure.flexibility")
+        XCTAssertEqual(catalog.entries[0].muscleTarget, .triceps)
+        XCTAssertEqual(catalog.entries[1].muscleTarget, .glutes)
+        XCTAssertNil(WorkoutMuscleTarget(muscle: "Other"))
+        XCTAssertEqual(WorkoutMuscleTarget(muscle: "Front Delts"), .shoulders)
+        XCTAssertEqual(WorkoutExerciseBrowseCatalog.fallbackIconSymbol(for: "Stretching"), "figure.flexibility")
+    }
 
-        let targets = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
-            "Core", "Glutes", "Quads", "Hamstrings", "Calves", "Hips", "Neck", "Full Body"]
-        XCTAssertEqual(Set(targets.map { WorkoutExerciseBrowseCatalog.iconSymbol(for: $0, category: "Upper Body") }).count,
-            targets.count)
+    @MainActor
+    func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
+        let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in
+            let renderer = ImageRenderer(content: ExerciseMuscleBadge(target: target, fallbackSymbol: "dumbbell"))
+            renderer.scale = 3
+            return renderer.uiImage?.pngData()
+        }
+        XCTAssertEqual(images.count, WorkoutMuscleTarget.allCases.count)
+        XCTAssertEqual(Set(images).count, WorkoutMuscleTarget.allCases.count)
     }
 
     private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = []) -> ApprovedExercise {

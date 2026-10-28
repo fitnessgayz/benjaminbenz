@@ -7249,11 +7249,8 @@ private struct ExercisePickerSheet: View {
                                                 dismiss()
                                             } label: {
                                                 HStack(spacing: 12) {
-                                                    Image(systemName: entry.iconSymbol)
-                                                        .font(FWBFont.subheadline.weight(.bold))
-                                                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                                                        .frame(width: 34, height: 34)
-                                                        .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                                                    ExerciseMuscleBadge(target: entry.muscleTarget,
+                                                        fallbackSymbol: entry.fallbackIconSymbol)
                                                     VStack(alignment: .leading, spacing: 3) {
                                                         Text(entry.name.fwbTitleCased)
                                                             .font(FWBFont.subheadline.weight(.bold))
@@ -7404,6 +7401,128 @@ private struct ExercisePickerSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workout.exercisePicker.muscle.\(value ?? "all")")
+    }
+}
+
+struct ExerciseMuscleBadge: View {
+    let target: WorkoutMuscleTarget?
+    let fallbackSymbol: String
+
+    var body: some View {
+        Group {
+            if let target {
+                Canvas { graphics, size in
+                    var context = graphics
+                    context.scaleBy(x: size.width / 100, y: size.height / 100)
+                    context.fill(Self.silhouette, with: .color(Color.fwbBrandPrimaryInk))
+                    context.clip(to: Self.silhouette)
+                    context.fill(Self.highlight(for: target), with: .color(Color.fwbLime))
+                    context.stroke(Self.anatomy(for: target), with: .color(.white.opacity(0.28)), lineWidth: 1.5)
+                }
+                .frame(width: 29, height: 30)
+            } else {
+                Image(systemName: fallbackSymbol)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+            }
+        }
+        .frame(width: 34, height: 34)
+        .background(Color.fwbAccentFill,
+            in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private static let silhouette: Path = {
+        var path = Path()
+        path.addEllipse(in: CGRect(x: 43, y: 2, width: 14, height: 14))
+        path.addRoundedRect(in: CGRect(x: 47, y: 15, width: 6, height: 9), cornerSize: CGSize(width: 2, height: 2))
+
+        var torso = Path()
+        torso.move(to: CGPoint(x: 38, y: 22))
+        torso.addQuadCurve(to: CGPoint(x: 62, y: 22), control: CGPoint(x: 50, y: 18))
+        torso.addQuadCurve(to: CGPoint(x: 66, y: 31), control: CGPoint(x: 69, y: 25))
+        torso.addLine(to: CGPoint(x: 61, y: 60))
+        torso.addQuadCurve(to: CGPoint(x: 39, y: 60), control: CGPoint(x: 50, y: 68))
+        torso.addLine(to: CGPoint(x: 34, y: 31))
+        torso.addQuadCurve(to: CGPoint(x: 38, y: 22), control: CGPoint(x: 31, y: 25))
+        torso.closeSubpath()
+        path.addPath(torso)
+
+        var arm = Path()
+        arm.move(to: CGPoint(x: 35, y: 24))
+        arm.addQuadCurve(to: CGPoint(x: 26, y: 28), control: CGPoint(x: 28, y: 21))
+        arm.addLine(to: CGPoint(x: 20, y: 48))
+        arm.addLine(to: CGPoint(x: 15, y: 68))
+        arm.addQuadCurve(to: CGPoint(x: 21, y: 72), control: CGPoint(x: 16, y: 75))
+        arm.addLine(to: CGPoint(x: 28, y: 53))
+        arm.addLine(to: CGPoint(x: 38, y: 31))
+        arm.closeSubpath()
+        path.addPath(arm)
+        path.addPath(arm.applying(CGAffineTransform(translationX: 100, y: 0).scaledBy(x: -1, y: 1)))
+
+        var leg = Path()
+        leg.move(to: CGPoint(x: 39, y: 59))
+        leg.addQuadCurve(to: CGPoint(x: 50, y: 63), control: CGPoint(x: 43, y: 57))
+        leg.addLine(to: CGPoint(x: 48, y: 80))
+        leg.addLine(to: CGPoint(x: 46, y: 97))
+        leg.addLine(to: CGPoint(x: 39, y: 97))
+        leg.addLine(to: CGPoint(x: 37, y: 79))
+        leg.addLine(to: CGPoint(x: 35, y: 66))
+        leg.closeSubpath()
+        path.addPath(leg)
+        path.addPath(leg.applying(CGAffineTransform(translationX: 100, y: 0).scaledBy(x: -1, y: 1)))
+        return path
+    }()
+
+    private static func highlight(for target: WorkoutMuscleTarget) -> Path {
+        var path = Path()
+        func pair(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+            path.addEllipse(in: CGRect(x: x, y: y, width: width, height: height))
+            path.addEllipse(in: CGRect(x: 100 - x - width, y: y, width: width, height: height))
+        }
+        switch target {
+        case .chest: pair(37, 27, 13, 11)
+        case .back: pair(36, 28, 14, 25)
+        case .shoulders: pair(30, 23, 11, 13)
+        case .biceps: pair(25, 31, 10, 17)
+        case .triceps: pair(23, 34, 10, 19)
+        case .forearms: pair(17, 52, 10, 17)
+        case .core:
+            path.addRoundedRect(in: CGRect(x: 42, y: 39, width: 16, height: 17),
+                cornerSize: CGSize(width: 4, height: 4))
+        case .glutes: pair(38, 58, 12, 13)
+        case .quads: pair(36, 67, 13, 17)
+        case .hamstrings: pair(37, 69, 12, 15)
+        case .calves: pair(38, 83, 10, 14)
+        case .hips: pair(33, 56, 10, 12)
+        case .neck:
+            path.addEllipse(in: CGRect(x: 46, y: 16, width: 8, height: 9))
+        case .fullBody:
+            pair(32, 26, 12, 16)
+            pair(38, 66, 11, 24)
+            path.addEllipse(in: CGRect(x: 43, y: 37, width: 14, height: 18))
+        }
+        return path
+    }
+
+    private static func anatomy(for target: WorkoutMuscleTarget) -> Path {
+        var path = Path()
+        let rear = [WorkoutMuscleTarget.back, .triceps, .glutes, .hamstrings, .calves].contains(target)
+        if rear {
+            path.move(to: CGPoint(x: 50, y: 24))
+            path.addLine(to: CGPoint(x: 50, y: 58))
+            path.move(to: CGPoint(x: 37, y: 32))
+            path.addQuadCurve(to: CGPoint(x: 48, y: 48), control: CGPoint(x: 39, y: 42))
+            path.move(to: CGPoint(x: 63, y: 32))
+            path.addQuadCurve(to: CGPoint(x: 52, y: 48), control: CGPoint(x: 61, y: 42))
+        } else {
+            path.move(to: CGPoint(x: 38, y: 35))
+            path.addQuadCurve(to: CGPoint(x: 50, y: 38), control: CGPoint(x: 44, y: 40))
+            path.addQuadCurve(to: CGPoint(x: 62, y: 35), control: CGPoint(x: 56, y: 40))
+            path.move(to: CGPoint(x: 50, y: 39))
+            path.addLine(to: CGPoint(x: 50, y: 56))
+        }
+        return path
     }
 }
 

@@ -1,5 +1,24 @@
 import Foundation
 
+enum WorkoutMuscleTarget: String, CaseIterable {
+    case chest = "Chest", back = "Back", shoulders = "Shoulders"
+    case biceps = "Biceps", triceps = "Triceps", forearms = "Forearms"
+    case core = "Core", glutes = "Glutes", quads = "Quads"
+    case hamstrings = "Hamstrings", calves = "Calves", hips = "Hips"
+    case neck = "Neck", fullBody = "Full Body"
+
+    init?(muscle: String) {
+        switch muscle.lowercased() {
+        case "front delts", "rear delts", "side delts": self = .shoulders
+        default:
+            guard let target = Self.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(muscle) == .orderedSame }) else {
+                return nil
+            }
+            self = target
+        }
+    }
+}
+
 struct WorkoutExerciseBrowseCatalog {
     struct Entry: Identifiable {
         let name: String
@@ -9,7 +28,8 @@ struct WorkoutExerciseBrowseCatalog {
 
         var id: String { name }
         var muscleSummary: String { muscles.joined(separator: " · ") }
-        var iconSymbol: String { WorkoutExerciseBrowseCatalog.iconSymbol(for: primaryMuscle, category: category) }
+        var muscleTarget: WorkoutMuscleTarget? { WorkoutMuscleTarget(muscle: primaryMuscle) }
+        var fallbackIconSymbol: String { WorkoutExerciseBrowseCatalog.fallbackIconSymbol(for: category) }
     }
 
     struct Section: Identifiable {
@@ -27,31 +47,12 @@ struct WorkoutExerciseBrowseCatalog {
         "Neck", "Full Body"
     ]
 
-    // Use the primary target, not the exercise category: a triceps kickback and a
-    // glute kickback should never receive the same generic strength icon.
-    static func iconSymbol(for muscle: String, category: String) -> String {
-        switch muscle {
-        case "Chest": return "lungs.fill"
-        case "Back": return "figure.rower"
-        case "Shoulders": return "figure.arms.open"
-        case "Biceps": return "dumbbell.fill"
-        case "Triceps": return "figure.boxing"
-        case "Forearms": return "hand.raised.fingers.spread.fill"
+    static func fallbackIconSymbol(for category: String) -> String {
+        switch category {
+        case "Mobility", "Stretching": return "figure.flexibility"
+        case "Foam Rolling": return "figure.cooldown"
         case "Core": return "figure.core.training"
-        case "Glutes": return "figure.stairs"
-        case "Quads": return "figure.run"
-        case "Hamstrings": return "figure.walk"
-        case "Calves": return "figure.skiing.downhill"
-        case "Hips": return "figure.dance"
-        case "Neck": return "figure.mind.and.body"
-        case "Full Body": return "figure.strengthtraining.functional"
-        default:
-            switch category {
-            case "Mobility", "Stretching": return "figure.flexibility"
-            case "Foam Rolling": return "figure.cooldown"
-            case "Core": return "figure.core.training"
-            default: return "figure.strengthtraining.traditional"
-            }
+        default: return "figure.strengthtraining.traditional"
         }
     }
 
