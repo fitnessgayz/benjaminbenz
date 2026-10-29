@@ -2437,6 +2437,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 in: achievementHistoryStore.sessions,
                 gymName: coachAccountID == nil ? gymName : nil
             ),
+            historySessions: achievementHistoryStore.sessions,
             personalBestWeight: entryReferenceData.personalRecord(for: exercise, setType: .working)?.weightUsed,
             isPreviousHistoryLoading: achievementHistoryStore.state == .idle
                 || achievementHistoryStore.state == .loading,
@@ -5525,6 +5526,7 @@ private struct WorkoutExerciseLogCard: View {
     let preferredEffortScale: WorkoutEffortScale
     let demoURL: URL?
     let previousSets: [Int: PreviousWorkoutResult]
+    let historySessions: [WorkoutHistorySession]
     let personalBestWeight: Double?
     let isPreviousHistoryLoading: Bool
     let editableName: Binding<String>?
@@ -5561,6 +5563,7 @@ private struct WorkoutExerciseLogCard: View {
     @State private var areInstructionsExpanded = false
     @State private var pendingCopyRequest: WorkoutCopyRequest?
     @State private var calculatorRequest: WorkoutCalculatorKind?
+    @State private var isHistoryPresented = false
 
     init(
         exercise: Exercise,
@@ -5572,6 +5575,7 @@ private struct WorkoutExerciseLogCard: View {
         preferredEffortScale: WorkoutEffortScale,
         demoURL: URL?,
         previousSets: [Int: PreviousWorkoutResult],
+        historySessions: [WorkoutHistorySession],
         personalBestWeight: Double?,
         isPreviousHistoryLoading: Bool,
         editableName: Binding<String>?,
@@ -5614,6 +5618,7 @@ private struct WorkoutExerciseLogCard: View {
         self.preferredEffortScale = preferredEffortScale
         self.demoURL = demoURL
         self.previousSets = previousSets
+        self.historySessions = historySessions
         self.personalBestWeight = personalBestWeight
         self.isPreviousHistoryLoading = isPreviousHistoryLoading
         self.editableName = editableName
@@ -5712,6 +5717,10 @@ private struct WorkoutExerciseLogCard: View {
                 }
 
                 Menu {
+                    Button { isHistoryPresented = true } label: {
+                        Label("Exercise history", systemImage: "clock.arrow.circlepath")
+                    }
+                    .accessibilityIdentifier("workout.exerciseHistory.\(accessibilityExerciseID)")
                     Button(action: onSubstituteExercise) {
                         Label("Substitute Exercise", systemImage: "arrow.left.arrow.right")
                     }
@@ -5790,6 +5799,11 @@ private struct WorkoutExerciseLogCard: View {
                     .buttonStyle(LoggerCompactButtonStyle())
                     .accessibilityIdentifier("exercise.instructions.\(exercise.id)")
                     Spacer(minLength: 0)
+                    Button { isHistoryPresented = true } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(LoggerCompactButtonStyle(electricBlue: true))
+                    .accessibilityIdentifier("workout.exerciseHistoryShortcut.\(accessibilityExerciseID)")
                     copyLastWorkoutControl
                 }
 
@@ -5938,6 +5952,16 @@ private struct WorkoutExerciseLogCard: View {
                 },
                 onInsertWarmUps: onInsertWarmUps
             )
+        }
+        .sheet(isPresented: $isHistoryPresented) {
+            NavigationStack {
+                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: historySessions)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { isHistoryPresented = false }
+                        }
+                    }
+            }
         }
     }
 
@@ -6353,6 +6377,15 @@ private struct WorkoutSetLogRow: View {
                         .frame(width: 40)
                 }
 
+                Text(previousCompactValue)
+                    .font(FWBFont.sized(11).weight(.medium))
+                    .foregroundStyle(previousResult == nil ? Color.fwbMuted : Color.fwbWarmWhite)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: 72, height: 44)
+                    .accessibilityLabel(previousResult == nil ? "No previous set" : "Previous set \(previousCompactValue)")
+                    .accessibilityIdentifier("workout.previousSet.\(draft.id)")
+
                 if entryStyle == .strength && draft.setType == .timed {
                     NumericLogField(
                         placeholder: "0", suffix: "sec", text: $draft.duration,
@@ -6402,10 +6435,6 @@ private struct WorkoutSetLogRow: View {
                 .accessibilityAction(named: "Copy previous set") { if canCopyPreviousSet { onCopyPreviousSet() } }
                 .accessibilityAction(named: "Delete set", onDelete)
 
-            }
-
-            if previousResult != nil {
-                PreviousSetResultView(result: previousResult, entryStyle: entryStyle, isLoading: isPreviousHistoryLoading)
             }
 
             if isNoteVisible || !draft.notes.isEmpty {
@@ -6486,6 +6515,13 @@ private struct WorkoutSetLogRow: View {
             personalBest: personalBestWeight,
             previous: previousResult?.firstValue
         )
+    }
+
+    private var previousCompactValue: String {
+        guard let previousResult else { return isPreviousHistoryLoading ? "…" : "—" }
+        let first = PlateCalculator.formatted(previousResult.firstValue)
+        let second = previousResult.secondValue.map(PlateCalculator.formatted) ?? "—"
+        return "\(first) × \(second)"
     }
 }
 
@@ -7686,6 +7722,7 @@ private struct LoggerTableHeadings: View {
                 .font(FWBFont.sized(firstTitle == "Exercise" ? 9 : 10).weight(.semibold))
                 .minimumScaleFactor(0.7)
                 .frame(width: 40)
+            Text("Previous").frame(width: 72)
             Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
             Text(entryStyle == .mobility ? "Rounds" : "Reps").frame(maxWidth: .infinity)
             Image(systemName: "checkmark").frame(width: 44)

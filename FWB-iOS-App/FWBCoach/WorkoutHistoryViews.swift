@@ -688,10 +688,59 @@ private struct WorkoutExerciseSearchResultCard: View {
     }
 }
 
+struct WorkoutExerciseHistoryScreen: View {
+    let exerciseName: String
+    let sessions: [WorkoutHistorySession]
+
+    var body: some View {
+        let key = ExerciseNameIdentity.key(for: exerciseName)
+        let occurrences = sessions.compactMap { session -> WorkoutExerciseOccurrence? in
+            guard let exercise = session.exercises.first(where: {
+                ExerciseNameIdentity.key(for: $0.name) == key
+            }) else { return nil }
+            return WorkoutExerciseOccurrence(session: session, exercise: exercise)
+        }
+        .sorted { $0.session.entryDate > $1.session.entryDate }
+
+        WorkoutExerciseHistoryDetailView(result: WorkoutExerciseSearchResult(
+            name: exerciseName,
+            code: occurrences.first?.exercise.code ?? "",
+            occurrences: occurrences
+        ))
+    }
+}
+
 private struct WorkoutExerciseHistoryDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let result: WorkoutExerciseSearchResult
+    @State private var selectedGym = "All gyms"
+
+    private var gymNames: [String] {
+        Array(Set(result.occurrences.map { gymLabel(for: $0) }))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var filteredOccurrences: [WorkoutExerciseOccurrence] {
+        selectedGym == "All gyms" ? result.occurrences : result.occurrences.filter {
+            gymLabel(for: $0) == selectedGym
+        }
+    }
+
+    private var workingRecords: [WorkoutHistoryRecord] {
+        filteredOccurrences.flatMap { $0.exercise.workingRecords }
+    }
+
+    private var bestWeight: Double {
+        workingRecords.map(\.weightUsed).max() ?? 0
+    }
+
+    private var bestEstimatedOneRepMax: Double {
+        workingRecords.compactMap { record -> Double? in
+            guard record.weightUsed > 0, let reps = record.reps, reps > 0 else { return nil }
+            return record.weightUsed * (1 + reps / 30)
+        }.max() ?? 0
+    }
 
     var body: some View {
         ZStack {
@@ -708,21 +757,51 @@ private struct WorkoutExerciseHistoryDetailView: View {
                             .foregroundStyle(Color.fwbWarmWhite)
                     }
 
+                    if gymNames.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                gymFilter("All gyms")
+                                ForEach(gymNames, id: \.self) { gym in gymFilter(gym) }
+                            }
+                        }
+                        .accessibilityIdentifier("workoutHistory.exerciseGymFilter")
+                    }
+
                     LazyVGrid(columns: workoutHistoryMetricColumns(for: dynamicTypeSize), spacing: 12) {
-                        WorkoutHistoryMetric(title: "Workouts", value: "\(result.occurrences.count)")
-                        WorkoutHistoryMetric(title: "Sets", value: "\(result.totalSets)")
+                        WorkoutHistoryMetric(title: "Workouts", value: "\(filteredOccurrences.count)")
+                        WorkoutHistoryMetric(title: "Working sets", value: "\(workingRecords.count)")
                         WorkoutHistoryMetric(
                             title: "Volume",
-                            value: WorkoutHistoryFormat.weight(result.totalVolume)
+                            value: WorkoutHistoryFormat.weight(filteredOccurrences.reduce(0) { $0 + $1.exercise.totalVolume })
                         )
+                        WorkoutHistoryMetric(title: "Best weight", value: bestWeight > 0 ? WorkoutHistoryFormat.weight(bestWeight) : "—")
+                        WorkoutHistoryMetric(title: "Best est. 1RM", value: bestEstimatedOneRepMax > 0 ? WorkoutHistoryFormat.weight(bestEstimatedOneRepMax) : "—")
                     }
                     .frame(maxWidth: .infinity)
                     .fwbCard()
 
                     ExerciseProgressChart(points: progressPoints)
 
-                    ForEach(result.occurrences) { occurrence in
-                        WorkoutExerciseOccurrenceCard(occurrence: occurrence)
+                    if selectedGym == "All gyms", gymNames.count > 1 {
+                        gymComparison
+                    }
+
+                    HStack {
+                        Text("Session history")
+                            .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Spacer()
+                        Text("\(filteredOccurrences.count) sessions")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+
+                    if filteredOccurrences.isEmpty {
+                        FWBEmptyState(icon: "clock.arrow.circlepath", title: "No sessions yet",
+                            message: "Saved sets for this exercise will appear here.")
+                    }
+                    ForEach(Array(filteredOccurrences.enumerated()), id: \.element.id) { index, occurrence in
+                        WorkoutExerciseOccurrenceCard(occurrence: occurrence, initiallyExpanded: index == 0)
                     }
                 }
                 .padding(16)
@@ -733,8 +812,61 @@ private struct WorkoutExerciseHistoryDetailView: View {
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
     }
 
+    private func gymLabel(for occurrence: WorkoutExerciseOccurrence) -> String {
+        occurrence.exercise.gymName ?? occurrence.session.gymName ?? "Gym not recorded"
+    }
+
+    private func gymFilter(_ gym: String) -> some View {
+        Button {
+            selectedGym = gym
+        } label: {
+            Text(gym)
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(selectedGym == gym ? Color.black : Color.fwbWarmWhite)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(selectedGym == gym ? Color.fwbAccentFill : Color.fwbSurface,
+                    in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedGym == gym ? .isSelected : [])
+    }
+
+    private var gymComparison: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("By gym")
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(gymNames, id: \.self) { gym in
+                        let gymSessions = result.occurrences.filter { gymLabel(for: $0) == gym }
+                        let gymRecords = gymSessions.flatMap { $0.exercise.workingRecords }
+                        VStack(alignment: .leading, spacing: 9) {
+                            Label(gym, systemImage: "mappin.and.ellipse")
+                                .font(FWBFont.subheadline.weight(.bold))
+                                .foregroundStyle(Color.fwbLime)
+                            Text("\(gymSessions.count) sessions · \(gymRecords.count) sets")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                            Text("Best: \(WorkoutHistoryFormat.weight(gymRecords.map(\.weightUsed).max() ?? 0))")
+                                .font(FWBFont.footnote.weight(.semibold))
+                            if let latest = gymSessions.first {
+                                Text("Last: \(WorkoutHistoryFormat.date(latest.session.entryDate))")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                        }
+                        .frame(width: 210, alignment: .leading)
+                        .fwbCard()
+                    }
+                }
+            }
+        }
+    }
+
     private var progressPoints: [ExerciseProgressPoint] {
-        result.occurrences.compactMap { occurrence in
+        filteredOccurrences.compactMap { occurrence in
             guard let date = WorkoutHistoryFormat.dateValue(occurrence.session.entryDate) else { return nil }
 
             let completedRecords = occurrence.exercise.records.filter {
@@ -943,28 +1075,90 @@ private struct ExerciseProgressChart: View {
 
 private struct WorkoutExerciseOccurrenceCard: View {
     let occurrence: WorkoutExerciseOccurrence
+    @State private var isExpanded: Bool
+
+    init(occurrence: WorkoutExerciseOccurrence, initiallyExpanded: Bool = false) {
+        self.occurrence = occurrence
+        _isExpanded = State(initialValue: initiallyExpanded)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(WorkoutHistoryFormat.date(occurrence.session.entryDate))
-                    .font(FWBFont.footnote.bold())
-                    .foregroundStyle(Color.fwbLime)
-                Text(occurrence.session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
-                    .font(FWBFont.headline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(WorkoutHistoryFormat.date(occurrence.session.entryDate))
+                            .font(FWBFont.headline.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Label(occurrence.exercise.gymName ?? occurrence.session.gymName ?? "Gym not recorded",
+                              systemImage: "mappin.and.ellipse")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                        Text(occurrence.session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(WorkoutHistoryFormat.date(occurrence.session.entryDate)), \(occurrence.exercise.records.count) sets")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
-            FWBRule()
+            if isExpanded {
+                FWBRule()
+                if occurrence.exercise.isCardio {
+                    ForEach(Array(occurrence.exercise.records.enumerated()), id: \.offset) { _, record in
+                        WorkoutHistorySetRow(record: record)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Text("SET").frame(width: 38, alignment: .leading)
+                        Text("TYPE").frame(width: 72, alignment: .leading)
+                        Text("WEIGHT").frame(maxWidth: .infinity, alignment: .trailing)
+                        Text("REPS").frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .font(FWBFont.caption2.bold())
+                    .foregroundStyle(Color.fwbMuted)
 
-            ForEach(
-                Array(occurrence.exercise.records.enumerated()),
-                id: \.element.setNumber
-            ) { index, record in
-                WorkoutHistorySetRow(record: record)
-
-                if index < occurrence.exercise.records.count - 1 {
-                    FWBRule(color: Color.fwbLine.opacity(0.6))
+                    ForEach(Array(occurrence.exercise.records.enumerated()), id: \.offset) { _, record in
+                        HStack(spacing: 8) {
+                            Text(record.isWarmUp ? "W\(record.warmUpOrdinal ?? 1)" : "\(record.setNumber)")
+                                .frame(width: 38, alignment: .leading)
+                            Text(record.resolvedSetType.compactTitle)
+                                .frame(width: 72, alignment: .leading)
+                            Text(WorkoutHistoryFormat.number(record.weightUsed))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            Text(record.reps.map(WorkoutHistoryFormat.number) ?? "—")
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                        .font(FWBFont.footnote.monospacedDigit())
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .padding(.vertical, 5)
+                        Divider().overlay(Color.fwbLine)
+                    }
+                    HStack {
+                        Text("Session volume")
+                            .foregroundStyle(Color.fwbMuted)
+                        Spacer()
+                        Text(WorkoutHistoryFormat.weight(occurrence.exercise.totalVolume))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                    }
+                    .font(FWBFont.footnote.weight(.semibold))
+                }
+                let notes = occurrence.exercise.records.compactMap(\.notes)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                if !notes.isEmpty {
+                    Label(notes.joined(separator: " · "), systemImage: "note.text")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
                 }
             }
         }
@@ -1829,9 +2023,6 @@ private struct WorkoutHistorySetRow: View {
                     title: "Reps",
                     value: (record.reps ?? 0) > 0 ? WorkoutHistoryFormat.number(record.reps ?? 0) : "—"
                 )
-            }
-            if let effortLabel = record.effortLabel {
-                WorkoutHistorySetValue(title: "Effort", value: effortLabel)
             }
         }
     }

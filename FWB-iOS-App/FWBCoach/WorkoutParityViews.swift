@@ -562,6 +562,7 @@ struct WorkoutParityGroupView: View {
                         unit: unit,
                         focus: $focusedField,
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
+                        onLog: { actions.logRound(round) },
                         onReopen: { actions.reopenDraft(draft.id) },
                         onEdit: { actions.editDraft(draft.id) }
                     )
@@ -874,21 +875,12 @@ private struct WorkoutParitySetRow: View {
     let unit: String
     @FocusState.Binding var focus: WorkoutParityField?
     let onUseNextSetWeight: (Double) -> Void
+    let onLog: () -> Void
     let onReopen: () -> Void
     let onEdit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if draft.isCompleted {
-                Button(action: onReopen) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(WorkoutParityStyle.green)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Reopen logged \(draft.exerciseName) set \(code)")
-            }
             columnHeadings
                 .contextMenu {
                     Button(action: onEdit) {
@@ -902,6 +894,14 @@ private struct WorkoutParitySetRow: View {
                 }
             HStack(spacing: 7) {
                 exerciseMarker
+                Text(previousText)
+                    .font(FWBFont.sized(10).weight(.semibold))
+                    .foregroundStyle(WorkoutParityStyle.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: 65)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Previous set, \(previousText)")
                 numericField("Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
                     placeholder: weightPlaceholder)
                 if draft.setType == .timed {
@@ -911,6 +911,15 @@ private struct WorkoutParitySetRow: View {
                     numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
                         placeholder: repsPlaceholder)
                 }
+                Button(action: draft.isCompleted ? onReopen : onLog) {
+                    Image(systemName: draft.isCompleted ? "checkmark.square.fill" : "square")
+                        .font(FWBFont.sized(25))
+                        .foregroundStyle(draft.isCompleted ? WorkoutParityStyle.green : WorkoutParityStyle.muted)
+                        .frame(width: 38, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" : "Log round \(code)")
+                .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
             }
             if let nextSetAdvice {
                 if let suggestedWeight = nextSetAdvice.suggestedWeight {
@@ -947,8 +956,10 @@ private struct WorkoutParitySetRow: View {
     private var columnHeadings: some View {
         return HStack(spacing: 7) {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
+            Text("PREVIOUS").frame(width: 65).frame(minHeight: 28)
             Text("WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
+            Image(systemName: "checkmark").frame(width: 38)
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
@@ -962,6 +973,13 @@ private struct WorkoutParitySetRow: View {
             .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             .accessibilityHidden(true) // Each input already announces the exercise name and code.
+    }
+
+    private var previousText: String {
+        guard let previous else { return "—" }
+        let weight = WorkoutParityModel.numberStringForDisplay(previous.weightUsed)
+        let reps = previous.reps.map(WorkoutParityModel.numberStringForDisplay) ?? "—"
+        return "\(weight) × \(reps)"
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
