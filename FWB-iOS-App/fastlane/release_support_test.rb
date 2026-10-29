@@ -147,6 +147,7 @@ class ReleaseSupportTest < Minitest::Test
     assert_equal "FWB Client Ben Only", FWBRelease::CLIENT_QA_GROUP
     lane = File.read(File.expand_path("Fastfile", __dir__))
     assert_match(/lane :distribute_client_qa do.*?require_private_client_qa!.*?distribute_only: true/m, lane)
+    assert_match(/lane :distribute_client_qa do.*?platform: "ios".*?distribute_only: true/m, lane)
     assert_match(/lane :distribute_client_qa do.*?groups: \[FWBRelease::CLIENT_QA_GROUP\]/m, lane)
     workflow = File.read(File.expand_path("../../.github/workflows/ios.yml", __dir__))
     assert_match(/distribute_client_qa:.*?github\.ref == 'refs\/heads\/codex\/compact-workout-log-fix'.*?inputs\.qa_action == 'distribute'/m, workflow)
