@@ -88,76 +88,6 @@ struct WorkoutParityCountStepper: View {
     }
 }
 
-struct WorkoutParitySetCountMenus: View {
-    let warmUpCount: Int
-    let workingSetCount: Int
-    let onWarmUpCount: (Int) -> Void
-    let onWorkingSetCount: (Int) -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            countMenu("Warm-up", count: warmUpCount, values: 0...3,
-                      accented: false, action: onWarmUpCount)
-            countMenu("Sets", count: workingSetCount, values: 1...10,
-                      accented: true, action: onWorkingSetCount)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(WorkoutParityStyle.cream)
-    }
-
-    private func countMenu(
-        _ title: String,
-        count: Int,
-        values: ClosedRange<Int>,
-        accented: Bool,
-        action: @escaping (Int) -> Void
-    ) -> some View {
-        Menu {
-            ForEach(values, id: \.self) { value in
-                Button {
-                    action(value)
-                } label: {
-                    if value == count {
-                        Label("\(value)", systemImage: "checkmark")
-                    } else {
-                        Text("\(value)")
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(title.uppercased())
-                    .font(WorkoutParityStyle.heading(10))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Text("\(count)")
-                    .font(WorkoutParityStyle.heading(17))
-                    .monospacedDigit()
-                Image(systemName: "chevron.down")
-                    .font(FWBFont.sized(11).weight(.heavy))
-            }
-            .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper,
-                        in: RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink,
-                            lineWidth: 2)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("\(title) \(count)")
-        .accessibilityHint("Choose \(title.lowercased()) count")
-        .accessibilityIdentifier(accented ? "workout.parity.setCount" : "workout.parity.warmUpCount")
-    }
-}
-
 struct WorkoutParityFormatPicker: View {
     @Binding var selection: CustomWorkoutFormat
 
@@ -231,10 +161,12 @@ struct WorkoutParityGroupView: View {
     }
     var body: some View {
         VStack(spacing: 14) {
-            groupHeading
-                .background(WorkoutParityStyle.paper)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+            if group.exercises.count > 1 {
+                groupHeading
+                    .background(WorkoutParityStyle.paper)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+            }
 
             ForEach(group.exercises) { exercise in
                 exerciseLogCard(exercise)
@@ -280,6 +212,15 @@ struct WorkoutParityGroupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("View \(exercise.name) demonstration")
+                } else {
+                    ExerciseMuscleBadge(
+                        target: WorkoutMuscleTarget(
+                            muscle: media?.primaryMuscle ?? ExerciseLibrary.category(for: exercise.name) ?? ""
+                        ),
+                        fallbackSymbol: "figure.strengthtraining.traditional"
+                    )
+                    .frame(width: 54, height: 54)
+                    .accessibilityLabel("\(exercise.name) exercise icon")
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -290,7 +231,7 @@ struct WorkoutParityGroupView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
-                        Text(exercise.name.isEmpty ? "Choose exercise" : exercise.name)
+                        Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
                             .font(WorkoutParityStyle.heading(17))
                             .lineLimit(2)
                     }
@@ -306,11 +247,23 @@ struct WorkoutParityGroupView: View {
                             .foregroundStyle(WorkoutParityStyle.muted)
                             .lineLimit(1)
                     }
+                    if group.exercises.count == 1 {
+                        groupCompletion
+                    }
                 }
                 Spacer(minLength: 0)
                 Menu {
                     Button("Exercise details") { actions.showExercise(exercise) }
                     Button("Exercise history") { actions.showHistory(exercise) }
+                    if group.exercises.count == 1 {
+                        if isCustom && showInlineGrouping {
+                            Button("Make superset") { actions.changeFormat(.superset) }
+                            Button("Make circuit") { actions.changeFormat(.circuit) }
+                        }
+                        Button("Personal records and history") {
+                            actions.showPR(highlightedRound ?? roundCount)
+                        }
+                    }
                     if isCustom {
                         Button("Change exercise") { actions.browseLibrary(exercise, "") }
                         Button("Remove exercise", role: .destructive) { actions.deleteExercise(exercise) }
@@ -320,6 +273,10 @@ struct WorkoutParityGroupView: View {
                         actions.setWarmUpCount(min(warmUpCount + 1, 3))
                     }
                     .disabled(warmUpCount >= 3)
+                    Button(group.format == .single ? "Remove last warm-up set" : "Remove last warm-up round") {
+                        actions.setWarmUpCount(max(warmUpCount - 1, 0))
+                    }
+                    .disabled(warmUpCount == 0)
                     Button(group.format == .single ? "Delete last set" : "Delete last round") {
                         actions.removeRound()
                     }
@@ -343,13 +300,6 @@ struct WorkoutParityGroupView: View {
                 .accessibilityLabel("More options for \(exercise.name)")
             }
             .padding(11)
-
-            WorkoutParitySetCountMenus(
-                warmUpCount: WorkoutParityModel.warmUpCount(group: group, drafts: drafts),
-                workingSetCount: roundCount,
-                onWarmUpCount: actions.setWarmUpCount,
-                onWorkingSetCount: actions.setWorkingSetCount
-            )
 
             separator
             exerciseTableHeadings
