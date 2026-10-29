@@ -501,6 +501,7 @@ private struct WorkoutPRHistoryRequest: Identifiable {
     let group: WorkoutParityGroup
     let round: Int
     let history: [(exercise: Exercise, records: [WorkoutHistoryRecord])]
+    let sessions: [WorkoutHistorySession]
     let editableExerciseCodes: Set<String>
 }
 
@@ -522,6 +523,16 @@ private struct WorkoutPRHistorySheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(item.exercise.name.isEmpty ? "Exercise" : item.exercise.name)
                                 .font(FWBFont.sized(19).weight(.bold))
+                            if !item.exercise.name.isEmpty {
+                                NavigationLink {
+                                    WorkoutExerciseHistoryScreen(exerciseName: item.exercise.name,
+                                        sessions: request.sessions)
+                                } label: {
+                                    Label("Detailed exercise history", systemImage: "chart.xyaxis.line")
+                                        .font(FWBFont.sized(14).weight(.semibold))
+                                }
+                                .accessibilityIdentifier("workout.parity.detailedHistory.\(item.exercise.code)")
+                            }
                             if item.records.isEmpty {
                                 Text("No logged working sets yet.")
                                     .font(FWBFont.sized(14))
@@ -532,7 +543,7 @@ private struct WorkoutPRHistorySheet: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(WorkoutParityModel.historySummary(record))
                                                 .font(FWBFont.sized(14).weight(.semibold))
-                                            Text("\(record.workoutTitle) · Set \(record.setNumber)")
+                                            Text("\(record.workoutTitle) · \(record.gymName ?? "Gym not recorded") · Set \(record.setNumber)")
                                                 .font(FWBFont.sized(12))
                                                 .foregroundStyle(Color.fwbTextMuted)
                                         }
@@ -1804,7 +1815,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             history: group.exercises.map { exercise in
                 (exercise, WorkoutParityModel.recentHistory(for: exercise, sessions: parityHistory,
                     through: dateString, excluding: sessionID))
-            }, editableExerciseCodes: Set(WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
+            }, sessions: parityHistory,
+            editableExerciseCodes: Set(WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
                 .filter { !$0.isCompleted }.map(\.exerciseCode)))
     }
 

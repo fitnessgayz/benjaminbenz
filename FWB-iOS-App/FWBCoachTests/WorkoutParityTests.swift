@@ -424,6 +424,15 @@ final class WorkoutParityTests: XCTestCase {
         let previous = PreviousWorkoutResults.sets(for: press, before: "2026-09-26",
             in: [source, recentOtherGym], gymName: "Downtown Gym")
         XCTAssertEqual(previous[1]?.firstValue, 80)
+
+        let downtownSnapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [source, recentOtherGym],
+            gymName: "Downtown Gym", before: "2026-09-26")
+        XCTAssertEqual(downtownSnapshot.previousRecord(for: press, setNumber: 1)?.weightUsed, 80)
+        let uptownSnapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: [source, recentOtherGym],
+            gymName: "Uptown Gym", before: "2026-09-26")
+        XCTAssertEqual(uptownSnapshot.previousRecord(for: press, setNumber: 1)?.weightUsed, 120)
     }
 
     func testCopyRecommendationsKeepEachGymsMostRecentWeightsSeparate() {

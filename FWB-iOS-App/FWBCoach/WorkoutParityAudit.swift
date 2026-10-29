@@ -172,6 +172,7 @@ enum WorkoutParityAuditData {
                     WorkoutHistoryRecord(
                         sessionID: sessionID, entryDate: date, workoutTitle: "Preview full body workout",
                         exerciseCode: exercise.code, exerciseName: exercise.name,
+                        gymName: index == 0 ? "Downtown Gym" : "Uptown Gym",
                         exerciseOrder: exerciseIndex + 1, setNumber: set,
                         weightUsed: exercise.weight == 0 ? 0 : exercise.weight + Double(index * 5),
                         reps: exercise.weight == 0 ? Double(10 + index * 2) : Double(index == 0 ? 12 : 8),

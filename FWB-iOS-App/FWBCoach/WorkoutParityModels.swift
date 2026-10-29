@@ -199,7 +199,7 @@ struct WorkoutEntryReferenceData {
             workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
             let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
-                through: entryDate, excluding: sessionID, limit: 24)
+                through: entryDate, excluding: sessionID, limit: 24, gymName: gymName)
             if let latestSessionID = recent.first?.sessionID {
                 previousRecords[key] = Dictionary(recent.filter { $0.sessionID == latestSessionID }
                     .map { ($0.setNumber, $0) }, uniquingKeysWith: { first, _ in first })
@@ -291,10 +291,11 @@ enum WorkoutParityModel {
         sessions: [WorkoutHistorySession],
         through entryDate: String,
         excluding sessionID: UUID?,
-        limit: Int = 12
+        limit: Int = 12,
+        gymName: String? = nil
     ) -> [WorkoutHistoryRecord] {
         guard limit > 0 else { return [] }
-        let eligible = sessions.filter { $0.entryDate <= entryDate && $0.sessionID != sessionID }
+        let eligible = sessions.filter { $0.entryDate <= entryDate && (sessionID == nil || $0.sessionID != sessionID) }
             .map { session in
                 (session: session, updatedAt: session.records.compactMap(\.updatedAt).max() ?? .distantPast)
             }
@@ -308,7 +309,8 @@ enum WorkoutParityModel {
         var result: [WorkoutHistoryRecord] = []
         for (session, _) in eligible {
             for record in session.records.sorted(by: { $0.setNumber < $1.setNumber }) {
-                guard matches(record, exercise), !record.isWarmUp, !record.isCardio else { continue }
+                guard matches(record, exercise), WorkoutGym.matches(record.gymName, selectedGym: gymName),
+                      !record.isWarmUp, !record.isCardio else { continue }
                 if record.resolvedSetType == .timed {
                     guard let seconds = record.durationSeconds, seconds.isFinite, seconds > 0 else { continue }
                 } else {
