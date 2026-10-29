@@ -86,7 +86,10 @@ struct ClientDashboardView: View {
 
     private func dashboard(_ program: ClientProgram) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            // Keep the week planner mounted while scrolling. Its initial task
+            // loads workout history, which should not restart as it leaves and
+            // re-enters a lazy stack's viewport.
+            VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
                 ClientHomeWeekPlanner(
                     clientEmail: account.email,
