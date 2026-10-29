@@ -1647,8 +1647,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             labels: Dictionary(group.exercises.map { ($0.code, displayExerciseLabel($0)) }, uniquingKeysWith: { first, _ in first }),
             mediaByCode: Dictionary(group.exercises.map { ($0.code, media(for: $0)) }, uniquingKeysWith: { first, _ in first }),
             isCustom: isCustomWorkout,
-            canAdjustSetCounts: isCustomWorkout || isGeneratedWorkout,
-            ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
             isSaving: isWorkoutEntryLocked,
@@ -1663,21 +1661,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 removeRound: { parityRemoveRound(group) },
                 setWarmUpCount: { paritySetGroupCount($0, warmUp: true, in: group) },
                 setWorkingSetCount: { paritySetGroupCount($0, warmUp: false, in: group) },
-                logRound: { parityLogRound(group, round: $0) },
-                skipWarmUp: {
-                    parityValidation[group.id] = nil
-                    showPraise(WorkoutPraiseBannerItem(
-                        title: "WARM-UP SKIPPED.",
-                        detail: "Start your first working set when you’re ready.",
-                        icon: "forward.fill"
-                    ))
-                },
+                logSet: { parityLogSet($0, in: group) },
                 estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
-                undoCopy: { round in
-                    if let copy = parityCopies.removeValue(forKey: "\(group.id)|\(round)") {
-                        drafts = WorkoutParityModel.undoCopy(copy, in: drafts)
-                    }
-                },
                 showPR: { parityShowPR(group, round: $0) },
                 useNextSetWeight: { id, weight in
                     guard let index = drafts.firstIndex(where: { $0.id == id }),
@@ -1708,7 +1693,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             ),
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
-            copiedRounds: Set((0...max(1, WorkoutParityModel.roundCount(group: group, drafts: drafts))).filter { parityCopies["\(group.id)|\($0)"] != nil }),
             showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
             progressionRecommendations: progressionRecommendations,
             applyProgression: applyProgressionTargets,
@@ -1810,7 +1794,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func paritySetGroupCount(_ count: Int, warmUp: Bool, in group: WorkoutParityGroup) {
-        guard isCustomWorkout || isGeneratedWorkout else { return }
         guard let resized = WorkoutParityModel.resizedGroupSetDrafts(
             group: group, warmUp: warmUp, count: count, drafts: drafts
         ) else {
@@ -1920,19 +1903,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func parityLogRound(_ group: WorkoutParityGroup, round: Int) {
+    private func parityLogSet(_ id: UUID, in group: WorkoutParityGroup) {
+        guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
+              group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return }
+        parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber)
+    }
+
+    private func parityLogRows(_ rows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int) {
         // A previous set can still be syncing to the web. This set is queued on
         // the iPhone first, so network latency must not block its Log action.
         guard didLoadSession, paritySavingGroup == nil else { return }
-        let rows = WorkoutParityModel.rowsToLog(
-            group: group, round: round, drafts: drafts,
-            ignoresUnusedExercises: isCustomWorkout && !isGeneratedWorkout
-        )
         guard !rows.isEmpty else {
             parityValidation[group.id] = round == 0 ? "Enter a warm-up weight and reps, or continue to your working sets." : nil
             return
         }
         for row in rows {
+            if row.isWarmUp && [row.weight, row.reps, row.duration].allSatisfy({
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) {
+                parityValidation[group.id] = "Enter warm-up weight and reps before logging it."
+                return
+            }
             guard !row.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 parityValidation[group.id] = "Name each exercise before logging this round."
                 return
@@ -1971,20 +1962,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             guard sessionID == savedSessionID, dateString == savedDate else { return }
             guard result == .synced || result == .queued else {
                 for index in drafts.indices where ids.contains(drafts[index].id) { drafts[index].isCompleted = false }
-                parityValidation[group.id] = "This round could not be saved. Your entries are still here; try logging again."
+                parityValidation[group.id] = "This set could not be saved. Your entries are still here; try logging again."
                 return
             }
             lastSuccessfulSave = .progress
-            parityCopies.removeValue(forKey: "\(group.id)|\(round)")
             lastAutosavedPersistenceToken = savedToken
-            if round > 0 {
+            let roundRows = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
+                .filter { !$0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let roundComplete = !roundRows.isEmpty && roundRows.allSatisfy(\.isCompleted)
+            if roundComplete { parityCopies.removeValue(forKey: "\(group.id)|\(round)") }
+            if roundComplete && round > 0 {
                 let nextRound = WorkoutParityModel.copyPreviousRound(group: group, round: round + 1, drafts: drafts)
                 if !nextRound.changes.isEmpty {
                     drafts = nextRound.drafts
                     rememberCopiedChanges(nextRound, groupID: group.id, round: round + 1)
                 }
             }
-            parityMessage = previewMode ? "Preview: round saved locally for this test." : nil
+            parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
+            guard roundComplete else { return }
             parityRestGroup = group.id
             parityRestRound = round
             let remaining = drafts.contains { !$0.isWarmUp && !$0.isCompleted && !$0.exerciseName.isEmpty }

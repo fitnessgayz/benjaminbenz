@@ -10,10 +10,8 @@ struct WorkoutParityActions {
     var removeRound: () -> Void
     var setWarmUpCount: (Int) -> Void
     var setWorkingSetCount: (Int) -> Void
-    var logRound: (Int) -> Void
-    var skipWarmUp: () -> Void
+    var logSet: (UUID) -> Void
     var estimateOneRepMax: (Int, Bool) -> Void
-    var undoCopy: (Int) -> Void
     var showPR: (Int) -> Void
     var useNextSetWeight: (UUID, Double) -> Void
     var browseLibrary: (Exercise, String) -> Void
@@ -205,8 +203,6 @@ struct WorkoutParityGroupView: View {
     let labels: [String: String]
     let mediaByCode: [String: ExerciseMedia]
     let isCustom: Bool
-    var canAdjustSetCounts = false
-    var ignoresUnusedExercises = false
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
@@ -215,7 +211,6 @@ struct WorkoutParityGroupView: View {
     let restingRound: Int?
     let actions: WorkoutParityActions
     var canCopyPR = false
-    var copiedRounds: Set<Int> = []
     var showInlineGrouping = true
     var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     var applyProgression: (Exercise) -> Void = { _ in }
@@ -227,7 +222,6 @@ struct WorkoutParityGroupView: View {
     @State private var namesExpanded = false
     @State private var notesExpanded = false
     @State private var prHelpPresented = false
-    @State private var expandedWarmUps: Set<String> = []
     @State private var expandedProgression: Set<String> = []
 
     private var groupDrafts: [WorkoutSetDraft] {
@@ -236,11 +230,7 @@ struct WorkoutParityGroupView: View {
     }
 
     private var workingDrafts: [WorkoutSetDraft] { groupDrafts.filter { !$0.isWarmUp } }
-    private var warmUpDrafts: [WorkoutSetDraft] {
-        WorkoutParityModel.roundDrafts(group: group, round: 0, drafts: drafts)
-    }
     private var roundCount: Int { max(WorkoutParityModel.roundCount(group: group, drafts: drafts), 1) }
-    private var unit: String { group.format == .single ? "Set" : "Round" }
     private var highlightedRound: Int? {
         WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts)
     }
@@ -248,6 +238,12 @@ struct WorkoutParityGroupView: View {
         VStack(spacing: 14) {
             VStack(spacing: 0) {
                 groupHeading
+                WorkoutParitySetCountMenus(
+                    warmUpCount: WorkoutParityModel.warmUpCount(group: group, drafts: drafts),
+                    workingSetCount: roundCount,
+                    onWarmUpCount: actions.setWarmUpCount,
+                    onWorkingSetCount: actions.setWorkingSetCount
+                )
             }
             .background(WorkoutParityStyle.paper)
             .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -279,7 +275,7 @@ struct WorkoutParityGroupView: View {
 
     private func exerciseLogCard(_ exercise: Exercise) -> some View {
         let exerciseRows = groupDrafts
-            .filter { $0.exerciseCode == exercise.code && (!$0.isWarmUp || expandedWarmUps.contains(exercise.code)) }
+            .filter { $0.exerciseCode == exercise.code }
             .sorted { left, right in
                 if left.isWarmUp != right.isWarmUp { return left.isWarmUp }
                 return left.setNumber < right.setNumber
@@ -333,7 +329,6 @@ struct WorkoutParityGroupView: View {
                     let warmUpCount = WorkoutParityModel.warmUpCount(group: group, drafts: drafts)
                     Button(group.format == .single ? "Add warm-up set" : "Add warm-up round") {
                         actions.setWarmUpCount(min(warmUpCount + 1, 3))
-                        expandedWarmUps.formUnion(group.exercises.map(\.code))
                     }
                     .disabled(warmUpCount >= 3)
                     Button(group.format == .single ? "Delete last set" : "Delete last round") {
@@ -342,13 +337,6 @@ struct WorkoutParityGroupView: View {
                     .disabled(roundCount <= 1)
                     if canEditProgression && !exercise.name.isEmpty {
                         Button("Progression settings") { editProgression(exercise) }
-                    }
-                    if groupDrafts.contains(where: { $0.exerciseCode == exercise.code && $0.isWarmUp }) {
-                        Button(expandedWarmUps.contains(exercise.code) ? "Hide warm-ups" : "Show warm-ups") {
-                            if !expandedWarmUps.insert(exercise.code).inserted {
-                                expandedWarmUps.remove(exercise.code)
-                            }
-                        }
                     }
                     if let recommendation = progressionRecommendations[exercise.code],
                        !recommendation.targets.isEmpty {
@@ -385,11 +373,10 @@ struct WorkoutParityGroupView: View {
                     weightPlaceholder: guidance.weight,
                     repsPlaceholder: guidance.reps,
                     nextSetAdvice: draft.isWarmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
-                    unit: unit,
                     focus: $focusedField,
                     showsColumnHeadings: false,
                     onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
-                    onLog: { actions.logRound(round) },
+                    onLog: { focusedField = nil; actions.logSet(draft.id) },
                     onReopen: { actions.reopenDraft(draft.id) },
                     onEdit: { actions.editDraft(draft.id) }
                 )
@@ -435,7 +422,7 @@ struct WorkoutParityGroupView: View {
             Text("PREVIOUS").frame(width: 65)
             Text("WEIGHT").frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
-            Image(systemName: "checkmark").frame(width: 38)
+            Text("LOG").frame(width: 38)
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
@@ -444,14 +431,6 @@ struct WorkoutParityGroupView: View {
     }
 
     private var roundActionFooter: some View {
-        let round = highlightedRound ?? roundCount
-        let roundRows = rows(in: round)
-        let startedCodes = Set(WorkoutParityModel.finishWorkingDrafts(drafts).map(\.exerciseCode))
-        let completionRows = ignoresUnusedExercises
-            ? roundRows.filter { startedCodes.contains($0.exerciseCode) }
-            : roundRows
-        let completed = !completionRows.isEmpty && completionRows.allSatisfy(\.isCompleted)
-
         return VStack(spacing: 8) {
             if let validationMessage, !validationMessage.isEmpty {
                 Text(validationMessage)
@@ -459,34 +438,28 @@ struct WorkoutParityGroupView: View {
                     .foregroundStyle(Color.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .accessibilityIdentifier("workout.parity.validation.\(group.id).\(round)")
+                    .accessibilityIdentifier("workout.parity.validation.\(group.id)")
             }
-            if !warmUpDrafts.isEmpty && warmUpDrafts.contains(where: { !$0.isCompleted })
-                && !expandedWarmUps.isEmpty {
-                WorkoutParityRoundAction(
-                    restTimer: restTimer, isResting: false,
-                    isSaving: isSaving, completed: false, warmUp: true,
-                    logTitle: "LOG WARM-UP",
-                    identifier: "workout.parity.log.\(group.id).0",
-                    skipIdentifier: "workout.parity.skipWarmUp.\(group.id)",
-                    onSkipWarmUp: {
-                        actions.skipWarmUp()
-                        if let first = workingDrafts.first(where: { !$0.isCompleted }) {
-                            focusedField = .weight(first.id)
-                        }
-                    },
-                    onLog: { focusedField = nil; actions.logRound(0) }
-                )
+            if restTimer.isVisible && restingRound != nil {
+                HStack(spacing: 8) {
+                    Button { restTimer.adjust(seconds: -15) } label: {
+                        Text("−15").frame(width: 48, height: 44)
+                    }
+                    Button {
+                        if restTimer.phase == .complete { restTimer.dismiss() }
+                        else { restTimer.togglePause() }
+                    } label: {
+                        Text(restTimer.phase == .complete ? "Rest complete" : "Rest \(restTimer.timeLabel) · \(restTimer.phase == .paused ? "Resume" : "Pause")")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    Button { restTimer.adjust(seconds: 15) } label: {
+                        Text("+15").frame(width: 48, height: 44)
+                    }
+                }
+                .font(WorkoutParityStyle.heading(11))
+                .buttonStyle(WorkoutParityControlStyle(accented: false))
+                .padding(.horizontal, 12)
             }
-            WorkoutParityRoundAction(
-                restTimer: restTimer, isResting: restingRound == round,
-                isSaving: isSaving, completed: completed, warmUp: false,
-                logTitle: logTitle(round: round, completed: completed),
-                identifier: "workout.parity.log.\(group.id).\(round)",
-                skipIdentifier: "workout.parity.skipWarmUp.\(group.id)",
-                onSkipWarmUp: {},
-                onLog: { focusedField = nil; actions.logRound(round) }
-            )
         }
     }
 
@@ -554,7 +527,7 @@ struct WorkoutParityGroupView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if group.exercises.count > 1 {
-            Text("Complete each exercise, then log the next \(group.format == .superset ? "superset" : "circuit") round.")
+            Text("Tap LOG for each set, then continue to the next \(group.format == .superset ? "superset" : "circuit") round.")
                 .font(FWBFont.sized(12))
                 .foregroundStyle(WorkoutParityStyle.muted)
         }
@@ -584,22 +557,6 @@ struct WorkoutParityGroupView: View {
 
     private var groupOptionsMenu: some View {
         Menu {
-            if canAdjustSetCounts {
-                Menu("Warm-up sets") {
-                    ForEach(0...3, id: \.self) { count in
-                        Button("\(count)") { actions.setWarmUpCount(count) }
-                    }
-                }
-                Menu("Working sets") {
-                    ForEach(1...10, id: \.self) { count in
-                        Button("\(count)") { actions.setWorkingSetCount(count) }
-                    }
-                }
-            } else {
-                Button("Add set") { actions.addRound() }
-                Button("Remove last set") { actions.removeRound() }
-                    .disabled(roundCount <= 1)
-            }
             if isCustom && showInlineGrouping {
                 Button("Make superset") { actions.changeFormat(.superset) }
                 Button("Make circuit") { actions.changeFormat(.circuit) }
@@ -792,127 +749,6 @@ struct WorkoutParityGroupView: View {
         .accessibilityIdentifier("workout.progression.\(exercise.code)")
     }
 
-    private func setSection(round: Int, rows: [WorkoutSetDraft]) -> some View {
-        let warmUp = round == 0
-        let startedCodes = Set(WorkoutParityModel.finishWorkingDrafts(drafts).map(\.exerciseCode))
-        let completionRows = ignoresUnusedExercises && !warmUp
-            ? rows.filter { startedCodes.contains($0.exerciseCode) }
-            : rows
-        let completed = !completionRows.isEmpty && completionRows.allSatisfy(\.isCompleted)
-        return VStack(spacing: 0) {
-            sectionHeading(round: round, completed: completed)
-            if copiedRounds.contains(round) {
-                HStack(spacing: 8) {
-                    Text("Values copied · edit any field")
-                        .font(FWBFont.sized(11).weight(.semibold))
-                    Spacer(minLength: 0)
-                    Button("Undo") { actions.undoCopy(round) }
-                        .font(FWBFont.sized(12).weight(.bold))
-                        .frame(minHeight: 40)
-                }
-                .foregroundStyle(WorkoutParityStyle.green)
-                .padding(.horizontal, 12)
-            }
-            VStack(spacing: 5) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, draft in
-                    let exercise = group.exercises.first { $0.code == draft.exerciseCode }
-                    let history = previousRecords[draft.exerciseCode] ?? [:]
-                    let guidance = exercise.map {
-                        WorkoutSetFieldGuidance.make(for: $0, draft: draft, drafts: drafts, previousRecords: history)
-                    }
-                    WorkoutParitySetRow(
-                        draft: binding(for: draft),
-                        code: warmUp ? "W\(index + 1)" : labels[draft.exerciseCode] ?? "\(index + 1)",
-                        previous: warmUp ? nil : guidance?.previous,
-                        weightPlaceholder: guidance?.weight ?? "0",
-                        repsPlaceholder: guidance?.reps ?? "0",
-                        nextSetAdvice: warmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
-                        unit: unit,
-                        focus: $focusedField,
-                        onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
-                        onLog: { actions.logRound(round) },
-                        onReopen: { actions.reopenDraft(draft.id) },
-                        onEdit: { actions.editDraft(draft.id) }
-                    )
-                    .id("workout.parity.draft.\(draft.id)")
-                }
-            }
-            .padding(.horizontal, 11)
-            .padding(.bottom, 5)
-            if let validationMessage, !validationMessage.isEmpty {
-                Text(validationMessage)
-                    .font(FWBFont.sized(12).weight(.semibold))
-                    .foregroundStyle(Color.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 9)
-                    .accessibilityIdentifier("workout.parity.validation.\(group.id).\(round)")
-            }
-            WorkoutParityRoundAction(
-                restTimer: restTimer, isResting: restingRound == round,
-                isSaving: isSaving, completed: completed, warmUp: warmUp,
-                logTitle: logTitle(round: round, completed: completed),
-                identifier: "workout.parity.log.\(group.id).\(round)",
-                skipIdentifier: "workout.parity.skipWarmUp.\(group.id)",
-                onSkipWarmUp: {
-                    actions.skipWarmUp()
-                    if let firstWorkingDraft = workingDrafts.first(where: { !$0.isCompleted }) {
-                        focusedField = .weight(firstWorkingDraft.id)
-                    } else { focusedField = nil }
-                },
-                onLog: {
-                    focusedField = nil
-                    actions.logRound(round)
-                }
-            )
-        }
-        .background(warmUp ? WorkoutParityStyle.warmUp : WorkoutParityStyle.paper)
-        .overlay(alignment: .top) { separator }
-        .overlay {
-            if highlightedRound == round {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(WorkoutParityStyle.lime, lineWidth: 4)
-                    .allowsHitTesting(false)
-            }
-        }
-        .accessibilityAddTraits(highlightedRound == round ? [.isSelected] : [])
-    }
-
-    private func sectionHeading(round: Int, completed: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                sectionTitle(round: round).fixedSize()
-                Spacer(minLength: 0)
-                if round == 0 {
-                    Text("OPTIONAL · NO WORKING VOLUME")
-                        .font(WorkoutParityStyle.heading(9))
-                        .foregroundStyle(WorkoutParityStyle.muted)
-                } else {
-                    Button { actions.showPR(round) } label: {
-                        Text("PR")
-                            .font(WorkoutParityStyle.heading(12))
-                            .frame(width: 50, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                        .buttonStyle(WorkoutParitySmallStyle())
-                        .accessibilityLabel("View exercise history and personal records")
-                }
-            }
-        }
-        .padding(.leading, 17)
-        .padding(.trailing, 10)
-        .padding(.vertical, 2)
-        .frame(minHeight: 44)
-        .overlay(alignment: .bottom) { separator }
-    }
-
-    private func sectionTitle(round: Int) -> some View {
-        Text(round == 0 ? "Warm-up" : "\(unit) \(round)")
-            .font(WorkoutParityStyle.heading(17))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var notesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             separator
@@ -1007,10 +843,7 @@ struct WorkoutParityGroupView: View {
         )
     }
 
-    private func logTitle(round: Int, completed: Bool) -> String {
-        if round == 0 { return completed ? "WARM-UP LOGGED" : "LOG WARM-UP" }
-        return completed ? "\(unit.uppercased()) \(round) LOGGED" : "LOG \(unit.uppercased())"
-    }
+
 }
 
 struct WorkoutKeyboardActionBar: View {
@@ -1140,7 +973,6 @@ private struct WorkoutParitySetRow: View {
     let weightPlaceholder: String
     let repsPlaceholder: String
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
-    let unit: String
     @FocusState.Binding var focus: WorkoutParityField?
     var showsColumnHeadings = true
     let onUseNextSetWeight: (Double) -> Void
@@ -1177,7 +1009,7 @@ private struct WorkoutParitySetRow: View {
                         .frame(width: 38, height: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" : "Log round \(code)")
+                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" : "Log \(draft.exerciseName) set \(code)")
                 .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
             }
             if let nextSetAdvice {
@@ -1228,7 +1060,7 @@ private struct WorkoutParitySetRow: View {
             Text("PREVIOUS").frame(width: 65).frame(minHeight: 28)
             Text("WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
-            Image(systemName: "checkmark").frame(width: 38)
+            Text("LOG").frame(width: 38)
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
@@ -1275,80 +1107,6 @@ private struct WorkoutParitySetRow: View {
 
 }
 
-private struct WorkoutParityRoundAction: View {
-    @ObservedObject var restTimer: RestTimerStore
-    let isResting: Bool
-    let isSaving: Bool
-    let completed: Bool
-    let warmUp: Bool
-    let logTitle: String
-    let identifier: String
-    let skipIdentifier: String
-    let onSkipWarmUp: () -> Void
-    let onLog: () -> Void
-
-    var body: some View {
-        Group {
-            if isResting && restTimer.isVisible {
-                HStack(spacing: 6) {
-                    if !warmUp {
-                        Button { restTimer.adjust(seconds: -15) } label: {
-                            Text("−15")
-                                .frame(width: 52, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                            .accessibilityLabel("Remove 15 seconds from rest timer")
-                    }
-                    Button {
-                        if restTimer.phase == .complete { restTimer.dismiss() }
-                        else { restTimer.togglePause() }
-                    } label: {
-                        Text(restTimer.phase == .complete ? "Rest complete" : "Rest \(restTimer.timeLabel) · \(restTimer.phase == .paused ? "Resume" : "Pause")")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .monospacedDigit()
-                    }
-                    if !warmUp {
-                        Button { restTimer.adjust(seconds: 15) } label: {
-                            Text("+15")
-                                .frame(width: 52, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                            .accessibilityLabel("Add 15 seconds to rest timer")
-                    }
-                }
-                .font(WorkoutParityStyle.heading(11))
-                .buttonStyle(WorkoutParityControlStyle(accented: false))
-            } else {
-                HStack(spacing: 8) {
-                    if warmUp {
-                        Button(action: onSkipWarmUp) {
-                            Label("SKIP WARM-UP", systemImage: "forward.fill")
-                                .font(WorkoutParityStyle.heading(12))
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(WorkoutParityControlStyle(accented: true))
-                        .disabled(isSaving || completed)
-                        .accessibilityIdentifier(skipIdentifier)
-                    }
-                    Button(action: onLog) {
-                        HStack(spacing: 5) {
-                            if isSaving { ProgressView().tint(WorkoutParityStyle.buttonInk) }
-                            else if completed { Image(systemName: "checkmark") }
-                            Text(logTitle).font(WorkoutParityStyle.heading(warmUp ? 12 : 15))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(WorkoutParityControlStyle(accented: true))
-                    .disabled(isSaving || completed)
-                    .accessibilityIdentifier(identifier)
-                }
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.bottom, 6)
-    }
-}
-
 private struct WorkoutParityControlStyle: ButtonStyle {
     var accented: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -1362,17 +1120,5 @@ private struct WorkoutParityControlStyle: ButtonStyle {
                     .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink, lineWidth: 2)
             }
             .opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.45)
-    }
-}
-
-private struct WorkoutParitySmallStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(WorkoutParityStyle.muted)
-            .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-            .opacity(isEnabled ? configuration.isPressed ? 0.6 : 1 : 0.45)
     }
 }
