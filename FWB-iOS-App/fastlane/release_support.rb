@@ -14,6 +14,8 @@ module FWBRelease
   TESTFLIGHT_GROUP = "FWB Client Beta".freeze
   VOICE_QA_REF = "refs/heads/codex/voice-workout-latest".freeze
   CLIENT_QA_REF = "refs/heads/codex/compact-workout-log-fix".freeze
+  CLIENT_QA_GROUP = "FWB Client Ben Only".freeze
+  CLIENT_QA_BUILD = "1216.1.0".freeze
   TESTFLIGHT_PROCESSING_TIMEOUT = 3_600
   APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze

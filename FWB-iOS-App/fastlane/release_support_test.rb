@@ -142,6 +142,16 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
   end
 
+  def test_existing_client_qa_build_is_distributed_only_to_approved_group
+    assert_equal "1216.1.0", FWBRelease::CLIENT_QA_BUILD
+    assert_equal "FWB Client Ben Only", FWBRelease::CLIENT_QA_GROUP
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_match(/lane :distribute_client_qa do.*?require_private_client_qa!.*?distribute_only: true/m, lane)
+    assert_match(/lane :distribute_client_qa do.*?groups: \[FWBRelease::CLIENT_QA_GROUP\]/m, lane)
+    workflow = File.read(File.expand_path("../../.github/workflows/ios.yml", __dir__))
+    assert_match(/distribute_client_qa:.*?github\.ref == 'refs\/heads\/codex\/compact-workout-log-fix'.*?inputs\.qa_action == 'distribute'/m, workflow)
+  end
+
   def test_upload_uses_the_dispatched_checkout
     actual, status = Open3.capture2("git", "rev-parse", "HEAD")
     assert status.success?
