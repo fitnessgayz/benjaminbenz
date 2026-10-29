@@ -652,6 +652,38 @@ enum WorkoutParityModel {
         return WorkoutParityCopyResult(drafts: updated, changes: changes)
     }
 
+    /// Logging a row prepares the next unlogged row of the same exercise.
+    /// Keep warm-ups and timed sets separate, and preserve values already entered.
+    static func copyNextSet(after sourceID: UUID, drafts: [WorkoutSetDraft]) -> WorkoutParityCopyResult {
+        guard let source = drafts.first(where: { $0.id == sourceID && $0.isCompleted }),
+              let index = drafts.indices
+                .filter({ index in
+                    let target = drafts[index]
+                    return target.exerciseCode == source.exerciseCode
+                        && target.exerciseName == source.exerciseName
+                        && target.isWarmUp == source.isWarmUp
+                        && (target.setType == .timed) == (source.setType == .timed)
+                        && !target.isCompleted
+                        && target.setNumber > source.setNumber
+                })
+                .min(by: { drafts[$0].setNumber < drafts[$1].setNumber })
+        else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
+
+        var updated = drafts
+        var changes: [WorkoutParityCopyChange] = []
+        if isNonnegativeNumber(trimmed(source.weight)) {
+            fill(.weight, value: source.weight, draft: &updated[index], changes: &changes)
+        }
+        if source.setType == .timed {
+            if let value = Double(trimmed(source.duration)), value.isFinite, value > 0 {
+                fill(.duration, value: source.duration, draft: &updated[index], changes: &changes)
+            }
+        } else if let value = Double(trimmed(source.reps)), value.isFinite, value > 0 {
+            fill(.reps, value: source.reps, draft: &updated[index], changes: &changes)
+        }
+        return WorkoutParityCopyResult(drafts: updated, changes: changes)
+    }
+
     /// A within-session cue, separate from the multi-session progression plan.
     /// Never changes a draft: the athlete chooses whether to enter the suggested load.
     static func nextSetWeightAdvice(

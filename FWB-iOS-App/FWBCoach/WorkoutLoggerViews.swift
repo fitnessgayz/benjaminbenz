@@ -1974,17 +1974,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             lastSuccessfulSave = .progress
             lastAutosavedPersistenceToken = savedToken
+            for row in rows {
+                let nextSet = WorkoutParityModel.copyNextSet(after: row.id, drafts: drafts)
+                if !nextSet.changes.isEmpty {
+                    drafts = nextSet.drafts
+                    rememberCopiedChanges(nextSet, groupID: group.id, round: row.setNumber + 1)
+                }
+            }
             let roundRows = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
                 .filter { !$0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let roundComplete = !roundRows.isEmpty && roundRows.allSatisfy(\.isCompleted)
             if roundComplete { parityCopies.removeValue(forKey: "\(group.id)|\(round)") }
-            if roundComplete && round > 0 {
-                let nextRound = WorkoutParityModel.copyPreviousRound(group: group, round: round + 1, drafts: drafts)
-                if !nextRound.changes.isEmpty {
-                    drafts = nextRound.drafts
-                    rememberCopiedChanges(nextRound, groupID: group.id, round: round + 1)
-                }
-            }
             parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
             guard roundComplete else { return }
             parityRestGroup = group.id

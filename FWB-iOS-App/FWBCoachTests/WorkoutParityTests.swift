@@ -559,6 +559,35 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(copied.changes.map(\.field), [.reps])
     }
 
+    func testLoggingSetPrefillsOnlyNextUnloggedSetOfSameExercise() {
+        var logged = draft(press, set: 1, weight: "70", reps: "8")
+        logged.isCompleted = true
+        let editedNext = draft(press, set: 2, reps: "10")
+        let otherExercise = draft(row, set: 2)
+        let laterSet = draft(press, set: 3)
+        let copied = WorkoutParityModel.copyNextSet(after: logged.id,
+            drafts: [logged, editedNext, otherExercise, laterSet])
+
+        XCTAssertEqual(copied.drafts[1].weight, "70")
+        XCTAssertEqual(copied.drafts[1].reps, "10")
+        XCTAssertEqual(copied.drafts[2], otherExercise)
+        XCTAssertEqual(copied.drafts[3], laterSet)
+        XCTAssertEqual(copied.changes.map(\.field), [.weight])
+    }
+
+    func testLoggingWarmupPrefillsNextWarmupWithoutChangingWorkingSet() {
+        var logged = draft(press, set: 1001, weight: "20", reps: "10")
+        logged.isCompleted = true
+        let nextWarmup = draft(press, set: 1002)
+        let working = draft(press, set: 1)
+        let copied = WorkoutParityModel.copyNextSet(after: logged.id,
+            drafts: [logged, nextWarmup, working])
+
+        XCTAssertEqual(copied.drafts[1].weight, "20")
+        XCTAssertEqual(copied.drafts[1].reps, "10")
+        XCTAssertEqual(copied.drafts[2], working)
+    }
+
     func testHighRIROffersOptionalNextSetIncreaseWithoutChangingCopiedWeight() {
         var logged = draft(press, set: 1, weight: "70", reps: "9")
         logged.isCompleted = true
