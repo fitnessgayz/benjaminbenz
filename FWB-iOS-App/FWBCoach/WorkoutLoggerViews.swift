@@ -7255,7 +7255,7 @@ private struct ExercisePickerSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(14)
                             } else {
-                                LazyVStack(spacing: 0) {
+                                LazyVStack(spacing: 8) {
                                     ForEach(visibleSections) { section in
                                         HStack {
                                             Text(section.muscle.uppercased())
@@ -7275,33 +7275,16 @@ private struct ExercisePickerSheet: View {
                                                 onSave(entry.name)
                                                 dismiss()
                                             } label: {
-                                                HStack(spacing: 12) {
-                                                    ExerciseMuscleBadge(target: entry.muscleTarget,
-                                                        fallbackSymbol: entry.fallbackIconSymbol)
-                                                    VStack(alignment: .leading, spacing: 3) {
-                                                        Text(entry.name.fwbTitleCased)
-                                                            .font(FWBFont.subheadline.weight(.bold))
-                                                            .foregroundStyle(Color.fwbWarmWhite)
-                                                            .multilineTextAlignment(.leading)
-                                                        Text(suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)] ?? entry.muscleSummary)
-                                                            .font(FWBFont.footnote.weight(.semibold))
-                                                            .foregroundStyle(Color.fwbMuted)
-                                                    }
-                                                    Spacer(minLength: 6)
-                                                    Image(systemName: "plus")
-                                                        .font(FWBFont.footnote.weight(.semibold))
-                                                        .foregroundStyle(Color.fwbLime)
-                                                }
-                                                .padding(.horizontal, 12)
-                                                .frame(minHeight: 58)
-                                                .contentShape(Rectangle())
+                                                WorkoutExerciseLibraryRow(entry: entry,
+                                                    muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
+                                                        ?? entry.muscleSummary)
                                             }
                                             .buttonStyle(.plain)
                                             .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)")
-                                            FWBRule()
                                         }
                                     }
                                 }
+                                .padding(8)
                             }
                         }
                         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
@@ -7431,9 +7414,58 @@ private struct ExercisePickerSheet: View {
     }
 }
 
+private struct WorkoutExerciseLibraryRow: View {
+    let entry: WorkoutExerciseBrowseCatalog.Entry
+    let muscleLabel: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ExerciseMuscleBadge(target: entry.muscleTarget,
+                fallbackSymbol: entry.fallbackIconSymbol, size: 92)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(entry.name.fwbTitleCased)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(muscleLabel)
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.fwbCard, in: Capsule())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "plus")
+                .font(FWBFont.sized(20).weight(.medium))
+                .foregroundStyle(Color.white)
+                .frame(width: 42, height: 42)
+                .background(Color.fwbLime, in: Circle())
+                .accessibilityHidden(true)
+        }
+        .padding(10)
+        .frame(minHeight: 112)
+        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
 struct ExerciseMuscleBadge: View {
     let target: WorkoutMuscleTarget?
     let fallbackSymbol: String
+    let size: CGFloat
+
+    init(target: WorkoutMuscleTarget?, fallbackSymbol: String, size: CGFloat = 34) {
+        self.target = target
+        self.fallbackSymbol = fallbackSymbol
+        self.size = size
+    }
 
     var body: some View {
         Group {
@@ -7446,16 +7478,16 @@ struct ExerciseMuscleBadge: View {
                     context.fill(Self.highlight(for: target), with: .color(Color.fwbLime))
                     context.stroke(Self.anatomy(for: target), with: .color(.white.opacity(0.28)), lineWidth: 1.5)
                 }
-                .frame(width: 29, height: 30)
+                .frame(width: size * 0.86, height: size * 0.88)
             } else {
                 Image(systemName: fallbackSymbol)
-                    .font(FWBFont.subheadline.weight(.bold))
+                    .font(FWBFont.sized(size * 0.46).weight(.bold))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
             }
         }
-        .frame(width: 34, height: 34)
+        .frame(width: size, height: size)
         .background(Color.fwbAccentFill,
-            in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+            in: RoundedRectangle(cornerRadius: min(FWBLayout.controlRadius, size * 0.22), style: .continuous))
         .accessibilityHidden(true)
     }
 
