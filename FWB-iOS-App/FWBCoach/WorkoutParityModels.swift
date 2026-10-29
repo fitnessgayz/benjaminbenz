@@ -665,32 +665,31 @@ enum WorkoutParityModel {
               let weight = Double(previous.weight), weight.isFinite, weight > 0,
               let reps = Double(previous.reps), reps.isFinite, reps.rounded() == reps,
               reps > 0 else { return nil }
-        let effort = "RIR \(numberString(rir))"
         if rir <= 1 {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; lower the load if form slips.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase; lower the load if form slips.", suggestedWeight: nil)
         }
         guard let config else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; add a rep target for guidance.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase; add a rep target for guidance.", suggestedWeight: nil)
         }
         guard config.enabled else { return nil }
         guard config.unit == "lb", WorkoutProgression.normalizedConfig(config) != nil else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Review this exercise’s weight targets with your coach.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Review this exercise’s weight targets with your coach.", suggestedWeight: nil)
         }
         guard reps >= Double(config.repMin) else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase until you reach the target reps.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase until you reach the target reps.", suggestedWeight: nil)
         }
         guard rir >= max(4, config.targetRIR + 2) else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Keep the load for the next set.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Keep the load for the next set.", suggestedWeight: nil)
         }
         guard config.increment <= weight * 0.10 else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Ask your coach for a smaller weight jump.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Ask your coach for a smaller weight jump.", suggestedWeight: nil)
         }
         let suggestedWeight = weight + config.increment
         let nextWeight = next.weight.trimmingCharacters(in: .whitespacesAndNewlines)
         // Do not nag when the client has already chosen this weight or more.
         guard nextWeight.isEmpty || (Double(nextWeight).map { $0 < suggestedWeight } ?? false) else { return nil }
         return WorkoutNextSetWeightAdvice(
-            message: "\(effort) · Try \(numberString(suggestedWeight)) lb next set",
+            message: "Try \(numberString(suggestedWeight)) lb next set",
             suggestedWeight: suggestedWeight
         )
     }

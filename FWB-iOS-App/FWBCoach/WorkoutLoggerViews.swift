@@ -370,9 +370,9 @@ enum WorkoutLogFocus: Hashable {
         case .duration(let id):
             return .weight(id)
         case .weight(let id):
-            return isTimedSet ? .effort(id) : .reps(id)
-        case .reps(let id):
-            return .effort(id)
+            return isTimedSet ? nil : .reps(id)
+        case .reps:
+            return nil
         case .set, .effort, .note:
             return nil
         }
@@ -5048,7 +5048,6 @@ private struct WorkoutHistoryCopyPromptView: View {
                             promptHeading("SET", width: 48)
                             promptHeading("WEIGHT", width: nil)
                             promptHeading("REPS", width: 66)
-                            promptHeading("RIR", width: 54)
                         }
 
                         VStack(spacing: 6) {
@@ -5057,7 +5056,6 @@ private struct WorkoutHistoryCopyPromptView: View {
                                     promptValue(Self.setLabel(for: record), width: 48)
                                     promptValue(Self.formatted(record.weightUsed), width: nil)
                                     promptValue(record.reps.map(Self.formatted) ?? "—", width: 66)
-                                    promptValue(Self.rirValue(for: record), width: 54)
                                 }
                             }
                         }
@@ -5112,11 +5110,6 @@ private struct WorkoutHistoryCopyPromptView: View {
 
     private static func setLabel(for record: WorkoutHistoryRecord) -> String {
         record.resolvedSetType == .warmUp ? "W" : String(record.setNumber)
-    }
-
-    private static func rirValue(for record: WorkoutHistoryRecord) -> String {
-        guard record.effortScale == .rir, let value = record.effortValue else { return "—" }
-        return formatted(value)
     }
 
     private static func formatted(_ value: Double) -> String {
@@ -6337,7 +6330,6 @@ private struct WorkoutSetLogRow: View {
     let onSetLabelChanged: (String) -> Void
     let onCopyPreviousSet: () -> Void
     let onDelete: () -> Void
-    @State private var rirRequest: WorkoutRIRRequest?
     @State private var isNoteVisible = false
     @State private var completionSweepProgress: CGFloat = -0.5
     @State private var completionCheckScale: CGFloat = 1
@@ -6370,7 +6362,7 @@ private struct WorkoutSetLogRow: View {
                     NumericLogField(
                         placeholder: suggestedWeightPlaceholder, suffix: "lb", text: $draft.weight,
                         focus: $focusedField, focusValue: .weight(draft.id),
-                        onSubmit: { focusedField = .effort(draft.id) }
+                        onSubmit: { focusedField = nil }
                     )
                 } else {
                     NumericLogField(
@@ -6383,26 +6375,9 @@ private struct WorkoutSetLogRow: View {
                         suffix: entryStyle.secondSuffix,
                         text: $draft.reps,
                         focus: $focusedField, focusValue: .reps(draft.id),
-                        onSubmit: { focusedField = .effort(draft.id) }
+                        onSubmit: { focusedField = nil }
                     )
                 }
-
-                Button {
-                    focusedField = nil
-                    rirRequest = WorkoutRIRRequest(id: draft.id)
-                } label: {
-                    Text(rirDisplayValue)
-                        .font(FWBFont.sized(14).weight(.semibold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .frame(width: 48, height: 44)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine, lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose reps in reserve for \(setAccessibilityName.lowercased())")
-                .accessibilityValue(draft.effortScale == .rir && !draft.effort.isEmpty ? rirDisplayValue : "Not selected")
-                .accessibilityHint(WorkoutEffortScale.rir.explanation)
-                .accessibilityIdentifier("workout.rir.\(draft.id)")
 
                 Button {
                     guard draft.containsEntry || draft.isCompleted else { return }
@@ -6458,11 +6433,6 @@ private struct WorkoutSetLogRow: View {
             }
         }
         .padding(.vertical, 2)
-        .onChange(of: focusedField) { nextFocus in
-            guard nextFocus == .effort(draft.id) else { return }
-            focusedField = nil
-            rirRequest = WorkoutRIRRequest(id: draft.id)
-        }
         .overlay {
             GeometryReader { proxy in
                 LinearGradient(
@@ -6487,11 +6457,6 @@ private struct WorkoutSetLogRow: View {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.58)) { completionCheckScale = 1 }
             }
         }
-        .sheet(item: $rirRequest) { _ in
-            WorkoutRIRSelectionSheet(draft: $draft)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
     }
 
     @ViewBuilder
@@ -6509,12 +6474,6 @@ private struct WorkoutSetLogRow: View {
             }
         }
         Button(role: .destructive, action: onDelete) { Label("Delete set", systemImage: "trash") }
-    }
-
-    private var rirDisplayValue: String {
-        guard draft.effortScale == .rir,
-              let value = Double(draft.effort.trimmingCharacters(in: .whitespacesAndNewlines)) else { return "—" }
-        return value >= 4 ? "4+" : WorkoutEffortScale.rir.formatted(value)
     }
 
     private var setAccessibilityName: String {
@@ -6536,10 +6495,6 @@ enum WorkoutLogPlaceholder {
         guard let suggestion, suggestion.isFinite, suggestion > 0 else { return "0" }
         return PlateCalculator.formatted(suggestion)
     }
-}
-
-private struct WorkoutRIRRequest: Identifiable {
-    let id: UUID
 }
 
 private struct EditableSetLabelField: View {
@@ -6613,115 +6568,6 @@ private struct EditableSetLabelField: View {
         }
         return String(normalized.filter(\.isNumber).prefix(2))
     }
-}
-
-private struct WorkoutRIRSelectionSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var draft: WorkoutSetDraft
-    @State private var selection: Int?
-
-    init(draft: Binding<WorkoutSetDraft>) {
-        _draft = draft
-        let value = draft.wrappedValue.effortScale == .rir
-            ? Int(Double(draft.wrappedValue.effort) ?? -1)
-            : nil
-        _selection = State(initialValue: value.map { min(max($0, 0), 4) })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("SET EFFORT")
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .tracking(1)
-                        .foregroundStyle(Color.fwbLime)
-                    Text("HOW MANY MORE REPS?")
-                        .font(FWBFont.sized(23).weight(.bold))
-
-                        .foregroundStyle(Color.fwbWarmWhite)
-                }
-                Spacer(minLength: 8)
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(FWBFont.headline.weight(.bold))
-                        .frame(width: 40, height: 40)
-                        .background(Color.fwbSurface, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close RIR choices")
-            }
-
-            Text("If you kept going, how many more good-form reps could you have completed?")
-                .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(spacing: 6) {
-                ForEach(Self.options, id: \.value) { option in
-                    Button {
-                        selection = option.value
-                    } label: {
-                        HStack(spacing: 14) {
-                            Text(option.value == 4 ? "4+" : String(option.value))
-                                .font(FWBFont.sized(17).weight(.semibold))
-                                .frame(width: 34, alignment: .leading)
-                            Text(option.label)
-                                .font(FWBFont.subheadline.weight(.bold))
-                            Spacer()
-                            if selection == option.value {
-                                Image(systemName: "checkmark")
-                                    .font(FWBFont.headline.weight(.semibold))
-                            }
-                        }
-                        .foregroundStyle(selection == option.value ? Color.black : Color.fwbWarmWhite)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 48)
-                        .background(selection == option.value ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(selection == option.value ? Color.fwbLime : Color.fwbLine, lineWidth: 1) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(option.value == 4 ? "Four or more" : option.label) reps in reserve")
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("RIR MEANS REPS IN RESERVE")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .tracking(0.5)
-                    .foregroundStyle(Color.fwbLime)
-                Text("It estimates how many additional reps you could have completed with good form.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-
-            Button("SAVE RIR") {
-                guard let selection else { return }
-                draft.effortScale = .rir
-                draft.effort = String(selection)
-                dismiss()
-            }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(selection == nil)
-            .accessibilityIdentifier("workout.rir.save")
-        }
-        .padding(FWBLayout.pagePadding)
-        .background(Color.fwbBackground.ignoresSafeArea())
-    }
-
-    private static let options: [(value: Int, label: String)] = [
-        (0, "None"),
-        (1, "One more"),
-        (2, "Two more"),
-        (3, "Three more"),
-        (4, "Four or more")
-    ]
 }
 
 private struct WorkoutEffortLogField: View {
@@ -7842,7 +7688,6 @@ private struct LoggerTableHeadings: View {
                 .frame(width: 40)
             Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
             Text(entryStyle == .mobility ? "Rounds" : "Reps").frame(maxWidth: .infinity)
-            Text("RIR").frame(width: 48)
             Image(systemName: "checkmark").frame(width: 44)
         }
         .font(FWBFont.sized(10).weight(.semibold))

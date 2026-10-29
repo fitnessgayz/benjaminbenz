@@ -225,7 +225,6 @@ struct WorkoutParityGroupView: View {
 
     @State private var namesExpanded = true
     @State private var notesExpanded = false
-    @State private var rirHelpPresented = false
     @State private var prHelpPresented = false
 
     private var groupDrafts: [WorkoutSetDraft] {
@@ -278,11 +277,6 @@ struct WorkoutParityGroupView: View {
         .foregroundStyle(WorkoutParityStyle.ink)
         .disabled(isSaving)
         .accessibilityIdentifier("workout.parity.group.\(group.id)")
-        .alert("Reps in reserve", isPresented: $rirHelpPresented) {
-            Button("Got it", role: .cancel) { }
-        } message: {
-            Text("RIR estimates how many more reps you could complete with good form. Enter 0 when no more reps were possible, or 1–5 for the number left. Existing RPE ratings retain their 1–10 effort scale. Effort is optional.")
-        }
         .alert("Personal records", isPresented: $prHelpPresented) {
             Button("Got it", role: .cancel) { }
         } message: {
@@ -567,7 +561,6 @@ struct WorkoutParityGroupView: View {
                         nextSetAdvice: warmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
                         unit: unit,
                         focus: $focusedField,
-                        onRIRHelp: { rirHelpPresented = true },
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
                         onReopen: { actions.reopenDraft(draft.id) },
                         onEdit: { actions.editDraft(draft.id) }
@@ -859,15 +852,13 @@ private struct WorkoutParityNameEditor: View {
 }
 
 enum WorkoutParityField: Hashable {
-    case weight(UUID), reps(UUID), duration(UUID), rir(UUID)
+    case weight(UUID), reps(UUID), duration(UUID)
 
     static func next(after focus: WorkoutParityField, isTimedSet: Bool = false) -> WorkoutParityField? {
         switch focus {
         case .weight(let id):
             return isTimedSet ? .duration(id) : .reps(id)
-        case .reps(let id), .duration(let id):
-            return .rir(id)
-        case .rir:
+        case .reps, .duration:
             return nil
         }
     }
@@ -882,7 +873,6 @@ private struct WorkoutParitySetRow: View {
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
     let unit: String
     @FocusState.Binding var focus: WorkoutParityField?
-    let onRIRHelp: () -> Void
     let onUseNextSetWeight: (Double) -> Void
     let onReopen: () -> Void
     let onEdit: () -> Void
@@ -921,8 +911,6 @@ private struct WorkoutParitySetRow: View {
                     numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
                         placeholder: repsPlaceholder)
                 }
-                numericField(draft.effortScale == .rpe ? "RPE" : "RIR", text: effortBinding,
-                    field: .rir(draft.id), decimal: draft.effortScale == .rpe, placeholder: "")
             }
             if let nextSetAdvice {
                 if let suggestedWeight = nextSetAdvice.suggestedWeight {
@@ -957,20 +945,10 @@ private struct WorkoutParitySetRow: View {
     }
 
     private var columnHeadings: some View {
-        let effortLabel = draft.effortScale == .rpe ? "RPE" : "RIR"
         return HStack(spacing: 7) {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
             Text("WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
-            Button(action: onRIRHelp) {
-                HStack(spacing: 3) {
-                    Text(effortLabel)
-                    Image(systemName: "info.circle").font(FWBFont.sized(11))
-                }
-                .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("What does \(effortLabel) mean?")
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
@@ -996,29 +974,12 @@ private struct WorkoutParitySetRow: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(draft.isCompleted ? WorkoutParityStyle.complete.opacity(0.55) : WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
             .overlay { RoundedRectangle(cornerRadius: 11).stroke(focus == field ? WorkoutParityStyle.ink : WorkoutParityStyle.line, lineWidth: 1) }
-            .overlay(alignment: .top) {
-                if label == "RPE" {
-                    Text("RPE").font(FWBFont.sized(8).weight(.bold))
-                        .foregroundStyle(WorkoutParityStyle.muted)
-                        .padding(.top, 2)
-                        .allowsHitTesting(false)
-                }
-            }
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
             .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" :
                 previous.map { "Last logged \(WorkoutParityModel.historySummary($0)). This is a reference, not an entered value." } ?? "")
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }
 
-    private var effortBinding: Binding<String> {
-        Binding(
-            get: { draft.effort },
-            set: { value in
-                if draft.effortScale == nil { draft.effortScale = .rir }
-                draft.effort = value
-            }
-        )
-    }
 }
 
 private struct WorkoutParityRoundAction: View {

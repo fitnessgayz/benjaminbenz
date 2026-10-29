@@ -8,30 +8,28 @@ final class WorkoutParityTests: XCTestCase {
     private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
     private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")
 
-    func testNumericEntryAdvancesWeightToRepsThenRIR() {
+    func testNumericEntryAdvancesWeightToRepsThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id)), .reps(id))
-        XCTAssertEqual(WorkoutLogFocus.next(after: .reps(id)), .effort(id))
-        XCTAssertNil(WorkoutLogFocus.next(after: .effort(id)))
+        XCTAssertNil(WorkoutLogFocus.next(after: .reps(id)))
     }
 
-    func testTimedEntryAdvancesDurationToWeightThenRIR() {
+    func testTimedEntryAdvancesDurationToWeightThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutLogFocus.next(after: .duration(id)), .weight(id))
-        XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id), isTimedSet: true), .effort(id))
+        XCTAssertNil(WorkoutLogFocus.next(after: .weight(id), isTimedSet: true))
     }
 
-    func testParityEntryAdvancesWeightToRepsThenRIR() {
+    func testParityEntryAdvancesWeightToRepsThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutParityField.next(after: .weight(id)), .reps(id))
-        XCTAssertEqual(WorkoutParityField.next(after: .reps(id)), .rir(id))
-        XCTAssertNil(WorkoutParityField.next(after: .rir(id)))
+        XCTAssertNil(WorkoutParityField.next(after: .reps(id)))
     }
 
-    func testTimedParityEntryAdvancesWeightToDurationThenRIR() {
+    func testTimedParityEntryAdvancesWeightToDurationThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutParityField.next(after: .weight(id), isTimedSet: true), .duration(id))
-        XCTAssertEqual(WorkoutParityField.next(after: .duration(id)), .rir(id))
+        XCTAssertNil(WorkoutParityField.next(after: .duration(id)))
     }
 
     func testPRWeightIsAPlaceholderAndWarmUpsUseTheirOwnHistory() {
@@ -547,7 +545,7 @@ final class WorkoutParityTests: XCTestCase {
         )
         XCTAssertEqual(copied.drafts[1].weight, "70")
         XCTAssertEqual(advice?.suggestedWeight, 72.5)
-        XCTAssertEqual(advice?.message, "RIR 4 · Try 72.5 lb next set")
+        XCTAssertEqual(advice?.message, "Try 72.5 lb next set")
     }
 
     func testLowerRIRDoesNotSuggestMoreWeight() {

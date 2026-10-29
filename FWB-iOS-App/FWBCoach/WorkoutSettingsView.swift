@@ -117,7 +117,6 @@ struct WorkoutSettingsView: View {
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
-    @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
     @AppStorage("workoutRemindersEnabled") private var workoutRemindersEnabled = false
     @AppStorage("workoutReminderWeekdays") private var storedWeekdays = "2,4,6"
     @AppStorage("workoutReminderHour") private var storedHour = 9
@@ -150,7 +149,6 @@ struct WorkoutSettingsView: View {
                     SectionHeading(kicker: "TRAIN YOUR WAY", title: "Workout Settings")
 
                     restTimerCard
-                    effortTrackingCard
                     celebrationsCard
                     appleHealthCard
                     remindersCard
@@ -257,50 +255,6 @@ struct WorkoutSettingsView: View {
             }
         }
         .fwbCard()
-    }
-
-    private var effortTrackingCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("EFFORT TRACKING", systemImage: "gauge.with.dots.needle.50percent")
-                .font(FWBFont.footnote.bold())
-                .tracking(1)
-                .foregroundStyle(Color.fwbLime)
-
-            Text("Choose your scale")
-                .font(FWBFont.title3.weight(.black))
-
-
-            Text("Effort is optional and appears beneath each strength set, so weight and reps stay fast to enter.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            FWBRule()
-
-            Picker("Effort scale", selection: $workoutEffortScale) {
-                ForEach(WorkoutEffortScale.allCases) { scale in
-                    Text(scale.title).tag(scale.rawValue)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityHint("Choose which effort scale appears when logging strength sets")
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text("\(selectedEffortScale.title) · \(selectedEffortScale.rangeLabel)")
-                    .font(FWBFont.subheadline.weight(.black))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                Text(selectedEffortScale.explanation)
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .fwbCard()
-    }
-
-    private var selectedEffortScale: WorkoutEffortScale {
-        WorkoutEffortScale(rawValue: workoutEffortScale) ?? .rpe
     }
 
     private var remindersCard: some View {

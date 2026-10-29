@@ -414,7 +414,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "number.square.fill",
             title: "Follow the workout card",
-            message: "Here’s your workout card. The Exercises panel lists its moves. A superset labels them A1 and A2, shows completed rounds, and gives each move a row for weight, reps, and optional effort (RIR/RPE).",
+            message: "Here’s your workout card. The Exercises panel lists its moves. A superset labels them A1 and A2, shows completed rounds, and gives each move a row for weight and reps.",
             atariPose: .encouraging,
             demo: .logWeightAndReps
         ),
@@ -1049,7 +1049,6 @@ private struct ClientTutorialDemoView: View {
             Text("").frame(width: 34)
             Text("WEIGHT").frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
-            Text("RIR").frame(maxWidth: .infinity)
         }
         .font(FWBFont.caption2.bold())
         .foregroundStyle(Color.fwbMuted)
@@ -1075,7 +1074,6 @@ private struct ClientTutorialDemoView: View {
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
             roundValue(values.1, highlighted: highlighted)
             roundValue(values.2, highlighted: highlighted)
-            roundValue("", highlighted: false)
         }
         .font(FWBFont.caption.weight(.bold))
     }

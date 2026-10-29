@@ -1218,12 +1218,6 @@ private struct WorkoutHistorySessionCard: View {
     }
 
     private var isComplete: Bool { session.records.contains { $0.completedAt != nil } }
-    private var averageRIR: String {
-        let values = session.records.filter { $0.countsTowardWorkingMetrics && $0.effortScale == .rir }
-            .compactMap(\.effortValue).filter(\.isFinite)
-        guard !values.isEmpty else { return "—" }
-        return WorkoutHistoryFormat.number(values.reduce(0, +) / Double(values.count))
-    }
     private var shareText: String {
         "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)\(session.gymName.map { " · \($0)" } ?? "") · \(WorkoutHistoryFormat.date(session.entryDate))\n"
             + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
@@ -1263,7 +1257,6 @@ private struct WorkoutHistorySessionCard: View {
                     cardMetric("Exercises", "\(session.exercises.count)")
                     cardMetric("Volume", WorkoutHistoryFormat.weight(session.totalVolume))
                     cardMetric("Working sets", "\(session.strengthSetCount)")
-                    cardMetric("Average RIR", averageRIR)
                 }
             }
             ViewThatFits(in: .horizontal) {
