@@ -236,15 +236,7 @@ struct WorkoutParityGroupView: View {
     }
     var body: some View {
         VStack(spacing: 14) {
-            VStack(spacing: 0) {
-                groupHeading
-                WorkoutParitySetCountMenus(
-                    warmUpCount: WorkoutParityModel.warmUpCount(group: group, drafts: drafts),
-                    workingSetCount: roundCount,
-                    onWarmUpCount: actions.setWarmUpCount,
-                    onWorkingSetCount: actions.setWorkingSetCount
-                )
-            }
+            groupHeading
             .background(WorkoutParityStyle.paper)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
@@ -354,6 +346,13 @@ struct WorkoutParityGroupView: View {
                 .accessibilityLabel("More options for \(exercise.name)")
             }
             .padding(11)
+
+            WorkoutParitySetCountMenus(
+                warmUpCount: WorkoutParityModel.warmUpCount(group: group, drafts: drafts),
+                workingSetCount: roundCount,
+                onWarmUpCount: actions.setWarmUpCount,
+                onWorkingSetCount: actions.setWorkingSetCount
+            )
 
             separator
             exerciseTableHeadings
