@@ -66,6 +66,13 @@ puts "Build: #{BUILD_NUMBER}; external state: #{detail['externalBuildState']}; a
 puts "Invitation states: #{states.sort.map { |state, count| "#{state}=#{count}" }.join(', ')}"
 puts "Jim Meehan: #{jim ? jim.fetch('attributes')['state'] : 'not in group'}"
 puts "Aaron Meier: #{aaron ? 'IN GROUP' : 'excluded'}"
+def email_fingerprint(email)
+  hash = 0xcbf29ce484222325
+  email.to_s.downcase.bytes.each { |byte| hash = ((hash ^ byte) * 0x100000001b3) & 0xffffffffffffffff }
+  format("%016x", hash)
+end
+
+puts "Tester fingerprints: #{testers.map { |item| email_fingerprint(item.fetch('attributes')['email']) }.sort.join(',')}"
 raise "Aaron Meier must remain excluded" if aaron
 
 summary = ENV["GITHUB_STEP_SUMMARY"]
