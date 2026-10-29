@@ -133,7 +133,7 @@ struct WorkoutParityGroupView: View {
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
     let validationMessage: String?
-    let restTimer: RestTimerStore
+    @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
     let actions: WorkoutParityActions
     var canCopyPR = false
