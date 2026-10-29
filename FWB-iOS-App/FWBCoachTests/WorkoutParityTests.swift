@@ -447,7 +447,7 @@ final class WorkoutParityTests: XCTestCase {
         let today = WorkoutHistorySession(entryDate: "2026-09-27", workoutTitle: "Custom workout",
             records: [record(press, weight: 200, reps: 8, date: "2026-09-27", gym: "Downtown Gym")])
 
-        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+        let sources = WorkoutCopyHistory.recentExercises(for: press,
             before: "2026-09-27", sessions: [downtownOld, downtownNew, uptown, legacy, today],
             currentGym: "Downtown Gym")
 
@@ -463,7 +463,7 @@ final class WorkoutParityTests: XCTestCase {
                 record(press, weight: 80, reps: 8, set: 1, gym: "Downtown Gym"),
                 record(press, weight: 120, reps: 8, set: 2, gym: "Uptown Gym")
             ])
-        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+        let sources = WorkoutCopyHistory.recentExercises(for: press,
             before: "2026-09-25", sessions: [session], currentGym: nil)
 
         XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 120])
@@ -477,11 +477,30 @@ final class WorkoutParityTests: XCTestCase {
                 record(press, weight: 80, reps: 8),
                 record(row, weight: 45, reps: 10, gym: "Downtown Gym")
             ])
-        let sources = WorkoutCopyHistory.recentExercises(for: press, workoutTitle: "Custom workout",
+        let sources = WorkoutCopyHistory.recentExercises(for: press,
             before: "2026-09-25", sessions: [session], currentGym: "Downtown Gym")
 
         XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym"])
         XCTAssertEqual(sources.first?.records.first?.weightUsed, 80)
+    }
+
+    func testCopyRecommendationsDoNotTreatReusedCustomSlotAsExerciseHistory() {
+        let archer = Exercise(code: "A1", name: "Archer Push-Up", prescription: "3 × 10")
+        let otherExercise = WorkoutHistorySession(entryDate: "2026-10-09", workoutTitle: "Custom workout",
+            records: [record(press, weight: 205, reps: 15, date: "2026-10-09", gym: "Fitness SF Castro")])
+
+        XCTAssertTrue(WorkoutCopyHistory.recentExercises(for: archer,
+            before: "2026-10-10", sessions: [otherExercise], currentGym: nil).isEmpty)
+        XCTAssertNil(WorkoutCopyHistory.previousExercise(for: archer, workoutTitle: "Custom workout",
+            before: "2026-10-10", sessions: [otherExercise]))
+
+        let actualArcher = Exercise(code: "B2", name: "Archer Push-Up", prescription: "3 × 10")
+        let actualHistory = WorkoutHistorySession(entryDate: "2026-10-07", workoutTitle: "Custom workout",
+            records: [record(actualArcher, weight: 0, reps: 8, date: "2026-10-07", gym: "Alex Fitness")])
+        let sources = WorkoutCopyHistory.recentExercises(for: archer,
+            before: "2026-10-10", sessions: [otherExercise, actualHistory], currentGym: nil)
+        XCTAssertEqual(sources.map { $0.records.first?.exerciseName }, ["Archer Push-Up"])
+        XCTAssertEqual(sources.first?.records.first?.weightUsed, 0)
     }
 
     func testCopyPRFillsEmptyFieldsWithoutOverwritingOtherMetricsOrCompletedRows() {

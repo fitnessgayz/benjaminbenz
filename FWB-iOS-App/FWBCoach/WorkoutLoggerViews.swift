@@ -749,6 +749,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityMessage: String?
     @State private var parityPRHistory: WorkoutPRHistoryRequest?
     @State private var parityExercise: Exercise?
+    @State private var parityHistoryExercise: Exercise?
     @State private var parityMediaRequest: ExerciseMediaViewerRequest?
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
@@ -927,7 +928,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .id("workout.parity.\(group.id)")
                     }
                     if exercises.isEmpty { LoggerEmptyState() }
-                    if !isCustomWorkout { customExerciseActions }
+                    if isCustomWorkout {
+                        Button { presentExercisePicker() } label: {
+                            Label("Add exercise", systemImage: "plus.circle.fill")
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("workout.addExercise")
+                    } else {
+                        customExerciseActions
+                    }
 
 
                     paritySessionSummary
@@ -1338,6 +1348,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
+        .sheet(item: $parityHistoryExercise) { exercise in
+            NavigationStack {
+                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: parityHistory)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { parityHistoryExercise = nil }
+                        }
+                    }
+            }
+        }
         .sheet(item: $parityMediaRequest) { request in
             ExerciseMediaViewer(request: request)
                 .presentationDetents([.medium, .large])
@@ -1677,6 +1697,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                 },
                 showExercise: { parityExercise = $0 },
+                showHistory: { parityHistoryExercise = $0 },
                 showMedia: { exercise in
                     let exerciseMedia = media(for: exercise)
                     guard exerciseMedia.hasVisual else {
@@ -3617,7 +3638,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let currentGym = coachAccountID == nil ? WorkoutGym.cleaned(gymName) : nil
         let sources = WorkoutCopyHistory.recentExercises(
             for: exercise,
-            workoutTitle: workout.title,
             before: dateString,
             sessions: achievementHistoryStore.sessions,
             currentGym: currentGym

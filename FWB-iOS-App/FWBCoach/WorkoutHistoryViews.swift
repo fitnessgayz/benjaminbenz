@@ -294,6 +294,25 @@ struct WorkoutHistoryView: View {
                     : "No workouts match that date or search. Clear the filters to see your saved logs."
             )
         } else if normalizedExerciseSearch.isEmpty {
+            if !recentExerciseResults.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Recent exercise history")
+                        .font(FWBFont.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text("Tap an exercise to see saved sets, progress, and weights by gym.")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                    ForEach(recentExerciseResults) { result in
+                        NavigationLink {
+                            WorkoutExerciseHistoryDetailView(result: result)
+                        } label: {
+                            WorkoutExerciseSearchResultCard(result: result)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .accessibilityIdentifier("workoutHistory.recentExercises")
+            }
             WorkoutHistorySessionDeck(
                 sessions: filteredSessions,
                 clientEmail: clientEmail,
@@ -499,19 +518,30 @@ struct WorkoutHistoryView: View {
 
     private var exerciseSearchResults: [WorkoutExerciseSearchResult] {
         guard !normalizedExerciseSearch.isEmpty else { return [] }
+        return exerciseResults(matching: normalizedExerciseSearch)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
+    private var recentExerciseResults: [WorkoutExerciseSearchResult] {
+        Array(exerciseResults(matching: nil)
+            .sorted { $0.latestDate > $1.latestDate }
+            .prefix(3))
+    }
+
+    private func exerciseResults(matching query: String?) -> [WorkoutExerciseSearchResult] {
         let occurrences = filteredSessions.flatMap { session in
             session.exercises.map { exercise in
                 WorkoutExerciseOccurrence(session: session, exercise: exercise)
             }
         }
         .filter { occurrence in
+            guard let query else { return true }
             let canonicalName = ExerciseNameIdentity.canonicalName(
                 for: occurrence.exercise.name,
                 approvedExercises: exerciseLibraryStore.exercises
             )
-            return ExerciseNameIdentity.key(for: canonicalName).contains(normalizedExerciseSearch)
-                || ExerciseNameIdentity.key(for: occurrence.exercise.code).contains(normalizedExerciseSearch)
+            return ExerciseNameIdentity.key(for: canonicalName).contains(query)
+                || ExerciseNameIdentity.key(for: occurrence.exercise.code).contains(query)
         }
 
         let grouped = Dictionary(grouping: occurrences) { occurrence in
@@ -536,7 +566,6 @@ struct WorkoutHistoryView: View {
                 occurrences: occurrences.sorted { $0.session.entryDate > $1.session.entryDate }
             )
         }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 

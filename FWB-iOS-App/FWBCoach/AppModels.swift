@@ -1753,7 +1753,6 @@ struct WorkoutExerciseCopySource: Equatable {
 enum WorkoutCopyHistory {
     static func recentExercises(
         for exercise: Exercise,
-        workoutTitle: String,
         before entryDate: String,
         sessions: [WorkoutHistorySession],
         currentGym: String?,
@@ -1767,8 +1766,7 @@ enum WorkoutCopyHistory {
         var sources: [WorkoutExerciseCopySource] = []
 
         for session in orderedSessions {
-            let allowCodeMatch = normalized(session.workoutTitle) == normalized(workoutTitle)
-            guard let source = firstSource(for: exercise, in: [session], allowCodeMatch: allowCodeMatch) else { continue }
+            guard let source = firstSource(for: exercise, in: [session]) else { continue }
             let sessionGyms = Set(session.records.compactMap { WorkoutGym.cleaned($0.gymName) }.map { gymKey($0) })
             let inheritedGym = sessionGyms.count == 1 ? session.gymName : nil
             func gym(for record: WorkoutHistoryRecord) -> String? {
@@ -1814,22 +1812,20 @@ enum WorkoutCopyHistory {
             normalized($0.workoutTitle) == normalized(workoutTitle)
         }
 
-        return firstSource(for: exercise, in: matchingWorkoutSessions, allowCodeMatch: true)
-            ?? firstSource(for: exercise, in: eligibleSessions, allowCodeMatch: false)
+        return firstSource(for: exercise, in: matchingWorkoutSessions)
+            ?? firstSource(for: exercise, in: eligibleSessions)
     }
 
     private static func firstSource(
         for exercise: Exercise,
-        in sessions: [WorkoutHistorySession],
-        allowCodeMatch: Bool
+        in sessions: [WorkoutHistorySession]
     ) -> WorkoutExerciseCopySource? {
+        let name = ExerciseNameIdentity.key(for: exercise.name)
+        guard !name.isEmpty else { return nil }
         for session in sessions {
-            let code = normalized(exercise.code)
             let match = session.exercises.first {
-                normalized($0.name) == normalized(exercise.name)
-            } ?? (allowCodeMatch && !code.isEmpty
-                ? session.exercises.first { normalized($0.code) == code }
-                : nil)
+                ExerciseNameIdentity.key(for: $0.name) == name
+            }
             guard let match else { continue }
             return WorkoutExerciseCopySource(
                 entryDate: session.entryDate,
