@@ -61,6 +61,8 @@ jobs:
       ((github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
        (github.ref == 'refs/heads/codex/voice-workout-latest' &&
+        github.event_name == 'workflow_dispatch') ||
+       (github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
         github.event_name == 'workflow_dispatch'))
     runs-on: macos-26
     timeout-minutes: 120
@@ -114,6 +116,8 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == 'refs/heads/codex/voice-workout-latest' ]]; then
             bundle exec fastlane ios voice_qa
+          elif [[ "$GITHUB_REF" == 'refs/heads/codex/compact-workout-log-fix' ]]; then
+            bundle exec fastlane ios client_qa
           else
             bundle exec fastlane ios beta
           fi

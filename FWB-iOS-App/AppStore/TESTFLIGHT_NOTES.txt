@@ -1,6 +1,12 @@
 What to test in this update:
 
-- In a custom workout, confirm the Voice log button and introductory popup no longer appear. Start, log, and finish a workout using the regular controls.
-- In Community & sharing, type or paste one emoji as your avatar and save. Check that it appears on your Community profile, the Wall, connections, challenges, and any gym reviews. Preset avatars should still work.
+- Scroll Home and Progress repeatedly. Report any freezing or crashes.
+- Log a trainer, custom, and generated workout. Check that the compact Log boxes save each set, fill the next set, and start the rest timer after logging.
+- Check exercise history and previous weights at two gyms. Only matching exercises and their own gym weights should appear.
+- Search the exercise library and check the larger highlighted muscle images.
+- Reorder or hide bottom tabs in Settings, then reset them. Settings should remain available.
+- Open Stats & Measurements from the Progress preview. The Progress tab should not open a second sheet when tapped twice.
+- Check first-sign-in tutorial and its replay from Settings, plus the signed-out Sign up request screen.
+- Check that Voice log and RIR controls are absent. In Community & sharing, save an emoji avatar and confirm it appears throughout Community.
 
-Please report workout logging or Community avatar issues through TestFlight feedback.
+Please report any crash, failed save, timer issue, or display problem through TestFlight feedback.

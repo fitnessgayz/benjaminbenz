@@ -36,6 +36,12 @@ platform :ios do
     archive_and_upload_client(upload_only: true)
   end
 
+  desc "Manually upload the compact workout fix branch for controlled TestFlight review"
+  lane :client_qa do
+    FWBRelease.require_private_client_qa!
+    archive_and_upload_client(upload_only: true)
+  end
+
   private_lane :archive_and_upload_client do |options|
     upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
@@ -110,7 +116,11 @@ platform :ios do
       UI.user_error!("Archive has no dSYMs; refusing an unsymbolicated release.") if Dir.glob(File.join(dsym_directory, "*.dSYM")).empty?
       sh(ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait", dsym_directory)
       if upload_only
-        FWBRelease.require_private_voice_qa!
+        if ENV.fetch("GITHUB_REF") == FWBRelease::CLIENT_QA_REF
+          FWBRelease.require_private_client_qa!
+        else
+          FWBRelease.require_private_voice_qa!
+        end
         upload_to_testflight(
           api_key: api_key,
           app_identifier: FWBRelease::APP_ID,

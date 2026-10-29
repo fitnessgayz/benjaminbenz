@@ -130,6 +130,18 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_voice_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
   end
 
+  def test_client_qa_upload_requires_manual_dispatch_of_exact_private_branch
+    env = {
+      "GITHUB_ACTIONS" => "true", "GITHUB_REF" => FWBRelease::CLIENT_QA_REF,
+      "GITHUB_EVENT_NAME" => "workflow_dispatch", "GITHUB_REPOSITORY" => "fitnessgayz/fwb-ios"
+    }
+    private_event = {"repository" => {"private" => true}}
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REF" => "refs/heads/main"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_EVENT_NAME" => "push"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env, {"repository" => {"private" => false}}) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
+  end
+
   def test_upload_uses_the_dispatched_checkout
     actual, status = Open3.capture2("git", "rev-parse", "HEAD")
     assert status.success?
