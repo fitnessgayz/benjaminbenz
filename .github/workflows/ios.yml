@@ -19,6 +19,9 @@ on:
           - upload
           - distribute
           - audit_testers
+          - resend_pending
+          - add_jim
+          - notify_build
 
 permissions:
   contents: read
@@ -33,6 +36,7 @@ env:
 jobs:
   tests:
     name: Unsigned simulator tests
+    if: github.event_name != 'workflow_dispatch' || contains(fromJSON('["upload","distribute"]'), inputs.qa_action)
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -176,7 +180,7 @@ jobs:
       github.event.repository.private == true &&
       github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
       github.event_name == 'workflow_dispatch' &&
-      inputs.qa_action == 'audit_testers'
+      contains(fromJSON('["audit_testers","resend_pending","add_jim","notify_build"]'), inputs.qa_action)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -195,4 +199,5 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
+          TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
         run: bundle exec ruby ../scripts/ios/audit-client-testflight.rb
