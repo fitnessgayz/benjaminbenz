@@ -605,6 +605,49 @@ enum GeneratedWorkoutLoggerPreparation {
     }
 }
 
+/// Prevent a status-bar tap from moving an in-progress logger to its first exercise.
+private struct WorkoutStatusBarScrollGuard: UIViewRepresentable {
+    final class ProbeView: UIView {
+        private weak var guardedScrollView: UIScrollView?
+        private var previousScrollsToTop = true
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            guardNearestScrollView()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guardNearestScrollView()
+        }
+
+        func guardNearestScrollView() {
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = view as? UIScrollView {
+                    if guardedScrollView !== scrollView {
+                        restore()
+                        guardedScrollView = scrollView
+                        previousScrollsToTop = scrollView.scrollsToTop
+                    }
+                    scrollView.scrollsToTop = false
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        func restore() {
+            guardedScrollView?.scrollsToTop = previousScrollsToTop
+            guardedScrollView = nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView { ProbeView(frame: .zero) }
+    func updateUIView(_ uiView: ProbeView, context: Context) { uiView.guardNearestScrollView() }
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) { uiView.restore() }
+}
+
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
@@ -701,6 +744,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityResetPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
+    @State private var showingLeaveConfirmation = false
+    @State private var isLeavingWorkout = false
     @State private var parityResumeRestAfterFeedback = false
     @State private var parityEnergyBefore: Int?
     @State private var parityEnergyAfter: Int?
@@ -915,6 +960,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .disabled(isWorkoutEntryLocked)
                 .padding(FWBLayout.pagePadding)
                 .padding(.bottom, 22)
+                .background {
+                    if coachAccountID == nil {
+                        WorkoutStatusBarScrollGuard().frame(width: 0, height: 0)
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
 #if DEBUG
@@ -999,6 +1049,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.82), value: praiseBanner)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .navigationBarBackButtonHidden(coachAccountID == nil && !previewMode)
+        .toolbar {
+            if coachAccountID == nil && !previewMode {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingLeaveConfirmation = true
+                    } label: {
+                        Label("Leave", systemImage: "chevron.left")
+                    }
+                    .disabled(isWorkoutEntryLocked || isLeavingWorkout)
+                    .accessibilityIdentifier("workout.leave")
+                }
+            }
+        }
+        .confirmationDialog("Leave this workout?", isPresented: $showingLeaveConfirmation) {
+            Button("Save and leave") { leaveWorkout() }
+        } message: {
+            Text(paritySessionStarted
+                 ? "Your workout will be available from Resume workout."
+                 : "Your entered sets will be saved as a draft.")
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
                 WorkoutKeyboardActionBar(
@@ -1980,8 +2051,50 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func finishWorkoutLater() {
         focusedField = nil
         guard parityStart() else { return }
-        persistActiveWorkout()
-        dismiss()
+        leaveWorkout()
+    }
+
+    private func leaveWorkout() {
+        guard !isLeavingWorkout else { return }
+        focusedField = nil
+        parityFocusedField = nil
+        gymNameFocused = false
+
+        if paritySessionStarted {
+            persistActiveWorkout()
+            if let error = activeWorkoutStore?.storageError {
+                parityMessage = error
+                return
+            }
+            dismiss()
+            return
+        }
+
+        guard !previewMode, coachAccountID == nil, shouldPersistDraft else {
+            dismiss()
+            return
+        }
+        isLeavingWorkout = true
+        Task {
+            await offlineSyncStore.persistDraft(
+                email: clientEmail,
+                sessionID: sessionID,
+                workoutTemplateID: workout.id,
+                workoutTitle: workout.title,
+                gymName: gymName,
+                entryDate: dateString,
+                exercises: exercises,
+                drafts: drafts,
+                groupAssignments: groupAssignments,
+                baseRemoteUpdatedAt: baseRemoteUpdatedAt
+            )
+            isLeavingWorkout = false
+            if case .failed(let error) = offlineSyncStore.state {
+                parityMessage = error
+                return
+            }
+            dismiss()
+        }
     }
 
     private func parityRequestFinish() {

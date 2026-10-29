@@ -312,7 +312,7 @@ struct ClientRootView: View {
 
             // Give every pushed screen a viewport above the dock, including
             // generator forms and workout finishing controls.
-            if !isKeyboardVisible {
+            if !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true {
                 ClientNavigationDock(
                     tabs: dockPreferences.layout.visible,
                     selection: selectedTab,
