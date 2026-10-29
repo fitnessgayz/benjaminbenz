@@ -913,11 +913,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .disabled(previewMode)
                         }
                         Spacer(minLength: 0)
-                        Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
-                            Label("Organize and add exercise", systemImage: "list.bullet")
+                        if !isCustomWorkout || !exercises.isEmpty {
+                            Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
+                                Label("Organize and add exercise", systemImage: "list.bullet")
+                            }
+                            .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
+                            .accessibilityIdentifier("workout.editSequence")
                         }
-                        .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
-                        .accessibilityIdentifier("workout.editSequence")
                     }
                     if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
@@ -927,15 +929,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         parityGroupView(group)
                             .id("workout.parity.\(group.id)")
                     }
-                    if exercises.isEmpty { LoggerEmptyState() }
                     if isCustomWorkout {
-                        Button { presentExercisePicker() } label: {
-                            Label("Add exercise", systemImage: "plus.circle.fill")
-                                .frame(maxWidth: .infinity, minHeight: 48)
+                        if exercises.isEmpty {
+                            firstExerciseCard
+                        } else {
+                            Button { presentExercisePicker() } label: {
+                                Label("Add exercise", systemImage: "plus.circle.fill")
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .accessibilityIdentifier("workout.addExercise")
                         }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .accessibilityIdentifier("workout.addExercise")
                     } else {
+                        if exercises.isEmpty { LoggerEmptyState() }
                         customExerciseActions
                     }
 
@@ -1530,6 +1536,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
     }
 
+    private var firstExerciseCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("1st Exercise")
+                .font(FWBFont.headline.weight(.bold))
+                .foregroundStyle(Color.fwbInk)
+            Button { presentExercisePicker() } label: {
+                Label("Add a new exercise", systemImage: "plus.circle.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .accessibilityIdentifier("workout.addFirstExercise")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+    }
+
     private var parityHistory: [WorkoutHistorySession] {
 #if DEBUG
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
@@ -1654,7 +1677,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
             actions: WorkoutParityActions(
-                rename: { renameExercise(code: $0.code, to: $1) },
                 deleteExercise: { pendingExerciseRemoval = $0 },
                 changeFormat: { parityChangeGroup(group, to: $0) },
                 addRound: { group.exercises.forEach { addSet(to: $0) } },
@@ -1712,21 +1734,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func prepareParitySession() {
-        if isCustomWorkout && exercises.isEmpty {
-            let count: Int = switch customWorkoutFormat {
-            case .single: 6
-            case .superset: 10
-            case .circuit: 12
-            }
-            for _ in 0..<count {
-                let exercise = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
-                exercises.append(exercise)
-                drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
-            }
-            groupAssignments = customWorkoutFormat == .circuit
-                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
-                : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
-        }
         if isCustomWorkout && groupAssignments.isEmpty {
             groupAssignments = customWorkoutFormat == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)

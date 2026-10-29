@@ -3,7 +3,6 @@ import SwiftUI
 /// The logger owns mutations, validation and persistence. These views render the
 /// same exercise deck and set sections for every workout format.
 struct WorkoutParityActions {
-    var rename: (Exercise, String) -> Void
     var deleteExercise: (Exercise) -> Void
     var changeFormat: (CustomWorkoutFormat) -> Void
     var addRound: () -> Void
@@ -103,7 +102,7 @@ struct WorkoutParitySetCountMenus: View {
                       accented: true, action: onWorkingSetCount)
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 8)
+        .padding(.vertical, 5)
         .background(WorkoutParityStyle.cream)
     }
 
@@ -127,29 +126,26 @@ struct WorkoutParitySetCountMenus: View {
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
                 Text(title.uppercased())
-                    .font(WorkoutParityStyle.heading(11))
-                    .tracking(0.7)
-                    .foregroundStyle(WorkoutParityStyle.muted)
-                HStack(spacing: 4) {
-                    Text("\(count)")
-                        .font(WorkoutParityStyle.heading(21))
-                        .monospacedDigit()
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .font(FWBFont.sized(13).weight(.heavy))
-                }
-                .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
-                .padding(.horizontal, 11)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper,
-                            in: RoundedRectangle(cornerRadius: 10))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink,
-                                lineWidth: 2)
-                }
+                    .font(WorkoutParityStyle.heading(10))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text("\(count)")
+                    .font(WorkoutParityStyle.heading(17))
+                    .monospacedDigit()
+                Image(systemName: "chevron.down")
+                    .font(FWBFont.sized(11).weight(.heavy))
+            }
+            .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper,
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink,
+                            lineWidth: 2)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
@@ -219,7 +215,6 @@ struct WorkoutParityGroupView: View {
     var personalRecordSummaries: [String: String] = [:]
     var previousRecords: [String: [Int: WorkoutHistoryRecord]] = [:]
 
-    @State private var namesExpanded = false
     @State private var notesExpanded = false
     @State private var prHelpPresented = false
     @State private var expandedProgression: Set<String> = []
@@ -237,9 +232,9 @@ struct WorkoutParityGroupView: View {
     var body: some View {
         VStack(spacing: 14) {
             groupHeading
-            .background(WorkoutParityStyle.paper)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                .background(WorkoutParityStyle.paper)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
 
             ForEach(group.exercises) { exercise in
                 exerciseLogCard(exercise)
@@ -252,8 +247,6 @@ struct WorkoutParityGroupView: View {
             .background(WorkoutParityStyle.paper)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-
-            if isCustom { exerciseDeck }
         }
         .foregroundStyle(WorkoutParityStyle.ink)
         .disabled(isSaving)
@@ -318,6 +311,10 @@ struct WorkoutParityGroupView: View {
                 Menu {
                     Button("Exercise details") { actions.showExercise(exercise) }
                     Button("Exercise history") { actions.showHistory(exercise) }
+                    if isCustom {
+                        Button("Change exercise") { actions.browseLibrary(exercise, "") }
+                        Button("Remove exercise", role: .destructive) { actions.deleteExercise(exercise) }
+                    }
                     let warmUpCount = WorkoutParityModel.warmUpCount(group: group, drafts: drafts)
                     Button(group.format == .single ? "Add warm-up set" : "Add warm-up round") {
                         actions.setWarmUpCount(min(warmUpCount + 1, 3))
@@ -460,50 +457,6 @@ struct WorkoutParityGroupView: View {
                 .padding(.horizontal, 12)
             }
         }
-    }
-
-    private var exerciseDeck: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(.easeOut(duration: 0.18)) { namesExpanded.toggle() }
-            } label: {
-                HStack(spacing: 10) {
-                    Text("EXERCISES").font(WorkoutParityStyle.heading(17))
-                    Spacer(minLength: 4)
-                    Text("\(group.exercises.count) \(group.exercises.count == 1 ? "EXERCISE" : "EXERCISES")")
-                        .font(WorkoutParityStyle.heading(11))
-                        .foregroundStyle(WorkoutParityStyle.muted)
-                    Image(systemName: namesExpanded ? "minus" : "plus")
-                        .font(FWBFont.sized(19).weight(.heavy))
-                        .frame(width: 44, height: 44)
-                        .background(WorkoutParityStyle.paper, in: Circle())
-                        .overlay { Circle().stroke(WorkoutParityStyle.line, lineWidth: 1) }
-                }
-                .padding(16)
-                .background(WorkoutParityStyle.cream)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Exercises, \(namesExpanded ? "collapse" : "expand")")
-            .accessibilityIdentifier("workout.parity.names.\(group.id)")
-            if namesExpanded {
-                separator
-                VStack(spacing: 12) {
-                    ForEach(group.exercises) { exercise in
-                        WorkoutParityNameEditor(
-                            exercise: exercise,
-                            label: labels[exercise.code] ?? "\((group.exercises.firstIndex(of: exercise) ?? 0) + 1)",
-                            browseLibrary: { actions.browseLibrary(exercise, $0) },
-                            delete: { actions.deleteExercise(exercise) }
-                        )
-                    }
-                }
-                .padding(12)
-            }
-        }
-        .background(WorkoutParityStyle.paper)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
     }
 
     private var groupHeading: some View {
@@ -900,55 +853,6 @@ struct WorkoutExerciseSuggestionLabel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 10)
-    }
-}
-
-private struct WorkoutParityNameEditor: View {
-    let exercise: Exercise
-    let label: String
-    let browseLibrary: (String) -> Void
-    let delete: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Exercise \(label)")
-                .font(FWBFont.sized(13).weight(.semibold))
-                .foregroundStyle(WorkoutParityStyle.muted)
-            HStack(alignment: .top, spacing: 8) {
-                Button { browseLibrary(exercise.name) } label: {
-                    HStack(spacing: 8) {
-                        if exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Image(systemName: "plus")
-                            Text("Add exercise \(label)")
-                        } else {
-                            Text(exercise.name)
-                                .foregroundStyle(WorkoutParityStyle.ink)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                    }
-                    .font(WorkoutParityStyle.heading(16))
-                    .foregroundStyle(Color.fwbLime)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 49)
-                    .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-                }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens exercise search")
-                    .accessibilityIdentifier("workout.parity.name.\(exercise.code)")
-                Button(role: .destructive, action: delete) {
-                    Image(systemName: "trash")
-                        .font(FWBFont.sized(18).weight(.semibold))
-                        .frame(width: 44, height: 49)
-                        .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.red.opacity(0.25), lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.red)
-                .accessibilityLabel("Delete exercise \(label)")
-            }
-        }
     }
 }
 
