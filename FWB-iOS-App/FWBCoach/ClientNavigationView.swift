@@ -172,11 +172,10 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, progressSnapshot, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
+        case notifications, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
-            case .progressSnapshot: "progress-snapshot"
             case .daily: "daily"
             case .gym: "gym"
             case .detectedWorkout(let id): "detected-workout-\(id.uuidString)"
@@ -405,15 +404,6 @@ struct ClientRootView: View {
                             }
                         }
                 }.tint(Color.fwbLime)
-            case .progressSnapshot:
-                NavigationStack {
-                    ClientStatsSnapshotView(account: account)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { modal = nil }
-                            }
-                        }
-                }.tint(Color.fwbLime)
             case .daily(let entry):
                 DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
                     modal = nil
@@ -491,7 +481,7 @@ struct ClientRootView: View {
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
-            ProgressDashboardView(clientEmail: account.email)
+            ProgressDashboardView(clientEmail: account.email, statsAccount: account)
         case .community:
             ClientCommunityView(account: account)
         case .stats:
@@ -559,11 +549,6 @@ struct ClientRootView: View {
     }
 
     private func selectTab(_ tab: ClientRootTab) {
-        if tab == .progress, selectedTab == .progress,
-           modal == nil, !isPresentingTutorial {
-            modal = .progressSnapshot
-            return
-        }
         if tab == .workouts, selectedTab == .workouts,
            workoutExerciseListAvailability[tab.rawValue] == true {
             NotificationCenter.default.post(
@@ -718,7 +703,7 @@ private struct ClientNavigationDock: View {
         .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab == .stats ? "Stats and measurements" : tab.title)
         .accessibilityValue(tab == .notifications && unreadCount > 0 ? "\(unreadCount) unread notifications" : "")
-        .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : tab == .progress && isSelected ? "Show stats and measurements snapshot" : "Open \(tab.title)")
+        .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
