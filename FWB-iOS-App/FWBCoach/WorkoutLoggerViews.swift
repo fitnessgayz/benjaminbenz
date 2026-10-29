@@ -5819,9 +5819,7 @@ private struct WorkoutExerciseLogCard: View {
                 if !groupedSummary {
                 let matchingDrafts = exerciseDrafts
                 VStack(spacing: 6) {
-                    LoggerTableHeadings(entryStyle: entryStyle) {
-                        calculatorRequest = .oneRepMax
-                    }
+                    LoggerTableHeadings(entryStyle: entryStyle)
 
                     ForEach(matchingDrafts) { draft in
                         WorkoutSetLogRow(
@@ -7836,26 +7834,13 @@ private struct LoggerCompactButtonStyle: ButtonStyle {
 private struct LoggerTableHeadings: View {
     let entryStyle: WorkoutEntryStyle
     var firstTitle = "Set"
-    var onEstimateOneRepMax: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 5) {
             Text(firstTitle)
                 .font(FWBFont.sized(firstTitle == "Exercise" ? 9 : 10).weight(.semibold))
                 .minimumScaleFactor(0.7)
                 .frame(width: 40)
-            if entryStyle == .strength, let onEstimateOneRepMax {
-                Button(action: onEstimateOneRepMax) {
-                    HStack(spacing: 3) {
-                        Text("Weight")
-                        Image(systemName: "gauge.with.dots.needle.67percent")
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open one rep max calculator")
-            } else {
-                Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
-            }
+            Text(entryStyle == .mobility ? "Seconds" : "Weight").frame(maxWidth: .infinity)
             Text(entryStyle == .mobility ? "Rounds" : "Reps").frame(maxWidth: .infinity)
             Text("RIR").frame(width: 48)
             Image(systemName: "checkmark").frame(width: 44)
@@ -7864,7 +7849,7 @@ private struct LoggerTableHeadings: View {
         .foregroundStyle(Color.fwbMuted)
         .lineLimit(1)
         .padding(.vertical, 4)
-        .accessibilityHidden(onEstimateOneRepMax == nil)
+        .accessibilityHidden(true)
     }
 }
 

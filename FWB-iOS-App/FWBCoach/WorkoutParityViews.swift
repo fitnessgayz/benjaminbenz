@@ -567,7 +567,6 @@ struct WorkoutParityGroupView: View {
                         nextSetAdvice: warmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
                         unit: unit,
                         focus: $focusedField,
-                        onEstimateWeight: { actions.estimateOneRepMax(round, false) },
                         onRIRHelp: { rirHelpPresented = true },
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
                         onReopen: { actions.reopenDraft(draft.id) },
@@ -883,7 +882,6 @@ private struct WorkoutParitySetRow: View {
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
     let unit: String
     @FocusState.Binding var focus: WorkoutParityField?
-    let onEstimateWeight: () -> Void
     let onRIRHelp: () -> Void
     let onUseNextSetWeight: (Double) -> Void
     let onReopen: () -> Void
@@ -962,15 +960,7 @@ private struct WorkoutParitySetRow: View {
         let effortLabel = draft.effortScale == .rpe ? "RPE" : "RIR"
         return HStack(spacing: 7) {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
-            Button(action: onEstimateWeight) {
-                HStack(spacing: 3) {
-                    Text("WEIGHT")
-                    Image(systemName: "gauge.with.dots.needle.67percent").font(FWBFont.sized(11))
-                }
-                .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open one rep max calculator using this \(unit.lowercased())")
+            Text("WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
             Button(action: onRIRHelp) {
                 HStack(spacing: 3) {
