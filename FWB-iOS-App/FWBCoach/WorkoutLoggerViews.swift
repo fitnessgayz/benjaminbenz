@@ -97,7 +97,7 @@ private struct ExerciseMuscleThumbnail: View {
                     .background(Color.fwbAccentFill)
             }
         }
-        .frame(width: 52, height: 34)
+        .frame(width: 80, height: 54)
         .clipShape(RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
         .accessibilityHidden(true)
     }
