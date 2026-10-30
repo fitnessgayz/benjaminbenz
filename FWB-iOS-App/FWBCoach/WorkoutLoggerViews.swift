@@ -500,8 +500,8 @@ private struct ExerciseEditorRequest: Identifiable {
             return "Add Exercise"
         case .substitute:
             return "Substitute Exercise"
-        case .chooseName:
-            return "Search exercises"
+        case .chooseName(let exercise, _):
+            return exercise.name.isEmpty ? "Choose Exercise" : "Change Exercise"
         }
     }
 

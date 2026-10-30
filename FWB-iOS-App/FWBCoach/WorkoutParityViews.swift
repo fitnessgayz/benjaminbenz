@@ -231,9 +231,26 @@ struct WorkoutParityGroupView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
-                        Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
-                            .font(WorkoutParityStyle.heading(17))
-                            .lineLimit(2)
+                        if isCustom && exercise.name.isEmpty {
+                            Button {
+                                actions.browseLibrary(exercise, "")
+                            } label: {
+                                Text("CHOOSE EXERCISE")
+                                    .font(WorkoutParityStyle.heading(17))
+                                    .foregroundStyle(WorkoutParityStyle.green)
+                                    .lineLimit(2)
+                                    .frame(minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Choose exercise for \(labels[exercise.code] ?? "this slot")")
+                            .accessibilityHint("Opens the exercise library")
+                            .accessibilityIdentifier("workout.parity.chooseExercise.\(exercise.code)")
+                        } else {
+                            Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
+                                .font(WorkoutParityStyle.heading(17))
+                                .lineLimit(2)
+                        }
                     }
                     if let media {
                         Text([media.equipment, media.primaryMuscle].filter { !$0.isEmpty }.joined(separator: " · "))
