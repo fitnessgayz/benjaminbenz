@@ -2042,13 +2042,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             parityRestGroup = group.id
             parityRestRound = round
             let remaining = drafts.contains { !$0.isWarmUp && !$0.isCompleted && !$0.exerciseName.isEmpty }
+            let groupIsReady = !isCustomWorkout || group.exercises.allSatisfy { exercise in
+                guard let assignment = groupAssignments[exercise.id] else { return true }
+                return WorkoutSequencePlanner.customGroupIsComplete(
+                    assignment, exercises: exercises, assignments: groupAssignments
+                )
+            }
             if remaining && round == 0 {
                 restTimerStore.start(
                     seconds: 30,
                     exerciseName: "\(group.title) · warm-up",
                     hapticsEnabled: restTimerHapticsEnabled
                 )
-            } else if remaining {
+            } else if remaining && groupIsReady {
                 restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
             } else { restTimerStore.dismiss() }
         }
@@ -3372,17 +3378,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let exerciseDrafts = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
         let exerciseIsComplete = !exerciseDrafts.isEmpty && exerciseDrafts.allSatisfy(\.isCompleted)
 
-        if !draft.isWarmUp,
-           let assignment = groupAssignments[exercise.id],
-           let section = sequenceSections.first(where: { $0.assignment?.id == assignment.id }),
-           section.isGroup {
-            handleGroupedSetCompletion(
-                exercise: exercise,
-                setNumber: draft.setNumber,
-                section: section,
-                exerciseIsComplete: exerciseIsComplete
-            )
-            return
+        if !draft.isWarmUp, let assignment = groupAssignments[exercise.id] {
+            if isCustomWorkout && !WorkoutSequencePlanner.customGroupIsComplete(
+                assignment, exercises: exercises, assignments: groupAssignments
+            ) {
+                restTimerStore.dismiss()
+                return
+            }
+            if let section = sequenceSections.first(where: { $0.assignment?.id == assignment.id }),
+               section.isGroup {
+                handleGroupedSetCompletion(
+                    exercise: exercise,
+                    setNumber: draft.setNumber,
+                    section: section,
+                    exerciseIsComplete: exerciseIsComplete
+                )
+                return
+            }
         }
 
         showPraise(
@@ -3571,17 +3583,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func applyExerciseEdit(_ request: ExerciseEditorRequest, exerciseName: String) {
         switch request.mode {
         case .add(let placement):
-            let priorAssignments = groupAssignments
             let exercise = insertCustomExercise(
                 code: nextAddedExerciseCode(),
                 name: exerciseName,
-                placement: placement
+                placement: placement,
+                preferredAssignment: pendingSlotAssignment
             )
-            if let assignment = pendingSlotAssignment {
-                groupAssignments = priorAssignments
-                groupAssignments[exercise.id] = assignment
-                pendingSlotAssignment = nil
-            }
+            pendingSlotAssignment = nil
             offerHistoryCopy(for: exercise)
         case .substitute(let exercise):
             substituteExercise(exercise, with: exerciseName)
@@ -3608,7 +3616,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func insertCustomExercise(
         code: String,
         name: String,
-        placement: CustomExercisePlacement
+        placement: CustomExercisePlacement,
+        preferredAssignment: WorkoutGroupAssignment? = nil
     ) -> Exercise {
         let approvedExercise = approvedExercise(matching: name)
         let resolvedName = (approvedExercise?.name ?? name).fwbTitleCased
@@ -3638,7 +3647,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             groupAssignments.removeValue(forKey: exercise.id)
         case .superset:
             let existing = exercises.dropLast().compactMap { groupAssignments[$0.id] }.filter { $0.kind == .superset }
-            if let openGroup = existing.last(where: { assignment in
+            if let preferredAssignment {
+                groupAssignments[exercise.id] = preferredAssignment
+            } else if let openGroup = existing.last(where: { assignment in
                 exercises.dropLast().filter { groupAssignments[$0.id]?.id == assignment.id }.count < 2
             }) {
                 groupAssignments[exercise.id] = openGroup
@@ -3648,7 +3659,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         case .circuit:
             let assignment: WorkoutGroupAssignment
-            if placement == .newCircuit {
+            if let preferredAssignment {
+                assignment = preferredAssignment
+            } else if placement == .newCircuit {
                 assignment = WorkoutSequencePlanner.nextCustomCircuitAssignment(
                     assignments: groupAssignments
                 )
@@ -3665,6 +3678,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             groupAssignments[exercise.id] = assignment
+        }
+        if let assignment = groupAssignments[exercise.id] {
+            let groupSize = WorkoutSequencePlanner.requiredCustomGroupSize(for: customWorkoutFormat)
+            let currentSize = exercises.filter { groupAssignments[$0.id] == assignment }.count
+            if currentSize < groupSize {
+                for _ in currentSize..<groupSize {
+                    let blank = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
+                    exercises.append(blank)
+                    groupAssignments[blank.id] = assignment
+                    drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: blank, setNumber: $0) })
+                    drafts.append(WorkoutSetDraft(exercise: blank, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+                }
+            }
         }
         return exercise
     }
