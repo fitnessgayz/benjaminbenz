@@ -256,7 +256,7 @@ private struct ProgressSocialCard: View {
     private let background = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
     private let card = Color(red: 23 / 255, green: 26 / 255, blue: 23 / 255)
     private let surface = Color(red: 36 / 255, green: 40 / 255, blue: 36 / 255)
-    private let lime = Color(red: 157 / 255, green: 255 / 255, blue: 50 / 255)
+    private let gold = Color(red: 1, green: 212 / 255, blue: 0)
     private let warmWhite = Color(red: 247 / 255, green: 248 / 255, blue: 244 / 255)
     private let muted = Color(red: 220 / 255, green: 222 / 255, blue: 215 / 255)
 
@@ -271,7 +271,7 @@ private struct ProgressSocialCard: View {
                     Text(summary.kicker)
                         .font(.system(size: 28, weight: .black))
                         .tracking(4)
-                        .foregroundStyle(lime)
+                        .foregroundStyle(gold)
 
                     Text(summary.headline)
                         .font(.system(size: 74, weight: .black))
@@ -317,7 +317,7 @@ private struct ProgressSocialCard: View {
 
                 if !summary.badges.isEmpty {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text("BADGES EARNED").foregroundStyle(lime)
+                        Text("BADGES EARNED").foregroundStyle(gold)
                             .font(.system(size: 22, weight: .black)).tracking(2)
                         HStack(spacing: 12) {
                             ForEach(summary.badges, id: \.self) { badge in
@@ -354,7 +354,7 @@ private struct ProgressSocialCard: View {
                     Spacer()
                     Text("FWB TRAINING")
                         .font(.system(size: 24, weight: .black))
-                        .foregroundStyle(lime)
+                        .foregroundStyle(gold)
                 }
             }
             .padding(48)
@@ -364,7 +364,7 @@ private struct ProgressSocialCard: View {
     private var header: some View {
         HStack(spacing: 20) {
             ZStack {
-                Circle().fill(lime)
+                Circle().fill(gold)
                 Text("FWB")
                     .font(.system(size: 28, weight: .black))
                     .fontWidth(.condensed)
@@ -386,7 +386,7 @@ private struct ProgressSocialCard: View {
 
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 54, weight: .black))
-                .foregroundStyle(lime)
+                .foregroundStyle(gold)
         }
     }
 
@@ -397,7 +397,7 @@ private struct ProgressSocialCard: View {
                     Text("WEEKLY GOAL")
                         .font(.system(size: 24, weight: .black))
                         .tracking(2)
-                        .foregroundStyle(lime)
+                        .foregroundStyle(gold)
                     Text(summary.weeklyCompleted >= max(summary.weeklyGoal, 1) ? "GOAL COMPLETE" : "KEEP BUILDING")
                         .font(.system(size: 34, weight: .black))
                         .fontWidth(.condensed)
@@ -406,14 +406,14 @@ private struct ProgressSocialCard: View {
                 Spacer()
                 Text("\(min(summary.weeklyCompleted, max(summary.weeklyGoal, 1)))/\(max(summary.weeklyGoal, 1))")
                     .font(.system(size: 48, weight: .black))
-                    .foregroundStyle(lime)
+                    .foregroundStyle(gold)
             }
 
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Rectangle().fill(surface)
                     Rectangle()
-                        .fill(lime)
+                        .fill(gold)
                         .frame(width: geometry.size.width * weeklyProgress)
                 }
             }
