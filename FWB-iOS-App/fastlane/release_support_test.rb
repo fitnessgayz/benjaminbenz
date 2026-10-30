@@ -118,6 +118,54 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => true}}) }
   end
 
+  def test_voice_qa_upload_requires_manual_dispatch_of_exact_private_branch
+    env = {
+      "GITHUB_ACTIONS" => "true", "GITHUB_REF" => FWBRelease::VOICE_QA_REF,
+      "GITHUB_EVENT_NAME" => "workflow_dispatch", "GITHUB_REPOSITORY" => "fitnessgayz/fwb-ios"
+    }
+    private_event = {"repository" => {"private" => true}}
+    assert_raises(RuntimeError) { FWBRelease.require_private_voice_qa!(env.merge("GITHUB_REF" => "refs/heads/main"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_voice_qa!(env.merge("GITHUB_EVENT_NAME" => "push"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_voice_qa!(env, {"repository" => {"private" => false}}) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_voice_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
+  end
+
+  def test_client_qa_upload_requires_manual_dispatch_of_exact_private_branch
+    env = {
+      "GITHUB_ACTIONS" => "true", "GITHUB_REF" => FWBRelease::CLIENT_QA_REF,
+      "GITHUB_EVENT_NAME" => "workflow_dispatch", "GITHUB_REPOSITORY" => "fitnessgayz/fwb-ios"
+    }
+    private_event = {"repository" => {"private" => true}}
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REF" => "refs/heads/main"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_EVENT_NAME" => "push"), private_event) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env, {"repository" => {"private" => false}}) }
+    assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
+  end
+
+  def test_existing_client_qa_build_is_distributed_only_to_approved_group
+    assert_equal "1216.1.0", FWBRelease::CLIENT_QA_BUILD
+    assert_equal "FWB Client Ben Only", FWBRelease::CLIENT_QA_GROUP
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_match(/lane :distribute_client_qa do.*?require_private_client_qa!.*?distribute_only: true/m, lane)
+    assert_match(/lane :distribute_client_qa do.*?app_platform: "ios".*?distribute_only: true/m, lane)
+    assert_match(/lane :distribute_client_qa do.*?groups: \[FWBRelease::CLIENT_QA_GROUP\]/m, lane)
+    workflow = File.read(File.expand_path("../../.github/workflows/ios.yml", __dir__))
+    assert_match(/distribute_client_qa:.*?github\.ref == 'refs\/heads\/codex\/compact-workout-log-fix'.*?inputs\.qa_action == 'distribute'/m, workflow)
+  end
+
+  def test_upload_uses_the_dispatched_checkout
+    actual, status = Open3.capture2("git", "rev-parse", "HEAD")
+    assert status.success?
+    assert FWBRelease.validate_source_commit!({"GITHUB_SHA" => actual.strip})
+    assert_raises(RuntimeError) { FWBRelease.validate_source_commit!({"GITHUB_SHA" => "0" * 40}) }
+  end
+
+  def test_voice_qa_lane_uploads_without_distributing
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_match(/lane :voice_qa do.*?archive_and_upload_client\(upload_only: true\)/m, lane)
+    assert_match(/if upload_only.*?skip_submission: true,.*?notify_external_testers: false,.*?distribute_external: false/m, lane)
+  end
+
   def test_push_to_main_passes_event_guard
     env = {"GITHUB_ACTIONS" => "true", "GITHUB_REF" => "refs/heads/main", "GITHUB_EVENT_NAME" => "push"}
     error = assert_raises(RuntimeError) { FWBRelease.require_private_main!(env, {"repository" => {"private" => false}}) }

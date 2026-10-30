@@ -8,15 +8,17 @@ struct WorkoutParityAuditRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Workout preview", selection: $selection) {
-                ForEach(WorkoutParityAuditScenario.allCases) { scenario in
-                    Text(scenario.title).tag(scenario)
+            if !ProcessInfo.processInfo.arguments.contains("--parity-capture") {
+                Picker("Workout preview", selection: $selection) {
+                    ForEach(WorkoutParityAuditScenario.allCases) { scenario in
+                        Text(scenario.title).tag(scenario)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("workout.parityAudit.scenario")
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("workout.parityAudit.scenario")
 
             WorkoutLoggingView(
                 workout: selection.workout,
@@ -172,6 +174,7 @@ enum WorkoutParityAuditData {
                     WorkoutHistoryRecord(
                         sessionID: sessionID, entryDate: date, workoutTitle: "Preview full body workout",
                         exerciseCode: exercise.code, exerciseName: exercise.name,
+                        gymName: index == 0 ? "Downtown Gym" : "Uptown Gym",
                         exerciseOrder: exerciseIndex + 1, setNumber: set,
                         weightUsed: exercise.weight == 0 ? 0 : exercise.weight + Double(index * 5),
                         reps: exercise.weight == 0 ? Double(10 + index * 2) : Double(index == 0 ? 12 : 8),

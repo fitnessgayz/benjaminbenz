@@ -86,7 +86,10 @@ struct ClientDashboardView: View {
 
     private func dashboard(_ program: ClientProgram) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            // Keep the week planner mounted while scrolling. Its initial task
+            // loads workout history, which should not restart as it leaves and
+            // re-enters a lazy stack's viewport.
+            VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
                 ClientHomeWeekPlanner(
                     clientEmail: account.email,
@@ -1371,6 +1374,7 @@ struct AccountView: View {
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
+    @ObservedObject var dockPreferences: ClientDockPreferences
     private let profilePhotoStore: ProfilePhotoStore?
     @State private var isShowingFood: Bool
 
@@ -1380,12 +1384,14 @@ struct AccountView: View {
         programStore: ClientProgramStore,
         notificationStore: NotificationInboxStore,
         initiallyShowFood: Bool = false,
-        profilePhotoStore: ProfilePhotoStore? = nil
+        profilePhotoStore: ProfilePhotoStore? = nil,
+        dockPreferences: ClientDockPreferences
     ) {
         self.account = account
         self.sessionStore = sessionStore
         self.programStore = programStore
         self.notificationStore = notificationStore
+        self.dockPreferences = dockPreferences
         self.profilePhotoStore = profilePhotoStore
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
@@ -1443,6 +1449,16 @@ struct AccountView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.appearance")
+
+                        Divider().overlay(Color.fwbLine)
+
+                        NavigationLink {
+                            ClientDockCustomizationView(preferences: dockPreferences)
+                        } label: {
+                            SettingsRow(title: "Customize bottom tabs", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.customizeBottomTabs")
 
                         Divider().overlay(Color.fwbLine)
 
@@ -1542,9 +1558,7 @@ struct AccountView: View {
                         Divider().overlay(Color.fwbLine)
 
                         NavigationLink {
-                            ClientTutorialView(onFinish: {}, onDontShowAgain: {
-                                ClientTutorialPreferences.suppressOnLogin(for: account.id)
-                            })
+                            ClientTutorialView(onFinish: {})
                         } label: {
                             SettingsRow(title: "How to use the app", icon: "questionmark.circle.fill", trailingIcon: "chevron.right")
                         }

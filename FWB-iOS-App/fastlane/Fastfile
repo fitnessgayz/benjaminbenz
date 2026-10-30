@@ -1,4 +1,5 @@
 require_relative "release_support"
+require "tmpdir"
 
 default_platform(:ios)
 APP_DIRECTORY = File.expand_path("..", __dir__)
@@ -27,7 +28,69 @@ platform :ios do
   desc "Sign a private-main build and distribute it to the client TestFlight group"
   lane :beta do
     FWBRelease.require_private_main!
+    archive_and_upload_client(upload_only: false)
+  end
+
+  desc "Manually upload the voice workout branch for one-tester TestFlight review"
+  lane :voice_qa do
+    FWBRelease.require_private_voice_qa!
+    archive_and_upload_client(upload_only: true)
+  end
+
+  desc "Manually upload the compact workout fix branch for controlled TestFlight review"
+  lane :client_qa do
+    FWBRelease.require_private_client_qa!
+    archive_and_upload_client(upload_only: true)
+  end
+
+  desc "Distribute the already uploaded client QA build only to the approved external group"
+  lane :distribute_client_qa do
+    FWBRelease.require_private_client_qa!
+    FWBRelease.validate_source_commit!
+    Dir.mktmpdir("fwb-client-qa-", ENV.fetch("RUNNER_TEMP")) do |directory|
+      key_path = FWBRelease.decode_secret!(
+        ENV, "ASC_PRIVATE_KEY_P8_BASE64", File.join(directory, "app-store-connect.p8")
+      )
+      api_key = app_store_connect_api_key(
+        key_id: ENV.fetch("ASC_KEY_ID"),
+        issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+        key_filepath: key_path,
+        duration: 1200,
+        in_house: false
+      )
+      app = Spaceship::ConnectAPI::App.find(FWBRelease::APP_ID)
+      UI.user_error!("Expected client App Store Connect app is missing.") unless app && app.id == "6818409888"
+      group = app.get_beta_groups.find { |candidate| candidate.name == FWBRelease::CLIENT_QA_GROUP }
+      UI.user_error!("Expected external QA group is missing.") unless group && !group.is_internal_group
+      upload_to_testflight(
+        api_key: api_key,
+        app_identifier: FWBRelease::APP_ID,
+        app_platform: "ios",
+        distribute_only: true,
+        app_version: FWBRelease::MARKETING_VERSION,
+        build_number: FWBRelease::CLIENT_QA_BUILD,
+        changelog: File.read(File.join(APP_DIRECTORY, "AppStore", "TESTFLIGHT_NOTES.txt")).strip,
+        distribute_external: true,
+        groups: [FWBRelease::CLIENT_QA_GROUP],
+        notify_external_testers: true,
+        submit_beta_review: true,
+        skip_waiting_for_build_processing: false,
+        wait_processing_interval: 30,
+        wait_processing_timeout_duration: FWBRelease::TESTFLIGHT_PROCESSING_TIMEOUT
+      )
+      if ENV["GITHUB_STEP_SUMMARY"]
+        File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") do |file|
+          file.puts "Distributed **FWB Training #{FWBRelease::MARKETING_VERSION} (#{FWBRelease::CLIENT_QA_BUILD})** to **#{FWBRelease::CLIENT_QA_GROUP}** only."
+          file.puts "Source build: `35a330d61f23af5316d3751715b67afe7c281192`."
+        end
+      end
+    end
+  end
+
+  private_lane :archive_and_upload_client do |options|
+    upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
+    FWBRelease.validate_source_commit!
     project_path = File.join(APP_DIRECTORY, "FWBCoach.xcodeproj")
     require "xcodeproj"
     project = Xcodeproj::Project.open(project_path)
@@ -97,18 +160,38 @@ platform :ios do
       dsym_directory = File.join(OUTPUT_DIRECTORY, "FWBCoach.xcarchive", "dSYMs")
       UI.user_error!("Archive has no dSYMs; refusing an unsymbolicated release.") if Dir.glob(File.join(dsym_directory, "*.dSYM")).empty?
       sh(ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait", dsym_directory)
-      FWBRelease.require_private_main!
-      upload_to_testflight(
-        api_key: api_key,
-        app_identifier: FWBRelease::APP_ID,
-        ipa: File.join(OUTPUT_DIRECTORY, "FWBCoach.ipa"),
-        **FWBRelease.testflight_distribution_options(build_number: build_number, version: version),
-        changelog: File.read(File.join(APP_DIRECTORY, "AppStore", "TESTFLIGHT_NOTES.txt")).strip
-      )
+      if upload_only
+        if ENV.fetch("GITHUB_REF") == FWBRelease::CLIENT_QA_REF
+          FWBRelease.require_private_client_qa!
+        else
+          FWBRelease.require_private_voice_qa!
+        end
+        upload_to_testflight(
+          api_key: api_key,
+          app_identifier: FWBRelease::APP_ID,
+          ipa: File.join(OUTPUT_DIRECTORY, "FWBCoach.ipa"),
+          skip_submission: true,
+          notify_external_testers: false,
+          distribute_external: false
+        )
+      else
+        FWBRelease.require_private_main!
+        upload_to_testflight(
+          api_key: api_key,
+          app_identifier: FWBRelease::APP_ID,
+          ipa: File.join(OUTPUT_DIRECTORY, "FWBCoach.ipa"),
+          **FWBRelease.testflight_distribution_options(build_number: build_number, version: version),
+          changelog: File.read(File.join(APP_DIRECTORY, "AppStore", "TESTFLIGHT_NOTES.txt")).strip
+        )
+      end
       if ENV["GITHUB_STEP_SUMMARY"]
         File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") do |file|
-          file.puts "Uploaded **FWB Training #{version} (#{build_number})** to App Store Connect."
-          file.puts "Added the processed build to **#{FWBRelease::TESTFLIGHT_GROUP}** with automatic tester email enabled after Apple approval."
+          file.puts "Uploaded **FWB Training #{version} (#{build_number})** from `#{ENV.fetch('GITHUB_SHA')}` to App Store Connect."
+          if upload_only
+            file.puts "Upload only: no TestFlight group or tester was assigned and no tester email was sent."
+          else
+            file.puts "Added the processed build to **#{FWBRelease::TESTFLIGHT_GROUP}** with automatic tester email enabled after Apple approval."
+          end
           file.puts "Sentry debug symbols uploaded."
         end
       end

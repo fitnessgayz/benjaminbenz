@@ -465,6 +465,37 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertEqual(next.id, "CUSTOM_CIRCUIT_4")
         XCTAssertEqual(next.label, "Circuit 4")
     }
+
+    func testSupersetNeedsTwoNamedExercisesBeforeRest() {
+        let first = Exercise(code: "ADD01", name: "Bench Press")
+        let blank = Exercise(code: "ADD02", name: "")
+        let assignment = WorkoutGroupAssignment(id: "CUSTOM_SUPERSET_1", kind: .superset, label: "Superset 1")
+        let assignments = [first.id: assignment, blank.id: assignment]
+
+        XCTAssertEqual(WorkoutSequencePlanner.requiredCustomGroupSize(for: .superset), 2)
+        XCTAssertFalse(WorkoutSequencePlanner.customGroupIsComplete(
+            assignment, exercises: [first, blank], assignments: assignments
+        ))
+        XCTAssertTrue(WorkoutSequencePlanner.customGroupIsComplete(
+            assignment, exercises: [first, Exercise(code: blank.code, name: "Row")], assignments: assignments
+        ))
+    }
+
+    func testCircuitNeedsThreeNamedExercisesBeforeRest() {
+        let named = (1...2).map { Exercise(code: "ADD0\($0)", name: "Exercise \($0)") }
+        let blank = Exercise(code: "ADD03", name: "")
+        let assignment = WorkoutGroupAssignment(id: "CUSTOM_CIRCUIT_1", kind: .circuit, label: "Circuit 1")
+        let exercises = named + [blank]
+        let assignments = Dictionary(uniqueKeysWithValues: exercises.map { ($0.id, assignment) })
+
+        XCTAssertEqual(WorkoutSequencePlanner.requiredCustomGroupSize(for: .circuit), 3)
+        XCTAssertFalse(WorkoutSequencePlanner.customGroupIsComplete(
+            assignment, exercises: exercises, assignments: assignments
+        ))
+        XCTAssertTrue(WorkoutSequencePlanner.customGroupIsComplete(
+            assignment, exercises: named + [Exercise(code: blank.code, name: "Exercise 3")], assignments: assignments
+        ))
+    }
 }
 
 final class WorkoutRoundLayoutTests: XCTestCase {
