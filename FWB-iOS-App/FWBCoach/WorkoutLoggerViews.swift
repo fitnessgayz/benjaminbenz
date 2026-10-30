@@ -717,6 +717,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
+    @Environment(\.openClientLogs) private var openClientLogs
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let workout: Workout
@@ -911,6 +912,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
                     if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
+                        if let openClientLogs {
+                            Button(action: openClientLogs) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "doc.on.doc")
+                                    Text("Copy past workout")
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                }
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens Logs to choose a saved workout to copy")
+                            .accessibilityIdentifier("workout.copyPastWorkout")
+                        }
                         NavigationLink {
                             SavedWorkoutPlansView(
                                 clientEmail: clientEmail, suggestedExercises: suggestedExercises,

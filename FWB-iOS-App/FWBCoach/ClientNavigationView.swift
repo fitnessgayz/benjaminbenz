@@ -143,6 +143,10 @@ private struct ClientWorkoutRouteKey: EnvironmentKey {
     static let defaultValue: ((ClientWorkoutRoute) -> Void)? = nil
 }
 
+private struct ClientOpenLogsKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
 private struct ClientMotionDisabledKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -162,6 +166,11 @@ extension EnvironmentValues {
     var openClientWorkout: ((ClientWorkoutRoute) -> Void)? {
         get { self[ClientWorkoutRouteKey.self] }
         set { self[ClientWorkoutRouteKey.self] = newValue }
+    }
+
+    var openClientLogs: (() -> Void)? {
+        get { self[ClientOpenLogsKey.self] }
+        set { self[ClientOpenLogsKey.self] = newValue }
     }
 
     var clientMotionDisabled: Bool {
@@ -297,6 +306,7 @@ struct ClientRootView: View {
                         .environment(\.clientNavigationTabID, tab.rawValue)
                         .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
                         .environment(\.openClientWorkout, openWorkout)
+                        .environment(\.openClientLogs, openLogs)
                         .opacity(selectedTab == tab ? 1 : 0)
                         .allowsHitTesting(selectedTab == tab)
                         .accessibilityHidden(selectedTab != tab)
@@ -548,6 +558,10 @@ struct ClientRootView: View {
         visitedTabs.insert(.workouts)
         selectedTab = .workouts
         routedWorkout = route
+    }
+
+    private func openLogs() {
+        selectTab(.logs)
     }
 
     private func routedWorkoutBinding(for tab: ClientRootTab) -> Binding<Bool> {
