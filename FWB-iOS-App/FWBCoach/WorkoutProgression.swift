@@ -241,7 +241,10 @@ enum WorkoutProgression {
             let comparable = complete && rows.allSatisfy { sameConfig($0.progressionTarget, config) }
             let legacy = complete && config.unit == "lb" && rows.allSatisfy { $0.progressionTarget == nil }
             let fresh = now.timeIntervalSince(session.time) <= maxAge
-            let effortMet = rows.allSatisfy { (rir($0) ?? -1) >= config.targetRIR }
+            let effortMet = rows.allSatisfy { row in
+                guard let recordedEffort = rir(row) else { return true }
+                return recordedEffort >= config.targetRIR
+            }
             let upper = comparable && fresh && effortMet && rows.allSatisfy { ($0.reps ?? 0) >= Double(config.repMax) }
             let below = comparable && fresh && rows.contains { ($0.reps ?? 0) < Double(config.repMin) }
             let targets: [WorkoutProgressionTarget] = complete ? rows.map {
@@ -259,7 +262,7 @@ enum WorkoutProgression {
         if recent.count == config.requiredSessions && recent.allSatisfy(\.below) {
             return result("review", "Recent sessions missed the lower rep target. Keep the load and review the plan with your coach.", latest.targets)
         }
-        guard latest.effortMet else { return result("hold", "Keep the same weight and record enough reps in reserve before progressing.", latest.targets) }
+        guard latest.effortMet else { return result("hold", "Keep the same weight until your recorded effort meets the planned target.", latest.targets) }
         let uniformWeight = latest.rows[0].weightUsed
         let canIncrease = recent.count == config.requiredSessions && recent.allSatisfy { session in
             session.upper && session.rows.allSatisfy { $0.weightUsed == uniformWeight }
@@ -268,16 +271,16 @@ enum WorkoutProgression {
             guard config.increment <= uniformWeight * 0.10 + 1e-9 else {
                 return result("hold", "Your configured weight jump is over 10%. Choose a smaller equipment increment or review it with your coach.", latest.targets)
             }
-            return result("increase", "You reached the upper rep target with the planned effort in your last \(config.requiredSessions) sessions.", latest.targets.map {
+            return result("increase", "You reached the upper rep target in your last \(config.requiredSessions) sessions.", latest.targets.map {
                 WorkoutProgressionTarget(setNumber: $0.setNumber, weight: (($0.weight + config.increment) * 10000).rounded() / 10000, reps: config.repMin)
             })
         }
         if latest.rows.allSatisfy({ row in guard let reps = row.reps else { return false }; return reps >= Double(config.repMin) && reps <= Double(config.repMax) }),
            let index = latest.targets.firstIndex(where: { $0.reps < config.repMax }) {
-            return result("reps", "Keep the same weight and aim for one additional total rep with the planned effort.", latest.targets.enumerated().map { i, target in
+            return result("reps", "Keep the same weight and aim for one additional total rep.", latest.targets.enumerated().map { i, target in
                 WorkoutProgressionTarget(setNumber: target.setNumber, weight: target.weight, reps: target.reps + (i == index ? 1 : 0))
             })
         }
-        return result("hold", "Repeat these targets until you consistently reach the upper rep target with the planned effort.", latest.targets)
+        return result("hold", "Repeat these targets until you consistently reach the upper rep target.", latest.targets)
     }
 }

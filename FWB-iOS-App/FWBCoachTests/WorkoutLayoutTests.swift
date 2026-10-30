@@ -18,6 +18,39 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertTrue(ClientRootTab.allCases.contains(.nutrition))
     }
 
+    func testClientDockCanHideShowReorderAndAlwaysKeepsSettings() {
+        var layout = ClientDockLayout.default
+        layout.hide(.progress)
+        layout.hide(.notifications)
+        XCTAssertEqual(layout.visible, [.today, .workouts, .logs, .notifications])
+        XCTAssertEqual(layout.hidden, [.progress])
+
+        layout.moveVisible(from: IndexSet(integer: 1), to: 0)
+        XCTAssertEqual(layout.visible, [.workouts, .today, .logs, .notifications])
+        layout.show(.progress)
+        XCTAssertEqual(layout.visible, [.workouts, .today, .logs, .progress, .notifications])
+        XCTAssertTrue(layout.hidden.isEmpty)
+    }
+
+    @MainActor
+    func testClientDockPreferencesPersistPerAccountAndRepairInvalidSavedLayout() throws {
+        let suite = "client-dock-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let firstAccount = UUID()
+        let secondAccount = UUID()
+        let first = ClientDockPreferences(accountID: firstAccount, defaults: defaults)
+        first.hide(.progress)
+        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.progress])
+        XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, .default)
+
+        let repaired = ClientDockLayout(visible: [.workouts, .workouts], hidden: [.notifications, .today])
+        XCTAssertEqual(repaired.visible, [.workouts, .logs, .progress, .notifications])
+        XCTAssertEqual(repaired.hidden, [.today])
+        first.reset()
+        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout, .default)
+    }
+
     func testCanonicalClientBrandCopy() {
         XCTAssertEqual(FWBBrand.productName, "FWB Training")
         XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")

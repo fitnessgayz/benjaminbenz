@@ -1,9 +1,12 @@
 What to test in this update:
 
-- Sign in with a client account that has not completed the new fitness questionnaire. Confirm membership is asked first, followed by goals, training frequency, experience, injuries, movements to avoid, weak areas, and macro questions. The app tour should appear only after the questionnaire is saved.
-- Beta testers should be limited to App access only. Generate a weekly plan and macro targets, then check that the plan and targets appear in Workouts and Nutrition.
-- Personal and online training clients can send answers to Benjamin. Coach review stays locked until he confirms their membership; Settings shows a pending request meanwhile.
-- Return to Workouts and open “Need Help With a Workout Plan?” above Find a Gym. Check electric blue accents in light mode and electric gold in dark mode.
-- On a new client sign-in, Benjamin should see a client login alert on the coach website and through browser push if he enabled it.
+- Scroll Home and Progress repeatedly. Report any freezing or crashes.
+- Log a trainer, custom, and generated workout. Check that the compact Log boxes save each set, fill the next set, and start the rest timer after logging.
+- Check exercise history and previous weights at two gyms. Only matching exercises and their own gym weights should appear.
+- Search the exercise library and check the larger highlighted muscle images.
+- Reorder or hide bottom tabs in Settings, then reset them. Settings should remain available.
+- Open Stats & Measurements from the Progress preview. The Progress tab should not open a second sheet when tapped twice.
+- Open “How to use the app” from Settings. The tutorial should not appear automatically on sign-in. Check the signed-out Sign up request screen.
+- Check that Voice log and RIR controls are absent. In Community & sharing, save an emoji avatar and confirm it appears throughout Community.
 
-Please report questionnaire, workout plan, or sign-in issues through TestFlight feedback.
+Please report any crash, failed save, timer issue, or display problem through TestFlight feedback.

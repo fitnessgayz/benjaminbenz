@@ -29,8 +29,28 @@ struct CommunityAvatar: Identifiable {
         .init(id: "climbing", emoji: "🧗", label: "Climbing")
     ]
 
+    static func customID(for value: String) -> String? {
+        let emoji = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+        let scalars = emoji.unicodeScalars
+        guard emoji.count == 1, scalars.count <= 16, emoji.utf8.count <= 64,
+              !scalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) ||
+                  ($0.value != 0x200D && CharacterSet.controlCharacters.contains($0)) }),
+              scalars.contains(where: { ($0.properties.isEmoji && $0.value > 127) || $0.value == 0x20E3 })
+        else { return nil }
+        return "emoji:\(emoji)"
+    }
+
+    static func isValidID(_ id: String) -> Bool {
+        options.contains(where: { $0.id == id }) ||
+            (id.hasPrefix("emoji:") && customID(for: String(id.dropFirst(6))) == id)
+    }
+
     static func emoji(for id: String) -> String {
-        options.first(where: { $0.id == id })?.emoji ?? "💪"
+        if id.hasPrefix("emoji:"), customID(for: String(id.dropFirst(6))) == id {
+            return String(id.dropFirst(6))
+        }
+        return options.first(where: { $0.id == id })?.emoji ?? "💪"
     }
 }
 
@@ -617,6 +637,7 @@ struct CommunitySettingsView: View {
     @StateObject private var history = WorkoutHistoryStore()
     @State private var displayName = ""
     @State private var avatarID = "strength"
+    @State private var customEmoji = ""
     @State private var showMoreAvatars = false
     @State private var shareBadges = false
     @State private var shareXP = false
@@ -706,6 +727,32 @@ struct CommunitySettingsView: View {
                 showMoreAvatars.toggle()
             }
             .buttonStyle(FWBSecondaryButtonStyle())
+            Text("Or use your own emoji")
+                .font(FWBFont.footnote.weight(.semibold))
+            HStack(spacing: 8) {
+                TextField("Type or paste one emoji", text: $customEmoji)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(FWBTextFieldStyle())
+                    .onChange(of: customEmoji) { _, next in
+                        if avatarID.hasPrefix("emoji:"), CommunityAvatar.customID(for: next) != avatarID {
+                            avatarID = ""
+                        }
+                    }
+                    .accessibilityIdentifier("community.avatar.customInput")
+                Button(avatarID.hasPrefix("emoji:") ? "Selected \(CommunityAvatar.emoji(for: avatarID))" : "Use emoji") {
+                    if let selected = CommunityAvatar.customID(for: customEmoji) {
+                        avatarID = selected
+                    }
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .disabled(CommunityAvatar.customID(for: customEmoji) == nil)
+                .accessibilityAddTraits(avatarID.hasPrefix("emoji:") ? .isSelected : [])
+                .accessibilityIdentifier("community.avatar.custom")
+            }
+            Text(avatarID.hasPrefix("emoji:") ? "\(CommunityAvatar.emoji(for: avatarID)) selected. Save your profile to use it." : "Choose one emoji, then save your Community profile.")
+                .font(FWBFont.caption)
+                .foregroundStyle(Color.fwbMuted)
             Button(community.profile == nil ? "Join Community" : "Save nickname and avatar") {
                 Task {
                     if community.profile == nil {
@@ -717,7 +764,8 @@ struct CommunitySettingsView: View {
                 }
             }
             .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || community.busy)
+            .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
+                      !CommunityAvatar.isValidID(avatarID) || community.busy)
             if community.profile != nil {
                 Button("Leave Community", role: .destructive) { confirmLeave = true }
                     .font(FWBFont.footnote)
@@ -798,6 +846,7 @@ struct CommunitySettingsView: View {
     private func syncFromStore() {
         displayName = community.profile?.displayName ?? ""
         avatarID = community.profile?.avatarID ?? "strength"
+        customEmoji = avatarID.hasPrefix("emoji:") ? CommunityAvatar.emoji(for: avatarID) : ""
         showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains { $0.id == avatarID }
         shareBadges = community.preferences?.badgesOptIn == true
         shareXP = community.preferences?.xpOptIn == true
@@ -1320,7 +1369,7 @@ private final class ClientCommunityStore: ObservableObject {
 
     func join(name: String, avatarID: String) async {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (2...40).contains(cleaned.count), CommunityAvatar.options.contains(where: { $0.id == avatarID }) else {
+        guard (2...40).contains(cleaned.count), CommunityAvatar.isValidID(avatarID) else {
             message = "Use a nickname between 2 and 40 characters and choose an avatar."
             return
         }
@@ -1332,7 +1381,7 @@ private final class ClientCommunityStore: ObservableObject {
 
     func saveProfile(name: String, avatarID: String) async {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (2...40).contains(cleaned.count), CommunityAvatar.options.contains(where: { $0.id == avatarID }) else {
+        guard (2...40).contains(cleaned.count), CommunityAvatar.isValidID(avatarID) else {
             message = "Use a nickname between 2 and 40 characters and choose an avatar."
             return
         }

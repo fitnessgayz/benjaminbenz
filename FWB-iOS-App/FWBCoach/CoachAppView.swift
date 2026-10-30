@@ -141,8 +141,7 @@ private struct ClientTutorialDismissalAuditView: View {
             .accessibilityIdentifier("client.tutorial.dismissed")
             .fullScreenCover(isPresented: $isPresentingTutorial) {
                 ClientTutorialView(
-                    onFinish: { isPresentingTutorial = false },
-                    onDontShowAgain: { isPresentingTutorial = false }
+                    onFinish: { isPresentingTutorial = false }
                 )
                 .interactiveDismissDisabled()
             }
@@ -184,8 +183,7 @@ private struct ClientFeatureAuditRootView: View {
             sessionStore: sessionStore,
             account: account,
             programStore: ClientProgramStore(previewProgram: .preview),
-            initialTab: initialTab,
-            presentsTutorialOnLogin: false
+            initialTab: initialTab
         )
     }
 }

@@ -1,39 +1,17 @@
 import SwiftUI
 
-enum ClientTutorialPreferences {
-    private static let version = 2
-
-    static func shouldPresentOnLogin(for accountID: UUID, defaults: UserDefaults = .standard) -> Bool {
-        !defaults.bool(forKey: suppressionKey(for: accountID))
-    }
-
-    static func suppressOnLogin(for accountID: UUID, defaults: UserDefaults = .standard) {
-        defaults.set(true, forKey: suppressionKey(for: accountID))
-    }
-
-    private static func suppressionKey(for accountID: UUID) -> String {
-        "fwb.clientTutorial.suppressOnLogin.v\(version).\(accountID.uuidString.lowercased())"
-    }
-}
-
 struct ClientTutorialView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @State private var selectedPage = 0
-    @State private var isConfirmingSuppression = false
 
     let onFinish: () -> Void
-    let onDontShowAgain: () -> Void
 
     private let pages = ClientTutorialPage.all
 
-    init(
-        onFinish: @escaping () -> Void,
-        onDontShowAgain: @escaping () -> Void = {}
-    ) {
+    init(onFinish: @escaping () -> Void) {
         self.onFinish = onFinish
-        self.onDontShowAgain = onDontShowAgain
     }
 
     var body: some View {
@@ -63,19 +41,6 @@ struct ClientTutorialView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("client.tutorial")
-        .confirmationDialog(
-            "Don't show the tutorial at login?",
-            isPresented: $isConfirmingSuppression,
-            titleVisibility: .visible
-        ) {
-            Button("Don't show this again", role: .destructive) {
-                onDontShowAgain()
-                dismiss()
-            }
-            Button("Keep showing at login", role: .cancel) {}
-        } message: {
-            Text("You can still open the tutorial anytime from Settings → How to use the app.")
-        }
     }
 
     private var header: some View {
@@ -134,23 +99,11 @@ struct ClientTutorialView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 5) {
-                Text("Replay in Settings")
-                    .foregroundStyle(Color.fwbMuted)
-
-                Text("·")
-                    .foregroundStyle(Color.fwbMuted)
-
-                Button("Don't show this again") {
-                    isConfirmingSuppression = true
-                }
+            Text("Replay anytime from Settings → How to use the app")
                 .foregroundStyle(Color.fwbMuted)
-                .accessibilityHint("Stops this tutorial from opening automatically when you log in")
-                .accessibilityIdentifier("client.tutorial.dontShowAgain")
-            }
-            .font(FWBFont.caption2)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+                .font(FWBFont.caption2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 
@@ -387,10 +340,10 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to FWB Training",
-            message: "Hi, I’m Atari! I’ll show you around. Home, Workouts, Logs, Progress, and Settings are in the navigation bar. Find Community below your weekly planner on Home. Arrows appear when the tabs need more room.",
+            message: "Hi, I’m Atari! I’ll show you around. Home, Workouts, Logs, Progress, and Settings start in the bottom bar. You can reorder or hide tabs in Settings; Settings always stays visible. Find Community below your weekly planner on Home.",
             atariPose: .sitting,
             destinations: [
-                .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Find stats, food, and other tools in Settings."),
+                .init(icon: "hand.tap", title: "Tap To Explore", detail: "Use the arrows to reveal tabs when needed. Open Settings → Customize bottom tabs to reorder, hide, or reset the bar."),
                 .init(icon: "list.bullet", title: "Open your exercise list", detail: "During a workout, tap the selected Workouts icon again to open your exercise list.")
             ]
         ),
@@ -431,7 +384,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Let’s build your workout. Pick Straight sets, Superset, or Circuit. Open Organize exercises to add, remove, reorder, and group your moves.",
+            message: "Let’s build your workout. Pick Straight sets, Superset, or Circuit, then tap Add a new exercise on the 1st Exercise card to choose from the library. Once you have a move, use Add exercise or Organize and add exercise for more.",
             atariPose: .encouraging,
             demo: .addExercise
         ),
@@ -444,27 +397,27 @@ private struct ClientTutorialPage {
         Self(
             icon: "number.square.fill",
             title: "Follow the workout card",
-            message: "Here’s your workout card. The Exercises panel lists its moves. A superset labels them A1 and A2, shows completed rounds, and gives each move a row for weight, reps, and optional effort (RIR/RPE).",
+            message: "Each exercise has one compact card with its image or muscle icon. Read the Previous column for reference, then enter today's Weight and Reps. Supersets and circuits show an A1/A2 group heading above their exercise cards.",
             atariPose: .encouraging,
             demo: .logWeightAndReps
         ),
         Self(
             icon: "slider.horizontal.3",
             title: "Use the card controls",
-            message: "Need to adjust something? Expand Exercises to edit a custom move, or tap a move below for details. Use plus and minus for sets or rounds. Warm-ups are optional and do not count toward working volume; Exercise notes are at the bottom.",
+            message: "Need to adjust a move? Tap its ••• menu to change the exercise, add or remove warm-ups, or delete the last set. Tap Add set below the rows for another set. Warm-ups are optional and do not count toward working volume; History and Exercise notes are below the rows.",
             demo: .cardControls
         ),
         Self(
             icon: "checkmark.square.fill",
-            title: "Log the whole round",
-            message: "You’ve got this! Enter results for each exercise, then tap Log Round. I’ll show that numbered round as logged and update the completion count. Straight sets use Log Set instead.",
+            title: "Log each set",
+            message: "You’ve got this! Enter the weight and reps, then tap the empty box under LOG. The box fills when that set saves. In a superset or circuit, log each exercise's set to complete the round.",
             atariPose: .encouraging,
             demo: .completeSet
         ),
         Self(
             icon: "arrow.triangle.2.circlepath",
-            title: "Continue through every round",
-            message: "Ready for the next round? I’ll carry over your previous weight and reps. Adjust them before logging; PR opens your exercise history. Gray suggestions are not logged until you enter results and tap Log Round.",
+            title: "Continue to the next set",
+            message: "After you log a set, its weight and reps fill the next empty set for that exercise. You can change them before logging; values you already entered stay put. Gray Previous values are only references. Tap History below the card to compare past sets by gym.",
             atariPose: .encouraging,
             demo: .nextRound
         ),
@@ -501,10 +454,10 @@ private struct ClientTutorialPage {
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Let’s look back at your training. Open Logs for the Saved logs calendar. Gold circles mark completed workout dates. Tap a date to filter sessions, then open a workout to review or correct a saved set.",
+            message: "Let’s look back at your training. Open Logs to see recent exercise histories and the Saved logs calendar. Open an exercise to compare saved weights and reps by gym, or tap a date to review a session and correct a saved set.",
             destinations: [
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
-                .init(icon: "pencil", title: "Correct a result", detail: "Open a workout and tap Edit set next to an editable entry to fix weight, reps, or effort."),
+                .init(icon: "pencil", title: "Correct a result", detail: "Open a workout and tap Edit set next to an editable entry to fix its weight or reps."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
                 .init(icon: "doc.on.doc", title: "Repeat a session", detail: "Open a saved workout and use Copy Workout to start from that plan."),
                 .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
@@ -664,15 +617,20 @@ private struct ClientTutorialDemoView: View {
                     formatButton("Superset", selected: true)
                     formatButton("Circuit", selected: false)
                 }
-                demoAction("Organize exercises", icon: "list.bullet", highlighted: false)
-                HStack {
-                    demoHeading("EXERCISES")
+                Text("1st Exercise")
+                    .font(FWBFont.subheadline.weight(.bold))
+                demoAction("Add a new exercise", icon: "plus.circle.fill", highlighted: true)
+                demoHeading("EXERCISE LIBRARY")
+                HStack(spacing: 8) {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                        .foregroundStyle(Color.fwbLime)
+                    Text("Barbell Bench Press")
+                        .font(FWBFont.caption.weight(.bold))
                     Spacer()
-                    Text("2 EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
+                    Image(systemName: "plus").foregroundStyle(Color.fwbLime)
                 }
-                compactExerciseField("A1", "Barbell Bench Press")
-                compactExerciseField("A2", "Chest-Supported Dumbbell Row")
-                demoAction("Add exercise", icon: "plus", highlighted: true)
+                .padding(9)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
             }
 
         case .workoutFormats:
@@ -697,52 +655,31 @@ private struct ClientTutorialDemoView: View {
 
         case .logWeightAndReps:
             VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    demoHeading("EXERCISES")
-                    Spacer()
-                    Text("2 EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
-                    Image(systemName: "minus.circle").foregroundStyle(Color.fwbLime)
-                }
                 supersetHeader(completed: "0 / 6 COMPLETE")
-                exerciseIdentity("A1", "BARBELL BENCH PRESS", detail: "chest · barbell")
-                exerciseIdentity("A2", "CHEST-SUPPORTED DUMBBELL ROW", detail: "back · dumbbell")
-                Divider().overlay(Color.fwbLine)
-                Text("Round 1").font(FWBFont.subheadline.weight(.black))
-                roundColumns()
-                roundValues(first: ("A1", "135", "10"), second: ("A2", "45", "10"), highlighted: true)
+                demoLogCard("A1", "BENCH PRESS", previous: "135×10", weight: "135", reps: "10", logged: false)
+                demoLogCard("A2", "DUMBBELL ROW", previous: "45×10", weight: "45", reps: "10", logged: false)
             }
 
         case .cardControls:
             VStack(alignment: .leading, spacing: 9) {
+                demoLogCard("1", "BENCH PRESS", previous: "135×10", weight: "135", reps: "10", logged: false)
+                demoHeading("EXERCISE MENU  •••")
                 HStack {
-                    demoHeading("EXERCISES")
+                    Text("Add warm-up set")
                     Spacer()
-                    Text("2 EXERCISES").font(FWBFont.caption2.bold()).foregroundStyle(Color.fwbMuted)
-                    Image(systemName: "minus.circle").foregroundStyle(Color.fwbLime)
+                    Text("Remove last warm-up set")
                 }
-                compactExerciseField("A1", "Barbell Bench Press")
-                compactExerciseField("A2", "Chest-Supported Dumbbell Row")
+                .font(FWBFont.caption2.weight(.semibold))
+                .foregroundStyle(Color.fwbWarmWhite)
+                Text("Delete last set")
+                    .font(FWBFont.caption2.weight(.semibold))
                 HStack {
-                    Text("ROUNDS").font(FWBFont.caption.weight(.black))
+                    Label("Add set", systemImage: "plus.circle")
                     Spacer()
-                    countButton("minus")
-                    Text("3").font(FWBFont.headline.bold()).frame(width: 26)
-                    countButton("plus")
+                    Label("History", systemImage: "clock.arrow.circlepath")
                 }
-                .frame(minHeight: 42)
-                Divider().overlay(Color.fwbLine)
-                HStack {
-                    Text("Warm-up").font(FWBFont.subheadline.weight(.bold))
-                    Spacer()
-                    Text("OPTIONAL · NO WORKING VOLUME")
-                        .font(FWBFont.caption2.bold())
-                        .foregroundStyle(Color.fwbMuted)
-                }
-                Text("SKIP WARM-UP")
-                    .font(FWBFont.caption.weight(.black))
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 10))
+                .font(FWBFont.caption.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
                 HStack {
                     Text("Exercise notes").font(FWBFont.caption.weight(.bold))
                     Spacer()
@@ -752,42 +689,25 @@ private struct ClientTutorialDemoView: View {
 
         case .completeSet:
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Round 2").font(FWBFont.title3.weight(.black))
-                    Spacer()
-                    tinyAction("PR")
-                }
-                roundColumns()
-                roundValues(first: ("A1", "155", "6"), second: ("A2", "45", "10"), highlighted: false)
-                Text("LOG ROUND")
-                    .font(FWBFont.subheadline.weight(.black))
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 42)
-                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.black, lineWidth: 2) }
+                demoHeading("TAP THE EMPTY BOX UNDER LOG")
+                demoLogCard("A1", "BENCH PRESS", previous: "135×10", weight: "155", reps: "6", logged: true)
+                demoLogCard("A2", "DUMBBELL ROW", previous: "45×10", weight: "45", reps: "10", logged: false)
+                Text("Log both A1 and A2 to complete the superset round.")
+                    .font(FWBFont.caption2)
+                    .foregroundStyle(Color.fwbMuted)
             }
 
         case .nextRound:
             VStack(alignment: .leading, spacing: 8) {
+                demoHeading("NEXT SET FILLS AFTER LOGGING")
+                demoLogCard("1", "BENCH PRESS", previous: "135×10", weight: "155", reps: "6", logged: true)
                 HStack {
-                    Text("Round 3").font(FWBFont.title3.weight(.black))
-                    Spacer()
-                    tinyAction("PR")
+                    Image(systemName: "arrow.down")
+                    Text("Weight and reps carry into the next empty set")
                 }
-                roundColumns()
-                roundValues(first: ("A1", "155", "6"), second: ("A2", "45", "10"), highlighted: false)
-                    .opacity(0.62)
-                Text("LOG ROUND")
-                    .font(FWBFont.subheadline.weight(.black))
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 42)
-                    .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.black, lineWidth: 2) }
-                HStack {
-                    Text("Exercise notes").font(FWBFont.caption.weight(.bold))
-                    Spacer()
-                    Image(systemName: "chevron.down").font(FWBFont.caption.bold())
-                }
+                .font(FWBFont.caption2.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                demoLogCard("2", "BENCH PRESS", previous: "135×10", weight: "155", reps: "6", logged: false)
             }
 
         case .finishWorkout:
@@ -912,12 +832,12 @@ private struct ClientTutorialDemoView: View {
         case .workoutsTab: "Workouts highlighted in the bottom navigation"
         case .workoutChoices: "Generate Workout highlighted among four workout choices"
         case .gymLocation: "Gym location field highlighted with an example gym name"
-        case .addExercise: "Two exercise name fields in a superset"
+        case .addExercise: "First exercise card opens the exercise library"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"
-        case .logWeightAndReps: "Superset workout card with exercise names, completion count, and round one weight and reps fields"
-        case .cardControls: "Exercise editor, round count, optional warm-up, and exercise notes controls"
-        case .completeSet: "Log Round button highlighted"
-        case .nextRound: "The previous round's values appear in the next incomplete round, with a PR history button"
+        case .logWeightAndReps: "Compact superset exercise cards with Previous, Weight, Reps, and Log columns"
+        case .cardControls: "Exercise options menu, add set, history, and exercise notes controls"
+        case .completeSet: "Completed and empty LOG checkboxes on two superset exercise cards"
+        case .nextRound: "The logged set's weight and reps fill the next empty set"
         case .finishWorkout: "Save and finish workout button highlighted"
         case .cardio: "Cardio highlighted in the Cardio and Mobility choices"
         case .generatePlan: "Weekly plan preferences and save button shown"
@@ -1030,27 +950,6 @@ private struct ClientTutorialDemoView: View {
             .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
     }
 
-    private func countButton(_ systemName: String) -> some View {
-        Image(systemName: systemName)
-            .font(FWBFont.subheadline.bold())
-            .foregroundStyle(systemName == "plus" ? Color.black : Color.fwbWarmWhite)
-            .frame(width: 42, height: 40)
-            .background(systemName == "plus" ? Color.fwbAccentFill : Color.fwbCard, in: RoundedRectangle(cornerRadius: 9))
-            .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbWarmWhite, lineWidth: 1.5) }
-    }
-
-    private func compactExerciseField(_ code: String, _ name: String) -> some View {
-        HStack(spacing: 8) {
-            Text(code).font(FWBFont.caption.weight(.bold)).foregroundStyle(Color.fwbMuted).frame(width: 24)
-            Text(name).font(FWBFont.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.75)
-            Spacer(minLength: 2)
-            Image(systemName: "trash").font(FWBFont.caption).foregroundStyle(Color.fwbRed)
-        }
-        .padding(.horizontal, 9)
-        .frame(minHeight: 34)
-        .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine, lineWidth: 1) }
-    }
-
     private func supersetHeader(completed: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text("Superset").font(FWBFont.title3.weight(.black))
@@ -1059,71 +958,53 @@ private struct ClientTutorialDemoView: View {
         }
     }
 
-    private func exerciseIdentity(_ code: String, _ name: String, detail: String) -> some View {
-        HStack(spacing: 8) {
-            Text(code).font(FWBFont.subheadline.weight(.black)).frame(width: 24)
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Color.fwbSurface)
-                .frame(width: 48, height: 40)
-                .overlay { Image(systemName: "figure.strengthtraining.traditional").foregroundStyle(Color.fwbLime) }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(FWBFont.caption.weight(.black)).lineLimit(1).minimumScaleFactor(0.72)
-                Text(detail).font(FWBFont.caption2).foregroundStyle(Color.fwbMuted)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func roundColumns() -> some View {
-        HStack(spacing: 5) {
-            Text("").frame(width: 34)
-            Text("WEIGHT").frame(maxWidth: .infinity)
-            Text("REPS").frame(maxWidth: .infinity)
-            Text("RIR").frame(maxWidth: .infinity)
-        }
-        .font(FWBFont.caption2.bold())
-        .foregroundStyle(Color.fwbMuted)
-    }
-
-    private func roundValues(
-        first: (String, String, String),
-        second: (String, String, String),
-        highlighted: Bool
+    private func demoLogCard(
+        _ code: String, _ name: String, previous: String,
+        weight: String, reps: String, logged: Bool
     ) -> some View {
         VStack(spacing: 5) {
-            compactRoundRow(first, highlighted: highlighted)
-            compactRoundRow(second, highlighted: highlighted)
-        }
-    }
+            HStack(spacing: 6) {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(width: 24, height: 24)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 5))
+                Text(code)
+                    .foregroundStyle(Color.fwbLime)
+                    .padding(.horizontal, 4)
+                    .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbLime) }
+                Text(name).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Image(systemName: "ellipsis").foregroundStyle(Color.fwbMuted)
+            }
+            .font(FWBFont.caption.weight(.bold))
 
-    private func compactRoundRow(_ values: (String, String, String), highlighted: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(values.0)
-                .foregroundStyle(Color.fwbLime)
-                .frame(width: 34)
-                .frame(minHeight: 34)
-                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
-            roundValue(values.1, highlighted: highlighted)
-            roundValue(values.2, highlighted: highlighted)
-            roundValue("", highlighted: false)
-        }
-        .font(FWBFont.caption.weight(.bold))
-    }
-
-    private func roundValue(_ value: String, highlighted: Bool) -> some View {
-        Text(value)
-            .frame(maxWidth: .infinity, minHeight: 34)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).stroke(highlighted ? Color.fwbAccentFill : Color.fwbLine, lineWidth: highlighted ? 2 : 1) }
-    }
-
-    private func tinyAction(_ title: String) -> some View {
-        Text(title)
-            .font(FWBFont.caption2.weight(.semibold))
+            HStack(spacing: 4) {
+                Text("SET").frame(width: 26)
+                Text("PREVIOUS").frame(width: 65)
+                Text("WEIGHT").frame(maxWidth: .infinity)
+                Text("REPS").frame(maxWidth: .infinity)
+                Text("LOG").frame(width: 26)
+            }
+            .font(FWBFont.sized(8).weight(.bold))
             .foregroundStyle(Color.fwbMuted)
-            .padding(.horizontal, 7)
-            .frame(minHeight: 30)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 8))
+
+            HStack(spacing: 4) {
+                Text(code).frame(width: 26)
+                Text(previous).frame(width: 65)
+                    .foregroundStyle(Color.fwbMuted)
+                Text(weight).frame(maxWidth: .infinity, minHeight: 26)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 5))
+                Text(reps).frame(maxWidth: .infinity, minHeight: 26)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 5))
+                Image(systemName: logged ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(logged ? Color.fwbLime : Color.fwbMuted)
+                    .frame(width: 26)
+            }
+            .font(FWBFont.caption2.weight(.bold))
+        }
+        .padding(8)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine, lineWidth: 1) }
     }
 
     private func formatExplanation(title: String, detail: String, sequence: [String]) -> some View {

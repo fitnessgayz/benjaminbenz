@@ -3,8 +3,10 @@ import SwiftUI
 
 struct ProgressDashboardView: View {
     let clientEmail: String
+    var statsAccount: SignedInAccount? = nil
 
     @StateObject private var store = WorkoutHistoryStore()
+    @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
 
     var body: some View {
         ZStack {
@@ -17,7 +19,11 @@ struct ProgressDashboardView: View {
                     message: "Your completed training and personal bests will appear here."
                 )
             case .loaded:
-                ProgressDashboardContent(sessions: store.sessions)
+                ProgressDashboardContent(
+                    sessions: store.sessions,
+                    weeklyWorkoutGoal: weeklyWorkoutGoal,
+                    statsAccount: statsAccount
+                )
             case .failed(let message):
                 FWBErrorState(message: message) {
                     Task { await store.reload(email: clientEmail) }
@@ -40,15 +46,15 @@ struct ProgressDashboardView: View {
 }
 
 private struct ProgressDashboardContent: View {
-    let sessions: [WorkoutHistorySession]
-    @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
+    let statsAccount: SignedInAccount?
+    let snapshot: ProgressSnapshot
+    let shareSummary: ProgressShareSummary
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
 
-    private var snapshot: ProgressSnapshot {
-        ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
-    }
-
-    private var shareSummary: ProgressShareSummary {
+    init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?) {
+        self.statsAccount = statsAccount
+        let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
+        self.snapshot = snapshot
         let weeklyCompleted = sessions.filter { session in
             guard let date = ProgressFormat.dateValue(session.entryDate) else { return false }
             return Calendar.current.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
@@ -72,12 +78,15 @@ private struct ProgressDashboardContent: View {
             .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
             .prefix(2).map(\.title)
         summary.workoutCount = snapshot.workoutCount
-        return summary
+        self.shareSummary = summary
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
+                if let statsAccount {
+                    ClientStatsPreviewCard(account: statsAccount)
+                }
                 ProgressHero()
                 ProgressOverviewGrid(snapshot: snapshot)
                 PersonalRecordsSection(records: snapshot.exerciseRecords)
@@ -312,13 +321,22 @@ private struct TrainingVolumeCard: View {
 }
 
 private struct ExerciseProgressSection: View {
-    let records: [ProgressExerciseRecord]
-    let exercises: [ApprovedExercise]
+    private let progressRecords: [ProgressExerciseRecord]
+    private let exerciseByName: [String: ApprovedExercise]
+    @State private var visibleCount = 12
 
-    private var progressRecords: [ProgressExerciseRecord] {
-        records
+    init(records: [ProgressExerciseRecord], exercises: [ApprovedExercise]) {
+        progressRecords = records
             .filter { $0.startingProgressPoint != nil && $0.latestProgressPoint != nil }
             .sorted { $0.latestDate > $1.latestDate }
+        var index: [String: ApprovedExercise] = [:]
+        for exercise in exercises {
+            for name in [exercise.name] + exercise.aliases {
+                let key = ExerciseNameIdentity.key(for: name)
+                if index[key] == nil { index[key] = exercise }
+            }
+        }
+        exerciseByName = index
     }
 
     var body: some View {
@@ -336,13 +354,22 @@ private struct ExerciseProgressSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fwbCard()
             } else {
-                ForEach(progressRecords) { record in
+                ForEach(progressRecords.prefix(visibleCount)) { record in
                     NavigationLink {
                         ProgressExerciseDetailView(record: record)
                     } label: {
-                        ExerciseProgressComparisonCard(record: record, exercise: exercises.first { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: record.name) || $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == ExerciseNameIdentity.key(for: record.name) } })
+                        ExerciseProgressComparisonCard(
+                            record: record,
+                            exercise: exerciseByName[ExerciseNameIdentity.key(for: record.name)]
+                        )
                     }
                     .buttonStyle(.plain)
+                }
+                if visibleCount < progressRecords.count {
+                    Button("Show more exercises") { visibleCount += 12 }
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
                 }
             }
         }

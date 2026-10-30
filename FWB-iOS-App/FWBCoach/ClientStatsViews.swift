@@ -851,6 +851,83 @@ struct ClientStatsSnapshotView: View {
 }
 
 @MainActor
+struct ClientStatsPreviewCard: View {
+    let account: SignedInAccount
+    @StateObject private var store = ClientStatsStore()
+
+    private struct MetricPreview: Identifiable {
+        let metric: ClientStatsMetric
+        let value: Double
+        var id: String { metric.id }
+    }
+
+    private var latestMetrics: [MetricPreview] {
+        let newestFirst = store.measurements.sorted { $0.entryDate > $1.entryDate }
+        return Array(ClientStatsMetric.allCases.compactMap { metric -> MetricPreview? in
+            guard let value = newestFirst.lazy.compactMap({ metric.value(in: $0) }).first else { return nil }
+            return MetricPreview(metric: metric, value: value)
+        }.prefix(4))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("STATS & MEASUREMENTS")
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Text("Your latest measurements")
+                        .font(FWBFont.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                }
+                Spacer()
+                NavigationLink {
+                    ClientStatsView(account: account, store: store)
+                } label: {
+                    Text("See all")
+                        .font(FWBFont.footnote.weight(.semibold))
+                }
+                .accessibilityIdentifier("progress.stats.seeAll")
+            }
+
+            switch store.state {
+            case .idle, .loading:
+                ProgressView("Loading measurements")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .loaded where latestMetrics.isEmpty:
+                Text("No measurements yet. Add one in Stats & Measurements.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            case .loaded:
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(latestMetrics) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.metric.shortTitle)
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
+                                .font(FWBFont.footnote.weight(.bold))
+                                .foregroundStyle(Color.fwbHeading)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            case .offline(let message), .failed(let message):
+                Text(message)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .fwbCard()
+        .task { await store.loadIfNeeded(email: account.email) }
+    }
+}
+
+@MainActor
 struct ClientStatsView: View {
     let account: SignedInAccount
 

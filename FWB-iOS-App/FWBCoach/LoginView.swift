@@ -11,6 +11,7 @@ struct LoginView: View {
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject private var rememberedProfile: RememberedProfileStore
     @State private var destination: SignInDestination?
+    @State private var isPresentingSignUp = false
     @State private var forgetError: String?
 
     @MainActor
@@ -41,7 +42,7 @@ struct LoginView: View {
                         VStack(spacing: 7) {
                             Text(rememberedProfile.profile == nil ? "Welcome to FWB" : "Welcome back")
                                 .font(FWBFont.title2.weight(.bold))
-                            Text(rememberedProfile.profile == nil ? "Tap your profile to sign in." : "Tap your photo to sign in.")
+                            Text(rememberedProfile.profile == nil ? "Sign in or request a new account." : "Tap your photo to sign in.")
                                 .font(FWBFont.subheadline)
                                 .foregroundStyle(Color.fwbMuted)
                         }
@@ -90,6 +91,10 @@ struct LoginView: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.fwbWarmWhite)
                     .fwbCard(backgroundOpacity: 0.4)
+
+                    Button("Sign up") { isPresentingSignUp = true }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .accessibilityIdentifier("login.signUp")
 
                     if rememberedProfile.profile != nil {
                         VStack(spacing: 18) {
@@ -146,11 +151,168 @@ struct LoginView: View {
             }
             .tint(Color.fwbLime)
         }
+        .sheet(isPresented: $isPresentingSignUp) {
+            NavigationStack { ClientSignupRequestView() }
+                .tint(Color.fwbLime)
+        }
     }
 
     private func openSignIn(email: String) {
         sessionStore.message = nil
         destination = SignInDestination(email: email)
+    }
+}
+
+struct ClientSignupRequest: Encodable {
+    let name: String
+    let email: String
+    let phone: String
+    let goals: String
+
+    init(name: String, email: String, phone: String, goals: String) {
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.goals = goals.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isValid: Bool {
+        (2...120).contains(name.count) && email.count <= 180 &&
+        email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil &&
+        phone.count <= 60 && goals.count <= 2000
+    }
+}
+
+struct ClientSignupService {
+    private struct Response: Decodable { let error: String? }
+
+    var session: URLSession = .shared
+    var endpoint = AppConfiguration.supabaseURL.appendingPathComponent("functions/v1/request-client-access")
+    var apiKey = AppConfiguration.supabasePublishableKey
+
+    func submit(_ signup: ClientSignupRequest) async throws {
+        guard signup.isValid else { throw SignupError.invalidDetails }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "apikey")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(signup)
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let detail = try? JSONDecoder().decode(Response.self, from: data)
+            throw SignupError.server(detail?.error ?? "Could not send your request. Please try again.")
+        }
+    }
+
+    enum SignupError: LocalizedError {
+        case invalidDetails
+        case server(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidDetails: "Add your name and a valid email."
+            case .server(let message): message
+            }
+        }
+    }
+}
+
+private struct ClientSignupRequestView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var email = ""
+    @State private var phone = ""
+    @State private var goals = ""
+    @State private var isSubmitting = false
+    @State private var isSubmitted = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ZStack {
+            FasciaBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    FWBMark(size: 64)
+                    Text(isSubmitted ? "Request received" : "Sign up for FWB Training")
+                        .font(FWBFont.title2.weight(.black))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text(isSubmitted
+                         ? "Benjamin will review your request. If approved, you’ll get an email with a secure link to set up your account."
+                         : "Tell Benjamin a little about yourself. He’ll review your request before you get access to the app.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+
+                    if isSubmitted {
+                        Button("Done") { dismiss() }
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                    } else {
+                        VStack(spacing: 12) {
+                            TextField("Name", text: $name)
+                                .textContentType(.name)
+                                .accessibilityIdentifier("signup.name")
+                            TextField("Email", text: $email)
+                                .textContentType(.emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("signup.email")
+                            TextField("Phone (optional)", text: $phone)
+                                .textContentType(.telephoneNumber)
+                                .keyboardType(.phonePad)
+                                .accessibilityIdentifier("signup.phone")
+                            TextField("What are your goals? (optional)", text: $goals, axis: .vertical)
+                                .lineLimit(3...5)
+                                .accessibilityIdentifier("signup.goals")
+                        }
+                        .textFieldStyle(FWBTextFieldStyle())
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbRed)
+                        }
+
+                        Button {
+                            Task { await submit() }
+                        } label: {
+                            if isSubmitting { ProgressView().tint(.black) }
+                            else { Text("Send sign-up request") }
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(isSubmitting)
+                        .accessibilityIdentifier("signup.submit")
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Sign up")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { dismiss() }.disabled(isSubmitting)
+            }
+        }
+        .interactiveDismissDisabled(isSubmitting)
+    }
+
+    private func submit() async {
+        let signup = ClientSignupRequest(name: name, email: email, phone: phone, goals: goals)
+        guard signup.isValid else {
+            errorMessage = "Add your name and a valid email."
+            return
+        }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            try await ClientSignupService().submit(signup)
+            isSubmitted = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

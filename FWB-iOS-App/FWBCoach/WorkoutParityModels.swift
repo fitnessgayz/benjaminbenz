@@ -1,5 +1,24 @@
 import Foundation
 
+enum WorkoutMuscleTarget: String, CaseIterable {
+    case chest = "Chest", back = "Back", shoulders = "Shoulders"
+    case biceps = "Biceps", triceps = "Triceps", forearms = "Forearms"
+    case core = "Core", glutes = "Glutes", quads = "Quads"
+    case hamstrings = "Hamstrings", calves = "Calves", hips = "Hips"
+    case neck = "Neck", fullBody = "Full Body"
+
+    init?(muscle: String) {
+        switch muscle.lowercased() {
+        case "front delts", "rear delts", "side delts": self = .shoulders
+        default:
+            guard let target = Self.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(muscle) == .orderedSame }) else {
+                return nil
+            }
+            self = target
+        }
+    }
+}
+
 struct WorkoutExerciseBrowseCatalog {
     struct Entry: Identifiable {
         let name: String
@@ -9,6 +28,8 @@ struct WorkoutExerciseBrowseCatalog {
 
         var id: String { name }
         var muscleSummary: String { muscles.joined(separator: " · ") }
+        var muscleTarget: WorkoutMuscleTarget? { WorkoutMuscleTarget(muscle: primaryMuscle) }
+        var fallbackIconSymbol: String { WorkoutExerciseBrowseCatalog.fallbackIconSymbol(for: category) }
     }
 
     struct Section: Identifiable {
@@ -25,6 +46,15 @@ struct WorkoutExerciseBrowseCatalog {
         "Core", "Glutes", "Quads", "Hamstrings", "Calves", "Hips",
         "Neck", "Full Body"
     ]
+
+    static func fallbackIconSymbol(for category: String) -> String {
+        switch category {
+        case "Mobility", "Stretching": return "figure.flexibility"
+        case "Foam Rolling": return "figure.cooldown"
+        case "Core": return "figure.core.training"
+        default: return "figure.strengthtraining.traditional"
+        }
+    }
 
     init(names: [String], approvedExercises: [ApprovedExercise]) {
         var approvedByName: [String: ApprovedExercise] = [:]
@@ -169,7 +199,7 @@ struct WorkoutEntryReferenceData {
             workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
             let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
-                through: entryDate, excluding: sessionID, limit: 24)
+                through: entryDate, excluding: sessionID, limit: 24, gymName: gymName)
             if let latestSessionID = recent.first?.sessionID {
                 previousRecords[key] = Dictionary(recent.filter { $0.sessionID == latestSessionID }
                     .map { ($0.setNumber, $0) }, uniquingKeysWith: { first, _ in first })
@@ -261,10 +291,11 @@ enum WorkoutParityModel {
         sessions: [WorkoutHistorySession],
         through entryDate: String,
         excluding sessionID: UUID?,
-        limit: Int = 12
+        limit: Int = 12,
+        gymName: String? = nil
     ) -> [WorkoutHistoryRecord] {
         guard limit > 0 else { return [] }
-        let eligible = sessions.filter { $0.entryDate <= entryDate && $0.sessionID != sessionID }
+        let eligible = sessions.filter { $0.entryDate <= entryDate && (sessionID == nil || $0.sessionID != sessionID) }
             .map { session in
                 (session: session, updatedAt: session.records.compactMap(\.updatedAt).max() ?? .distantPast)
             }
@@ -278,7 +309,8 @@ enum WorkoutParityModel {
         var result: [WorkoutHistoryRecord] = []
         for (session, _) in eligible {
             for record in session.records.sorted(by: { $0.setNumber < $1.setNumber }) {
-                guard matches(record, exercise), !record.isWarmUp, !record.isCardio else { continue }
+                guard matches(record, exercise), WorkoutGym.matches(record.gymName, selectedGym: gymName),
+                      !record.isWarmUp, !record.isCardio else { continue }
                 if record.resolvedSetType == .timed {
                     guard let seconds = record.durationSeconds, seconds.isFinite, seconds > 0 else { continue }
                 } else {
@@ -620,6 +652,38 @@ enum WorkoutParityModel {
         return WorkoutParityCopyResult(drafts: updated, changes: changes)
     }
 
+    /// Logging a row prepares the next unlogged row of the same exercise.
+    /// Keep warm-ups and timed sets separate, and preserve values already entered.
+    static func copyNextSet(after sourceID: UUID, drafts: [WorkoutSetDraft]) -> WorkoutParityCopyResult {
+        guard let source = drafts.first(where: { $0.id == sourceID && $0.isCompleted }),
+              let index = drafts.indices
+                .filter({ index in
+                    let target = drafts[index]
+                    return target.exerciseCode == source.exerciseCode
+                        && target.exerciseName == source.exerciseName
+                        && target.isWarmUp == source.isWarmUp
+                        && (target.setType == .timed) == (source.setType == .timed)
+                        && !target.isCompleted
+                        && target.setNumber > source.setNumber
+                })
+                .min(by: { drafts[$0].setNumber < drafts[$1].setNumber })
+        else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
+
+        var updated = drafts
+        var changes: [WorkoutParityCopyChange] = []
+        if isNonnegativeNumber(trimmed(source.weight)) {
+            fill(.weight, value: source.weight, draft: &updated[index], changes: &changes)
+        }
+        if source.setType == .timed {
+            if let value = Double(trimmed(source.duration)), value.isFinite, value > 0 {
+                fill(.duration, value: source.duration, draft: &updated[index], changes: &changes)
+            }
+        } else if let value = Double(trimmed(source.reps)), value.isFinite, value > 0 {
+            fill(.reps, value: source.reps, draft: &updated[index], changes: &changes)
+        }
+        return WorkoutParityCopyResult(drafts: updated, changes: changes)
+    }
+
     /// A within-session cue, separate from the multi-session progression plan.
     /// Never changes a draft: the athlete chooses whether to enter the suggested load.
     static func nextSetWeightAdvice(
@@ -635,32 +699,31 @@ enum WorkoutParityModel {
               let weight = Double(previous.weight), weight.isFinite, weight > 0,
               let reps = Double(previous.reps), reps.isFinite, reps.rounded() == reps,
               reps > 0 else { return nil }
-        let effort = "RIR \(numberString(rir))"
         if rir <= 1 {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; lower the load if form slips.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase; lower the load if form slips.", suggestedWeight: nil)
         }
         guard let config else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase; add a rep target for guidance.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase; add a rep target for guidance.", suggestedWeight: nil)
         }
         guard config.enabled else { return nil }
         guard config.unit == "lb", WorkoutProgression.normalizedConfig(config) != nil else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Review this exercise’s weight targets with your coach.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Review this exercise’s weight targets with your coach.", suggestedWeight: nil)
         }
         guard reps >= Double(config.repMin) else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · No increase until you reach the target reps.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "No increase until you reach the target reps.", suggestedWeight: nil)
         }
         guard rir >= max(4, config.targetRIR + 2) else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Keep the load for the next set.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Keep the load for the next set.", suggestedWeight: nil)
         }
         guard config.increment <= weight * 0.10 else {
-            return WorkoutNextSetWeightAdvice(message: "\(effort) · Ask your coach for a smaller weight jump.", suggestedWeight: nil)
+            return WorkoutNextSetWeightAdvice(message: "Ask your coach for a smaller weight jump.", suggestedWeight: nil)
         }
         let suggestedWeight = weight + config.increment
         let nextWeight = next.weight.trimmingCharacters(in: .whitespacesAndNewlines)
         // Do not nag when the client has already chosen this weight or more.
         guard nextWeight.isEmpty || (Double(nextWeight).map { $0 < suggestedWeight } ?? false) else { return nil }
         return WorkoutNextSetWeightAdvice(
-            message: "\(effort) · Try \(numberString(suggestedWeight)) lb next set",
+            message: "Try \(numberString(suggestedWeight)) lb next set",
             suggestedWeight: suggestedWeight
         )
     }

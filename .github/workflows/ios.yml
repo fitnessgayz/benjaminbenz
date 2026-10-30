@@ -9,6 +9,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      qa_action:
+        description: 'Client QA branch action'
+        required: true
+        type: choice
+        default: upload
+        options:
+          - upload
+          - distribute
+          - audit_testers
+          - resend_pending
+          - add_jim
+          - notify_build
 
 permissions:
   contents: read
@@ -23,6 +36,7 @@ env:
 jobs:
   tests:
     name: Unsigned simulator tests
+    if: github.event_name != 'workflow_dispatch' || contains(fromJSON('["upload","distribute"]'), inputs.qa_action)
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -53,13 +67,18 @@ jobs:
           retention-days: 3
 
   testflight:
-    name: Sign, upload, and distribute to TestFlight
+    name: Sign and upload to TestFlight
     needs: tests
     if: >-
       github.repository == 'fitnessgayz/fwb-ios' &&
       github.event.repository.private == true &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      ((github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+       (github.ref == 'refs/heads/codex/voice-workout-latest' &&
+        github.event_name == 'workflow_dispatch') ||
+       (github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
+        github.event_name == 'workflow_dispatch' &&
+        inputs.qa_action == 'upload'))
     runs-on: macos-26
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
@@ -92,7 +111,7 @@ jobs:
           bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3
           bash ../scripts/ios/install-sentry-cli.sh
-      - name: Archive, upload, and distribute to FWB Client Beta
+      - name: Archive and upload client app
         working-directory: FWB-iOS-App
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +128,76 @@ jobs:
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           SENTRY_URL: ${{ vars.SENTRY_URL || 'https://sentry.io' }}
-        run: bundle exec fastlane ios beta
+        run: |
+          if [[ "$GITHUB_REF" == 'refs/heads/codex/voice-workout-latest' ]]; then
+            bundle exec fastlane ios voice_qa
+          elif [[ "$GITHUB_REF" == 'refs/heads/codex/compact-workout-log-fix' ]]; then
+            bundle exec fastlane ios client_qa
+          else
+            bundle exec fastlane ios beta
+          fi
       - name: Remove signing material and archives
         if: always()
         run: bash scripts/ios/cleanup-release.sh
+
+  distribute_client_qa:
+    name: Distribute existing build to approved client QA group
+    needs: tests
+    if: >-
+      github.repository == 'fitnessgayz/fwb-ios' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.qa_action == 'distribute'
+    runs-on: macos-26
+    timeout-minutes: 90
+    concurrency:
+      group: ios-testflight-fwb-client
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: '3.3.11'
+          bundler: '2.5.22'
+          bundler-cache: true
+          working-directory: FWB-iOS-App
+      - name: Distribute build 1216.1.0 only to approved QA group
+        working-directory: FWB-iOS-App
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
+        run: bundle exec fastlane ios distribute_client_qa
+
+  audit_client_testflight:
+    name: Audit client TestFlight access
+    if: >-
+      github.repository == 'fitnessgayz/fwb-ios' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
+      github.event_name == 'workflow_dispatch' &&
+      contains(fromJSON('["audit_testers","resend_pending","add_jim","notify_build"]'), inputs.qa_action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: '3.3.11'
+          bundler: '2.5.22'
+          bundler-cache: true
+          working-directory: FWB-iOS-App
+      - name: Check build and tester group access
+        working-directory: FWB-iOS-App
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
+          TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
+        run: bundle exec ruby ../scripts/ios/audit-client-testflight.rb
