@@ -53,6 +53,56 @@ enum ExerciseMediaURL {
 
 }
 
+private enum ExerciseMuscleHighlight {
+    static func assetName(for name: String, in exercises: [ApprovedExercise]) -> String? {
+        let identity = ExerciseNameIdentity.key(for: name)
+        guard let exercise = exercises.first(where: { item in
+            ExerciseNameIdentity.key(for: item.name) == identity
+                || item.aliases.contains { ExerciseNameIdentity.key(for: $0) == identity }
+        }) else { return nil }
+
+        let primary = exercise.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isSafeTag(primary) else { return nil }
+        let secondary = Array(Set(exercise.secondaryMuscles
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { $0 != primary && isSafeTag($0) })).sorted()
+        let key = ([primary] + secondary).joined(separator: "--")
+        let exact = "Muscle-\(key)"
+        if UIImage(named: exact) != nil { return exact }
+        let fallback = "Muscle-\(primary)"
+        return UIImage(named: fallback) != nil ? fallback : nil
+    }
+
+    private static func isSafeTag(_ tag: String) -> Bool {
+        !tag.isEmpty && tag.range(of: "^[a-z0-9_]+$", options: .regularExpression) != nil
+    }
+}
+
+private struct ExerciseMuscleThumbnail: View {
+    let name: String
+    let approvedExercises: [ApprovedExercise]
+    let fallbackSystemName: String
+
+    var body: some View {
+        Group {
+            if let asset = ExerciseMuscleHighlight.assetName(for: name, in: approvedExercises) {
+                Image(asset)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: fallbackSystemName)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbAccentFill)
+            }
+        }
+        .frame(width: 52, height: 34)
+        .clipShape(RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
 enum ExerciseVideoPlayback {
     enum Destination: Equatable {
         case native(URL)
@@ -2106,6 +2156,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             CustomExerciseNameComposer(
                 suggestions: suggestionNames,
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
+                approvedExercises: exerciseLibraryStore.exercises,
                 format: customWorkoutFormat
             ) { exerciseName, placement in
                 let exercise = insertCustomExercise(
@@ -2331,6 +2382,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             editableName: isCustomWorkout ? nameBinding(for: exercise) : nil,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
+            approvedExercises: exerciseLibraryStore.exercises,
             substitutedFromName: substitutionOriginals[exercise.code]?.name,
             copySource: copySource(for: exercise),
             isCopyHistoryLoading: achievementHistoryStore.state == .idle
@@ -4020,6 +4072,7 @@ private struct WorkoutSessionHeader: View {
 private struct CustomExerciseNameComposer: View {
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
+    let approvedExercises: [ApprovedExercise]
     let format: CustomWorkoutFormat
     let onAdd: (String, CustomExercisePlacement) -> Void
 
@@ -4185,8 +4238,8 @@ private struct CustomExerciseNameComposer: View {
             addExercise(named: suggestion)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "figure.strengthtraining.traditional")
-                    .foregroundStyle(Color.fwbLime)
+                ExerciseMuscleThumbnail(name: suggestion, approvedExercises: approvedExercises,
+                    fallbackSystemName: "figure.strengthtraining.traditional")
                 WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -5402,6 +5455,7 @@ private struct WorkoutExerciseLogCard: View {
     let editableName: Binding<String>?
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
+    let approvedExercises: [ApprovedExercise]
     let substitutedFromName: String?
     let copySource: WorkoutExerciseCopySource?
     let isCopyHistoryLoading: Bool
@@ -5449,6 +5503,7 @@ private struct WorkoutExerciseLogCard: View {
         editableName: Binding<String>?,
         suggestions: [String],
         suggestionMuscleLabels: [String: String],
+        approvedExercises: [ApprovedExercise],
         substitutedFromName: String?,
         copySource: WorkoutExerciseCopySource?,
         isCopyHistoryLoading: Bool,
@@ -5491,6 +5546,7 @@ private struct WorkoutExerciseLogCard: View {
         self.editableName = editableName
         self.suggestions = suggestions
         self.suggestionMuscleLabels = suggestionMuscleLabels
+        self.approvedExercises = approvedExercises
         self.substitutedFromName = substitutedFromName
         self.copySource = copySource
         self.isCopyHistoryLoading = isCopyHistoryLoading
@@ -5648,6 +5704,7 @@ private struct WorkoutExerciseLogCard: View {
                         text: editableName,
                         suggestions: suggestions,
                         suggestionMuscleLabels: suggestionMuscleLabels,
+                        approvedExercises: approvedExercises,
                         onSuggestionSelected: onExerciseNameSuggestionSelected,
                         accessibilityIdentifier: "customWorkout.exercise.\(exercise.code)"
                     )
@@ -7226,11 +7283,8 @@ private struct ExercisePickerSheet: View {
                                                 dismiss()
                                             } label: {
                                                 HStack(spacing: 12) {
-                                                    Image(systemName: exerciseIcon(for: entry.name))
-                                                        .font(FWBFont.subheadline.weight(.bold))
-                                                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                                                        .frame(width: 34, height: 34)
-                                                        .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                                                    ExerciseMuscleThumbnail(name: entry.name, approvedExercises: approvedExercises,
+                                                        fallbackSystemName: exerciseIcon(for: entry.name))
                                                     VStack(alignment: .leading, spacing: 3) {
                                                         Text(entry.name.fwbTitleCased)
                                                             .font(FWBFont.subheadline.weight(.bold))
@@ -7419,6 +7473,7 @@ private struct ExerciseNameAutocompleteField: View {
     @Binding var text: String
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
+    let approvedExercises: [ApprovedExercise]
     var autoFocus = false
     var onSuggestionSelected: () -> Void = {}
     let accessibilityIdentifier: String
@@ -7443,8 +7498,8 @@ private struct ExerciseNameAutocompleteField: View {
                             isFocused = false
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "figure.strengthtraining.traditional")
-                                    .foregroundStyle(Color.fwbLime)
+                                ExerciseMuscleThumbnail(name: suggestion, approvedExercises: approvedExercises,
+                                    fallbackSystemName: "figure.strengthtraining.traditional")
                                 WorkoutExerciseSuggestionLabel(name: suggestion, muscleLabels: suggestionMuscleLabels)
                                 Spacer()
                             }
