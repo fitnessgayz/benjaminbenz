@@ -750,8 +750,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var activeWorkoutOwner = UUID()
     @State private var entryDate = Date()
     @State private var gymName = ""
-    @State private var showingGymDirectory = false
-    @State private var recentGyms: [String] = []
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
@@ -853,7 +851,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? "")
-        _recentGyms = State(initialValue: WorkoutGym.recent(for: clientEmail))
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
             : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
@@ -914,16 +911,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
                         if let openClientLogs {
                             Button(action: openClientLogs) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "doc.on.doc")
-                                    Text("Copy past workout")
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right")
-                                }
-                                .font(FWBFont.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.fwbLime)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
+                                WorkoutTrainingChoiceCard(
+                                    title: "Copy past workout",
+                                    description: "Choose a workout from Logs to copy.",
+                                    icon: "doc.on.doc"
+                                )
                             }
                             .buttonStyle(.plain)
                             .accessibilityHint("Opens Logs to choose a saved workout to copy")
@@ -1666,12 +1658,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var workoutGymCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Choose gym location", systemImage: "mappin.and.ellipse")
+            Label("Gym location (optional)", systemImage: "mappin.and.ellipse")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
-            Text("Enter today's location: a gym, Home, or Outdoors. Use the same gym name each visit so machine weights stay comparable.")
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbWarmWhite)
             TextField("Gym, Home, or Outdoors", text: $gymName)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
@@ -1684,53 +1673,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .frame(minHeight: 44)
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                .accessibilityHint("Enter today's gym, Home, or Outdoors. Use the same gym name each visit so weights from different gyms stay separate.")
                 .accessibilityIdentifier("workout.gymName")
-            Button { showingGymDirectory = true } label: {
-                Label("Find nearby gyms & reviews", systemImage: "magnifyingglass")
-            }
-            .font(FWBFont.footnote.weight(.semibold))
-            .sheet(isPresented: $showingGymDirectory) {
-                GymDirectoryView { name in
-                    gymName = WorkoutGym.cleaned(name) ?? ""
-                    gymNameFocused = false
-                    showingGymDirectory = false
-                }
-            }
-            if !availableGyms.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(availableGyms, id: \.self) { gymSuggestion($0) }
-                    }
-                }
-                .scrollIndicators(.hidden)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
-    }
-
-    private var availableGyms: [String] {
-        var seen = Set<String>()
-        return (recentGyms + parityHistory.compactMap(\.gymName)).filter { name in
-            let key = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            return !key.isEmpty && key != "home / outdoors" && seen.insert(key).inserted
-        }
-        .prefix(8)
-        .map { $0 }
-    }
-
-    private func gymSuggestion(_ name: String) -> some View {
-        Button(name) {
-            gymName = name
-            gymNameFocused = false
-        }
-        .font(FWBFont.footnote.weight(.semibold))
-        .foregroundStyle(WorkoutGym.matches(gymName, selectedGym: name) ? Color.black : Color.fwbWarmWhite)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background(WorkoutGym.matches(gymName, selectedGym: name) ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
-        .accessibilityIdentifier("workout.gymSuggestion")
     }
 
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
@@ -2118,7 +2064,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         gymName = active.snapshot.gymName ?? ""
         drafts = active.snapshot.restoredDrafts
         groupAssignments = active.snapshot.restoredGroupAssignments
-        customWorkoutFormat = CustomWorkoutFormat(rawValue: active.customWorkoutFormatRaw) ?? .single
+        customWorkoutFormat = WorkoutSequencePlanner.restoredCustomFormat(
+            exercises: exercises,
+            assignments: groupAssignments,
+            fallback: CustomWorkoutFormat(rawValue: active.customWorkoutFormatRaw) ?? .single
+        )
         baseRemoteUpdatedAt = active.snapshot.baseRemoteUpdatedAt
         parityEnergyBefore = active.energyBefore
         parityEnergyAfter = active.energyAfter
@@ -2129,7 +2079,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     @discardableResult
     private func parityStart() -> Bool {
-        guard didLoadSession, requireGymName() else { return false }
+        guard didLoadSession else { return false }
+        normalizeOptionalGymName()
         drafts = WorkoutProgressionIntegration.freeze(exercises: exercises, drafts: drafts)
         guard !paritySessionStarted else { return true }
         startedAt = Date()
@@ -2137,7 +2088,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = nil
         if coachAccountID == nil {
             WorkoutGym.remember(gymName, for: clientEmail)
-            recentGyms = WorkoutGym.recent(for: clientEmail)
         }
         refreshEntryReferenceData()
         if coachAccountID == nil, let activeWorkoutStore {
@@ -2147,16 +2097,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return true
     }
 
-    private func requireGymName() -> Bool {
-        guard coachAccountID == nil else { return true }
-        guard let cleaned = WorkoutGym.cleaned(gymName) else {
-            parityMessage = "Choose a gym location before starting or logging this workout. Enter Home if you are not at a gym."
-            scrollRequest = WorkoutScrollRequest(target: "workout.gym")
-            gymNameFocused = true
-            return false
-        }
-        if gymName != cleaned { gymName = cleaned }
-        return true
+    private func normalizeOptionalGymName() {
+        gymName = WorkoutGym.cleaned(gymName) ?? ""
     }
 
     private func finishWorkoutLater() {
@@ -2209,7 +2151,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityRequestFinish() {
-        guard requireGymName() else { return }
+        normalizeOptionalGymName()
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
             parityMessage = message
             if let invalid = WorkoutParityModel.finishWorkingDrafts(drafts).first(where: { !$0.isCompleted || $0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil }),
@@ -2478,7 +2420,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             edited.reps = String(reps)
         }
         if let message = WorkoutParityModel.validationMessage(for: edited) { return .rejected(message) }
-        guard parityStart() else { return .rejected("Choose a gym location on iPhone before logging this set.") }
+        guard parityStart() else { return .rejected("The workout is still loading on iPhone. Try again shortly.") }
         edited.progressionTarget = drafts[index].progressionTarget
         edited.isCompleted = true
         drafts[index] = edited
@@ -3269,7 +3211,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         difficultyRating: Int? = nil
     ) {
         focusedField = nil
-        guard requireGymName() else { return }
+        normalizeOptionalGymName()
         if previewMode {
             if intent == .finish { parityFinishPreview() }
             return
@@ -4080,6 +4022,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     )
                 )
                 : recoveredAssignments
+            if isCustomWorkout {
+                customWorkoutFormat = WorkoutSequencePlanner.restoredCustomFormat(
+                    exercises: exercises,
+                    assignments: groupAssignments,
+                    fallback: customWorkoutFormat
+                )
+            }
             substitutionOriginals = [:]
 
             if !isCustomWorkout {

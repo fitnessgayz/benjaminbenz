@@ -93,27 +93,35 @@ struct WorkoutParityFormatPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose a format")
+            Text("Workout format")
                 .font(WorkoutParityStyle.heading(18))
-            HStack(spacing: 7) {
+            Menu {
                 ForEach(CustomWorkoutFormat.allCases) { format in
                     Button {
                         selection = format
                     } label: {
-                        Text(format == .single ? "Straight sets" : format.title)
-                            .font(WorkoutParityStyle.heading(12))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        if selection == format {
+                            Label(format.title, systemImage: "checkmark")
+                        } else {
+                            Text(format.title)
+                        }
                     }
-                    .buttonStyle(WorkoutParityControlStyle(accented: selection == format))
-                    .accessibilityAddTraits(selection == format ? .isSelected : [])
-                    .accessibilityIdentifier("customWorkout.format.\(format.rawValue)")
                 }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(selection == .single ? "Straight sets" : selection.title)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                }
+                .font(FWBFont.body.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
-            Text(selection.guide)
-                .font(FWBFont.sized(12))
-                .foregroundStyle(WorkoutParityStyle.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Workout format, \(selection.title)")
+            .accessibilityIdentifier("customWorkout.formatPicker")
         }
         .foregroundStyle(WorkoutParityStyle.ink)
         .padding(16)

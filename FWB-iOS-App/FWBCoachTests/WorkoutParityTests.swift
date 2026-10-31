@@ -114,6 +114,32 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(circuit[0].exercises, exercises)
     }
 
+    func testRestoredCustomFormatMatchesCompleteGroupAssignments() {
+        let exercises = [press, row]
+        let superset = WorkoutSequencePlanner.customAssignments(for: .superset, exercises: exercises)
+        XCTAssertEqual(
+            WorkoutSequencePlanner.restoredCustomFormat(
+                exercises: exercises, assignments: superset, fallback: .single
+            ),
+            .superset
+        )
+
+        let circuit = WorkoutSequencePlanner.customAssignments(for: .circuit, exercises: exercises)
+        XCTAssertEqual(
+            WorkoutSequencePlanner.restoredCustomFormat(
+                exercises: exercises, assignments: circuit, fallback: .single
+            ),
+            .circuit
+        )
+
+        XCTAssertEqual(
+            WorkoutSequencePlanner.restoredCustomFormat(
+                exercises: [press, row, squat], assignments: superset, fallback: .single
+            ),
+            .single
+        )
+    }
+
     func testAssignedNonadjacentGroupsRetainOrderAndPrescriptions() {
         let workout = Workout(title: "Assigned", format: "superset", exercises: [press, squat, row])
         let groups = WorkoutParityModel.groups(exercises: workout.exercises,

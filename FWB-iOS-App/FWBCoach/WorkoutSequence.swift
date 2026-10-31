@@ -136,6 +136,16 @@ enum WorkoutSequencePlanner {
         return kind == .circuit ? .circuit : .superset
     }
 
+    static func restoredCustomFormat(
+        exercises: [Exercise],
+        assignments: [String: WorkoutGroupAssignment],
+        fallback: CustomWorkoutFormat
+    ) -> CustomWorkoutFormat {
+        guard !exercises.isEmpty,
+              exercises.allSatisfy({ assignments[$0.id] != nil }) else { return fallback }
+        return customFormat(from: assignments) ?? fallback
+    }
+
     static func nextCustomCircuitAssignment(
         assignments: [String: WorkoutGroupAssignment]
     ) -> WorkoutGroupAssignment {
