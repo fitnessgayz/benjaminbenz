@@ -461,6 +461,27 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(uptownSnapshot.previousRecord(for: press, setNumber: 1)?.weightUsed, 120)
     }
 
+    func testGymHistoryCombinesRecentChoicesAndSavedLogsWithoutDuplicates() {
+        let names = WorkoutGym.history(
+            recent: ["  Alex Fitness  ", "Home"],
+            sessionGyms: ["alex fitness", nil, "Downtown Gym", "Home"]
+        )
+        XCTAssertEqual(names, ["Alex Fitness", "Home", "Downtown Gym"])
+    }
+
+    func testDefaultGymIsOptionalAndScopedToClient() {
+        let suite = "WorkoutGymTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        WorkoutGym.setDefault("  Alex   Fitness  ", for: " Client@Example.com ", defaults: defaults)
+        XCTAssertEqual(WorkoutGym.defaultName(for: "client@example.com", defaults: defaults), "Alex Fitness")
+        XCTAssertNil(WorkoutGym.defaultName(for: "other@example.com", defaults: defaults))
+
+        WorkoutGym.setDefault(nil, for: "client@example.com", defaults: defaults)
+        XCTAssertNil(WorkoutGym.defaultName(for: "client@example.com", defaults: defaults))
+    }
+
     func testCopyRecommendationsKeepEachGymsMostRecentWeightsSeparate() {
         let downtownOld = WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout",
             records: [record(press, weight: 70, reps: 10, date: "2026-09-20", gym: "Downtown Gym")])

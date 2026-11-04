@@ -1389,8 +1389,36 @@ enum WorkoutGym {
         defaults.set(Array(names.prefix(8)), forKey: preferenceKey(for: email))
     }
 
+    static func history(recent: [String], sessionGyms: [String?]) -> [String] {
+        var names: [String] = []
+        for candidate in recent.map(Optional.some) + sessionGyms {
+            guard let name = cleaned(candidate),
+                  !names.contains(where: { matches($0, selectedGym: name) }) else { continue }
+            names.append(name)
+            if names.count == 8 { break }
+        }
+        return names
+    }
+
+    static func defaultName(for email: String, defaults: UserDefaults = .standard) -> String? {
+        cleaned(defaults.string(forKey: defaultPreferenceKey(for: email)))
+    }
+
+    static func setDefault(_ name: String?, for email: String, defaults: UserDefaults = .standard) {
+        let key = defaultPreferenceKey(for: email)
+        if let name = cleaned(name) {
+            defaults.set(name, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     private static func preferenceKey(for email: String) -> String {
         "fwb.workoutGyms.v1.\(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+
+    private static func defaultPreferenceKey(for email: String) -> String {
+        "fwb.defaultWorkoutGym.v1.\(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
     }
 }
 

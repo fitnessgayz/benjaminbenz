@@ -750,6 +750,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var activeWorkoutOwner = UUID()
     @State private var entryDate = Date()
     @State private var gymName = ""
+    @State private var recentGymNames: [String] = []
+    @State private var defaultGymName: String?
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
@@ -850,7 +852,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.scheduledWorkoutID = scheduledWorkoutID
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
-        _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? "")
+        let savedDefaultGym = previewMode ? nil : WorkoutGym.defaultName(for: clientEmail)
+        _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? savedDefaultGym ?? "")
+        _recentGymNames = State(initialValue: previewMode ? [] : WorkoutGym.recent(for: clientEmail))
+        _defaultGymName = State(initialValue: savedDefaultGym)
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
             : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
@@ -912,7 +917,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         if let openClientLogs {
                             Button(action: openClientLogs) {
                                 WorkoutTrainingChoiceCard(
-                                    title: "Copy past workout",
+                                    title: "Copy Past Workout",
                                     description: "Choose a workout from Logs to copy.",
                                     icon: "doc.on.doc"
                                 )
@@ -1676,9 +1681,64 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
                 .accessibilityIdentifier("workout.gymName")
+
+            if let selectedGym = WorkoutGym.cleaned(gymName) {
+                let isDefault = defaultGymName.map { WorkoutGym.matches($0, selectedGym: selectedGym) } ?? false
+                Button {
+                    let newDefault = isDefault ? nil : selectedGym
+                    defaultGymName = newDefault
+                    if !previewMode {
+                        WorkoutGym.setDefault(newDefault, for: clientEmail)
+                        if newDefault != nil {
+                            WorkoutGym.remember(selectedGym, for: clientEmail)
+                            recentGymNames = WorkoutGym.recent(for: clientEmail)
+                        }
+                    }
+                } label: {
+                    Label(isDefault ? "Default gym · tap to remove" : "Set as default gym",
+                          systemImage: isDefault ? "star.fill" : "star")
+                        .font(FWBFont.footnote.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.fwbLime)
+                .frame(minHeight: 44, alignment: .leading)
+                .accessibilityIdentifier("workout.defaultGym")
+            }
+
+            if !gymHistory.isEmpty {
+                Text("Recent gyms")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                ForEach(gymHistory, id: \.self) { name in
+                    Button {
+                        gymName = name
+                        gymNameFocused = false
+                    } label: {
+                        HStack {
+                            Text(name)
+                            Spacer(minLength: 8)
+                            if defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false {
+                                Image(systemName: "star.fill")
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false
+                                        ? "\(name), default gym" : name)
+                    .accessibilityIdentifier("workout.recentGym.\(name)")
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
+    }
+
+    private var gymHistory: [String] {
+        WorkoutGym.history(recent: recentGymNames, sessionGyms: achievementHistoryStore.sessions.map(\.gymName))
     }
 
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
@@ -2090,6 +2150,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = nil
         if coachAccountID == nil {
             WorkoutGym.remember(gymName, for: clientEmail)
+            recentGymNames = WorkoutGym.recent(for: clientEmail)
         }
         refreshEntryReferenceData()
         if coachAccountID == nil, let activeWorkoutStore {

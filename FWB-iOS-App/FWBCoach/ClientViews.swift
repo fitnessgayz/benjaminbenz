@@ -849,11 +849,11 @@ struct WorkoutLibraryView: View {
                     suggestedExercises: suggestedExercises,
                     previewMode: store.isPreview
                 )
-                .navigationTitle("Log Custom Workout")
+                .navigationTitle("Log Workout")
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Log Custom Workout",
+                    title: "Log Workout",
                     description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
                     icon: "plus"
                 )
@@ -863,7 +863,7 @@ struct WorkoutLibraryView: View {
             .id("workout.customWorkout")
 
             if newlySavedProgramID != nil {
-                Text("Plan saved. Find it in Log Custom Workout → Saved Workout Program.")
+                Text("Plan saved. Find it in Log Workout → Saved Workout Program.")
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.program.savedLocation")

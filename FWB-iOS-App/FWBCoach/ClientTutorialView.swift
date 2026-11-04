@@ -442,7 +442,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Let’s make a weekly plan. Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Custom Workout → Saved Workout Program.",
+            message: "Let’s make a weekly plan. Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Workout → Saved Workout Program.",
             demo: .generatePlan
         ),
         Self(
@@ -584,7 +584,7 @@ private struct ClientTutorialDemoView: View {
             VStack(alignment: .leading, spacing: 8) {
                 demoHeading("WORKOUTS")
                 demoAction("Trainer Prescribed Workouts", icon: "list.bullet.rectangle", highlighted: false)
-                demoAction("Log Custom Workout", icon: "plus", highlighted: false)
+                demoAction("Log Workout", icon: "plus", highlighted: false)
                 demoAction("Generate Workout", icon: "sparkles", highlighted: true)
                 demoAction("Cardio & Mobility", icon: "figure.mixed.cardio", highlighted: false)
             }

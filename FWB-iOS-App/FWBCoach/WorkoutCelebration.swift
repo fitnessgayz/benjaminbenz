@@ -533,16 +533,15 @@ struct WorkoutCelebrationView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("WORKOUT COMPLETE")
-                    .font(.footnote.weight(.black))
+                    .font(FWBFont.footnote.weight(.black))
                     .tracking(1.5)
                     .foregroundStyle(Color.black.opacity(0.72))
                 Text(celebration.headline)
-                    .font(.system(.largeTitle, design: .default).weight(.black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.largeTitle.weight(.black))
                     .foregroundStyle(Color.black)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(celebration.message)
-                    .font(.headline)
+                    .font(FWBFont.headline)
                     .foregroundStyle(Color.black.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -561,7 +560,7 @@ struct WorkoutCelebrationView: View {
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(celebration.workoutTitle.fwbTitleCased)
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .tracking(1)
                 .foregroundStyle(Color.fwbLime)
 
@@ -573,13 +572,12 @@ struct WorkoutCelebrationView: View {
                 ForEach(celebration.metrics) { metric in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(metric.title)
-                            .font(.footnote.weight(.bold))
+                            .font(FWBFont.footnote.weight(.bold))
                             .foregroundStyle(Color.fwbMuted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
                         Text(metric.value)
-                            .font(.title3.weight(.black))
-                            .fontWidth(.condensed)
+                            .font(FWBFont.title3.weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
@@ -596,26 +594,25 @@ struct WorkoutCelebrationView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("WEEKLY GOAL")
-                        .font(.footnote.weight(.black))
+                        .font(FWBFont.footnote.weight(.black))
                         .tracking(1)
                         .foregroundStyle(Color.fwbLime)
                     Text(celebration.weeklyCompleted >= celebration.weeklyGoal ? "GOAL COMPLETE" : "KEEP BUILDING")
-                        .font(.title3.weight(.black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.title3.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
                 }
                 Spacer()
                 HStack(spacing: 8) {
                     if didMeetWeeklyGoal {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.title2.weight(.black))
+                            .font(FWBFont.title2.weight(.black))
                             .foregroundStyle(Color.fwbLime)
                             .scaleEffect(isGoalCelebrated ? 1 : 0.55)
                             .rotationEffect(.degrees(isGoalCelebrated ? 0 : -18))
                             .opacity(isGoalCelebrated ? 1 : 0)
                     }
                     Text("\(min(celebration.weeklyCompleted, celebration.weeklyGoal))/\(celebration.weeklyGoal)")
-                        .font(.title2.weight(.black))
+                        .font(FWBFont.title2.weight(.black))
                         .foregroundStyle(Color.fwbLime)
                 }
             }
@@ -637,7 +634,7 @@ struct WorkoutCelebrationView: View {
     private var achievementSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ACHIEVEMENT\(celebration.achievements.count == 1 ? "" : "S") EARNED")
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .tracking(1)
                 .foregroundStyle(Color.fwbLime)
 
@@ -656,12 +653,11 @@ struct WorkoutCelebrationView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(achievement.title)
-                            .font(.headline.weight(.black))
-                            .fontWidth(.condensed)
+                            .font(FWBFont.headline.weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(achievement.detail)
-                            .font(.subheadline)
+                            .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
