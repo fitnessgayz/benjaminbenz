@@ -101,11 +101,13 @@ struct WorkoutGeneratorView: View {
                     } else {
                         preferencesCard
                         equipmentCard
-                        WorkoutGenerationStructurePicker(
-                            format: Binding(get: { selectedFormat }, set: { selectedFormat = $0; preparedLaunch = nil }),
-                            warmUpCount: Binding(get: { warmUpCount }, set: { warmUpCount = $0; preparedLaunch = nil }),
-                            workingSetCount: Binding(get: { workingSetCount }, set: { workingSetCount = $0; preparedLaunch = nil })
-                        )
+                        if preferences.style == .strength {
+                            WorkoutGenerationStructurePicker(
+                                format: Binding(get: { selectedFormat }, set: { selectedFormat = $0; preparedLaunch = nil }),
+                                warmUpCount: Binding(get: { warmUpCount }, set: { warmUpCount = $0; preparedLaunch = nil }),
+                                workingSetCount: Binding(get: { workingSetCount }, set: { workingSetCount = $0; preparedLaunch = nil })
+                            )
+                        }
                         historyStatus
 
                         if let generationError {
@@ -385,6 +387,30 @@ struct WorkoutGeneratorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Today’s session")
                 .font(FWBFont.headline.weight(.bold))
+            preferenceRow("Training style") {
+                Picker("Training style", selection: $preferences.style) {
+                    ForEach(WorkoutTrainingStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .labelsHidden()
+                .disabled(preferences.isRecovery)
+                .accessibilityIdentifier("workout.generator.style")
+            }
+            .onChange(of: preferences.style) { _, style in
+                plan = nil
+                preparedLaunch = nil
+                selectedFormat = style == .crossfit ? .circuit : .single
+                workingSetCount = style == .hyrox ? 1 : 3
+                warmUpCount = style == .hyrox ? 0 : 1
+            }
+            .onChange(of: preferences.focus) { _, focus in
+                if focus.isRecovery {
+                    preferences.style = .strength
+                    selectedFormat = .single
+                }
+            }
+            FWBRule()
             preferenceRow("Focus") {
                 Button {
                     presentedFocusPicker = .focus
@@ -667,6 +693,7 @@ struct WorkoutGeneratorView: View {
                 now: Date()
             )
             plan = generated
+            if preferences.style == .crossfit { workingSetCount = generated.exercises.first?.sets ?? 1 }
             if generated.exercises.count >= 3 {
                 circuitExerciseCount = min(circuitExerciseCount, min(6, generated.exercises.count))
             }

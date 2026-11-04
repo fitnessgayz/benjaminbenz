@@ -92,6 +92,14 @@ struct WorkoutProgramGeneratorView: View {
     private var scheduleQuestions: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 12) {
+                question("What kind of training program?")
+                ForEach(WorkoutTrainingStyle.allCases) { style in
+                    choice(style.title, selected: answers.trainingStyle == style, id: "style.\(style.id)") {
+                        answers.trainingStyle = style
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
                 question("How Many Times A Week Do You Want To Work Out?")
                 choiceGrid {
                     ForEach(1...6, id: \.self) { days in
@@ -154,14 +162,17 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
-            WorkoutGenerationStructurePicker(
-                format: Binding(get: { answers.format }, set: { answers.format = $0 }),
-                warmUpCount: Binding(get: { answers.selectedWarmUpCount }, set: { answers.selectedWarmUpCount = $0 }),
-                workingSetCount: Binding(get: { answers.selectedWorkingSetCount }, set: { answers.selectedWorkingSetCount = $0 })
-            )
+            if answers.trainingStyle == .strength {
+                WorkoutGenerationStructurePicker(
+                    format: Binding(get: { answers.format }, set: { answers.format = $0 }),
+                    warmUpCount: Binding(get: { answers.selectedWarmUpCount }, set: { answers.selectedWarmUpCount = $0 }),
+                    workingSetCount: Binding(get: { answers.selectedWorkingSetCount }, set: { answers.selectedWorkingSetCount = $0 })
+                )
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Plan Preferences").font(FWBFont.headline.weight(.bold))
-                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.goal.title) · \(answers.focus.title)\n\(answers.experience.title) · \(answers.format.title)\n\(answers.selectedWarmUpCount) warm-up · \(answers.selectedWorkingSetCount) sets")
+                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.trainingStyle.title) · \(answers.focus.title)\n\(answers.experience.title)"
+                    + (answers.trainingStyle == .strength ? " · \(answers.format.title)\n\(answers.selectedWarmUpCount) warm-up · \(answers.selectedWorkingSetCount) sets" : ""))
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }

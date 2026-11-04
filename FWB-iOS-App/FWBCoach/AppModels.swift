@@ -822,32 +822,91 @@ enum ExerciseInstructionLibrary {
 }
 
 enum CardioLogCodec {
-    static func buildNotes(calories: String, notes: String) -> String {
+    static func intervalTotalSeconds(work: String, rest: String, rounds: String, stationCount: Int = 1) -> Int? {
+        guard let work = Int(work), (1...3600).contains(work),
+              let rest = Int(rest), (0...3600).contains(rest),
+              let rounds = Int(rounds), (1...100).contains(rounds),
+              (1...20).contains(stationCount) else { return nil }
+        return work * stationCount * rounds + rest * (rounds - 1)
+    }
+
+    static func buildNotes(calories: String, notes: String, heartRate: String = "", effort: String = "",
+                           mode: String = "steady", workSeconds: String = "", restSeconds: String = "", rounds: String = "",
+                           stations: String = "", amrapCap: String = "", amrapRounds: String = "", amrapReps: String = "",
+                           hybridSegments: String = "", hybridSplits: String = "") -> String {
         var parts: [String] = []
         let calories = calories.trimmingCharacters(in: .whitespacesAndNewlines)
         let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !calories.isEmpty { parts.append("Calories: \(calories)") }
+        if !heartRate.isEmpty { parts.append("Average heart rate: \(heartRate) bpm") }
+        if !effort.isEmpty { parts.append("Effort: \(effort)/10") }
+        if mode == "intervals" {
+            parts += ["Cardio format: intervals", "Work: \(workSeconds) seconds",
+                      "Rest: \(restSeconds) seconds", "Rounds: \(rounds)"]
+            let names = stations.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !names.isEmpty { parts.append("Stations: \(names.joined(separator: " | "))") }
+        }
+        if mode == "amrap" {
+            parts += ["Cardio format: amrap", "AMRAP cap: \(amrapCap) minutes"]
+            if !amrapRounds.isEmpty { parts.append("AMRAP rounds: \(amrapRounds)") }
+            if !amrapReps.isEmpty { parts.append("AMRAP extra reps: \(amrapReps)") }
+        }
+        if mode == "hybrid" {
+            parts.append("Cardio format: hybrid")
+            let names = hybridSegments.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if !names.isEmpty { parts.append("Hybrid segments: \(names.joined(separator: " | "))") }
+            if !hybridSplits.isEmpty { parts.append("Hybrid splits: \(hybridSplits)") }
+        }
         if !notes.isEmpty { parts.append(notes) }
         return parts.joined(separator: "\n")
     }
 
     static func parseNotes(_ value: String?) -> (calories: String, notes: String) {
-        let text = value ?? ""
-        let pattern = #"(?im)^Calories:\s*(\d+(?:\.\d+)?)\s*$"#
-        let expression = try? NSRegularExpression(pattern: pattern)
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        let match = expression?.firstMatch(in: text, range: range)
-        var calories = ""
+        let details = parseDetails(value)
+        return (details.calories, details.notes)
+    }
 
-        if let match,
-           let calorieRange = Range(match.range(at: 1), in: text) {
-            calories = String(text[calorieRange])
+    static func parseDetails(_ value: String?) -> (calories: String, notes: String, heartRate: String,
+        effort: String, mode: String, workSeconds: String, restSeconds: String, rounds: String, stations: String,
+        amrapCap: String, amrapRounds: String, amrapReps: String, hybridSegments: String, hybridSplits: String) {
+        var fields: [String: String] = [:]
+        let patterns: [(String, String)] = [
+            ("calories", #"^Calories:\s*(\d+(?:\.\d+)?)\s*$"#),
+            ("heartRate", #"^Average heart rate:\s*(\d+)\s*bpm\s*$"#),
+            ("effort", #"^Effort:\s*(\d+)\s*/\s*10\s*$"#),
+            ("mode", #"^Cardio format:\s*(intervals|steady|amrap|hybrid)\s*$"#),
+            ("workSeconds", #"^Work:\s*(\d+)\s*seconds?\s*$"#),
+            ("restSeconds", #"^Rest:\s*(\d+)\s*seconds?\s*$"#),
+            ("rounds", #"^Rounds:\s*(\d+)\s*$"#),
+            ("stations", #"^Stations:\s*(.+)\s*$"#),
+            ("amrapCap", #"^AMRAP cap:\s*(\d+)\s*minutes?\s*$"#),
+            ("amrapRounds", #"^AMRAP rounds:\s*(\d+)\s*$"#),
+            ("amrapReps", #"^AMRAP extra reps:\s*(\d+)\s*$"#),
+            ("hybridSegments", #"^Hybrid segments:\s*(.+)\s*$"#),
+            ("hybridSplits", #"^Hybrid splits:\s*(.+)\s*$"#)
+        ]
+        var userLines: [String] = []
+        for line in (value ?? "").components(separatedBy: .newlines) {
+            var recognized = false
+            for (key, pattern) in patterns {
+                guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                      let match = expression.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)),
+                      let range = Range(match.range(at: 1), in: line) else { continue }
+                fields[key] = String(line[range])
+                recognized = true
+                break
+            }
+            if !recognized { userLines.append(line) }
         }
-
-        let cleaned = expression?
-            .stringByReplacingMatches(in: text, range: range, withTemplate: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? text
-        return (calories, cleaned)
+        return (fields["calories"] ?? "", userLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines),
+                fields["heartRate"] ?? "", fields["effort"] ?? "", fields["mode"] ?? "steady",
+                fields["workSeconds"] ?? "", fields["restSeconds"] ?? "", fields["rounds"] ?? "",
+                (fields["stations"] ?? "").replacingOccurrences(of: " | ", with: "\n"),
+                fields["amrapCap"] ?? "", fields["amrapRounds"] ?? "", fields["amrapReps"] ?? "",
+                (fields["hybridSegments"] ?? "").replacingOccurrences(of: " | ", with: "\n"),
+                fields["hybridSplits"] ?? "")
     }
 }
 

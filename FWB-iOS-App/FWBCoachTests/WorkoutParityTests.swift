@@ -1115,6 +1115,68 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(catalog.entries.first?.substitutionGroup, "hip_hinge")
     }
 
+    func testCardioIntervalsAndMetricsSurviveTheSharedWorkoutNotes() {
+        XCTAssertEqual(CardioLogCodec.intervalTotalSeconds(work: "40", rest: "20", rounds: "6"), 340)
+        XCTAssertEqual(CardioLogCodec.intervalTotalSeconds(work: "40", rest: "20", rounds: "1"), 40)
+        XCTAssertEqual(CardioLogCodec.intervalTotalSeconds(work: "40", rest: "20", rounds: "2", stationCount: 3), 260)
+        XCTAssertNil(CardioLogCodec.intervalTotalSeconds(work: "0", rest: "20", rounds: "6"))
+
+        let saved = CardioLogCodec.buildNotes(calories: "185", notes: "Felt strong", heartRate: "147",
+            effort: "8", mode: "intervals", workSeconds: "40", restSeconds: "20", rounds: "6",
+            stations: "Air bike\nBurpees\nMountain climbers")
+        let details = CardioLogCodec.parseDetails(saved)
+        XCTAssertEqual(details.calories, "185")
+        XCTAssertEqual(details.heartRate, "147")
+        XCTAssertEqual(details.effort, "8")
+        XCTAssertEqual(details.mode, "intervals")
+        XCTAssertEqual(details.workSeconds, "40")
+        XCTAssertEqual(details.restSeconds, "20")
+        XCTAssertEqual(details.rounds, "6")
+        XCTAssertEqual(details.stations, "Air bike\nBurpees\nMountain climbers")
+        XCTAssertEqual(details.notes, "Felt strong")
+        XCTAssertEqual(CardioLogCodec.parseNotes("Calories: 90\nEasy run").notes, "Easy run")
+
+        let amrap = CardioLogCodec.parseDetails(CardioLogCodec.buildNotes(calories: "", notes: "Hard effort",
+            mode: "amrap", amrapCap: "20", amrapRounds: "5", amrapReps: "12"))
+        XCTAssertEqual(amrap.mode, "amrap")
+        XCTAssertEqual(amrap.amrapCap, "20")
+        XCTAssertEqual(amrap.amrapRounds, "5")
+        XCTAssertEqual(amrap.amrapReps, "12")
+
+        let hybrid = CardioLogCodec.parseDetails(CardioLogCodec.buildNotes(calories: "", notes: "",
+            mode: "hybrid", hybridSegments: "Run 1 km\nSkiErg", hybridSplits: "300 | 540"))
+        XCTAssertEqual(hybrid.mode, "hybrid")
+        XCTAssertEqual(hybrid.hybridSegments, "Run 1 km\nSkiErg")
+        XCTAssertEqual(hybrid.hybridSplits, "300 | 540")
+    }
+
+    func testExerciseLibraryGroupsVariantsSearchesSynonymsAndRanksRecentUse() {
+        let catalog = WorkoutExerciseBrowseCatalog(names: [
+            "Lat Pulldown", "Wide Grip Cable Lat Pulldown", "Single Arm Machine Lat Pulldown",
+            "Single Leg Dumbbell Romanian Deadlift", "Kettlebell Swing"
+        ], approvedExercises: [
+            approvedExercise("Lat Pulldown", primaryMuscle: "back"),
+            approvedExercise("Wide Grip Cable Lat Pulldown", primaryMuscle: "back"),
+            approvedExercise("Single Arm Machine Lat Pulldown", primaryMuscle: "back"),
+            approvedExercise("Single Leg Dumbbell Romanian Deadlift", primaryMuscle: "hamstrings"),
+            approvedExercise("Kettlebell Swing", primaryMuscle: "glutes")
+        ], recentNames: ["Lat Pulldown", "Single Arm Machine Lat Pulldown",
+            "Single Arm Machine Lat Pulldown", "Kettlebell Swing"])
+
+        let back = catalog.visible(query: "", category: "All", muscle: "Back")
+        XCTAssertEqual(catalog.families(for: back).first?.entries.count, 3)
+        XCTAssertEqual(catalog.visible(query: "one arm", category: "All", muscle: nil).map(\.name),
+            ["Single Arm Machine Lat Pulldown"])
+        XCTAssertEqual(catalog.visible(query: "one leg db", category: "All", muscle: nil).map(\.name),
+            ["Single Leg Dumbbell Romanian Deadlift"])
+        XCTAssertEqual(catalog.visible(query: "dumbell", category: "All", muscle: nil).map(\.name),
+            ["Single Leg Dumbbell Romanian Deadlift"])
+        XCTAssertEqual(catalog.visible(query: "kb", category: "All", muscle: nil).map(\.name),
+            ["Kettlebell Swing"])
+        XCTAssertEqual(catalog.families(for: back, byUsage: true).first?.entries.first?.name,
+            "Single Arm Machine Lat Pulldown")
+    }
+
     @MainActor
     func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
         let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in

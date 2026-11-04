@@ -1724,8 +1724,14 @@ private struct WorkoutHistorySetEditor: View {
         return value.isEmpty ? nil : Double(value)
     }
     private var savedNotes: String? {
+        let cardio = CardioLogCodec.parseDetails(record.notes)
         let value = record.isCardio
-            ? CardioLogCodec.buildNotes(calories: caloriesText, notes: notesText)
+            ? CardioLogCodec.buildNotes(calories: caloriesText, notes: notesText,
+                heartRate: cardio.heartRate, effort: cardio.effort, mode: cardio.mode,
+                workSeconds: cardio.workSeconds, restSeconds: cardio.restSeconds, rounds: cardio.rounds,
+                stations: cardio.stations, amrapCap: cardio.amrapCap,
+                amrapRounds: cardio.amrapRounds, amrapReps: cardio.amrapReps,
+                hybridSegments: cardio.hybridSegments, hybridSplits: cardio.hybridSplits)
             : notesText.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
     }
@@ -1958,6 +1964,7 @@ private struct WorkoutHistorySetRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if record.isCardio {
+                let cardio = CardioLogCodec.parseDetails(record.notes)
                 LazyVGrid(columns: workoutHistoryMetricColumns(for: dynamicTypeSize), spacing: 12) {
                     WorkoutHistorySetValue(
                         title: "Duration",
@@ -1977,6 +1984,41 @@ private struct WorkoutHistorySetRow: View {
                             ? "—"
                             : record.cardioDetails.calories
                     )
+                    if !cardio.heartRate.isEmpty {
+                        WorkoutHistorySetValue(title: "Avg heart rate", value: "\(cardio.heartRate) bpm")
+                    }
+                    if !cardio.effort.isEmpty {
+                        WorkoutHistorySetValue(title: "Effort", value: "\(cardio.effort)/10")
+                    }
+                    if let distance = record.reps, distance > 0, record.weightUsed > 0 {
+                        let seconds = Int((record.weightUsed * 60 / distance).rounded())
+                        WorkoutHistorySetValue(title: "Avg pace",
+                            value: "\(seconds / 60):\(String(format: "%02d", seconds % 60)) / mi")
+                    }
+                }
+                if cardio.mode == "intervals" {
+                    Text("\(cardio.rounds) rounds · \(cardio.workSeconds)s work · \(cardio.restSeconds)s rest")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                    if !cardio.stations.isEmpty {
+                        Text(cardio.stations.components(separatedBy: .newlines).joined(separator: " → "))
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                } else if cardio.mode == "amrap" {
+                    Text("AMRAP · \(cardio.amrapCap) min cap · \(cardio.amrapRounds.isEmpty ? "0" : cardio.amrapRounds) rounds"
+                        + (cardio.amrapReps.isEmpty ? "" : " + \(cardio.amrapReps) reps"))
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                } else if cardio.mode == "hybrid" {
+                    Text(cardio.hybridSegments.components(separatedBy: .newlines).joined(separator: " → "))
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                    if !cardio.hybridSplits.isEmpty {
+                        Text("Segment finishes: \(cardio.hybridSplits.replacingOccurrences(of: " | ", with: "s · "))s")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
                 }
             } else {
                 if dynamicTypeSize.isAccessibilitySize {

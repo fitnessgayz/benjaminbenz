@@ -485,6 +485,10 @@ struct NotificationInboxView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Notifications")
+                    .font(FWBFont.headline.weight(.semibold))
+            }
             if store.unreadCount > 0 {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Mark All Read") {
@@ -543,6 +547,7 @@ struct NotificationInboxView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .font(FWBFont.subheadline)
                 .listRowBackground(Color.fwbBackground)
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
             }
@@ -566,7 +571,7 @@ struct NotificationInboxView: View {
                     .listRowSeparator(.hidden)
                 }
             } else {
-                Section("LATEST") {
+                Section {
                     ForEach(visibleNotifications) { notification in
                         NavigationLink {
                             NotificationDetailView(notification: notification, store: store)
@@ -586,6 +591,10 @@ struct NotificationInboxView: View {
                             }
                         }
                     }
+                } header: {
+                    Text("LATEST")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
                 }
                 .textCase(nil)
             }
@@ -697,6 +706,12 @@ private struct NotificationDetailView: View {
         .navigationTitle("Update")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Update")
+                    .font(FWBFont.headline.weight(.semibold))
+            }
+        }
         .task {
             await store.markRead(notification.id)
         }
@@ -728,6 +743,12 @@ struct NotificationPreferencesView: View {
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Notifications")
+                    .font(FWBFont.headline.weight(.semibold))
+            }
+        }
         .task {
             await permissionStore.refresh()
             await store.load()
@@ -738,30 +759,29 @@ struct NotificationPreferencesView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: permissionIcon)
-                    .font(.title3)
+                    .font(FWBFont.title3)
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbAccentFill, in: Rectangle())
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("IPHONE PERMISSION")
-                        .font(.footnote.bold())
+                        .font(FWBFont.footnote.bold())
                         .tracking(1)
                         .foregroundStyle(Color.fwbLime)
                     Text(permissionStore.authorizationTitle)
-                        .font(.title3.weight(.black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.title3.weight(.black))
                 }
             }
 
             Text(permissionStore.authorizationDetail)
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             if !permissionStore.message.isEmpty {
                 Text(permissionStore.message)
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbWarmWhite)
             }
 
@@ -794,7 +814,7 @@ struct NotificationPreferencesView: View {
     private var categoryCard: some View {
         VStack(alignment: .leading, spacing: 15) {
             Label("WHAT YOU RECEIVE", systemImage: "slider.horizontal.3")
-                .font(.footnote.bold())
+                .font(FWBFont.footnote.bold())
                 .tracking(1)
                 .foregroundStyle(Color.fwbLime)
 
@@ -834,7 +854,7 @@ struct NotificationPreferencesView: View {
             )
 
             Text(store.syncMessage)
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("notifications.preferenceSyncStatus")
@@ -845,16 +865,15 @@ struct NotificationPreferencesView: View {
     private var deliveryFoundationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("REMOTE DELIVERY STATUS", systemImage: "antenna.radiowaves.left.and.right")
-                .font(.footnote.bold())
+                .font(FWBFont.footnote.bold())
                 .tracking(1)
                 .foregroundStyle(Color.fwbLime)
 
             Text("Push-ready foundation")
-                .font(.title3.weight(.black))
-                .fontWidth(.condensed)
+                .font(FWBFont.title3.weight(.black))
 
             Text(permissionStore.remoteFoundationDetail)
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -862,7 +881,7 @@ struct NotificationPreferencesView: View {
                 "The in-app inbox and local workout reminders do not depend on production remote push.",
                 systemImage: "info.circle.fill"
             )
-            .font(.footnote)
+            .font(FWBFont.footnote)
             .foregroundStyle(Color.fwbWarmWhite)
         }
         .fwbCard()
@@ -891,9 +910,9 @@ struct NotificationPreferencesView: View {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.subheadline.weight(.bold))
+                        .font(FWBFont.subheadline.weight(.bold))
                     Text(detail)
-                        .font(.footnote)
+                        .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
                 }
             } icon: {
@@ -961,7 +980,7 @@ struct NotificationFeatureDebugRootView: View {
                         NavigationLink("Preferences") {
                             NotificationPreferencesView(account: account)
                         }
-                        .font(.subheadline.weight(.bold))
+                        .font(FWBFont.subheadline.weight(.bold))
                         .accessibilityIdentifier("notifications.debugPreferences")
                     }
                 }

@@ -30,6 +30,7 @@ struct WorkoutExerciseBrowseCatalog {
         let aliases: [String]
         let substitutionGroup: String
         let recentRank: Int?
+        let useCount: Int
 
         var id: String { name }
         var muscleSummary: String { muscles.joined(separator: " · ") }
@@ -41,6 +42,70 @@ struct WorkoutExerciseBrowseCatalog {
         let muscle: String
         let entries: [Entry]
         var id: String { muscle }
+    }
+
+    struct Family: Identifiable {
+        let id: String
+        let title: String
+        let entries: [Entry]
+    }
+
+    private static let familyModifiers: Set<String> = [
+        "barbell", "dumbbell", "dumbell", "db", "kettlebell", "kb", "cable", "machine", "smith",
+        "band", "banded", "resistance", "plate", "trx", "bodyweight", "weighted", "assisted",
+        "wide", "close", "narrow", "neutral", "reverse", "underhand", "overhand", "pronated",
+        "supinated", "grip", "single", "one", "arm", "leg", "alternating", "unilateral", "bilateral",
+        "seated", "standing", "lying", "incline", "decline", "flat", "supported",
+        "front", "back", "high", "low", "horizontal", "vertical", "iso", "lateral"
+    ]
+
+    private static func searchWords(_ value: String) -> [String] {
+        let words = ExerciseNameIdentity.displayKey(for: value)
+            .replacingOccurrences(of: "pull down", with: "pulldown")
+            .split(separator: " ").map(String.init)
+        return words.enumerated().map { index, word in
+            if word == "one", index + 1 < words.count, ["arm", "leg"].contains(words[index + 1]) { return "single" }
+            switch word {
+            case "db", "dbs", "dumbell", "dumbells": return "dumbbell"
+            case "kb", "kbs": return "kettlebell"
+            default: return word
+            }
+        }
+    }
+
+    private static func familyKey(_ name: String) -> String {
+        let name = name.replacingOccurrences(of: "chest supported", with: "supported", options: .caseInsensitive)
+        let words = searchWords(name).filter { !familyModifiers.contains($0) }
+        return words.isEmpty ? ExerciseNameIdentity.displayKey(for: name) : words.joined(separator: " ")
+    }
+
+    func families(for entries: [Entry], byUsage: Bool = false) -> [Family] {
+        let grouped = Dictionary(grouping: entries) { "\($0.primaryMuscle)|\(Self.familyKey($0.name))" }
+        return grouped.map { key, variants in
+            let title = variants.map(\.name).min { left, right in
+                if left.count != right.count { return left.count < right.count }
+                return left < right
+            } ?? key
+            return Family(id: key, title: title, entries: variants.sorted { left, right in
+                if byUsage {
+                    if left.useCount != right.useCount { return left.useCount > right.useCount }
+                    let leftRank = left.recentRank ?? Int.max
+                    let rightRank = right.recentRank ?? Int.max
+                    if leftRank != rightRank { return leftRank < rightRank }
+                }
+                return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            })
+        }.sorted { left, right in
+            if byUsage {
+                let leftCount = left.entries.reduce(0) { $0 + $1.useCount }
+                let rightCount = right.entries.reduce(0) { $0 + $1.useCount }
+                if leftCount != rightCount { return leftCount > rightCount }
+                let leftRank = left.entries.compactMap(\.recentRank).min() ?? Int.max
+                let rightRank = right.entries.compactMap(\.recentRank).min() ?? Int.max
+                if leftRank != rightRank { return leftRank < rightRank }
+            }
+            return left.title.localizedStandardCompare(right.title) == .orderedAscending
+        }
     }
 
     let entries: [Entry]
@@ -72,10 +137,12 @@ struct WorkoutExerciseBrowseCatalog {
         }
 
         var recentRanks: [String: Int] = [:]
+        var useCounts: [String: Int] = [:]
         for (index, name) in recentNames.enumerated() {
             let key = ExerciseNameIdentity.key(for: name)
             let canonicalKey = ExerciseNameIdentity.key(for: approvedByName[key]?.name ?? name)
             if recentRanks[canonicalKey] == nil { recentRanks[canonicalKey] = index }
+            useCounts[canonicalKey, default: 0] += 1
         }
 
         var knownGroups: Set<String> = []
@@ -98,7 +165,8 @@ struct WorkoutExerciseBrowseCatalog {
                 equipment: approved?.equipment ?? "",
                 aliases: approved?.aliases ?? [],
                 substitutionGroup: approved?.substitutionGroup ?? "",
-                recentRank: recentRanks[ExerciseNameIdentity.key(for: canonicalName)])
+                recentRank: recentRanks[ExerciseNameIdentity.key(for: canonicalName)],
+                useCount: useCounts[ExerciseNameIdentity.key(for: canonicalName), default: 0])
         }
         equipmentGroups = knownEquipment.sorted()
         muscleGroups = knownGroups.sorted { left, right in
@@ -109,10 +177,11 @@ struct WorkoutExerciseBrowseCatalog {
     }
 
     func visible(query: String, category: String, muscle: String?, equipment: String? = nil, recentOnly: Bool = false) -> [Entry] {
-        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let search = Self.searchWords(query)
         return entries.filter { entry in
-            (search.isEmpty || ([entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases)
-                .contains { $0.localizedCaseInsensitiveContains(search) })
+            let labels = [entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases
+            let searchText = Self.searchWords(labels.joined(separator: " ")).joined(separator: " ")
+            return (search.isEmpty || search.allSatisfy { searchText.contains($0) })
                 && (category == "All" || entry.category == category)
                 && (muscle.map { entry.muscles.contains($0) } ?? true)
                 && (equipment.map { entry.equipment == $0 } ?? true)

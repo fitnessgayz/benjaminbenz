@@ -70,6 +70,12 @@ struct WorkoutProgramAnswers: Codable, Equatable {
     var formatRaw: String? = nil
     var warmUpCount: Int? = nil
     var workingSetCount: Int? = nil
+    var trainingStyleRaw: String? = nil
+
+    var trainingStyle: WorkoutTrainingStyle {
+        get { WorkoutTrainingStyle(rawValue: trainingStyleRaw ?? "") ?? .strength }
+        set { trainingStyleRaw = newValue.rawValue }
+    }
 
     var format: CustomWorkoutFormat {
         get { CustomWorkoutFormat(rawValue: formatRaw ?? "") ?? .single }
@@ -106,10 +112,17 @@ struct GeneratedWorkoutProgram: Codable, Identifiable, Equatable {
     let createdAt: Date
     let answers: WorkoutProgramAnswers
     let sessions: [Session]
-    var title: String { "\(answers.daysPerWeek)-Day \(answers.goal.title) Plan" }
-    var summary: String { "\(answers.focus.title) · \(answers.minutes) Min Per Session" }
+    var title: String { "\(answers.daysPerWeek)-Day \(answers.trainingStyle == .strength ? answers.goal.title : answers.trainingStyle.title) Plan" }
+    var summary: String { "\(answers.trainingStyle.title) · \(answers.focus.title) · \(answers.minutes) Min Per Session" }
     var guidance: String {
-        "Repeat this schedule each week and move sessions to fit your life. Rest or take an easy walk on the other days. Start with a comfortable weight; when every set reaches the top of its rep range with controlled form, consider a small increase next time."
+        switch answers.trainingStyle {
+        case .strength:
+            "Repeat this schedule each week and move sessions to fit your life. Rest or take an easy walk on the other days. Start with a comfortable weight; when every set reaches the top of its rep range with controlled form, consider a small increase next time."
+        case .hyrox:
+            "Alternate runs and stations. Adjust distances and station targets to your experience and available equipment. Record your times so you can compare future sessions."
+        case .crossfit:
+            "Move through each circuit at a pace you can control. Log each movement and round, then adjust the next session using your results."
+        }
     }
 }
 
@@ -128,7 +141,7 @@ enum WorkoutProgramGenerator {
             let focus = split[index]
             var preferences = WorkoutGenerationPreferences(
                 focus: focus, equipment: answers.equipment, minutes: answers.minutes,
-                intensity: answers.experience.intensity, trainingGoal: answers.goal
+                intensity: answers.experience.intensity, style: answers.trainingStyle, trainingGoal: answers.goal
             )
             // An emphasis adds required coverage without dropping the balanced
             // push/pull/leg coverage of a full-body session.
@@ -148,18 +161,22 @@ enum WorkoutProgramGenerator {
                     seed: seed &+ UInt64(index), now: now
                 )
                 let namedPlan = GeneratedWorkoutPlan(
-                    title: "Day \(index + 1) · \(preferences.focusTitle.capitalized)",
+                    title: answers.trainingStyle == .strength ? "Day \(index + 1) · \(preferences.focusTitle.capitalized)"
+                        : "Day \(index + 1) · \(answers.trainingStyle.title)",
                     preferences: plan.preferences, estimatedMinutes: plan.estimatedMinutes,
                     exercises: plan.exercises, notes: plan.notes, recentHistoryUsed: plan.recentHistoryUsed
                 )
-                guard answers.format != .circuit || namedPlan.exercises.count >= 3 else {
+                let format: CustomWorkoutFormat = answers.trainingStyle == .hyrox ? .single
+                    : answers.trainingStyle == .crossfit ? .circuit : answers.format
+                guard format != .circuit || namedPlan.exercises.count >= 3 else {
                     throw GenerationError.circuitNeedsExercises
                 }
                 return GeneratedWorkoutProgram.Session(weekday: weekday, launch: GeneratedWorkoutLaunch(
-                    plan: namedPlan, format: answers.format,
+                    plan: namedPlan, format: format,
                     circuitSize: min(6, namedPlan.exercises.count),
-                    warmUpCount: answers.selectedWarmUpCount,
-                    workingSetCount: answers.selectedWorkingSetCount,
+                    warmUpCount: answers.trainingStyle == .hyrox ? 0 : answers.selectedWarmUpCount,
+                    workingSetCount: answers.trainingStyle == .hyrox ? 1
+                        : answers.trainingStyle == .crossfit ? namedPlan.exercises.first?.sets : answers.selectedWorkingSetCount,
                     createdAt: now
                 ))
             } catch {

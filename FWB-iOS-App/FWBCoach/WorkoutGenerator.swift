@@ -90,11 +90,24 @@ enum WorkoutGenerationIntensity: String, CaseIterable, Identifiable {
     }
 }
 
+enum WorkoutTrainingStyle: String, Codable, CaseIterable, Identifiable {
+    case strength, hyrox, crossfit
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .strength: "Regular strength"
+        case .hyrox: "HYROX-style"
+        case .crossfit: "CrossFit-style"
+        }
+    }
+}
+
 struct WorkoutGenerationPreferences: Equatable {
     var focus: WorkoutGenerationFocus = .fullBody
     var equipment: Set<WorkoutGenerationEquipment> = [.fullGym]
     var minutes: Int = 30
     var intensity: WorkoutGenerationIntensity = .moderate
+    var style: WorkoutTrainingStyle = .strength
     var trainingGoal: WorkoutProgramGoal? = nil
     // Empty preserves existing presets and single-focus callers.
     var selectedMuscles: Set<WorkoutGenerationFocus> = []
@@ -140,6 +153,7 @@ struct WorkoutGenerationPreferences: Equatable {
         if isRecovery {
             preferences.selectedMuscles = []
             preferences.intensity = .easy
+            preferences.style = .strength
         }
         return preferences
     }
@@ -152,6 +166,7 @@ struct GeneratedWorkoutExercise: Identifiable, Equatable {
     let restSeconds: Int
     var id: UUID { source.id }
     var prescription: String {
+        if source.movementPattern == "hybrid_run" { return source.name.replacingOccurrences(of: #"^Run \d+ · "#, with: "", options: .regularExpression) }
         guard let info = WorkoutGenerator.repInfo(reps) else { return "" }
         return "\(info.target) x \(sets) sets"
     }
@@ -233,7 +248,9 @@ enum WorkoutGenerator {
             let missing = missingGroups(preferences, sources: chosen.map(\.source))
             let ranked = remaining.sorted {
                 score($0, chosen: chosen, missing: missing, recent: recent, seed: seed)
+                    + styleScore($0, style: preferences.style)
                     > score($1, chosen: chosen, missing: missing, recent: recent, seed: seed)
+                    + styleScore($1, style: preferences.style)
             }
             var next: GeneratedWorkoutExercise?
             for entry in ranked {
@@ -261,8 +278,33 @@ enum WorkoutGenerator {
         guard !chosen.isEmpty, missingGroups(preferences, sources: chosen.map(\.source)).isEmpty else {
             throw fitError(preferences)
         }
-        return finalize(preferences: preferences, exercises: chosen,
+        let styled = styledExercises(chosen, preferences: preferences)
+        return finalize(preferences: preferences, exercises: styled,
                         recentHistoryUsed: pool.contains { historyPenalty($0, recent: recent) > 0 })
+    }
+
+    private static func styledExercises(_ chosen: [GeneratedWorkoutExercise], preferences: WorkoutGenerationPreferences) -> [GeneratedWorkoutExercise] {
+        switch preferences.style {
+        case .strength: return chosen
+        case .crossfit:
+            let selected = Array(chosen.prefix(6))
+            let rounds = min(3, selected.map(\.sets).min() ?? 1)
+            return selected.map { $0.withSets(rounds) }
+        case .hyrox:
+            let stationCount = min(chosen.count, preferences.minutes >= 45 ? 4 : 3)
+            let runDistance = preferences.minutes >= 45 ? "1 km" : "500 m"
+            return Array(chosen.prefix(stationCount)).enumerated().flatMap { index, station in
+                let source = ApprovedExercise(
+                    id: UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", index + 1))!,
+                    name: "Run \(index + 1) · \(runDistance)", aliases: [], primaryMuscle: "full_body",
+                    secondaryMuscles: [], equipment: "bodyweight", difficulty: "beginner",
+                    movementPattern: "hybrid_run", defaultSets: 1, defaultReps: "60 sec", defaultRestSeconds: 0,
+                    substitutionGroup: "", demoURL: nil, instructions: "Run \(runDistance) before the next station."
+                )
+                return [GeneratedWorkoutExercise(source: source, sets: 1, reps: "60 sec", restSeconds: 0),
+                        station.withSets(1)]
+            }
+        }
     }
 
     static func alternatives(
@@ -436,7 +478,10 @@ enum WorkoutGenerator {
                                         restSeconds: preferences.isRecovery ? min(60, source.defaultRestSeconds) : max(45, min(180, goal?.restSeconds ?? source.defaultRestSeconds)))
     }
     private static func exerciseSeconds(_ exercise: GeneratedWorkoutExercise) -> Int {
-        exercise.sets * (repInfo(exercise.reps)?.seconds ?? 0) + max(0, exercise.sets - 1) * exercise.restSeconds + 60
+        if exercise.source.movementPattern == "hybrid_run" {
+            return exercise.source.name.contains("1 km") ? 360 : 180
+        }
+        return exercise.sets * (repInfo(exercise.reps)?.seconds ?? 0) + max(0, exercise.sets - 1) * exercise.restSeconds + 60
     }
     private static func totalSeconds(_ exercises: [GeneratedWorkoutExercise]) -> Int {
         180 + exercises.reduce(0) { $0 + exerciseSeconds($1) }
@@ -485,6 +530,16 @@ enum WorkoutGenerator {
         let pattern: Double = chosen.contains { $0.source.movementPattern == entry.movementPattern } ? 0 : 35
         return required + muscle + pattern - historyPenalty(entry, recent: recent) + Double(hash) / 4_294_967_296 * 12
     }
+    private static func styleScore(_ entry: ApprovedExercise, style: WorkoutTrainingStyle) -> Double {
+        let name = nameKey(entry.name)
+        switch style {
+        case .strength: return 0
+        case .hyrox:
+            return matches(#"\b(ski|sled|row|carry|farmer|lunge|burpee|wall ball)\b"#, name) ? 80 : 0
+        case .crossfit:
+            return matches(#"\b(burpee|squat|press|row|pull up|jump|kettlebell|thruster|lunge)\b"#, name) ? 50 : 0
+        }
+    }
     private static func finalize(
         preferences: WorkoutGenerationPreferences, exercises: [GeneratedWorkoutExercise], recentHistoryUsed: Bool
     ) -> GeneratedWorkoutPlan {
@@ -494,13 +549,22 @@ enum WorkoutGenerator {
             ? ["Gentle mobility, flexibility, and recovery. Move slowly within a comfortable range and breathe naturally.",
                "Time estimate includes 3 minutes to ease into movement, rests, and transitions."]
             : ["Time estimate includes a 3-minute warm-up, rests between sets, and equipment transitions.", preferences.intensity.guidance]
-        if Double(estimate) < Double(preferences.minutes) * 0.8 {
+        if preferences.style == .hyrox { notes.append("Actual duration depends on your run pace and station transitions.") }
+        if preferences.style != .hyrox && Double(estimate) < Double(preferences.minutes) * 0.8 {
             notes.append(preferences.isRecovery
                 ? "This selection provides about \(estimate) minutes of gentle recovery. There is no need to add extra work to fill the time."
                 : "This library and equipment combination provides about \(estimate) minutes of training. Choose more equipment or another focus for a longer session.")
         }
         if recentHistoryUsed { notes.append("Recent exercise history helped vary the selection; it does not determine recovery readiness.") }
-        return GeneratedWorkoutPlan(title: preferences.isRecovery ? preferences.focusTitle : "\(preferences.focusTitle) workout", preferences: preferences,
+        if preferences.style == .hyrox {
+            notes = ["Alternate each run with one station. Adjust distance and station targets to your training level."] + notes
+        } else if preferences.style == .crossfit {
+            notes = ["Complete the listed movements as a circuit for 3 rounds. Log each exercise before moving to the next round."] + notes
+        }
+        let title = preferences.style == .strength
+            ? (preferences.isRecovery ? preferences.focusTitle : "\(preferences.focusTitle) workout")
+            : preferences.style == .hyrox ? "HYROX-style training" : "CrossFit-style WOD"
+        return GeneratedWorkoutPlan(title: title, preferences: preferences,
                                     estimatedMinutes: estimate, exercises: exercises, notes: notes,
                                     recentHistoryUsed: recentHistoryUsed)
     }

@@ -659,6 +659,32 @@ final class WorkoutGeneratorTests: XCTestCase {
         }
     }
 
+    func testTrainingStylesChangeGeneratedWorkoutAndWeeklyProgramStructure() throws {
+        let hybrid = try generate(library(), WorkoutGenerationPreferences(minutes: 45, style: .hyrox))
+        XCTAssertEqual(hybrid.title, "HYROX-style training")
+        XCTAssertGreaterThanOrEqual(hybrid.exercises.count, 6)
+        XCTAssertLessThanOrEqual(hybrid.estimatedMinutes, 45)
+        for (index, exercise) in hybrid.exercises.enumerated() {
+            if index.isMultiple(of: 2) {
+                XCTAssertEqual(exercise.source.movementPattern, "hybrid_run")
+                XCTAssertEqual(exercise.prescription, "1 km")
+            } else {
+                XCTAssertNotEqual(exercise.source.movementPattern, "hybrid_run")
+            }
+        }
+        let crossfit = try generate(library(), WorkoutGenerationPreferences(minutes: 45, style: .crossfit))
+        XCTAssertEqual(crossfit.title, "CrossFit-style WOD")
+        XCTAssertTrue(crossfit.notes.contains { $0.contains("circuit") })
+
+        var answers = WorkoutProgramAnswers(daysPerWeek: 2, minutes: 45)
+        answers.trainingStyle = .hyrox
+        let hybridProgram = try WorkoutProgramGenerator.generate(answers: answers, library: library(), seed: 42, now: now)
+        XCTAssertTrue(hybridProgram.sessions.allSatisfy { $0.launch.format == .single && $0.launch.workingSetCount == 1 })
+        answers.trainingStyle = .crossfit
+        let crossfitProgram = try WorkoutProgramGenerator.generate(answers: answers, library: library(), seed: 42, now: now)
+        XCTAssertTrue(crossfitProgram.sessions.allSatisfy { $0.launch.format == .circuit })
+    }
+
     func testOlderWeeklyPlanAnswersDefaultToStraightSetsAndThreeSets() throws {
         let previousAnswers = try JSONSerialization.data(withJSONObject: [
             "daysPerWeek": 3, "goal": "muscle", "focus": "balanced",

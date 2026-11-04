@@ -657,6 +657,9 @@ private struct WorkoutPRHistorySheet: View {
 /// Generated targets initialize empty sets; saved entries and edits remain authoritative.
 enum GeneratedWorkoutLoggerPreparation {
     static func initialSetType(for exercise: Exercise) -> WorkoutSetType {
+        if exercise.name.range(of: #"^Run \d+ · (?:500 m|1 km)$"#, options: .regularExpression) != nil {
+            return .timed
+        }
         let prescription = exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines)
         let timedTarget = #"^\d+(?:\s*[-–—−]\s*\d+)?\s*(?:sec(?:onds?)?|s|min(?:utes?)?)(?:\s*/\s*side)?\s*[x×]\s*\d+\s*sets?$"#
         return prescription.range(of: timedTarget, options: [.regularExpression, .caseInsensitive]) == nil
@@ -1349,7 +1352,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
                 approvedExercises: exerciseLibraryStore.exercises,
                 recentNames: parityHistory.sorted { $0.entryDate > $1.entryDate }
-                    .flatMap { $0.records.map(\.exerciseName) }
+                    .flatMap { $0.exercises.map(\.name) }
             ) { exerciseName in
                 applyExerciseEdit(request, exerciseName: exerciseName)
             }
@@ -7322,13 +7325,15 @@ private struct ExercisePickerSheet: View {
 
     private var visibleSections: [WorkoutExerciseBrowseCatalog.Section] {
         let entries = visibleEntries
-        guard trimmedExerciseName.isEmpty, selectedCategory == "All", selectedMuscle == nil,
-              selectedEquipment == nil else { return catalog.sections(for: entries, selectedMuscle: selectedMuscle) }
         if recentOnly {
             return [.init(muscle: "Recent", entries: entries.sorted {
-                ($0.recentRank ?? Int.max) < ($1.recentRank ?? Int.max)
+                $0.useCount == $1.useCount
+                    ? ($0.recentRank ?? Int.max) < ($1.recentRank ?? Int.max)
+                    : $0.useCount > $1.useCount
             })]
         }
+        guard trimmedExerciseName.isEmpty, selectedCategory == "All", selectedMuscle == nil,
+              selectedEquipment == nil else { return catalog.sections(for: entries, selectedMuscle: selectedMuscle) }
         var preferred: [WorkoutExerciseBrowseCatalog.Section] = []
         var remaining = entries
         if let currentExerciseName,
@@ -7504,18 +7509,31 @@ private struct ExercisePickerSheet: View {
                                         .padding(.horizontal, 12)
                                         .frame(minHeight: 40)
                                         .background(Color.fwbSurface)
-                                        ForEach(section.entries) { entry in
-                                            Button {
-                                                onSave(entry.canonicalName)
-                                                dismiss()
-                                            } label: {
-                                                WorkoutExerciseLibraryRow(entry: entry,
-                                                    approvedExercises: approvedExercises,
-                                                    muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
-                                                        ?? entry.muscleSummary)
+                                        ForEach(catalog.families(for: section.entries,
+                                            byUsage: section.muscle == "Recent" || section.muscle == "Recently used")) { family in
+                                            if family.entries.count == 1, let entry = family.entries.first {
+                                                libraryEntryButton(entry)
+                                            } else {
+                                                DisclosureGroup {
+                                                    ForEach(family.entries) { entry in
+                                                        libraryEntryButton(entry)
+                                                    }
+                                                } label: {
+                                                    HStack {
+                                                        Text(family.title)
+                                                            .font(FWBFont.subheadline.weight(.bold))
+                                                            .foregroundStyle(Color.fwbWarmWhite)
+                                                        Spacer()
+                                                        Text("\(family.entries.count) variants")
+                                                            .font(FWBFont.footnote)
+                                                            .foregroundStyle(Color.fwbMuted)
+                                                    }
+                                                    .padding(12)
+                                                }
+                                                .tint(Color.fwbLime)
+                                                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                                                .accessibilityLabel("\(family.title), \(family.entries.count) variants")
                                             }
-                                            .buttonStyle(.plain)
-                                            .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)")
                                         }
                                     }
                                 }
@@ -7582,6 +7600,20 @@ private struct ExercisePickerSheet: View {
     private var libraryDetents: Set<PresentationDetent> {
         if case .chooseName = request.mode { return [.large] }
         return [.medium, .large]
+    }
+
+    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry) -> some View {
+        Button {
+            onSave(entry.canonicalName)
+            dismiss()
+        } label: {
+            WorkoutExerciseLibraryRow(entry: entry,
+                approvedExercises: approvedExercises,
+                muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
+                    ?? entry.muscleSummary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)")
     }
 
     private var instructionText: String {
