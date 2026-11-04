@@ -1387,12 +1387,30 @@ enum WorkoutGym {
         guard let name = cleaned(name) else { return }
         let names = [name] + recent(for: email, defaults: defaults).filter { !matches($0, selectedGym: name) }
         defaults.set(Array(names.prefix(8)), forKey: preferenceKey(for: email))
+        defaults.set(hidden(for: email, defaults: defaults).filter { !matches($0, selectedGym: name) },
+                     forKey: hiddenPreferenceKey(for: email))
     }
 
-    static func history(recent: [String], sessionGyms: [String?]) -> [String] {
+    static func hidden(for email: String, defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: hiddenPreferenceKey(for: email)) ?? []
+    }
+
+    static func forget(_ name: String, for email: String, defaults: UserDefaults = .standard) {
+        guard let name = cleaned(name) else { return }
+        defaults.set(recent(for: email, defaults: defaults).filter { !matches($0, selectedGym: name) },
+                     forKey: preferenceKey(for: email))
+        let names = [name] + hidden(for: email, defaults: defaults).filter { !matches($0, selectedGym: name) }
+        defaults.set(Array(names.prefix(100)), forKey: hiddenPreferenceKey(for: email))
+        if matches(defaultName(for: email, defaults: defaults), selectedGym: name) {
+            setDefault(nil, for: email, defaults: defaults)
+        }
+    }
+
+    static func history(recent: [String], sessionGyms: [String?], hidden: [String] = []) -> [String] {
         var names: [String] = []
         for candidate in recent.map(Optional.some) + sessionGyms {
             guard let name = cleaned(candidate),
+                  !hidden.contains(where: { matches($0, selectedGym: name) }),
                   !names.contains(where: { matches($0, selectedGym: name) }) else { continue }
             names.append(name)
             if names.count == 8 { break }
@@ -1419,6 +1437,10 @@ enum WorkoutGym {
 
     private static func defaultPreferenceKey(for email: String) -> String {
         "fwb.defaultWorkoutGym.v1.\(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+
+    private static func hiddenPreferenceKey(for email: String) -> String {
+        "fwb.hiddenWorkoutGyms.v1.\(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
     }
 }
 

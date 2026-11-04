@@ -220,6 +220,15 @@ struct WorkoutParityGroupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("View \(exercise.name) demonstration")
+                } else if let asset = ExerciseMuscleHighlight.assetName(
+                    for: exercise.name, primaryMuscle: media?.primaryMuscle
+                ) {
+                    Image(asset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 54, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .accessibilityLabel("\(exercise.name) highlighted muscles")
                 } else {
                     ExerciseMuscleBadge(
                         target: WorkoutMuscleTarget(

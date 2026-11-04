@@ -53,17 +53,18 @@ enum ExerciseMediaURL {
 
 }
 
-private enum ExerciseMuscleHighlight {
+enum ExerciseMuscleHighlight {
     static func assetName(for name: String, in exercises: [ApprovedExercise]) -> String? {
         let identity = ExerciseNameIdentity.key(for: name)
-        guard let exercise = exercises.first(where: { item in
+        let exercise = exercises.first(where: { item in
             ExerciseNameIdentity.key(for: item.name) == identity
                 || item.aliases.contains { ExerciseNameIdentity.key(for: $0) == identity }
-        }) else { return nil }
+        })
 
-        let primary = exercise.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tagged = exercise?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let primary = UIImage(named: "Muscle-\(tagged)") != nil ? tagged : (inferredPrimaryMuscle(for: name) ?? tagged)
         guard isSafeTag(primary) else { return nil }
-        let secondary = Array(Set(exercise.secondaryMuscles
+        let secondary = Array(Set((exercise?.secondaryMuscles ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { $0 != primary && isSafeTag($0) })).sorted()
         let key = ([primary] + secondary).joined(separator: "--")
@@ -71,6 +72,33 @@ private enum ExerciseMuscleHighlight {
         if UIImage(named: exact) != nil { return exact }
         let fallback = "Muscle-\(primary)"
         return UIImage(named: fallback) != nil ? fallback : nil
+    }
+
+    static func assetName(for name: String, primaryMuscle: String?) -> String? {
+        let primary = primaryMuscle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let tagged = primary.lowercased()
+        let muscle = UIImage(named: "Muscle-\(tagged)") != nil ? tagged : inferredPrimaryMuscle(for: name)
+        guard let muscle, isSafeTag(muscle) else { return nil }
+        let asset = "Muscle-\(muscle)"
+        return UIImage(named: asset) != nil ? asset : nil
+    }
+
+    static func inferredPrimaryMuscle(for name: String) -> String? {
+        let lower = name.lowercased()
+        let rules: [(String, String)] = [
+            (#"lat[ -]?pull[ -]?down|pull[ -]?up|chin[ -]?up"#, "lats"),
+            (#"row|pullover"#, "back"),
+            (#"shoulder press|overhead press|lateral raise|front raise|rear delt"#, "shoulders"),
+            (#"curl"#, "biceps"),
+            (#"tricep|pushdown|skull crusher"#, "triceps"),
+            (#"bench|chest press|push[ -]?up|chest fly|pec deck"#, "chest"),
+            (#"hip thrust|glute bridge|kickback"#, "glutes"),
+            (#"romanian deadlift|rdl|leg curl"#, "hamstrings"),
+            (#"squat|lunge|leg press|leg extension|step[ -]?up"#, "quads"),
+            (#"calf|calves"#, "calves"),
+            (#"plank|crunch|sit[ -]?up|dead bug|pallof"#, "core")
+        ]
+        return rules.first(where: { lower.range(of: $0.0, options: .regularExpression) != nil })?.1
     }
 
     private static func isSafeTag(_ tag: String) -> Bool {
@@ -752,6 +780,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var gymName = ""
     @State private var recentGymNames: [String] = []
     @State private var defaultGymName: String?
+    @State private var hiddenGymNames: [String] = []
+    @State private var gymHistoryExpanded = false
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
@@ -856,6 +886,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? savedDefaultGym ?? "")
         _recentGymNames = State(initialValue: previewMode ? [] : WorkoutGym.recent(for: clientEmail))
         _defaultGymName = State(initialValue: savedDefaultGym)
+        _hiddenGymNames = State(initialValue: previewMode ? [] : WorkoutGym.hidden(for: clientEmail))
         _offlineSyncStore = ObservedObject(wrappedValue: previewMode ? WorkoutOfflineSyncStore.previewStore()
             : coachAccountID.map { WorkoutOfflineSyncStore.coachStore(accountID: $0) } ?? .shared)
 #if DEBUG
@@ -1692,6 +1723,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         if newDefault != nil {
                             WorkoutGym.remember(selectedGym, for: clientEmail)
                             recentGymNames = WorkoutGym.recent(for: clientEmail)
+                            hiddenGymNames = WorkoutGym.hidden(for: clientEmail)
                         }
                     }
                 } label: {
@@ -1706,31 +1738,57 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
 
             if !gymHistory.isEmpty {
-                Text("Recent gyms")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbMuted)
-                ForEach(gymHistory, id: \.self) { name in
-                    Button {
-                        gymName = name
-                        gymNameFocused = false
-                    } label: {
-                        HStack {
-                            Text(name)
-                            Spacer(minLength: 8)
-                            if defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false {
-                                Image(systemName: "star.fill")
-                                    .accessibilityHidden(true)
+                DisclosureGroup(isExpanded: $gymHistoryExpanded) {
+                    ForEach(gymHistory, id: \.self) { name in
+                        HStack(spacing: 8) {
+                            Button {
+                                gymName = name
+                                gymNameFocused = false
+                                gymHistoryExpanded = false
+                            } label: {
+                                HStack {
+                                    Text(name)
+                                    Spacer(minLength: 8)
+                                    if defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false {
+                                        Image(systemName: "star.fill")
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .font(FWBFont.subheadline)
+                                .foregroundStyle(Color.fwbWarmWhite)
+                                .frame(minHeight: 44)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false
+                                                ? "\(name), default gym" : name)
+                            .accessibilityIdentifier("workout.recentGym.\(name)")
+
+                            Button(role: .destructive) {
+                                if !previewMode {
+                                    WorkoutGym.forget(name, for: clientEmail)
+                                    recentGymNames = WorkoutGym.recent(for: clientEmail)
+                                    hiddenGymNames = WorkoutGym.hidden(for: clientEmail)
+                                    defaultGymName = WorkoutGym.defaultName(for: clientEmail)
+                                } else {
+                                    hiddenGymNames.append(name)
+                                }
+                                if WorkoutGym.matches(gymName, selectedGym: name) { gymName = "" }
+                            } label: {
+                                Image(systemName: "trash")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(name) from gym history")
+                            .accessibilityIdentifier("workout.removeGym.\(name)")
                         }
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(defaultGymName.map({ WorkoutGym.matches($0, selectedGym: name) }) ?? false
-                                        ? "\(name), default gym" : name)
-                    .accessibilityIdentifier("workout.recentGym.\(name)")
+                } label: {
+                    Text("Gym history")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
                 }
+                .tint(Color.fwbLime)
+                .accessibilityIdentifier("workout.gymHistory")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1738,7 +1796,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var gymHistory: [String] {
-        WorkoutGym.history(recent: recentGymNames, sessionGyms: achievementHistoryStore.sessions.map(\.gymName))
+        WorkoutGym.history(recent: recentGymNames, sessionGyms: achievementHistoryStore.sessions.map(\.gymName), hidden: hiddenGymNames)
     }
 
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
@@ -2151,6 +2209,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         if coachAccountID == nil {
             WorkoutGym.remember(gymName, for: clientEmail)
             recentGymNames = WorkoutGym.recent(for: clientEmail)
+            hiddenGymNames = WorkoutGym.hidden(for: clientEmail)
         }
         refreshEntryReferenceData()
         if coachAccountID == nil, let activeWorkoutStore {

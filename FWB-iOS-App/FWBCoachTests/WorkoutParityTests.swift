@@ -482,6 +482,31 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutGym.defaultName(for: "client@example.com", defaults: defaults))
     }
 
+    func testRemovedGymStaysOutOfHistoryUntilChosenAgain() {
+        let suite = "WorkoutGymTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let email = "client@example.com"
+        WorkoutGym.remember("Alex Fitness", for: email, defaults: defaults)
+        WorkoutGym.setDefault("Alex Fitness", for: email, defaults: defaults)
+
+        WorkoutGym.forget("alex fitness", for: email, defaults: defaults)
+        XCTAssertTrue(WorkoutGym.recent(for: email, defaults: defaults).isEmpty)
+        XCTAssertNil(WorkoutGym.defaultName(for: email, defaults: defaults))
+        XCTAssertTrue(WorkoutGym.history(recent: [], sessionGyms: ["Alex Fitness"],
+                                         hidden: WorkoutGym.hidden(for: email, defaults: defaults)).isEmpty)
+
+        WorkoutGym.remember("Alex Fitness", for: email, defaults: defaults)
+        XCTAssertEqual(WorkoutGym.recent(for: email, defaults: defaults), ["Alex Fitness"])
+        XCTAssertTrue(WorkoutGym.hidden(for: email, defaults: defaults).isEmpty)
+    }
+
+    func testUncatalogedLatPulldownUsesHighlightedLatArtwork() {
+        XCTAssertEqual(ExerciseMuscleHighlight.inferredPrimaryMuscle(for: "Iso-Lateral Front Lat Pulldown"), "lats")
+        XCTAssertEqual(ExerciseMuscleHighlight.assetName(for: "Iso-Lateral Front Lat Pulldown", in: []), "Muscle-lats")
+        XCTAssertEqual(ExerciseMuscleHighlight.assetName(for: "Iso-Lateral Front Lat Pulldown", primaryMuscle: ""), "Muscle-lats")
+    }
+
     func testCopyRecommendationsKeepEachGymsMostRecentWeightsSeparate() {
         let downtownOld = WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout",
             records: [record(press, weight: 70, reps: 10, date: "2026-09-20", gym: "Downtown Gym")])
