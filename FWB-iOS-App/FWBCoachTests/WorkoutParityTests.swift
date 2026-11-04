@@ -1052,6 +1052,23 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(WorkoutExerciseBrowseCatalog.fallbackIconSymbol(for: "Stretching"), "figure.flexibility")
     }
 
+    func testExerciseLibrarySearchesAliasesAndFiltersRecentEquipment() {
+        let catalog = WorkoutExerciseBrowseCatalog(names: ["Romanian Deadlift", "Cable Curl", "Goblet Squat"],
+            approvedExercises: [
+                approvedExercise("Romanian Deadlift", aliases: ["RDL"], primaryMuscle: "hamstrings",
+                    equipment: "barbell", substitutionGroup: "hip_hinge"),
+                approvedExercise("Cable Curl", primaryMuscle: "biceps", equipment: "cable"),
+                approvedExercise("Goblet Squat", primaryMuscle: "quads", equipment: "dumbbell")
+            ], recentNames: ["RDL", "Cable Curl", "RDL"])
+        XCTAssertEqual(catalog.visible(query: "rdl", category: "All", muscle: nil).map(\.name), ["Romanian Deadlift"])
+        XCTAssertEqual(catalog.visible(query: "", category: "All", muscle: nil,
+            equipment: "barbell", recentOnly: true).map(\.name), ["Romanian Deadlift"])
+        XCTAssertEqual(catalog.visible(query: "", category: "All", muscle: nil,
+            equipment: "dumbbell", recentOnly: true).count, 0)
+        XCTAssertEqual(catalog.entries.first?.recentRank, 0)
+        XCTAssertEqual(catalog.entries.first?.substitutionGroup, "hip_hinge")
+    }
+
     @MainActor
     func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
         let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in
@@ -1063,10 +1080,11 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(Set(images).count, WorkoutMuscleTarget.allCases.count)
     }
 
-    private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = []) -> ApprovedExercise {
+    private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = [],
+                                  equipment: String = "", substitutionGroup: String = "") -> ApprovedExercise {
         ApprovedExercise(id: UUID(), name: name, aliases: aliases, primaryMuscle: primaryMuscle, secondaryMuscles: secondaryMuscles,
-            equipment: "", difficulty: "", movementPattern: "", defaultSets: 3, defaultReps: "8",
-            defaultRestSeconds: 60, substitutionGroup: "", demoURL: nil, instructions: "")
+            equipment: equipment, difficulty: "", movementPattern: "", defaultSets: 3, defaultReps: "8",
+            defaultRestSeconds: 60, substitutionGroup: substitutionGroup, demoURL: nil, instructions: "")
     }
 
     private func pairedGroup() -> WorkoutParityGroup {

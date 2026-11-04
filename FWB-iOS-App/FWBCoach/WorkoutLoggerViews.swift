@@ -1311,7 +1311,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 request: request,
                 suggestions: suggestionNames,
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
-                approvedExercises: exerciseLibraryStore.exercises
+                approvedExercises: exerciseLibraryStore.exercises,
+                recentNames: parityHistory.sorted { $0.entryDate > $1.entryDate }
+                    .flatMap { $0.records.map(\.exerciseName) }
             ) { exerciseName in
                 applyExerciseEdit(request, exerciseName: exerciseName)
             }
@@ -7134,22 +7136,27 @@ private struct ExercisePickerSheet: View {
     let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
     let approvedExercises: [ApprovedExercise]
+    let recentNames: [String]
     let onSave: (String) -> Void
     private let catalog: WorkoutExerciseBrowseCatalog
 
     @State private var exerciseName = ""
     @State private var selectedCategory = "All"
     @State private var selectedMuscle: String?
+    @State private var selectedEquipment: String?
+    @State private var recentOnly = false
 
     init(request: ExerciseEditorRequest, suggestions: [String],
-         suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise],
+         suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          onSave: @escaping (String) -> Void) {
         self.request = request
         self.suggestions = suggestions
         self.suggestionMuscleLabels = suggestionMuscleLabels
         self.approvedExercises = approvedExercises
+        self.recentNames = recentNames
         self.onSave = onSave
-        catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises)
+        catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
+            recentNames: recentNames)
         if case .chooseName(_, let search) = request.mode {
             _exerciseName = State(initialValue: search)
         }
@@ -7157,6 +7164,14 @@ private struct ExercisePickerSheet: View {
 
     private var trimmedExerciseName: String {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var resolvedExerciseName: String {
+        let key = ExerciseNameIdentity.key(for: trimmedExerciseName)
+        return catalog.entries.first { entry in
+            ExerciseNameIdentity.key(for: entry.name) == key ||
+            entry.aliases.contains { ExerciseNameIdentity.key(for: $0) == key }
+        }?.canonicalName ?? trimmedExerciseName
     }
 
     private var currentExerciseName: String? {
@@ -7181,11 +7196,42 @@ private struct ExercisePickerSheet: View {
     private var visibleEntries: [WorkoutExerciseBrowseCatalog.Entry] {
         let availableNames = Set(availableEntries.map(\.name))
         return catalog.visible(query: trimmedExerciseName, category: selectedCategory,
-            muscle: selectedMuscle).filter { availableNames.contains($0.name) }
+            muscle: selectedMuscle, equipment: selectedEquipment, recentOnly: recentOnly)
+            .filter { availableNames.contains($0.name) }
     }
 
     private var visibleSections: [WorkoutExerciseBrowseCatalog.Section] {
-        catalog.sections(for: visibleEntries, selectedMuscle: selectedMuscle)
+        let entries = visibleEntries
+        guard trimmedExerciseName.isEmpty, selectedCategory == "All", selectedMuscle == nil,
+              selectedEquipment == nil else { return catalog.sections(for: entries, selectedMuscle: selectedMuscle) }
+        if recentOnly {
+            return [.init(muscle: "Recent", entries: entries.sorted {
+                ($0.recentRank ?? Int.max) < ($1.recentRank ?? Int.max)
+            })]
+        }
+        var preferred: [WorkoutExerciseBrowseCatalog.Section] = []
+        var remaining = entries
+        if let currentExerciseName,
+           let current = catalog.entries.first(where: { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: currentExerciseName) }),
+           !current.substitutionGroup.isEmpty {
+            let alternatives = remaining.filter {
+                $0.substitutionGroup == current.substitutionGroup && $0.canonicalName != current.canonicalName
+            }
+            if !alternatives.isEmpty {
+                preferred.append(.init(muscle: "Suggested alternatives", entries: alternatives))
+                let names = Set(alternatives.map(\.name))
+                remaining.removeAll { names.contains($0.name) }
+            }
+        }
+        let recent = remaining.filter { $0.recentRank != nil }
+            .sorted { ($0.recentRank ?? Int.max) < ($1.recentRank ?? Int.max) }
+            .prefix(8)
+        if !recent.isEmpty {
+            preferred.append(.init(muscle: "Recently used", entries: Array(recent)))
+            let names = Set(recent.map(\.name))
+            remaining.removeAll { names.contains($0.name) }
+        }
+        return preferred + catalog.sections(for: remaining)
     }
 
     private var availableMuscles: [String] {
@@ -7198,7 +7244,7 @@ private struct ExercisePickerSheet: View {
     private var canSave: Bool {
         guard !trimmedExerciseName.isEmpty else { return false }
         guard let currentExerciseName else { return true }
-        return trimmedExerciseName.caseInsensitiveCompare(currentExerciseName) != .orderedSame
+        return resolvedExerciseName.caseInsensitiveCompare(currentExerciseName) != .orderedSame
     }
 
     var body: some View {
@@ -7268,6 +7314,12 @@ private struct ExercisePickerSheet: View {
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
 
+                        HStack(spacing: 8) {
+                            browseButton("All exercises", selected: !recentOnly) { recentOnly = false }
+                            browseButton("Recent", selected: recentOnly) { recentOnly = true }
+                                .disabled(!catalog.entries.contains { $0.recentRank != nil })
+                        }
+
                         VStack(alignment: .leading, spacing: 9) {
                             Text("BROWSE BY MUSCLE")
                                 .font(FWBFont.footnote.weight(.bold))
@@ -7284,6 +7336,16 @@ private struct ExercisePickerSheet: View {
                             }
                             .scrollIndicators(.hidden)
                         }
+
+                        Picker("Equipment", selection: $selectedEquipment) {
+                            Text("All equipment").tag(String?.none)
+                            ForEach(catalog.equipmentGroups, id: \.self) { equipment in
+                                Text(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased)
+                                    .tag(Optional(equipment))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("workout.exercisePicker.equipment")
 
                         VStack(alignment: .leading, spacing: 0) {
                             HStack {
@@ -7324,7 +7386,7 @@ private struct ExercisePickerSheet: View {
                                         .background(Color.fwbSurface)
                                         ForEach(section.entries) { entry in
                                             Button {
-                                                onSave(entry.name)
+                                                onSave(entry.canonicalName)
                                                 dismiss()
                                             } label: {
                                                 WorkoutExerciseLibraryRow(entry: entry,
@@ -7370,7 +7432,7 @@ private struct ExercisePickerSheet: View {
                         }
 
                         Button {
-                            onSave(trimmedExerciseName)
+                            onSave(resolvedExerciseName)
                             dismiss()
                         } label: {
                             Label(customActionTitle, systemImage: actionIcon)
@@ -7415,8 +7477,24 @@ private struct ExercisePickerSheet: View {
 
     private var isExactSuggestion: Bool {
         availableEntries.contains {
-            $0.name.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame
+            $0.name.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame ||
+            $0.aliases.contains { $0.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame }
         }
+    }
+
+    private func browseButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title.uppercased())
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(selected ? Color.black : Color.fwbLime)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? Color.fwbAccentFill : Color.fwbSurface,
+                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("workout.exercisePicker.browse.\(title)")
     }
 
     private var customActionTitle: String {

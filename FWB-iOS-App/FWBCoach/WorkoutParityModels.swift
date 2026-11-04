@@ -22,9 +22,14 @@ enum WorkoutMuscleTarget: String, CaseIterable {
 struct WorkoutExerciseBrowseCatalog {
     struct Entry: Identifiable {
         let name: String
+        let canonicalName: String
         let category: String
         let primaryMuscle: String
         let muscles: [String]
+        let equipment: String
+        let aliases: [String]
+        let substitutionGroup: String
+        let recentRank: Int?
 
         var id: String { name }
         var muscleSummary: String { muscles.joined(separator: " · ") }
@@ -40,6 +45,7 @@ struct WorkoutExerciseBrowseCatalog {
 
     let entries: [Entry]
     let muscleGroups: [String]
+    let equipmentGroups: [String]
 
     private static let muscleOrder = [
         "Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
@@ -56,7 +62,7 @@ struct WorkoutExerciseBrowseCatalog {
         }
     }
 
-    init(names: [String], approvedExercises: [ApprovedExercise]) {
+    init(names: [String], approvedExercises: [ApprovedExercise], recentNames: [String] = []) {
         var approvedByName: [String: ApprovedExercise] = [:]
         for approved in approvedExercises {
             for name in [approved.name] + approved.aliases {
@@ -65,20 +71,36 @@ struct WorkoutExerciseBrowseCatalog {
             }
         }
 
+        var recentRanks: [String: Int] = [:]
+        for (index, name) in recentNames.enumerated() {
+            let key = ExerciseNameIdentity.key(for: name)
+            let canonicalKey = ExerciseNameIdentity.key(for: approvedByName[key]?.name ?? name)
+            if recentRanks[canonicalKey] == nil { recentRanks[canonicalKey] = index }
+        }
+
         var knownGroups: Set<String> = []
+        var knownEquipment: Set<String> = []
         entries = names.map { name in
             let approved = approvedByName[ExerciseNameIdentity.key(for: name)]
+            let canonicalName = approved?.name ?? name
             var seenMuscles: Set<String> = []
             let muscles = ([approved?.primaryMuscle].compactMap { $0 }
                 + (approved?.secondaryMuscles ?? [])).compactMap(Self.muscleName)
                 .filter { seenMuscles.insert($0).inserted }
             knownGroups.formUnion(muscles)
+            if let equipment = approved?.equipment, !equipment.isEmpty { knownEquipment.insert(equipment) }
             let fallback = ExerciseLibrary.category(for: name) ?? "Other"
             return Entry(name: name,
+                canonicalName: canonicalName,
                 category: ExerciseLibrary.category(for: name) ?? "Program & history",
                 primaryMuscle: muscles.first ?? fallback,
-                muscles: muscles.isEmpty ? [fallback] : muscles)
+                muscles: muscles.isEmpty ? [fallback] : muscles,
+                equipment: approved?.equipment ?? "",
+                aliases: approved?.aliases ?? [],
+                substitutionGroup: approved?.substitutionGroup ?? "",
+                recentRank: recentRanks[ExerciseNameIdentity.key(for: canonicalName)])
         }
+        equipmentGroups = knownEquipment.sorted()
         muscleGroups = knownGroups.sorted { left, right in
             let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
             let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
@@ -86,12 +108,15 @@ struct WorkoutExerciseBrowseCatalog {
         }
     }
 
-    func visible(query: String, category: String, muscle: String?) -> [Entry] {
+    func visible(query: String, category: String, muscle: String?, equipment: String? = nil, recentOnly: Bool = false) -> [Entry] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
-            (search.isEmpty || entry.name.localizedCaseInsensitiveContains(search))
+            (search.isEmpty || ([entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases)
+                .contains { $0.localizedCaseInsensitiveContains(search) })
                 && (category == "All" || entry.category == category)
                 && (muscle.map { entry.muscles.contains($0) } ?? true)
+                && (equipment.map { entry.equipment == $0 } ?? true)
+                && (!recentOnly || entry.recentRank != nil)
         }
     }
 
