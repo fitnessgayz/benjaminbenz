@@ -809,14 +809,14 @@ struct ClientStatsSnapshotView: View {
                         ForEach(latestMetrics) { item in
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.metric.shortTitle)
-                                    .font(.caption)
+                                    .font(FWBFont.caption)
                                     .foregroundStyle(Color.fwbMuted)
                                 Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
                                     .font(FWBFont.headline.bold())
                                     .foregroundStyle(Color.fwbHeading)
                                 Text(ClientStatsStore.apiDateFormatter.date(from: item.entryDate)?
                                     .formatted(date: .abbreviated, time: .omitted) ?? item.entryDate)
-                                    .font(.caption2)
+                                    .font(FWBFont.caption2)
                                     .foregroundStyle(Color.fwbMuted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1205,7 +1205,7 @@ struct ClientStatsView: View {
                     if let latest = chartPoints.last {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(latest.value.formatted(.number.precision(.fractionLength(0...1))))
-                                .font(.system(size: 32, weight: .bold))
+                                .font(FWBFont.sized(32).weight(.bold))
                             Text(selectedMetric.unit)
                                 .font(FWBFont.subheadline.weight(.bold))
                                 .foregroundStyle(Color.fwbMuted)

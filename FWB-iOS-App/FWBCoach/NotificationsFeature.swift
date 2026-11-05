@@ -494,7 +494,7 @@ struct NotificationInboxView: View {
                     Button("Mark All Read") {
                         Task { await store.markAllRead() }
                     }
-                    .font(.subheadline.weight(.bold))
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("notifications.markAllRead")
                 }
@@ -559,9 +559,9 @@ struct NotificationInboxView: View {
                             .font(.system(size: 36))
                             .foregroundStyle(Color.fwbLime)
                         Text("No unread notifications")
-                            .font(.headline.weight(.black))
+                            .font(FWBFont.headline.weight(.black))
                         Text("New coaching updates will appear here when they arrive.")
-                            .font(.subheadline)
+                            .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                             .multilineTextAlignment(.center)
                     }
@@ -613,7 +613,7 @@ private struct NotificationRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: notification.category.icon)
-                .font(.headline)
+                .font(FWBFont.headline)
                 .foregroundStyle(notification.isUnread ? Color.black : Color.fwbLime)
                 .frame(width: 42, height: 42)
                 .background(notification.isUnread ? Color.fwbAccentFill : Color.fwbSurface, in: Rectangle())
@@ -621,23 +621,23 @@ private struct NotificationRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(notification.category.label.uppercased())
-                        .font(.caption2.weight(.black))
+                        .font(FWBFont.caption2.weight(.black))
                         .tracking(0.8)
                         .foregroundStyle(notification.isUnread ? Color.fwbLime : Color.fwbMuted)
 
                     Spacer()
 
                     Text(notification.relativeDateLabel)
-                        .font(.caption)
+                        .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
                 }
 
                 Text(notification.title)
-                    .font(.headline.weight(notification.isUnread ? .black : .semibold))
+                    .font(FWBFont.headline.weight(notification.isUnread ? .black : .semibold))
                     .foregroundStyle(Color.fwbWarmWhite)
 
                 Text(notification.body)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .lineLimit(2)
             }
@@ -670,18 +670,18 @@ private struct NotificationDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 12) {
                         Image(systemName: notification.category.icon)
-                            .font(.title3)
+                            .font(FWBFont.title3)
                             .foregroundStyle(Color.fwbBrandPrimaryInk)
                             .frame(width: 48, height: 48)
                             .background(Color.fwbAccentFill, in: Rectangle())
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(notification.category.label.uppercased())
-                                .font(.footnote.weight(.black))
+                                .font(FWBFont.footnote.weight(.black))
                                 .tracking(1)
                                 .foregroundStyle(Color.fwbLime)
                             Text(notification.relativeDateLabel)
-                                .font(.footnote)
+                                .font(FWBFont.footnote)
                                 .foregroundStyle(Color.fwbMuted)
                         }
                     }
@@ -689,12 +689,11 @@ private struct NotificationDetailView: View {
                     FWBRule()
 
                     Text(notification.title)
-                        .font(.largeTitle.weight(.black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.largeTitle.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
 
                     Text(notification.body)
-                        .font(.body)
+                        .font(FWBFont.body)
                         .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
                 }

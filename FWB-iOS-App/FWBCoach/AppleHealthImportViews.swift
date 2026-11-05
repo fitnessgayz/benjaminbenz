@@ -22,7 +22,7 @@ struct AppleHealthImportSettingsView: View {
                 Text("View the last 30 days of information you choose to allow. Completed workouts from Apple Watch and apps that save to Apple Health appear in Logs.")
                     .foregroundStyle(Color.fwbMuted)
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Information to view").font(.headline)
+                    Text("Information to view").font(FWBFont.headline)
                     ForEach(AppleHealthImportCategory.allCases) { category in
                         Toggle(category.title, isOn: Binding(
                             get: { store.selectedCategories.contains(category) },
@@ -39,31 +39,31 @@ struct AppleHealthImportSettingsView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(store.isWorking || store.selectedCategories.isEmpty || !store.isAvailable)
                     .accessibilityIdentifier("appleHealth.permissions")
-                    if !store.isAvailable { Text("Apple Health is available on supported iPhones.").font(.footnote) }
+                    if !store.isAvailable { Text("Apple Health is available on supported iPhones.").font(FWBFont.footnote) }
                     Text("Your choices in Apple Health decide what FWB can read. To change an existing permission, open Health → your profile → Apps → FWB Training.")
-                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
 
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Automatic workout import", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.headline)
+                        .font(FWBFont.headline)
                     Toggle("Automatically sync workouts", isOn: Binding(
                         get: { store.automaticWorkoutSyncEnabled },
                         set: { enabled in Task { await store.setAutomaticWorkoutSync(enabled) } }))
                         .disabled(store.isWorking || store.isUpdatingSharing || !store.isAvailable || !store.selectedCategories.contains(.workouts))
                         .accessibilityIdentifier("appleHealth.automaticWorkoutSync")
                     Text("Import completed workouts recorded by Apple Watch or other Apple Health apps. iOS controls when background updates arrive; FWB also checks when you open the app.")
-                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     if !store.selectedCategories.contains(.workouts) {
                         Text("Select Workouts & workout heart rate above to enable automatic import.")
-                            .font(.footnote).foregroundStyle(Color.fwbMuted)
+                            .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     }
                     Text(store.backgroundSyncMessage)
-                        .font(.footnote)
+                        .font(FWBFont.footnote)
                         .accessibilityAddTraits(.updatesFrequently)
                     Text("Sharing with your FWB account and coach is a separate choice below.")
-                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
 
@@ -71,9 +71,9 @@ struct AppleHealthImportSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Share with FWB & your coach", systemImage: "person.2")
-                        .font(.headline)
+                        .font(FWBFont.headline)
                     Text("Device access does not turn on sharing. Choose categories below to sync the last 30 days to your FWB account service and display them on the web and to your coach. Turning a category off deletes its imported FWB records. Manual logs and Apple Health records are unchanged.")
-                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     ForEach(AppleHealthImportCategory.allCases) { category in
                         Toggle(category.title, isOn: Binding(
                             get: { store.sharedCategories.contains(category) },
@@ -84,7 +84,7 @@ struct AppleHealthImportSettingsView: View {
                             .disabled(!store.sharingLoaded || store.isWorking || store.isUpdatingSharing || (!store.selectedCategories.contains(category) && !store.sharedCategories.contains(category)))
                             .accessibilityIdentifier("appleHealth.share.\(category.rawValue)")
                     }
-                    Text(store.sharingMessage).font(.footnote)
+                    Text(store.sharingMessage).font(FWBFont.footnote)
                     if !store.sharingLoaded {
                         Button("Check sharing status") { Task { await store.loadSharing() } }
                     }
@@ -97,10 +97,10 @@ struct AppleHealthImportSettingsView: View {
 
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(store.message).font(.footnote)
+                        Text(store.message).font(FWBFont.footnote)
                         if let refreshed = store.refreshedAt {
                             Text("Updated \(refreshed.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption).foregroundStyle(Color.fwbMuted)
+                                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                         }
                     }
                     Spacer()
@@ -108,7 +108,7 @@ struct AppleHealthImportSettingsView: View {
                     else {
                         Button { Task { await store.refresh(force: true) } } label: {
                             Label("Sync now", systemImage: "arrow.clockwise")
-                                .font(.footnote).padding(8)
+                                .font(FWBFont.footnote).padding(8)
                         }.accessibilityLabel("Refresh Apple Health")
                             .disabled(store.selectedCategories.isEmpty)
                     }
@@ -158,8 +158,8 @@ struct AppleHealthSummaryView: View {
         VStack(alignment: .leading, spacing: 18) {
             if let latest {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Daily activity & recovery").font(.headline)
-                    Text(latest.date).font(.caption).foregroundStyle(Color.fwbMuted)
+                    Text("Daily activity & recovery").font(FWBFont.headline)
+                    Text(latest.date).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                         metric("Steps", value: latest.steps.map { $0.formatted(.number.precision(.fractionLength(0))) })
                         metric("Sleep", value: latest.sleepMinutes.map { String(format: "%.1f h", $0 / 60) })
@@ -167,7 +167,7 @@ struct AppleHealthSummaryView: View {
                         metric("HRV", value: latest.hrvMS.map { String(format: "%.0f ms", $0) })
                     }
                     Text("Sleep is total time asleep during this calendar day. Trends describe your records; they are not a readiness score.")
-                        .font(.caption).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
             }
             if snapshot.daily.contains(where: { $0.steps != nil || $0.sleepMinutes != nil || $0.restingHeartRate != nil || $0.hrvMS != nil }) {
@@ -176,7 +176,7 @@ struct AppleHealthSummaryView: View {
             if !weights.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("Body weight trend").font(.headline)
+                        Text("Body weight trend").font(FWBFont.headline)
                         Spacer()
                         Picker("Weight unit", selection: $showKilograms) {
                             Text("lb").tag(false); Text("kg").tag(true)
@@ -184,8 +184,8 @@ struct AppleHealthSummaryView: View {
                     }
                     if let last = weights.last, let weight = last.bodyWeightKG {
                         Text("\(weight * (showKilograms ? 1 : 2.2046226218), specifier: "%.1f") \(showKilograms ? "kg" : "lb")")
-                            .font(.title2.bold())
-                        Text(last.date).font(.caption).foregroundStyle(Color.fwbMuted)
+                            .font(FWBFont.title2.bold())
+                        Text(last.date).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                     }
                     Chart(weights) { row in
                         if let weight = row.bodyWeightKG {
@@ -197,24 +197,24 @@ struct AppleHealthSummaryView: View {
                     .chartXAxis(.hidden)
                     .frame(height: 150)
                     Text("Latest available weigh-in each day from Apple Health. Manual FWB measurements are kept separately.")
-                        .font(.caption).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
             }
             if !snapshot.daily.isEmpty {
                 DisclosureGroup("Daily history · \(snapshot.daily.count) days") {
                     ForEach(snapshot.daily) { day in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(day.date).font(.subheadline.bold())
-                            Text(historyText(day)).font(.caption).foregroundStyle(Color.fwbMuted)
+                            Text(day.date).font(FWBFont.subheadline.bold())
+                            Text(historyText(day)).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
                 }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
             }
             if !snapshot.workouts.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Apple Health workouts · \(snapshot.workouts.count)").font(.headline)
+                    Text("Apple Health workouts · \(snapshot.workouts.count)").font(FWBFont.headline)
                     Text("Imported for viewing. Workouts already saved by FWB are excluded to prevent duplicates.")
-                        .font(.caption).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                     LazyVStack(spacing: 12) {
                         ForEach(snapshot.workouts) { workout in
                             AppleHealthWorkoutRow(workout: workout)
@@ -228,8 +228,8 @@ struct AppleHealthSummaryView: View {
 
     private func metric(_ title: String, value: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(Color.fwbMuted)
-            Text(value ?? "No data").font(.headline)
+            Text(title).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+            Text(value ?? "No data").font(FWBFont.headline)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func historyText(_ day: AppleHealthDailySummary) -> String {
@@ -248,12 +248,12 @@ struct AppleHealthWorkoutRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(workout.activityType).font(.subheadline.bold())
+            Text(workout.activityType).font(FWBFont.subheadline.bold())
             Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption).foregroundStyle(Color.fwbMuted)
-            Text(measurements).font(.footnote)
+                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+            Text(measurements).font(FWBFont.footnote)
             Label(workout.sourceName, systemImage: "heart.fill")
-                .font(.caption).foregroundStyle(Color.fwbMuted)
+                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -291,7 +291,7 @@ private struct AppleHealthDailyTrendView: View {
     private var points: [AppleHealthDailySummary] { days.filter { selected.value($0) != nil }.sorted { $0.date < $1.date } }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("30-day trends").font(.headline)
+            Text("30-day trends").font(FWBFont.headline)
             Picker("Health trend", selection: Binding(get: { selected }, set: { metric = $0 })) {
                 ForEach(available) { item in Text(item.rawValue).tag(item) }
             }.pickerStyle(.segmented)
@@ -301,7 +301,7 @@ private struct AppleHealthDailyTrendView: View {
                 }
             }.chartXAxis(.hidden).frame(height: 150)
             Text("\(selected.rawValue) in \(selected.unit) · \(points.count) days with available readings")
-                .font(.caption).foregroundStyle(Color.fwbMuted)
+                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
         }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
     }
 }
@@ -319,7 +319,7 @@ private struct WorkoutDetectionNotificationSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Workout detection alerts", systemImage: "bell.badge")
-                .font(.headline)
+                .font(FWBFont.headline)
             Toggle("Notify me when a workout is detected", isOn: Binding(
                 get: { notifications.isEnabled },
                 set: { enabled in
@@ -329,12 +329,12 @@ private struct WorkoutDetectionNotificationSettingsView: View {
                     || !health.selectedCategories.contains(.workouts))
                 .accessibilityIdentifier("appleHealth.detectionNotifications")
             Text("Get an alert when FWB finds a newly completed Apple Health workout. Tap it to view the activity in Logs. Older workouts won't trigger alerts when you enable this.")
-                .font(.footnote).foregroundStyle(Color.fwbMuted)
-            Text(notifications.message).font(.footnote)
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            Text(notifications.message).font(FWBFont.footnote)
                 .accessibilityAddTraits(.updatesFrequently)
             if !health.automaticWorkoutSyncEnabled {
                 Text("Enable automatic workout sync above to receive alerts when iOS delivers updates in the background. Otherwise, FWB checks when you open the app.")
-                    .font(.footnote).foregroundStyle(Color.fwbMuted)
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
         }
         .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
@@ -362,15 +362,15 @@ struct AppleHealthDetectedWorkoutView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let workout {
-                    Label("Apple Health workout", systemImage: "heart.fill").font(.headline)
+                    Label("Apple Health workout", systemImage: "heart.fill").font(FWBFont.headline)
                     AppleHealthWorkoutRow(workout: workout)
                         .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
                     Text("This activity is available under Logs → Apple Health workouts. Sharing with your coach follows your Apple Health sharing settings.")
-                        .font(.footnote).foregroundStyle(Color.fwbMuted)
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 } else if !hasChecked || health.isWorking {
                     ProgressView("Loading detected workout…")
                 } else {
-                    Text("Workout unavailable").font(.headline)
+                    Text("Workout unavailable").font(FWBFont.headline)
                     Text("The workout may have been removed, be outside the last 30 days, or no longer be readable. Check your workout access in Settings → Apple Health.")
                         .foregroundStyle(Color.fwbMuted)
                     Button("Try again") { Task { await refresh() } }

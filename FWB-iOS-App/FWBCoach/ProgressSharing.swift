@@ -96,7 +96,7 @@ struct ProgressShareButton: View {
 
             if !errorMessage.isEmpty {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -106,7 +106,7 @@ struct ProgressShareButton: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Your card is private until you tap Share. Choose what appears in the image and caption.")
-                            .font(.subheadline).foregroundStyle(Color.fwbMuted)
+                            .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
                         Toggle("Workout details and stats", isOn: $choices.workoutStats)
                         Toggle("Weekly goal", isOn: $choices.weeklyGoal)
                         if !summary.badges.isEmpty { Toggle("Earned badges", isOn: $choices.badges) }
@@ -117,10 +117,10 @@ struct ProgressShareButton: View {
                             }
                         if isLoadingGymVisits { ProgressView("Loading gym visits…") }
                         if !errorMessage.isEmpty {
-                            Text(errorMessage).font(.footnote).foregroundStyle(Color.fwbRed)
+                            Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                         }
                         Text("CARD PREVIEW")
-                            .font(.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
+                            .font(FWBFont.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
                         GeometryReader { geometry in
                             ProgressSocialCard(summary: selectedSummary,
                                 showsWeeklyGoal: choices.weeklyGoal,
@@ -214,31 +214,30 @@ struct ProgressSharePanel: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("SHARE YOUR PROGRESS")
-                        .font(.footnote.weight(.black))
+                        .font(FWBFont.footnote.weight(.black))
                         .tracking(1)
                         .foregroundStyle(Color.fwbLime)
                     Text("Celebrate the work")
-                        .font(.title3.weight(.black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.title3.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
                 }
 
                 Spacer()
 
                 Image(systemName: "square.and.arrow.up")
-                    .font(.title2.weight(.black))
+                    .font(FWBFont.title2.weight(.black))
                     .foregroundStyle(Color.fwbLime)
             }
 
             Text("Choose which milestones appear on your card, then preview it before sharing.")
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             ProgressShareButton(summary: summary)
 
             Label("Sharing is optional. Your email, nutrition, Apple Health data, and gym location stay off the card.", systemImage: "lock.fill")
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -269,19 +268,18 @@ private struct ProgressSocialCard: View {
 
                 VStack(alignment: .leading, spacing: 20) {
                     Text(summary.kicker)
-                        .font(.system(size: 28, weight: .black))
+                        .font(FWBFont.sized(28).weight(.black))
                         .tracking(4)
                         .foregroundStyle(gold)
 
                     Text(summary.headline)
-                        .font(.system(size: 74, weight: .black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.sized(74).weight(.black))
                         .foregroundStyle(warmWhite)
                         .lineSpacing(-8)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(summary.message)
-                        .font(.system(size: 30, weight: .semibold))
+                        .font(FWBFont.sized(30).weight(.semibold))
                         .foregroundStyle(muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -295,12 +293,11 @@ private struct ProgressSocialCard: View {
                     ForEach(displayedStats) { stat in
                         VStack(alignment: .leading, spacing: 12) {
                             Text(stat.title)
-                                .font(.system(size: 24, weight: .black))
+                                .font(FWBFont.sized(24).weight(.black))
                                 .tracking(2)
                                 .foregroundStyle(muted)
                             Text(stat.value)
-                                .font(.system(size: 40, weight: .black))
-                                .fontWidth(.condensed)
+                                .font(FWBFont.sized(40).weight(.black))
                                 .foregroundStyle(warmWhite)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.65)
@@ -318,11 +315,11 @@ private struct ProgressSocialCard: View {
                 if !summary.badges.isEmpty {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("BADGES EARNED").foregroundStyle(gold)
-                            .font(.system(size: 22, weight: .black)).tracking(2)
+                            .font(FWBFont.sized(22).weight(.black)).tracking(2)
                         HStack(spacing: 12) {
                             ForEach(summary.badges, id: \.self) { badge in
                                 Label(badge, systemImage: "seal.fill")
-                                    .font(.system(size: 26, weight: .bold))
+                                    .font(FWBFont.sized(26).weight(.bold))
                                     .foregroundStyle(warmWhite)
                                     .lineLimit(1).minimumScaleFactor(0.7)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -339,7 +336,7 @@ private struct ProgressSocialCard: View {
                         Spacer()
                         Text("\(gymVisits)")
                     }
-                    .font(.system(size: 29, weight: .black))
+                    .font(FWBFont.sized(29).weight(.black))
                     .foregroundStyle(warmWhite)
                     .padding(20).background(card)
                 }
@@ -348,12 +345,12 @@ private struct ProgressSocialCard: View {
 
                 HStack {
                     Text("FITNESS WITH BENJAMIN")
-                        .font(.system(size: 24, weight: .black))
+                        .font(FWBFont.sized(24).weight(.black))
                         .tracking(3)
                         .foregroundStyle(warmWhite)
                     Spacer()
                     Text("FWB TRAINING")
-                        .font(.system(size: 24, weight: .black))
+                        .font(FWBFont.sized(24).weight(.black))
                         .foregroundStyle(gold)
                 }
             }
@@ -366,18 +363,17 @@ private struct ProgressSocialCard: View {
             ZStack {
                 Circle().fill(gold)
                 Text("FWB")
-                    .font(.system(size: 28, weight: .black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.sized(28).weight(.black))
                     .foregroundStyle(Color.black)
             }
             .frame(width: 82, height: 82)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("MY PROGRESS")
-                    .font(.system(size: 30, weight: .black))
+                    .font(FWBFont.sized(30).weight(.black))
                     .foregroundStyle(warmWhite)
                 Text("BUILT ONE WORKOUT AT A TIME")
-                    .font(.system(size: 21, weight: .bold))
+                    .font(FWBFont.sized(21).weight(.bold))
                     .tracking(1.4)
                     .foregroundStyle(muted)
             }
@@ -395,17 +391,16 @@ private struct ProgressSocialCard: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("WEEKLY GOAL")
-                        .font(.system(size: 24, weight: .black))
+                        .font(FWBFont.sized(24).weight(.black))
                         .tracking(2)
                         .foregroundStyle(gold)
                     Text(summary.weeklyCompleted >= max(summary.weeklyGoal, 1) ? "GOAL COMPLETE" : "KEEP BUILDING")
-                        .font(.system(size: 34, weight: .black))
-                        .fontWidth(.condensed)
+                        .font(FWBFont.sized(34).weight(.black))
                         .foregroundStyle(warmWhite)
                 }
                 Spacer()
                 Text("\(min(summary.weeklyCompleted, max(summary.weeklyGoal, 1)))/\(max(summary.weeklyGoal, 1))")
-                    .font(.system(size: 48, weight: .black))
+                    .font(FWBFont.sized(48).weight(.black))
                     .foregroundStyle(gold)
             }
 

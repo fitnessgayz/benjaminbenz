@@ -93,8 +93,8 @@ struct WorkoutParityFormatPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Workout format")
-                .font(WorkoutParityStyle.heading(18))
+            Text("Format")
+                .font(FWBFont.subheadline.weight(.bold))
             Menu {
                 ForEach(CustomWorkoutFormat.allCases) { format in
                     Button {
@@ -120,7 +120,7 @@ struct WorkoutParityFormatPicker: View {
                 .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
-            .accessibilityLabel("Workout format, \(selection.title)")
+            .accessibilityLabel("Format, \(selection.title)")
             .accessibilityIdentifier("customWorkout.formatPicker")
         }
         .foregroundStyle(WorkoutParityStyle.ink)

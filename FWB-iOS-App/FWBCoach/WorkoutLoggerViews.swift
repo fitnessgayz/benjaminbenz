@@ -944,36 +944,45 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                     if embedded {
                         EmbeddedWorkoutHeader(workout: workout)
-                    } else {
+                    } else if !isCustomWorkout && workout.format.lowercased() != "mobility" {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
                     if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
-                        if let openClientLogs {
-                            Button(action: openClientLogs) {
-                                WorkoutTrainingChoiceCard(
-                                    title: "Copy Past Workout",
-                                    description: "Choose a workout from Logs to copy.",
-                                    icon: "doc.on.doc"
-                                )
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Source")
+                                .font(FWBFont.footnote.weight(.bold))
+                                .foregroundStyle(Color.fwbMuted)
+                                .textCase(.uppercase)
+                            VStack(spacing: 0) {
+                                if let openClientLogs {
+                                    Button(action: openClientLogs) {
+                                        WorkoutSourceRow(title: "Copy Past Workout",
+                                                         description: "Choose a workout from Logs to copy.", icon: "doc.on.doc")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHint("Opens Logs to choose a saved workout to copy")
+                                    .accessibilityIdentifier("workout.copyPastWorkout")
+                                    Divider().overlay(Color.fwbLine)
+                                }
+                                NavigationLink {
+                                    SavedWorkoutPlansView(
+                                        clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                        previewMode: previewMode
+                                    )
+                                } label: {
+                                    WorkoutSourceRow(title: "Saved Workout Program",
+                                                     description: "Choose a workout from a saved weekly plan.",
+                                                     icon: "calendar.badge.checkmark")
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("workout.program.viewAll")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens Logs to choose a saved workout to copy")
-                            .accessibilityIdentifier("workout.copyPastWorkout")
+                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                            .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).stroke(Color.fwbLine, lineWidth: 1) }
                         }
-                        NavigationLink {
-                            SavedWorkoutPlansView(
-                                clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                previewMode: previewMode
-                            )
-                        } label: {
-                            WorkoutTrainingChoiceCard(
-                                title: "Saved Workout Program",
-                                description: "Choose a workout from a saved weekly plan.",
-                                icon: "calendar.badge.checkmark"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workout.program.viewAll")
+                    }
+                    if commentsExpanded && coachAccountID == nil {
+                        WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
                     workoutDateCard
                     if coachAccountID == nil {
@@ -1005,14 +1014,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
 
                     HStack(spacing: 6) {
-                        if coachAccountID == nil {
-                            Button { commentsExpanded.toggle() } label: {
-                                Label("Comments", systemImage: "bubble.left")
-                            }
-                            .buttonStyle(LoggerCompactButtonStyle(electricBlue: true))
-                            .accessibilityIdentifier("workout.commentsToggle")
-                            .disabled(previewMode)
-                        }
                         Spacer(minLength: 0)
                         if !isCustomWorkout || !exercises.isEmpty {
                             Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
@@ -1022,10 +1023,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .accessibilityIdentifier("workout.editSequence")
                         }
                     }
-                    if commentsExpanded && coachAccountID == nil {
-                        WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
-                    }
-
                     ForEach(parityGroups) { group in
                         parityGroupView(group)
                             .id("workout.parity.\(group.id)")
@@ -1188,6 +1185,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     .disabled(isWorkoutEntryLocked || isLeavingWorkout)
                     .accessibilityIdentifier("workout.leave")
+                }
+            }
+            if coachAccountID == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { commentsExpanded.toggle() } label: {
+                        Label("Comments", systemImage: "bubble.left")
+                    }
+                    .disabled(previewMode)
+                    .accessibilityIdentifier("workout.commentsToggle")
                 }
             }
         }
@@ -1593,11 +1599,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("Workout date")
+                Text("Date")
                     .font(FWBFont.footnote.bold())
                     .tracking(0.8)
                     .foregroundStyle(Color.fwbMuted)
-                DatePicker("Workout date", selection: Binding(get: { entryDate }, set: { date in
+                DatePicker("Date", selection: Binding(get: { entryDate }, set: { date in
                     persistActiveWorkout()
                     paritySessionStarted = false
                     parityFinishedAt = nil
@@ -1681,7 +1687,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .frame(width: 48, height: 1)
                     .accessibilityHidden(true)
                 Button { parityStart() } label: {
-                    Text("START WORKOUT")
+                    Text("START")
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -1702,19 +1708,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Label("Gym location (optional)", systemImage: "mappin.and.ellipse")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
-            TextField("Gym, Home, or Outdoors", text: $gymName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($gymNameFocused)
-                .submitLabel(.done)
-                .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
-                .font(FWBFont.body)
-                .foregroundStyle(Color.fwbWarmWhite)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
-                .accessibilityIdentifier("workout.gymName")
+            HStack(spacing: 8) {
+                TextField("Gym, Home, or Outdoors", text: $gymName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($gymNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { gymName = WorkoutGym.cleaned(gymName) ?? "" }
+                    .font(FWBFont.body)
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 0, minHeight: 44)
+                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
+                    .accessibilityIdentifier("workout.gymName")
+                if !gymHistory.isEmpty {
+                    Button { gymHistoryExpanded.toggle() } label: {
+                        Label("Gym history", systemImage: "clock.arrow.circlepath")
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(LoggerCompactButtonStyle(electricBlue: true))
+                    .accessibilityIdentifier("workout.gymHistory")
+                    .accessibilityValue(gymHistoryExpanded ? "Expanded" : "Collapsed")
+                }
+            }
 
             if let selectedGym = WorkoutGym.cleaned(gymName) {
                 let isDefault = defaultGymName.map { WorkoutGym.matches($0, selectedGym: selectedGym) } ?? false
@@ -1740,8 +1760,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.defaultGym")
             }
 
-            if !gymHistory.isEmpty {
-                DisclosureGroup(isExpanded: $gymHistoryExpanded) {
+            if !gymHistory.isEmpty && gymHistoryExpanded {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(gymHistory, id: \.self) { name in
                         HStack(spacing: 8) {
                             Button {
@@ -1785,13 +1805,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .accessibilityIdentifier("workout.removeGym.\(name)")
                         }
                     }
-                } label: {
-                    Text("Gym history")
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbLime)
                 }
-                .tint(Color.fwbLime)
-                .accessibilityIdentifier("workout.gymHistory")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4330,18 +4344,49 @@ private struct WorkoutSessionHeader: View {
     let title: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Active workout")
-                .font(FWBFont.footnote.bold())
-                .tracking(1.2)
-                .foregroundStyle(Color.fwbLime)
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(FWBFont.sized(24).weight(.bold))
+                .font(FWBFont.title3.weight(.bold))
 
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct WorkoutSourceRow: View {
+    let title: String
+    let description: String
+    let icon: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(FWBFont.title3.weight(.semibold))
+                .foregroundStyle(Color.fwbAccentFill)
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                Text(description)
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

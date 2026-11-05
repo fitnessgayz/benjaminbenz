@@ -170,7 +170,7 @@ struct CardioWatchPlansView: View {
         Form {
             Section {
                 Text("Create a cardio plan for Apple’s Workout app on your paired Watch. FWB strength sets stay in the FWB Watch app.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(FWBFont.subheadline).foregroundStyle(.secondary)
                 if !scheduler.isSupported {
                     Label(FWBCardioPlanError.unavailable.localizedDescription, systemImage: "applewatch.slash")
                 }
@@ -213,8 +213,8 @@ struct CardioWatchPlansView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(title(for: workout))
-                            if let date = Calendar.current.date(from: workout.date) { Text(date, style: .date).font(.caption) }
-                            Text(workout.complete ? "Completed" : "Scheduled").font(.caption).foregroundStyle(.secondary)
+                            if let date = Calendar.current.date(from: workout.date) { Text(date, style: .date).font(FWBFont.caption) }
+                            Text(workout.complete ? "Completed" : "Scheduled").font(FWBFont.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(role: .destructive) { pendingRemoval = workout } label: { Image(systemName: "trash") }
@@ -262,9 +262,9 @@ struct AppleWorkoutFeaturesView: View {
                     Toggle("Show exercise name on Lock Screen", isOn: $features.showExerciseOnLockScreen)
                 }
                 Text("Shows the rest countdown on your Lock Screen and Dynamic Island. Rest alerts use your notification settings.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(FWBFont.footnote).foregroundStyle(.secondary)
                 if !features.liveActivityMessage.isEmpty {
-                    Text(features.liveActivityMessage).font(.footnote).foregroundStyle(.secondary)
+                    Text(features.liveActivityMessage).font(FWBFont.footnote).foregroundStyle(.secondary)
                 }
             } header: { Text("Live Activities") }
             Section {
@@ -280,10 +280,10 @@ struct AppleWorkoutFeaturesView: View {
                             widgetSelectionMessage = "\(workout.title) is selected for today."
                         }
                     }.disabled(selectedWorkoutID == nil)
-                    if !widgetSelectionMessage.isEmpty { Text(widgetSelectionMessage).font(.footnote).foregroundStyle(.secondary) }
+                    if !widgetSelectionMessage.isEmpty { Text(widgetSelectionMessage).font(FWBFont.footnote).foregroundStyle(.secondary) }
                 }
                 Text("When enabled, the workout you select or open today can appear wherever you add the FWB widget. Long-press the Home Screen, choose Edit, then Add Widget and search for FWB.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(FWBFont.footnote).foregroundStyle(.secondary)
             } header: { Text("Home Screen") }
             Section("Apple Watch") {
                 NavigationLink("Schedule a cardio plan") { CardioWatchPlansView() }
@@ -292,7 +292,7 @@ struct AppleWorkoutFeaturesView: View {
                 Label("“Open my workout in FWB Training”", systemImage: "dumbbell.fill")
                 Label("“Start a rest timer in FWB Training”", systemImage: "timer")
                 Text("The rest shortcut opens FWB and starts a 90-second timer. Change its duration in the Shortcuts app. You can also assign it to the Action button on supported iPhones.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(FWBFont.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Apple workout features")

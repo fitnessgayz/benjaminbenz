@@ -19,7 +19,7 @@ struct WorkoutProgressionSettings: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(exercise.name).font(.headline)
+                    Text(exercise.name).font(FWBFont.headline)
                     Toggle("Suggested targets", isOn: $config.enabled)
                     Stepper("Minimum reps: \(config.repMin)", value: $config.repMin, in: 1...50)
                     Stepper("Maximum reps: \(config.repMax)", value: $config.repMax, in: 1...50)

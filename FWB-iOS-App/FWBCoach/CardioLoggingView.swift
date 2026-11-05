@@ -176,11 +176,10 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
 
     private var cardioDatePicker: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("CARDIO DATE")
-                .font(.footnote.bold())
-                .tracking(0.8)
+            Text("Date")
+                .font(FWBFont.footnote.weight(.bold))
                 .foregroundStyle(Color.fwbMuted)
-            DatePicker("Cardio date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
+            DatePicker("Date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
                 .labelsHidden()
                 .tint(Color.fwbLime)
         }
@@ -188,16 +187,15 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
 
     private var cardioWebSyncLabel: some View {
         Label("WEB SYNC", systemImage: "arrow.triangle.2.circlepath")
-            .font(.footnote.bold())
+            .font(FWBFont.footnote.weight(.bold))
             .foregroundStyle(Color.fwbLime)
     }
 
     private var cardioForm: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("CARDIO TYPE")
-                    .font(.footnote.weight(.black))
-                    .tracking(0.8)
+                Text("Activity")
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
 
                 Menu {
@@ -230,7 +228,7 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
                         Image(systemName: "chevron.down")
                             .foregroundStyle(Color.fwbLime)
                     }
-                    .font(.headline.weight(.bold))
+                    .font(FWBFont.headline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -249,7 +247,7 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
                         .focused($focusedField, equals: .type)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
-                        .font(.headline.weight(.bold))
+                        .font(FWBFont.headline.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                         .tint(Color.fwbLime)
                         .padding(.horizontal, 14)
@@ -269,9 +267,8 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
             )
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("FORMAT")
-                    .font(.footnote.weight(.black))
-                    .tracking(0.8)
+                Text("Format")
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                 Picker("Cardio format", selection: $cardioMode) {
                     Text("Steady cardio").tag("steady")
@@ -354,14 +351,13 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                Text("NOTES")
-                    .font(.footnote.weight(.black))
-                    .tracking(0.8)
+                Text("Notes")
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                 TextField("Pace, incline, intensity, or how it felt", text: $notes, axis: .vertical)
                     .focused($focusedField, equals: .notes)
                     .lineLimit(3...6)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbWarmWhite)
                     .tint(Color.fwbLime)
                     .padding(14)
@@ -938,19 +934,19 @@ private struct CardioPreviousResultView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Text("PREVIOUS")
-                    .font(.caption2.weight(.black))
+                Text("Previous")
+                    .font(FWBFont.caption2.weight(.bold))
                     .tracking(0.8)
                     .foregroundStyle(Color.fwbLime)
 
                 if let result {
                     Text(result.exerciseName.fwbTitleCased)
-                        .font(.caption2.weight(.bold))
+                        .font(FWBFont.caption2.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text(Self.date(result.entryDate))
-                        .font(.caption2.weight(.bold))
+                        .font(FWBFont.caption2.weight(.bold))
                         .foregroundStyle(Color.fwbMuted)
                         .lineLimit(1)
                 }
@@ -967,15 +963,15 @@ private struct CardioPreviousResultView: View {
                 }
             } else {
                 Text(isLoading ? "Checking cardio history…" : "No previous cardio of this type")
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.fwbSurface.opacity(0.72), in: Rectangle())
-        .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
+        .background(Color.fwbSurface.opacity(0.72), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine, lineWidth: 1) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -1031,8 +1027,7 @@ private struct CardioPreviousMetric: View {
 
     var body: some View {
         Text("\(value) \(suffix)")
-            .font(.footnote.weight(.black))
-            .fontWidth(.condensed)
+            .font(FWBFont.footnote.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
             .lineLimit(1)
     }
@@ -1040,17 +1035,12 @@ private struct CardioPreviousMetric: View {
 
 private struct CardioHeader: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CARDIO")
-                .font(.footnote.bold())
-                .tracking(1.1)
-                .foregroundStyle(Color.fwbLime)
-            Text("LOG YOUR CARDIO")
-                .font(.largeTitle.weight(.black))
-                .fontWidth(.condensed)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Log Cardio")
+                .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
             Text("Track duration, distance, pace, heart rate, effort, or timed HIIT rounds.")
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1067,8 +1057,8 @@ private struct CardioNumberField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(.footnote.weight(.black))
+            Text(title.capitalized)
+                .font(FWBFont.footnote.weight(.bold))
                 .tracking(0.6)
                 .foregroundStyle(Color.fwbMuted)
                 .lineLimit(1)
@@ -1076,13 +1066,13 @@ private struct CardioNumberField: View {
             HStack(spacing: 4) {
                 TextField(placeholder, text: $value)
                     .keyboardType(keyboardType)
-                    .font(.subheadline.weight(.bold))
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .tint(Color.fwbLime)
                     .accessibilityLabel("\(title.capitalized), \(suffix)")
                 if !value.isEmpty {
                     Text(suffix)
-                        .font(.footnote.weight(.bold))
+                        .font(FWBFont.footnote.weight(.bold))
                         .foregroundStyle(Color.fwbMuted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
@@ -1090,8 +1080,8 @@ private struct CardioNumberField: View {
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 48)
-            .background(Color.fwbSurface, in: Rectangle())
-            .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine, lineWidth: 1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1101,12 +1091,12 @@ private struct CardioInstructionsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("CARDIO GUIDANCE", systemImage: "heart.circle.fill")
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.bold))
                 .tracking(0.8)
                 .foregroundStyle(Color.fwbLime)
 
             Text("Start gradually, use a sustainable pace, and cool down before stopping. If you feel chest pain, dizziness, unusual shortness of breath, or concerning symptoms, stop and seek qualified medical help.")
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1122,7 +1112,7 @@ private struct CardioStatusBanner: View {
 
     var body: some View {
         Label(text, systemImage: icon)
-            .font(.footnote.weight(.semibold))
+            .font(FWBFont.footnote.weight(.semibold))
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)

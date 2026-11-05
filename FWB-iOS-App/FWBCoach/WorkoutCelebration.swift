@@ -211,18 +211,17 @@ struct WorkoutPraiseBanner: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: item.icon)
-                .font(.headline.weight(.black))
+                .font(FWBFont.headline.weight(.black))
                 .foregroundStyle(Color.black)
                 .frame(width: 42, height: 42)
                 .background(Color.fwbAccentFill, in: Rectangle())
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.headline.weight(.black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text(item.detail)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }

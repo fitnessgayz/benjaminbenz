@@ -363,7 +363,7 @@ private struct ClientHomeWeekPlanner: View {
             AtariMascotView(pose: pose, width: dynamicTypeSize.isAccessibilitySize ? 58 : 62,
                             height: dynamicTypeSize.isAccessibilitySize ? 62 : 66)
             Text(value)
-                .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 25 : 30, weight: .heavy))
+                .font(FWBFont.sized(dynamicTypeSize.isAccessibilitySize ? 25 : 30).weight(.heavy))
                 .foregroundStyle(Color(red: 0.38, green: 0.74, blue: 1))
                 .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 3) {
@@ -534,18 +534,26 @@ private struct ProgramMetric: View {
 
 private struct CoachNoteCard: View {
     let program: ClientProgram
+    @State private var isExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Coach note", systemImage: "quote.bubble.fill")
-                .font(FWBFont.footnote.bold())
-                .foregroundStyle(Color.fwbLime)
-            Text(program.coachNoteTitle.isEmpty ? "From Benjamin" : program.coachNoteTitle)
-                .font(FWBFont.headline)
-            Text(program.coachNoteBody)
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(program.coachNoteTitle.isEmpty ? "From Benjamin" : program.coachNoteTitle)
+                    .font(FWBFont.headline)
+                Text(program.coachNoteBody)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        } label: {
+            Label("Coach Notes", systemImage: "quote.bubble.fill")
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbWorkoutAccent)
         }
+        .tint(Color.fwbWorkoutAccent)
+        .accessibilityIdentifier("workout.coachNotes")
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
     }
@@ -1021,7 +1029,7 @@ private struct WorkoutMessageBadge: View {
 
             if unreadCount > 0 {
                 Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .font(FWBFont.sized(9).weight(.black))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -1636,7 +1644,7 @@ private struct NotificationInboxBadge: View {
 
             if unreadCount > 0 {
                 Text(badgeLabel)
-                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .font(FWBFont.sized(9).weight(.black))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -1739,7 +1747,7 @@ private struct SettingsUnreadUpdatesCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: notification.category.icon)
-                .font(.title3.weight(.bold))
+                .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
