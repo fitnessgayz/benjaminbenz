@@ -1029,7 +1029,7 @@ private struct WorkoutMessageBadge: View {
 
             if unreadCount > 0 {
                 Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .font(FWBFont.sized(9).weight(.black))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -1644,7 +1644,7 @@ private struct NotificationInboxBadge: View {
 
             if unreadCount > 0 {
                 Text(badgeLabel)
-                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .font(FWBFont.sized(9).weight(.black))
                     .foregroundStyle(Color.fwbBrandPrimaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

@@ -1205,7 +1205,7 @@ struct ClientStatsView: View {
                     if let latest = chartPoints.last {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(latest.value.formatted(.number.precision(.fractionLength(0...1))))
-                                .font(.system(size: 32, weight: .bold))
+                                .font(FWBFont.sized(32).weight(.bold))
                             Text(selectedMetric.unit)
                                 .font(FWBFont.subheadline.weight(.bold))
                                 .foregroundStyle(Color.fwbMuted)

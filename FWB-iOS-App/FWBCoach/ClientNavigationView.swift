@@ -705,7 +705,7 @@ private struct ClientNavigationDock: View {
 
     private var unreadBadge: some View {
         Text(unreadCount > 99 ? "99+" : String(unreadCount))
-            .font(.system(size: 10, weight: .bold))
+            .font(FWBFont.sized(10).weight(.bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
