@@ -809,14 +809,14 @@ struct ClientStatsSnapshotView: View {
                         ForEach(latestMetrics) { item in
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.metric.shortTitle)
-                                    .font(.caption)
+                                    .font(FWBFont.caption)
                                     .foregroundStyle(Color.fwbMuted)
                                 Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
                                     .font(FWBFont.headline.bold())
                                     .foregroundStyle(Color.fwbHeading)
                                 Text(ClientStatsStore.apiDateFormatter.date(from: item.entryDate)?
                                     .formatted(date: .abbreviated, time: .omitted) ?? item.entryDate)
-                                    .font(.caption2)
+                                    .font(FWBFont.caption2)
                                     .foregroundStyle(Color.fwbMuted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

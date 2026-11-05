@@ -361,7 +361,7 @@ struct GymCheckInPromptView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "figure.strengthtraining.traditional")
-                .font(.title.weight(.semibold))
+                .font(FWBFont.title.weight(.semibold))
                 .foregroundStyle(.black)
                 .frame(width: 56, height: 56)
                 .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 14))
@@ -431,7 +431,7 @@ private struct GymCheckInCardContent: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "figure.strengthtraining.traditional")
-                    .font(.title2.weight(.semibold))
+                    .font(FWBFont.title2.weight(.semibold))
                     .foregroundStyle(.black)
                     .frame(width: 46, height: 46)
                     .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12))

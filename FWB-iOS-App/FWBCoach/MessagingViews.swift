@@ -20,7 +20,7 @@ struct MessageCoachCard: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.title2).foregroundStyle(Color.fwbLime)
+                    .font(FWBFont.title2).foregroundStyle(Color.fwbLime)
                     .frame(width: 46, height: 46)
                     .background(Color.fwbLime.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
@@ -30,7 +30,7 @@ struct MessageCoachCard: View {
                 }
                 Spacer(minLength: 0)
                 if inbox.unreadCount > 0 { MessageUnreadBadge(count: inbox.unreadCount) }
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.fwbMuted)
+                Image(systemName: "chevron.right").font(FWBFont.caption.bold()).foregroundStyle(Color.fwbMuted)
             }
             .modifier(FWBCardModifier())
         }
@@ -221,7 +221,7 @@ struct MessageConversationView: View {
 
     private var conversationHeader: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2).foregroundStyle(Color.fwbLime)
+            Image(systemName: "bubble.left.and.bubble.right.fill").font(FWBFont.title2).foregroundStyle(Color.fwbLime)
             VStack(alignment: .leading, spacing: 4) {
                 Text(store.account.isCoach ? "Your conversation with \(store.title)" : "A direct line to your coach")
                     .font(FWBFont.headline)
@@ -261,7 +261,7 @@ struct MessageConversationView: View {
                     } label: {
                         Group {
                             if store.isSending { ProgressView().tint(.black) }
-                            else { Image(systemName: store.pendingRequestID == nil ? "arrow.up" : "arrow.clockwise").font(.headline.bold()) }
+                            else { Image(systemName: store.pendingRequestID == nil ? "arrow.up" : "arrow.clockwise").font(FWBFont.headline.bold()) }
                         }
                         .frame(width: 46, height: 46)
                         .foregroundStyle(.black)

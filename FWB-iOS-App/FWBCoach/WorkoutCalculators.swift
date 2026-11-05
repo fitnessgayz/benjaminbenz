@@ -506,7 +506,7 @@ private struct OneRepMaxCalculatorView: View {
 
             if (Int(reps) ?? 0) > 10 {
                 Label("Estimates become less reliable above 10 reps. Use a heavier, lower-rep set when possible.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbRed)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("oneRepMax.highRepWarning")
@@ -568,7 +568,7 @@ private struct OneRepMaxCalculatorView: View {
             Text("ESTIMATED 1RM").calculatorSectionHeading()
             if let estimate {
                 Text("\(PlateCalculator.formatted(OneRepMaxCalculator.roundedToNearestFive(estimate))) LB")
-                    .font(.system(size: 44, weight: .black, design: .rounded))
+                    .font(FWBFont.sized(44).weight(.black))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("oneRepMax.result")
 
@@ -578,17 +578,17 @@ private struct OneRepMaxCalculatorView: View {
                 ForEach(OneRepMaxCalculator.trainingPercentages, id: \.self) { percentage in
                     HStack {
                         Text("\(percentage)%")
-                            .font(.headline.weight(.bold))
+                            .font(FWBFont.headline.weight(.bold))
                             .foregroundStyle(Color.fwbMuted)
                         Spacer()
                         Text("\(PlateCalculator.formatted(OneRepMaxCalculator.trainingWeight(oneRepMax: estimate, percentage: percentage))) lb")
-                            .font(.headline.weight(.black))
+                            .font(FWBFont.headline.weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
                     }
                 }
             } else {
                 Text("Enter a completed set’s weight and reps to calculate an estimate.")
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
         }
@@ -600,12 +600,12 @@ private struct OneRepMaxCalculatorView: View {
             Text("PROGRAM STARTING WEIGHT").calculatorSectionHeading()
 
             Text("\(PlateCalculator.formatted(recommendation.startingWeight)) LB")
-                .font(.system(size: 40, weight: .black, design: .rounded))
+                .font(FWBFont.sized(40).weight(.black))
                 .foregroundStyle(Color.fwbLime)
                 .accessibilityIdentifier("oneRepMax.recommendedStartingWeight")
 
             Text("For \(recommendation.repRange.lowerBound)–\(recommendation.repRange.upperBound) reps")
-                .font(.headline.weight(.bold))
+                .font(FWBFont.headline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
 
             Text(
@@ -613,7 +613,7 @@ private struct OneRepMaxCalculatorView: View {
                     + "(\(PlateCalculator.formatted(recommendation.workingWeightRange.lowerBound))–\(PlateCalculator.formatted(recommendation.workingWeightRange.upperBound)) lb). "
                     + "Start at the lighter end, follow the program’s effort target, and adjust gradually while keeping good form."
             )
-            .font(.subheadline)
+            .font(FWBFont.subheadline)
             .foregroundStyle(Color.fwbMuted)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -630,7 +630,7 @@ private struct OneRepMaxCalculatorView: View {
             }
 
             Text("Estimate only. Exercise choice, equipment, fatigue, technique, and training experience can change the appropriate load. Stop if form breaks down or you feel pain.")
-                .font(.caption)
+                .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -738,8 +738,7 @@ private struct PlateCalculatorView: View {
                     .calculatorSectionHeading()
                 Spacer()
                 Text("\(PlateCalculator.formatted(calculation.loadedWeight)) \(unit.rawValue.lowercased())")
-                    .font(.headline.weight(.black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(calculation.isExact ? Color.fwbLime : Color.fwbRed)
             }
 
@@ -747,7 +746,7 @@ private struct PlateCalculatorView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "minus")
                     Text(calculation.loadedWeight == calculation.barWeight ? "Bar only" : "No plate combination")
-                        .font(.headline.weight(.bold))
+                        .font(FWBFont.headline.weight(.bold))
                 }
                 .foregroundStyle(Color.fwbWarmWhite)
             } else {
@@ -756,12 +755,12 @@ private struct PlateCalculatorView: View {
 
             if let feedback = calculation.feedback {
                 Label(feedback, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbRed)
                     .accessibilityIdentifier("plate.feedback")
             } else {
                 Label("Exact load with the selected inventory.", systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbLime)
             }
         }
@@ -774,18 +773,18 @@ private struct PlateCalculatorView: View {
             Text("AVAILABLE PLATE PAIRS")
                 .calculatorSectionHeading()
             Text("Counts are pairs, so one pair means one plate for each side.")
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
 
             ForEach($inventory) { $plate in
                 Stepper(value: $plate.pairCount, in: 0...8) {
                     HStack {
                         Text("\(PlateCalculator.formatted(plate.weight)) \(unit.rawValue.lowercased())")
-                            .font(.body.weight(.bold))
+                            .font(FWBFont.body.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)
                         Spacer()
                         Text("\(plate.pairCount) pair\(plate.pairCount == 1 ? "" : "s")")
-                            .font(.footnote.weight(.semibold))
+                            .font(FWBFont.footnote.weight(.semibold))
                             .foregroundStyle(Color.fwbMuted)
                     }
                 }
@@ -857,14 +856,14 @@ private struct WarmUpCalculatorView: View {
                     .calculatorSectionHeading()
                 Spacer()
                 Text("EDIT BEFORE INSERTING")
-                    .font(.caption2.bold())
+                    .font(FWBFont.caption2.bold())
                     .tracking(0.6)
                     .foregroundStyle(Color.fwbMuted)
             }
 
             if sets.isEmpty {
                 Text(emptyMessage)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .padding(.vertical, 8)
             }
@@ -877,7 +876,7 @@ private struct WarmUpCalculatorView: View {
 
             if let validationMessage {
                 Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbRed)
                     .accessibilityIdentifier("warmup.feedback")
             }
@@ -935,15 +934,14 @@ private struct CalculatorIntro: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(eyebrow)
-                .font(.footnote.bold())
+                .font(FWBFont.footnote.bold())
                 .tracking(1.1)
                 .foregroundStyle(Color.fwbLime)
             Text(title)
-                .font(.largeTitle.weight(.black))
-                .fontWidth(.condensed)
+                .font(FWBFont.largeTitle.weight(.black))
                 .foregroundStyle(Color.fwbWarmWhite)
             Text(detail)
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,11 +961,10 @@ private struct CalculatorNumberField: View {
             HStack(spacing: 8) {
                 TextField("0", text: $text)
                     .keyboardType(keyboardType)
-                    .font(.title2.weight(.black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.title2.weight(.black))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text(unit)
-                    .font(.footnote.bold())
+                    .font(FWBFont.footnote.bold())
                     .foregroundStyle(Color.fwbMuted)
             }
             .padding(.horizontal, 14)
@@ -986,16 +983,16 @@ private struct EditableWarmUpNumber: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(title)
-                .font(.caption2.bold())
+                .font(FWBFont.caption2.bold())
                 .foregroundStyle(Color.fwbMuted)
             HStack(spacing: 3) {
                 TextField("0", value: $value, format: .number.precision(.fractionLength(0...2)))
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
-                    .font(.headline.weight(.bold))
+                    .font(FWBFont.headline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text(suffix)
-                    .font(.caption.bold())
+                    .font(FWBFont.caption.bold())
                     .foregroundStyle(Color.fwbMuted)
             }
         }
@@ -1012,12 +1009,12 @@ private struct EditableWarmUpReps: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text("REPS")
-                .font(.caption2.bold())
+                .font(FWBFont.caption2.bold())
                 .foregroundStyle(Color.fwbMuted)
             TextField("0", value: $value, format: .number)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
-                .font(.headline.weight(.bold))
+                .font(FWBFont.headline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
         }
         .padding(.horizontal, 8)
@@ -1048,7 +1045,7 @@ private struct WarmUpEditorRow: View {
                     header.frame(width: 54, alignment: .leading)
                     EditableWarmUpNumber(title: "WEIGHT", suffix: "lb", value: $set.weight)
                     Text("×")
-                        .font(.headline.bold())
+                        .font(FWBFont.headline.bold())
                         .foregroundStyle(Color.fwbMuted)
                     EditableWarmUpReps(value: $set.reps)
                     deleteButton
@@ -1060,11 +1057,11 @@ private struct WarmUpEditorRow: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(set.isBarOnly ? "BAR" : "\(Int((set.percentage * 100).rounded()))%")
-                .font(.caption.bold())
+                .font(FWBFont.caption.bold())
                 .tracking(0.5)
                 .foregroundStyle(Color.fwbLime)
             Text("WARM-UP")
-                .font(.caption2.bold())
+                .font(FWBFont.caption2.bold())
                 .foregroundStyle(Color.fwbMuted)
         }
     }
@@ -1101,8 +1098,7 @@ private struct AdaptivePlateBreakdown: View {
                 Text("\(PlateCalculator.formatted(selection.weight)) \(unit.rawValue.lowercased())")
                     .foregroundStyle(Color.fwbWarmWhite)
             }
-            .font(.headline.weight(.black))
-            .fontWidth(.condensed)
+            .font(FWBFont.headline.weight(.black))
             .padding(.horizontal, 10)
             .frame(minHeight: 42)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1116,7 +1112,7 @@ private struct CalculatorChipButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.caption.weight(.black))
+            .font(FWBFont.caption.weight(.black))
             .foregroundStyle(isSelected ? Color.black : Color.fwbWarmWhite)
             .padding(.horizontal, 11)
             .frame(minHeight: 38)

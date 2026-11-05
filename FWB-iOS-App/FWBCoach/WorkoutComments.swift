@@ -297,16 +297,16 @@ struct WorkoutCommentSummaryCard: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.title3.weight(.bold))
+                    .font(FWBFont.title3.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("WORKOUT COMMENTS")
-                        .font(.headline.weight(.black))
+                        .font(FWBFont.headline.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
                     Text(summaryText)
-                        .font(.subheadline)
+                        .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
                         .multilineTextAlignment(.leading)
                 }
@@ -315,7 +315,7 @@ struct WorkoutCommentSummaryCard: View {
 
                 if store.unreadCoachReplyCount > 0 {
                     Text("\(store.unreadCoachReplyCount) NEW")
-                        .font(.caption2.weight(.black))
+                        .font(FWBFont.caption2.weight(.black))
                         .tracking(0.6)
                         .foregroundStyle(Color.black)
                         .padding(.horizontal, 8)
@@ -324,7 +324,7 @@ struct WorkoutCommentSummaryCard: View {
                         .accessibilityLabel("\(store.unreadCoachReplyCount) unread coach replies")
                 } else {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
+                        .font(FWBFont.caption.weight(.bold))
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
@@ -413,14 +413,13 @@ struct WorkoutCommentsView: View {
     private var threadHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(context.workoutTitle.fwbTitleCased)
-                .font(.title2.weight(.black))
-                .fontWidth(.condensed)
+                .font(FWBFont.title2.weight(.black))
                 .foregroundStyle(Color.fwbWarmWhite)
             Text(sessionDateText)
-                .font(.subheadline.weight(.bold))
+                .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
             Text("Comments are shared privately with Benjamin and stay attached to this workout session.")
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -431,13 +430,13 @@ struct WorkoutCommentsView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: "bubble.left")
-                .font(.title2.weight(.bold))
+                .font(FWBFont.title2.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
             Text("START THE CONVERSATION")
-                .font(.headline.weight(.black))
+                .font(FWBFont.headline.weight(.black))
                 .foregroundStyle(Color.fwbWarmWhite)
             Text("Share how the session felt, flag an exercise, or ask a question. Benjamin will reply here.")
-                .font(.body)
+                .font(FWBFont.body)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -469,7 +468,7 @@ struct WorkoutCommentsView: View {
                             .tint(.black)
                     } else {
                         Image(systemName: "arrow.up")
-                            .font(.headline.weight(.black))
+                            .font(FWBFont.headline.weight(.black))
                     }
                 }
                 .frame(width: 52, height: 52)
@@ -487,7 +486,7 @@ struct WorkoutCommentsView: View {
                 Text("\(draft.count)/2000")
                     .foregroundStyle(draft.count > 2_000 ? Color.fwbRed : Color.fwbMuted)
             }
-            .font(.caption2.weight(.bold))
+            .font(FWBFont.caption2.weight(.bold))
             .tracking(0.7)
             .foregroundStyle(Color.fwbMuted)
         }
@@ -511,7 +510,7 @@ struct WorkoutCommentsView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
             Text(text)
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(isError ? Color.fwbRed : Color.fwbLime)
@@ -527,19 +526,19 @@ private struct WorkoutCommentRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(comment.authorRole == .coach ? "BENJAMIN · COACH" : "YOU")
-                    .font(.caption.weight(.black))
+                    .font(FWBFont.caption.weight(.black))
                     .tracking(0.8)
                     .foregroundStyle(comment.authorRole == .coach ? Color.black : Color.fwbLime)
                 Spacer()
                 if let date = comment.createdDate {
                     Text(date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption)
+                        .font(FWBFont.caption)
                         .foregroundStyle(comment.authorRole == .coach ? Color.black.opacity(0.65) : Color.fwbMuted)
                 }
             }
 
             Text(comment.body)
-                .font(.body)
+                .font(FWBFont.body)
                 .foregroundStyle(comment.authorRole == .coach ? Color.black : Color.fwbWarmWhite)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

@@ -580,15 +580,14 @@ struct FormCheckSubmissionSheet: View {
     private var submissionHeading: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("FORM CHECK")
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .tracking(1.2)
                 .foregroundStyle(Color.fwbLime)
             Text("SHOW YOUR\nTECHNIQUE")
-                .font(.largeTitle.weight(.black))
-                .fontWidth(.condensed)
+                .font(FWBFont.largeTitle.weight(.black))
                 .foregroundStyle(Color.fwbWarmWhite)
             Text("Send one clear angle. Your coach will review it privately on the website.")
-                .font(.subheadline)
+                .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -597,7 +596,7 @@ struct FormCheckSubmissionSheet: View {
     private var exerciseCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "figure.strengthtraining.traditional")
-                .font(.title3.weight(.black))
+                .font(FWBFont.title3.weight(.black))
                 .foregroundStyle(.black)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbAccentFill, in: Rectangle())
@@ -605,17 +604,17 @@ struct FormCheckSubmissionSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !context.exerciseCode.isEmpty {
                     Text(context.exerciseCode.uppercased())
-                        .font(.footnote.bold())
+                        .font(FWBFont.footnote.bold())
                         .tracking(0.8)
                         .foregroundStyle(Color.fwbLime)
                 }
                 Text(context.exerciseName.fwbTitleCased)
-                    .font(.headline.weight(.black))
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .fixedSize(horizontal: false, vertical: true)
                 if !context.workoutTitle.isEmpty {
                     Text(context.workoutTitle.fwbTitleCased)
-                        .font(.footnote)
+                        .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
@@ -628,7 +627,7 @@ struct FormCheckSubmissionSheet: View {
     private var mediaPicker: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("PHOTO OR SHORT VIDEO")
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .tracking(0.8)
                 .foregroundStyle(Color.fwbMuted)
 
@@ -638,7 +637,7 @@ struct FormCheckSubmissionSheet: View {
                         VStack(spacing: 12) {
                             ProgressView().tint(Color.fwbLime)
                             Text("PREPARING MEDIA…")
-                                .font(.headline.weight(.black))
+                                .font(FWBFont.headline.weight(.black))
                         }
                     } else if let selectedMedia {
                         selectedMediaPreview(selectedMedia)
@@ -647,9 +646,9 @@ struct FormCheckSubmissionSheet: View {
                             Image(systemName: "photo.on.rectangle.angled")
                                 .font(.system(size: 36, weight: .semibold))
                             Text("CHOOSE PHOTO OR VIDEO")
-                                .font(.headline.weight(.black))
+                                .font(FWBFont.headline.weight(.black))
                             Text("Videos can be up to 60 seconds and 100 MB.")
-                                .font(.footnote)
+                                .font(FWBFont.footnote)
                                 .foregroundStyle(Color.fwbMuted)
                                 .multilineTextAlignment(.center)
                         }
@@ -668,7 +667,7 @@ struct FormCheckSubmissionSheet: View {
 
             if let mediaMessage {
                 Text(mediaMessage)
-                    .font(.footnote.weight(.semibold))
+                    .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbRed)
             }
         }
@@ -696,10 +695,10 @@ struct FormCheckSubmissionSheet: View {
 
             HStack(spacing: 10) {
                 Label(media.kind.label, systemImage: media.kind.icon)
-                    .font(.subheadline.weight(.bold))
+                    .font(FWBFont.subheadline.weight(.bold))
                 Spacer()
                 Text(media.detail)
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
             .foregroundStyle(Color.fwbWarmWhite)
@@ -712,15 +711,15 @@ struct FormCheckSubmissionSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("NOTE")
-                    .font(.footnote.weight(.black))
+                    .font(FWBFont.footnote.weight(.black))
                     .foregroundStyle(Color.fwbMuted)
                 Spacer()
                 Text("\(note.count) / 1000")
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
             TextField("Optional: what should your coach look at?", text: $note, axis: .vertical)
-                .font(.body)
+                .font(FWBFont.body)
                 .lineLimit(3...6)
                 .padding(14)
                 .background(Color.fwbSurface, in: Rectangle())
@@ -744,11 +743,11 @@ struct FormCheckSubmissionSheet: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Label("UPLOADING PRIVATELY", systemImage: "lock.fill")
-                        .font(.footnote.weight(.black))
+                        .font(FWBFont.footnote.weight(.black))
                         .tracking(0.5)
                     Spacer()
                     Text("\(Int(progress * 100))%")
-                        .font(.footnote.bold())
+                        .font(FWBFont.footnote.bold())
                 }
                 .foregroundStyle(Color.fwbLime)
                 ProgressView(value: progress)
@@ -759,17 +758,17 @@ struct FormCheckSubmissionSheet: View {
             .fwbCard()
         case .saving:
             Label("Saving your submission…", systemImage: "arrow.triangle.2.circlepath")
-                .font(.subheadline.weight(.semibold))
+                .font(FWBFont.subheadline.weight(.semibold))
                 .foregroundStyle(Color.fwbLime)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fwbCard()
         case .succeeded:
             VStack(alignment: .leading, spacing: 7) {
                 Label("FORM CHECK SENT", systemImage: "checkmark.circle.fill")
-                    .font(.headline.weight(.black))
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbLime)
                 Text("It now appears in your history as Submitted. Your coach will review it on the website.")
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -778,10 +777,10 @@ struct FormCheckSubmissionSheet: View {
         case .failed(let message):
             VStack(alignment: .leading, spacing: 7) {
                 Label("UPLOAD INTERRUPTED", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline.weight(.black))
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbRed)
                 Text(message)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -819,7 +818,7 @@ struct FormCheckSubmissionSheet: View {
             "Private media. Only you and your coach can open it through authenticated or short-lived secure access.",
             systemImage: "lock.shield.fill"
         )
-        .font(.footnote)
+        .font(FWBFont.footnote)
         .foregroundStyle(Color.fwbMuted)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -918,15 +917,14 @@ struct FormCheckHistoryView: View {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("PRIVATE COACH REVIEW")
-                            .font(.footnote.weight(.black))
+                            .font(FWBFont.footnote.weight(.black))
                             .tracking(1.1)
                             .foregroundStyle(Color.fwbLime)
                         Text("YOUR SUBMISSIONS")
-                            .font(.largeTitle.weight(.black))
-                            .fontWidth(.condensed)
+                            .font(FWBFont.largeTitle.weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
                         Text("Track every exercise video or photo from upload through coach review.")
-                            .font(.subheadline)
+                            .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                     }
 
@@ -950,25 +948,24 @@ struct FormCheckHistoryLinkCard: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "video.badge.checkmark")
-                .font(.title3.weight(.black))
+                .font(FWBFont.title3.weight(.black))
                 .foregroundStyle(.black)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbAccentFill, in: Rectangle())
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("FORM CHECKS")
-                    .font(.headline.weight(.black))
-                    .fontWidth(.condensed)
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbWarmWhite)
                 Text("View uploads and coach-review status")
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
 
             Spacer(minLength: 8)
 
             Image(systemName: "chevron.right")
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .foregroundStyle(Color.fwbLime)
         }
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
@@ -986,36 +983,36 @@ private struct FormCheckHistoryCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: submission.mediaType.icon)
-                .font(.title3.weight(.black))
+                .font(FWBFont.title3.weight(.black))
                 .foregroundStyle(.black)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbAccentFill, in: Rectangle())
 
             VStack(alignment: .leading, spacing: 7) {
                 Text(submission.exerciseName.fwbTitleCased)
-                    .font(.headline.weight(.black))
+                    .font(FWBFont.headline.weight(.black))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !submission.workoutTitle.isEmpty {
                     Text(submission.workoutTitle.fwbTitleCased)
-                        .font(.footnote)
+                        .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
                 }
 
                 Label(submission.status.title, systemImage: submission.status.icon)
-                    .font(.footnote.weight(.bold))
+                    .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(submission.status.color)
 
                 Text(FormCheckFormat.date(submission.createdAt))
-                    .font(.footnote)
+                    .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
 
             Spacer(minLength: 8)
 
             Image(systemName: "chevron.right")
-                .font(.footnote.bold())
+                .font(FWBFont.footnote.bold())
                 .foregroundStyle(Color.fwbMuted)
                 .padding(.top, 6)
         }
@@ -1056,7 +1053,7 @@ private struct FormCheckSubmissionDetailView: View {
                     submission.status.detail,
                     systemImage: submission.status.icon
                 )
-                .font(.subheadline.weight(.semibold))
+                .font(FWBFont.subheadline.weight(.semibold))
                 .foregroundStyle(submission.status.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fwbCard()
@@ -1117,17 +1114,17 @@ private struct FormCheckSubmissionDetailView: View {
     private var privateMediaUnavailable: some View {
         VStack(spacing: 10) {
             Image(systemName: "lock.slash")
-                .font(.largeTitle)
+                .font(FWBFont.largeTitle)
             Text("PRIVATE PREVIEW UNAVAILABLE")
-                .font(.headline.weight(.black))
+                .font(FWBFont.headline.weight(.black))
             Text("Request a new secure link and try again.")
-                .font(.footnote)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .multilineTextAlignment(.center)
             Button("TRY AGAIN") {
                 Task { await mediaStore.load(path: submission.storagePath) }
             }
-            .font(.footnote.weight(.black))
+            .font(FWBFont.footnote.weight(.black))
             .foregroundStyle(Color.fwbLime)
         }
         .foregroundStyle(Color.fwbLime)
@@ -1137,13 +1134,12 @@ private struct FormCheckSubmissionDetailView: View {
     private var submissionSummary: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(submission.exerciseName.fwbTitleCased)
-                .font(.title2.weight(.black))
-                .fontWidth(.condensed)
+                .font(FWBFont.title2.weight(.black))
                 .foregroundStyle(Color.fwbWarmWhite)
 
             if !submission.workoutTitle.isEmpty {
                 Text(submission.workoutTitle.fwbTitleCased)
-                    .font(.subheadline)
+                    .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
 
@@ -1154,7 +1150,7 @@ private struct FormCheckSubmissionDetailView: View {
                 Spacer()
                 Text(FormCheckFormat.fileSize(submission.fileSizeBytes))
             }
-            .font(.footnote.weight(.semibold))
+            .font(FWBFont.footnote.weight(.semibold))
             .foregroundStyle(Color.fwbMuted)
 
             HStack {
@@ -1164,7 +1160,7 @@ private struct FormCheckSubmissionDetailView: View {
                 Text(FormCheckFormat.date(submission.createdAt))
                     .foregroundStyle(Color.fwbMuted)
             }
-            .font(.footnote.weight(.bold))
+            .font(FWBFont.footnote.weight(.bold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
@@ -1173,11 +1169,11 @@ private struct FormCheckSubmissionDetailView: View {
     private func detailCard(title: String, text: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.footnote.weight(.black))
+                .font(FWBFont.footnote.weight(.black))
                 .tracking(0.8)
                 .foregroundStyle(Color.fwbLime)
             Text(text)
-                .font(.body)
+                .font(FWBFont.body)
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
         }

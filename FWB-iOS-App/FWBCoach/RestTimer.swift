@@ -437,16 +437,16 @@ struct RestTimerBanner: View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: store.phase == .complete ? "checkmark.circle.fill" : "timer")
-                    .font(.title3.weight(.bold))
+                    .font(FWBFont.title3.weight(.bold))
                     .foregroundStyle(store.phase == .complete ? Color.fwbLime : Color.fwbWarmWhite)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.phase == .complete ? "REST COMPLETE" : "REST TIMER")
-                        .font(.footnote.bold())
+                        .font(FWBFont.footnote.bold())
                         .tracking(1)
                         .foregroundStyle(Color.fwbLime)
                     Text(store.exerciseName.fwbTitleCased)
-                        .font(.footnote.weight(.semibold))
+                        .font(FWBFont.footnote.weight(.semibold))
                         .foregroundStyle(Color.fwbMuted)
                         .lineLimit(1)
                 }
@@ -477,7 +477,7 @@ struct RestTimerBanner: View {
                 }
                 .accessibilityLabel("Skip rest timer")
             }
-            .font(.footnote.weight(.bold))
+            .font(FWBFont.footnote.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
             .buttonStyle(RestTimerControlButtonStyle())
         }
