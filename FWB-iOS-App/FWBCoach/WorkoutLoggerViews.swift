@@ -7585,37 +7585,43 @@ private struct ExercisePickerSheet: View {
                                         .padding(.horizontal, 12)
                                         .frame(minHeight: 40)
                                         .background(Color.fwbSurface)
-                                        ForEach(catalog.families(for: section.entries,
-                                            byUsage: section.muscle == "Recent" || section.muscle == "Recently used")) { family in
-                                            if family.entries.count == 1, let entry = family.entries.first {
-                                                libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
-                                            } else {
-                                                DisclosureGroup {
-                                                    ForEach(family.entries) { entry in
-                                                        libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
-                                                    }
-                                                } label: {
-                                                    HStack {
-                                                        VStack(alignment: .leading, spacing: 4) {
-                                                            Text(family.title)
-                                                                .font(FWBFont.subheadline.weight(.bold))
-                                                                .foregroundStyle(Color.fwbWarmWhite)
-                                                            if section.muscle == "Recent" || section.muscle == "Recently used" {
-                                                                Text(usageLabel(family.entries.reduce(0) { $0 + $1.useCount }))
-                                                                    .font(FWBFont.footnote)
-                                                                    .foregroundStyle(Color.fwbMuted)
-                                                            }
+                                        if !trimmedExerciseName.isEmpty {
+                                            ForEach(section.entries) { entry in
+                                                libraryEntryButton(entry, showsUseCount: false, highlighted: true)
+                                            }
+                                        } else {
+                                            ForEach(catalog.families(for: section.entries,
+                                                byUsage: section.muscle == "Recent" || section.muscle == "Recently used")) { family in
+                                                if family.entries.count == 1, let entry = family.entries.first {
+                                                    libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
+                                                } else {
+                                                    DisclosureGroup {
+                                                        ForEach(family.entries) { entry in
+                                                            libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used", highlighted: true)
                                                         }
-                                                        Spacer()
-                                                        Text("\(family.entries.count) variants")
-                                                            .font(FWBFont.footnote)
-                                                            .foregroundStyle(Color.fwbMuted)
+                                                    } label: {
+                                                        HStack {
+                                                            VStack(alignment: .leading, spacing: 4) {
+                                                                Text(family.title)
+                                                                    .font(FWBFont.subheadline.weight(.bold))
+                                                                    .foregroundStyle(Color.fwbWarmWhite)
+                                                                if section.muscle == "Recent" || section.muscle == "Recently used" {
+                                                                    Text(usageLabel(family.entries.reduce(0) { $0 + $1.useCount }))
+                                                                        .font(FWBFont.footnote)
+                                                                        .foregroundStyle(Color.fwbMuted)
+                                                                }
+                                                            }
+                                                            Spacer()
+                                                            Text("View \(family.entries.count) variants")
+                                                                .font(FWBFont.footnote.weight(.bold))
+                                                                .foregroundStyle(Color.fwbLime)
+                                                        }
+                                                        .padding(12)
                                                     }
-                                                    .padding(12)
+                                                    .tint(Color.fwbLime)
+                                                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                                                    .accessibilityLabel("\(family.title), view \(family.entries.count) variants")
                                                 }
-                                                .tint(Color.fwbLime)
-                                                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                                                .accessibilityLabel("\(family.title), \(family.entries.count) variants")
                                             }
                                         }
                                     }
@@ -7689,7 +7695,7 @@ private struct ExercisePickerSheet: View {
         "Used \(count) \(count == 1 ? "time" : "times")"
     }
 
-    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool) -> some View {
+    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool, highlighted: Bool = false) -> some View {
         Button {
             onSave(entry.canonicalName)
             dismiss()
@@ -7698,7 +7704,8 @@ private struct ExercisePickerSheet: View {
                 approvedExercises: approvedExercises,
                 muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
                     ?? entry.muscleSummary,
-                showsUseCount: showsUseCount)
+                showsUseCount: showsUseCount,
+                highlighted: highlighted)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
@@ -7790,6 +7797,7 @@ private struct WorkoutExerciseLibraryRow: View {
     let approvedExercises: [ApprovedExercise]
     let muscleLabel: String
     let showsUseCount: Bool
+    let highlighted: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -7799,7 +7807,7 @@ private struct WorkoutExerciseLibraryRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(entry.name.fwbTitleCased)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(highlighted ? Color.fwbLime : Color.fwbWarmWhite)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -7830,7 +7838,7 @@ private struct WorkoutExerciseLibraryRow: View {
         .padding(10)
         .frame(minHeight: 112)
         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(highlighted ? Color.fwbLime.opacity(0.65) : Color.fwbLine, lineWidth: 1) }
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
