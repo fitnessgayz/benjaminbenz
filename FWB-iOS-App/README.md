@@ -81,4 +81,4 @@ The DEBUG-only `--tutorial-audit` route opens the app tour without live writes. 
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for the private GitHub repository setup, Apple signing credentials, Sentry configuration, and the automatic TestFlight workflow. Release credentials stay in GitHub Actions secrets and are excluded from source control.
 
-The Sentry integration reports crashes and sanitized operation failures from configured release builds. Debug builds, tests, and UI audits disable reporting by default. It excludes user details, workout and health data, request contents, screenshots, and session replays.
+The Sentry integration reports crashes, Apple MetricKit hang diagnostics, and sanitized operation failures from configured release builds. Debug builds, tests, and UI audits disable reporting by default. It excludes user details, workout and health data, request contents, raw diagnostic attachments, screenshots, and session replays.

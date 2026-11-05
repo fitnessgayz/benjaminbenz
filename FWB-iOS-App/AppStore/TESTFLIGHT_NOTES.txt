@@ -1,6 +1,7 @@
 What to test in this update:
 
 - Scroll Home and Progress repeatedly. Report any freezing or crashes.
+- Scroll the Workouts tab, open a workout log, and scroll it repeatedly. If it freezes, report the screen, approximate time, and build number; this build can collect Apple hang diagnostics for investigation.
 - Log a trainer, custom, and generated workout. Check that the compact Log boxes save each set, fill the next set, and start the rest timer after logging.
 - In a custom superset or circuit, Add exercise should fill the current group before starting another. New supersets have two slots and new circuits three; rest starts after the last exercise of a completed round is logged.
 - Check exercise history and previous weights at two gyms. Only matching exercises and their own gym weights should appear.

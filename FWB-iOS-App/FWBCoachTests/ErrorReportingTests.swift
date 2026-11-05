@@ -89,7 +89,7 @@ final class ErrorReportingTests: XCTestCase {
         XCTAssertNotNil(options.beforeSendMetric)
     }
 
-    func testWatchdogTrackingKeepsSafePollingIntervalWithoutAppHangReports() throws {
+    func testWatchdogAndMetricKitHangDiagnosticsKeepSafePrivacySettings() throws {
         let config = try XCTUnwrap(ErrorReporting.Configuration.make(info: info, arguments: [], environment: [:], isDebug: false))
         let options = Options()
         let defaultHangTimeout = options.appHangTimeoutInterval
@@ -99,6 +99,8 @@ final class ErrorReportingTests: XCTestCase {
         XCTAssertTrue(options.enableCrashHandler)
         XCTAssertTrue(options.enableWatchdogTerminationTracking)
         XCTAssertFalse(options.enableAppHangTracking)
+        XCTAssertTrue(options.enableMetricKit)
+        XCTAssertFalse(options.enableMetricKitRawPayload)
         // Sentry's watchdog tracker polls every timeout / 5 even when AppHang
         // reporting is disabled. A zero timeout creates a zero-delay loop.
         XCTAssertEqual(options.appHangTimeoutInterval, defaultHangTimeout)
