@@ -245,6 +245,8 @@ private struct ClientHomeWeekPlanner: View {
     @State private var calendarMessage: String?
     @State private var activityTotals: ClientHomeActivityTotals?
     @State private var selectedMetric = 0
+    @State private var lastRefreshAt: Date?
+    @State private var historyChanged = false
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -373,19 +375,8 @@ private struct ClientHomeWeekPlanner: View {
                         .font(FWBFont.caption.weight(.semibold))
                         .foregroundStyle(Color.fwbHeading)
                         .lineLimit(1)
-                    if let nextWorkout {
-                        NavigationLink {
-                            WorkoutLoggingView(workout: nextWorkout, clientEmail: clientEmail,
-                                               suggestedExercises: suggestedExercises, previewMode: previewMode)
-                        } label: {
-                            Text("Start Next Workout")
-                                .frame(maxWidth: .infinity)
-                        }
+                    Button("Start Next Workout", action: openWorkouts)
                         .buttonStyle(FWBPrimaryButtonStyle())
-                    } else {
-                        Button("Start Next Workout", action: openWorkouts)
-                            .buttonStyle(FWBPrimaryButtonStyle())
-                    }
                 }
                 .accessibilityIdentifier("home.startNextWorkout")
             }
@@ -466,13 +457,18 @@ private struct ClientHomeWeekPlanner: View {
             .accessibilityIdentifier("home.weekPlanner")
         }
         .onAppear { reloadCalendar() }
-        .task { await refresh() }
+        .task { await refresh(force: true) }
         .onChange(of: isSelected) { _, selected in
             if selected { Task { await refresh() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: CalendarWorkoutStorage.didChange)) { _ in reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
-            if isSelected { Task { await refresh() } }
+            historyChanged = true
+            if isSelected { Task { await refresh(force: true) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutHistoryDidChange)) { _ in
+            historyChanged = true
+            if isSelected { Task { await refresh(force: true) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange)) { _ in
             if isSelected { Task { await loadActivityTotals() } }
@@ -523,9 +519,13 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
-    private func refresh() async {
+    private func refresh(force: Bool = false) async {
         today = Calendar.current.startOfDay(for: Date())
         guard !previewMode else { return }
+        if !force, !historyChanged, let lastRefreshAt,
+           Date().timeIntervalSince(lastRefreshAt) < 60 { return }
+        historyChanged = false
+        lastRefreshAt = Date()
         async let totals: Void = loadActivityTotals()
         await history.reload(email: clientEmail)
         await totals
