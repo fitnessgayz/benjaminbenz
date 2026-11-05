@@ -1177,6 +1177,17 @@ final class WorkoutParityTests: XCTestCase {
             "Single Arm Machine Lat Pulldown")
     }
 
+    func testExerciseLibrarySearchMatchesPluralExerciseNames() {
+        let catalog = WorkoutExerciseBrowseCatalog(names: [
+            "Seated Dip", "Incline Dumbbell Curl", "Dumbbell Lateral Raise", "Bench Press", "Dumbbell Fly"
+        ], approvedExercises: [])
+        XCTAssertEqual(catalog.visible(query: "seated dips", category: "All", muscle: nil).map(\.name), ["Seated Dip"])
+        XCTAssertEqual(catalog.visible(query: "incline dumbbell curls", category: "All", muscle: nil).map(\.name), ["Incline Dumbbell Curl"])
+        XCTAssertEqual(catalog.visible(query: "dumbbell lateral raises", category: "All", muscle: nil).map(\.name), ["Dumbbell Lateral Raise"])
+        XCTAssertEqual(catalog.visible(query: "bench presses", category: "All", muscle: nil).map(\.name), ["Bench Press"])
+        XCTAssertEqual(catalog.visible(query: "dumbbell flies", category: "All", muscle: nil).map(\.name), ["Dumbbell Fly"])
+    }
+
     @MainActor
     func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
         let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in

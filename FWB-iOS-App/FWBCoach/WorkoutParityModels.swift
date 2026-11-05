@@ -68,9 +68,20 @@ struct WorkoutExerciseBrowseCatalog {
             switch word {
             case "db", "dbs", "dumbell", "dumbells": return "dumbbell"
             case "kb", "kbs": return "kettlebell"
-            default: return word
+            default: return singularSearchWord(word)
             }
         }
+    }
+
+    private static func singularSearchWord(_ word: String) -> String {
+        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us") else {
+            return word
+        }
+        if word.hasSuffix("ies"), word.count > 4 { return String(word.dropLast(3)) + "y" }
+        if ["sses", "ches", "shes", "xes", "zes"].contains(where: word.hasSuffix) {
+            return String(word.dropLast(2))
+        }
+        return String(word.dropLast())
     }
 
     private static func familyKey(_ name: String) -> String {
