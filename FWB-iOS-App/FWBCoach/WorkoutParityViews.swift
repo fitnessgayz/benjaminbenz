@@ -92,7 +92,7 @@ struct WorkoutParityFormatPicker: View {
     @Binding var selection: CustomWorkoutFormat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Format")
                 .font(FWBFont.subheadline.weight(.bold))
             Menu {
@@ -124,9 +124,7 @@ struct WorkoutParityFormatPicker: View {
             .accessibilityIdentifier("customWorkout.formatPicker")
         }
         .foregroundStyle(WorkoutParityStyle.ink)
-        .padding(16)
-        .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+        .padding(.horizontal, 2)
     }
 }
 
