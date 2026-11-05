@@ -3426,6 +3426,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
                 activeWorkoutStore?.clear(sessionID: sessionID)
+                NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
                 parityResumeRestAfterFeedback = false
                 let celebration = WorkoutPraiseEvaluator.strength(

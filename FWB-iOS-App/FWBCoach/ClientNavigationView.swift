@@ -468,11 +468,7 @@ struct ClientRootView: View {
                     modal = .daily(entry)
                 },
                 activeWorkout: activeWorkout,
-                openWorkouts: {
-                    workoutProgramOverviewRequest = nil
-                    workoutChoicesRequest = UUID()
-                    selectTab(.workouts)
-                },
+                openWorkouts: { selectTab(.workouts) },
                 resumeWorkout: { session in openWorkout(.resume(session)) }
             )
         case .workouts:

@@ -8,6 +8,7 @@ private func workoutHistoryMetricColumns(for dynamicTypeSize: DynamicTypeSize) -
 
 struct WorkoutHistoryView: View {
     @Environment(\.openClientWorkout) private var openClientWorkout
+    @Environment(\.clientNavigationTabIsSelected) private var isSelected
     let clientEmail: String
 
     @StateObject private var store = WorkoutHistoryStore()
@@ -27,6 +28,7 @@ struct WorkoutHistoryView: View {
     @State private var isShowingCopiedWorkout = false
     @State private var deletionCandidate: WorkoutHistorySession?
     @State private var failedDeletion: WorkoutHistorySession?
+    @State private var historyChanged = false
     @State private var isConfirmingDeletion = false
 #if DEBUG
     @State private var auditDeletedSessionIDs: Set<String> = []
@@ -93,6 +95,19 @@ struct WorkoutHistoryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             guard !isAudit else { return }
+            Task { await store.reload(email: clientEmail) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutHistoryDidChange)) { _ in
+            guard !isAudit else { return }
+            historyChanged = true
+            if isSelected {
+                historyChanged = false
+                Task { await store.reload(email: clientEmail) }
+            }
+        }
+        .onChange(of: isSelected) { _, selected in
+            guard selected, historyChanged, !isAudit else { return }
+            historyChanged = false
             Task { await store.reload(email: clientEmail) }
         }
         .fileExporter(
@@ -529,43 +544,76 @@ struct WorkoutHistoryView: View {
     }
 
     private func exerciseResults(matching query: String?) -> [WorkoutExerciseSearchResult] {
-        let occurrences = filteredSessions.flatMap { session in
-            session.exercises.map { exercise in
-                WorkoutExerciseOccurrence(session: session, exercise: exercise)
+        let lookup = WorkoutHistoryExerciseLookup(approvedExercises: exerciseLibraryStore.exercises)
+        let namedOccurrences = filteredSessions.flatMap { session in
+            session.exercises.compactMap { exercise -> (key: String, name: String, occurrence: WorkoutExerciseOccurrence)? in
+                let name = lookup.canonicalName(for: exercise.name)
+                let key = ExerciseNameIdentity.key(for: name)
+                if let query, !key.contains(query),
+                   !ExerciseNameIdentity.key(for: exercise.code).contains(query) { return nil }
+                return (key.isEmpty ? ExerciseNameIdentity.key(for: exercise.code) : key,
+                        name, WorkoutExerciseOccurrence(session: session, exercise: exercise))
             }
         }
-        .filter { occurrence in
-            guard let query else { return true }
-            let canonicalName = ExerciseNameIdentity.canonicalName(
-                for: occurrence.exercise.name,
-                approvedExercises: exerciseLibraryStore.exercises
-            )
-            return ExerciseNameIdentity.key(for: canonicalName).contains(query)
-                || ExerciseNameIdentity.key(for: occurrence.exercise.code).contains(query)
-        }
 
-        let grouped = Dictionary(grouping: occurrences) { occurrence in
-            let canonicalName = ExerciseNameIdentity.canonicalName(
-                for: occurrence.exercise.name,
-                approvedExercises: exerciseLibraryStore.exercises
-            )
-            let normalizedName = ExerciseNameIdentity.key(for: canonicalName)
-            return normalizedName.isEmpty
-                ? ExerciseNameIdentity.key(for: occurrence.exercise.code)
-                : normalizedName
-        }
+        let grouped = Dictionary(grouping: namedOccurrences) { $0.key }
 
-        return grouped.compactMap { _, occurrences in
-            guard let first = occurrences.first else { return nil }
+        return grouped.compactMap { _, entries in
+            guard let first = entries.first else { return nil }
             return WorkoutExerciseSearchResult(
-                name: ExerciseNameIdentity.canonicalName(
-                    for: first.exercise.name,
-                    approvedExercises: exerciseLibraryStore.exercises
-                ),
-                code: first.exercise.code,
-                occurrences: occurrences.sorted { $0.session.entryDate > $1.session.entryDate }
+                name: first.name,
+                code: first.occurrence.exercise.code,
+                occurrences: entries.map(\.occurrence).sorted { $0.session.entryDate > $1.session.entryDate },
+                imageURL: lookup.imageURL(for: first.occurrence.exercise.name),
+                muscleAssetName: lookup.muscleAssetName(for: first.occurrence.exercise.name)
             )
         }
+    }
+}
+
+private struct WorkoutHistoryExerciseLookup {
+    private let approvedByKey: [String: ApprovedExercise]
+    private static let builtInNamesByKey: [String: String] = {
+        var builtIn: [String: String] = [:]
+        for item in ExerciseLibrary.items {
+            let key = ExerciseNameIdentity.key(for: item.exercise.name)
+            if !key.isEmpty, builtIn[key] == nil { builtIn[key] = item.exercise.name.fwbTitleCased }
+        }
+        return builtIn
+    }()
+
+    init(approvedExercises: [ApprovedExercise]) {
+        var approved: [String: ApprovedExercise] = [:]
+        for exercise in approvedExercises {
+            for label in [exercise.name] + exercise.aliases {
+                let key = ExerciseNameIdentity.key(for: label)
+                if !key.isEmpty, approved[key] == nil { approved[key] = exercise }
+            }
+        }
+        approvedByKey = approved
+    }
+
+    func canonicalName(for name: String) -> String {
+        let key = ExerciseNameIdentity.key(for: name)
+        guard !key.isEmpty else { return "Exercise" }
+        return approvedByKey[key]?.name.fwbTitleCased
+            ?? Self.builtInNamesByKey[key]
+            ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
+    }
+
+    func imageURL(for name: String) -> URL? {
+        let key = ExerciseNameIdentity.key(for: name)
+        guard let raw = approvedByKey[key]?.imageURL,
+              let url = URL(string: raw), url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host.hasSuffix(".supabase.co") || host == "benjaminbenz.com",
+              ExerciseMediaURL.isBrandedCard(url) else { return nil }
+        return url
+    }
+
+    func muscleAssetName(for name: String) -> String? {
+        let key = ExerciseNameIdentity.key(for: name)
+        return ExerciseMuscleHighlight.assetName(for: name, primaryMuscle: approvedByKey[key]?.primaryMuscle)
     }
 }
 
@@ -617,6 +665,17 @@ private struct WorkoutExerciseSearchResult: Identifiable {
     let name: String
     let code: String
     let occurrences: [WorkoutExerciseOccurrence]
+    let imageURL: URL?
+    let muscleAssetName: String?
+
+    init(name: String, code: String, occurrences: [WorkoutExerciseOccurrence],
+         imageURL: URL? = nil, muscleAssetName: String? = nil) {
+        self.name = name
+        self.code = code
+        self.occurrences = occurrences
+        self.imageURL = imageURL
+        self.muscleAssetName = muscleAssetName
+    }
 
     var id: String { name.lowercased() }
     var totalSets: Int { occurrences.reduce(0) { $0 + $1.exercise.workingRecords.count } }
@@ -685,7 +744,27 @@ private struct WorkoutExerciseSearchResultCard: View {
     let result: WorkoutExerciseSearchResult
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .center, spacing: 12) {
+            Group {
+                if let imageURL = result.imageURL {
+                    ExerciseBrandedArtwork(
+                        urls: [ExerciseMediaURL.thumbnail(for: imageURL), imageURL].compactMap { $0 },
+                        isBranded: true
+                    )
+                } else if let asset = result.muscleAssetName {
+                    Image(asset).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "dumbbell")
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.fwbAccentFill)
+                }
+            }
+            .frame(width: 68, height: 68)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 6) {
                 if !result.code.isEmpty {
                     Text(result.code.uppercased())
