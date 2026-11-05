@@ -1607,6 +1607,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     let setType: WorkoutSetType?
     let hasKnownSetType: Bool
     let durationSeconds: Double?
+    let workoutDurationSeconds: Double?
     let progressionTarget: WorkoutProgressionConfig?
 
     enum CodingKeys: String, CodingKey {
@@ -1633,6 +1634,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         case setType = "set_type"
         case hasKnownSetType = "fwb_set_type_known"
         case durationSeconds = "duration_seconds"
+        case workoutDurationSeconds = "workout_duration_seconds"
         case progressionTarget = "progression_target"
     }
 
@@ -1663,6 +1665,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         hasKnownSetType = (try? container.decodeIfPresent(Bool.self, forKey: .hasKnownSetType)) ?? (rawSetType == nil || WorkoutSetType(rawValue: rawSetType!) != nil)
         setType = try container.decodeIfPresent(WorkoutSetType.self, forKey: .setType)
         durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        workoutDurationSeconds = try container.decodeIfPresent(Double.self, forKey: .workoutDurationSeconds)
         progressionTarget = try? container.decodeIfPresent(WorkoutProgressionConfig.self, forKey: .progressionTarget)
     }
 
@@ -1689,6 +1692,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         effortValue: Double? = nil,
         setType: WorkoutSetType? = nil,
         durationSeconds: Double? = nil,
+        workoutDurationSeconds: Double? = nil,
         progressionTarget: WorkoutProgressionConfig? = nil
     ) {
         self.rowID = rowID
@@ -1714,6 +1718,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         self.setType = setType
         self.hasKnownSetType = true
         self.durationSeconds = durationSeconds
+        self.workoutDurationSeconds = workoutDurationSeconds
         self.progressionTarget = progressionTarget
     }
 
@@ -1809,6 +1814,7 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     }
 
     var totalSets: Int { records.filter { !$0.isWarmUp }.count }
+    var workoutDurationSeconds: Double? { records.compactMap(\.workoutDurationSeconds).max() }
     var strengthSetCount: Int { records.filter(\.countsTowardWorkingMetrics).count }
     var totalReps: Double { records.filter(\.countsTowardWorkingMetrics).reduce(0) { $0 + ($1.reps ?? 0) } }
     var totalVolume: Double { records.reduce(0) { $0 + $1.volume } }
@@ -2176,6 +2182,7 @@ struct WorkoutLogPayload: Encodable {
     let effortValue: Double?
     let setType: WorkoutSetType
     let durationSeconds: Double?
+    var workoutDurationSeconds: Int? = nil
     var progressionTarget: WorkoutProgressionConfig? = nil
     var gymName: String? = nil
 
@@ -2201,6 +2208,7 @@ struct WorkoutLogPayload: Encodable {
         case effortValue = "effort_value"
         case setType = "set_type"
         case durationSeconds = "duration_seconds"
+        case workoutDurationSeconds = "workout_duration_seconds"
         case progressionTarget = "progression_target"
         case gymName = "gym_name"
     }
@@ -2226,6 +2234,7 @@ struct WorkoutLogPayload: Encodable {
         try container.encodeIfPresent(completedAt, forKey: .completedAt)
         try container.encode(setType, forKey: .setType)
         try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try container.encodeIfPresent(workoutDurationSeconds, forKey: .workoutDurationSeconds)
         try container.encodeIfPresent(progressionTarget, forKey: .progressionTarget)
         try container.encodeIfPresent(WorkoutGym.cleaned(gymName), forKey: .gymName)
 

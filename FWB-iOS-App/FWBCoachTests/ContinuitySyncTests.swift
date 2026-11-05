@@ -128,4 +128,31 @@ final class ContinuitySyncTests: XCTestCase {
 
         XCTAssertNil(restored.hasEatenToday)
     }
+
+    func testWorkoutDurationSurvivesOfflineAndHistoryRoundTrips() throws {
+        let offline = OfflineWorkoutSession(
+            clientEmail: "client@example.com", entryDate: "2026-11-05", workoutTitle: "Strength",
+            exercises: [], drafts: [], isFinished: true, workoutDurationSeconds: 2_100
+        )
+        let restoredOffline = try JSONDecoder().decode(OfflineWorkoutSession.self, from: JSONEncoder().encode(offline))
+        XCTAssertEqual(restoredOffline.workoutDurationSeconds, 2_100)
+
+        let record = WorkoutHistoryRecord(
+            entryDate: "2026-11-05", workoutTitle: "Strength", exerciseCode: "A1",
+            exerciseName: "Squat", setNumber: 1, weightUsed: 100, reps: 10, notes: nil,
+            completedAt: Date(), workoutDurationSeconds: 2_100
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let encoded = try encoder.encode(record)
+        let restoredRecord = try JSONDecoder().decode(WorkoutHistoryRecord.self, from: encoded)
+        XCTAssertEqual(WorkoutHistorySession(entryDate: record.entryDate,
+            workoutTitle: record.workoutTitle, records: [restoredRecord]).workoutDurationSeconds, 2_100)
+
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacy.removeValue(forKey: "workout_duration_seconds")
+        let legacyRecord = try JSONDecoder().decode(WorkoutHistoryRecord.self,
+            from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(legacyRecord.workoutDurationSeconds)
+    }
 }

@@ -166,6 +166,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let updatedAt: Date
     let baseRemoteUpdatedAt: Date?
     var isFinished: Bool
+    let workoutDurationSeconds: Int?
     let difficultyRating: Int?
     let energyBefore: Int?
     let energyAfter: Int?
@@ -185,6 +186,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         updatedAt: Date = Date(),
         baseRemoteUpdatedAt: Date? = nil,
         isFinished: Bool = false,
+        workoutDurationSeconds: Int? = nil,
         difficultyRating: Int? = nil,
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
@@ -203,6 +205,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.updatedAt = updatedAt
         self.baseRemoteUpdatedAt = baseRemoteUpdatedAt
         self.isFinished = isFinished
+        self.workoutDurationSeconds = workoutDurationSeconds
         self.difficultyRating = difficultyRating
         self.energyBefore = energyBefore
         self.energyAfter = energyAfter
@@ -801,6 +804,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
         baseRemoteUpdatedAt: Date?,
         isFinished: Bool,
+        workoutDurationSeconds: Int? = nil,
         difficultyRating: Int? = nil,
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
@@ -819,6 +823,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             groupAssignments: groupAssignments,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt,
             isFinished: isFinished,
+            workoutDurationSeconds: workoutDurationSeconds,
             difficultyRating: difficultyRating,
             energyBefore: energyBefore,
             energyAfter: energyAfter,
@@ -1030,7 +1035,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 let value = Double((set.effort ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 return value.flatMap { scale.range.contains($0) ? $0 : nil }
             }
-            return WorkoutLogPayload(
+            var payload = WorkoutLogPayload(
                 sessionID: session.stableSessionID,
                 setID: setID,
                 workoutTemplateID: session.workoutTemplateID,
@@ -1057,6 +1062,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 progressionTarget: supportsProgression ? set.progressionTarget : nil,
                 gymName: session.gymName
             )
+            payload.workoutDurationSeconds = session.workoutDurationSeconds
+            return payload
         }
 
         if !payloads.isEmpty {

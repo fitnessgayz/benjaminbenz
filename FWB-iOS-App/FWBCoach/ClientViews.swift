@@ -35,12 +35,15 @@ struct ClientDashboardView: View {
                                 .font(FWBFont.subheadline)
                                 .foregroundStyle(Color.fwbMuted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            homeWorkoutAction
+                            if activeWorkout.session != nil { homeWorkoutAction }
                             ClientHomeWeekPlanner(
                                 clientEmail: account.email,
                                 assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                                recommendedWorkouts: [],
                                 suggestedExercises: ExerciseLibrary.items.map(\.exercise),
-                                previewMode: store.isPreview
+                                previewMode: store.isPreview,
+                                hasActiveWorkout: activeWorkout.session != nil,
+                                openWorkouts: openWorkouts
                             )
                             ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                             GymCheckInCard(account: account, previewMode: store.isPreview)
@@ -98,12 +101,15 @@ struct ClientDashboardView: View {
             // re-enters a lazy stack's viewport.
             VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
-                homeWorkoutAction
+                if activeWorkout.session != nil { homeWorkoutAction }
                 ClientHomeWeekPlanner(
                     clientEmail: account.email,
                     assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                    recommendedWorkouts: program.workouts,
                     suggestedExercises: ExerciseLibrary.items.map(\.exercise) + program.workouts.flatMap(\.exercises),
-                    previewMode: store.isPreview
+                    previewMode: store.isPreview,
+                    hasActiveWorkout: activeWorkout.session != nil,
+                    openWorkouts: openWorkouts
                 )
                 ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                 GymCheckInCard(account: account, previewMode: store.isPreview)
@@ -121,23 +127,17 @@ struct ClientDashboardView: View {
     private var homeWorkoutAction: some View {
         VStack(alignment: .leading, spacing: 7) {
             Button {
-                if let session = activeWorkout.session {
-                    resumeWorkout(session)
-                } else {
-                    openWorkouts()
-                }
+                if let session = activeWorkout.session { resumeWorkout(session) }
             } label: {
                 HStack {
-                    Text(activeWorkout.session == nil ? "Start workout" : "Resume workout")
+                    Text("Resume Workout")
                     Spacer(minLength: 8)
                     Image(systemName: "arrow.right")
                 }
             }
             .buttonStyle(FWBPrimaryButtonStyle())
-            .accessibilityIdentifier(activeWorkout.session == nil ? "home.startWorkout" : "home.resumeWorkout")
-            .accessibilityHint(activeWorkout.session == nil
-                ? "Opens workout choices"
-                : "Continues your unfinished workout")
+            .accessibilityIdentifier("home.resumeWorkout")
+            .accessibilityHint("Continues your unfinished workout")
 
             if let session = activeWorkout.session {
                 Text("\(session.workout.title.fwbWorkoutDisplayTitle) · Ready to continue")
@@ -232,8 +232,11 @@ struct AtariMascotView: View {
 private struct ClientHomeWeekPlanner: View {
     let clientEmail: String
     let assignedWorkouts: [Workout]
+    let recommendedWorkouts: [Workout]
     let suggestedExercises: [Exercise]
     let previewMode: Bool
+    let hasActiveWorkout: Bool
+    let openWorkouts: () -> Void
 
     @StateObject private var history = WorkoutHistoryStore()
     @State private var entries: [CalendarWorkoutEntry] = []
@@ -261,6 +264,34 @@ private struct ClientHomeWeekPlanner: View {
     }
     private var streak: Int {
         ClientWorkoutWeekStreak.count(workoutDays: workoutDays, today: today, calendar: .current)
+    }
+    private var lastWorkout: WorkoutHistorySession? {
+        history.sessions
+            .filter { $0.records.contains { $0.completedAt != nil } }
+            .max { left, right in
+                if left.entryDate != right.entryDate { return left.entryDate < right.entryDate }
+                return (left.records.compactMap(\.completedAt).max() ?? .distantPast)
+                    < (right.records.compactMap(\.completedAt).max() ?? .distantPast)
+            }
+    }
+    private var nextWorkout: Workout? {
+        let available = recommendedWorkouts.filter { !$0.exercises.isEmpty }
+        guard !available.isEmpty else { return nil }
+        if let planned = entries.filter({ $0.date >= key(today) && $0.completedAt == nil })
+            .sorted(by: { $0.date < $1.date }).first,
+           let matching = available.first(where: { $0.id == planned.plan.sourceID }) { return matching }
+        guard let lastWorkout,
+              let index = available.firstIndex(where: {
+                  $0.title.fwbWorkoutDisplayTitle.caseInsensitiveCompare(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle) == .orderedSame
+              }) else { return available.first }
+        return available[(index + 1) % available.count]
+    }
+    private func recencyLabel(_ dateKey: String) -> String {
+        let parts = dateKey.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3,
+              let date = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "Recent" }
+        let days = max(0, Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date), to: today).day ?? 0)
+        return days == 0 ? "Today" : days == 1 ? "1 day ago" : "\(days) days ago"
     }
 
     var body: some View {
@@ -302,6 +333,62 @@ private struct ClientHomeWeekPlanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .tint(Color.fwbAccentFill)
             .accessibilityIdentifier("home.activityMetrics")
+
+            if let lastWorkout {
+                NavigationLink {
+                    WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "dumbbell.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .frame(width: 48, height: 48)
+                            .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Last workout · \(recencyLabel(lastWorkout.entryDate))")
+                                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                            Text(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                                .font(FWBFont.subheadline.weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
+                                .lineLimit(1)
+                            Text([lastWorkout.workoutDurationSeconds.flatMap { $0 > 0 ? "\(max(1, Int(($0 / 60).rounded()))) min" : nil },
+                                  "\(lastWorkout.totalSets) \(lastWorkout.totalSets == 1 ? "set" : "sets")", lastWorkout.totalVolume > 0
+                                  ? "\(Int(lastWorkout.totalVolume).formatted()) lb" : nil].compactMap { $0 }.joined(separator: " · "))
+                                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(Color.fwbHeading)
+                    }
+                    .padding(12)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                    .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.lastWorkout")
+            }
+
+            if !hasActiveWorkout {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(nextWorkout.map { "Suggested next · \($0.title.fwbWorkoutDisplayTitle.fwbTitleCased)" }
+                         ?? "Suggested next · Choose a workout")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbHeading)
+                        .lineLimit(1)
+                    if let nextWorkout {
+                        NavigationLink {
+                            WorkoutLoggingView(workout: nextWorkout, clientEmail: clientEmail,
+                                               suggestedExercises: suggestedExercises, previewMode: previewMode)
+                        } label: {
+                            Text("Start Next Workout")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                    } else {
+                        Button("Start Next Workout", action: openWorkouts)
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                    }
+                }
+                .accessibilityIdentifier("home.startNextWorkout")
+            }
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack {

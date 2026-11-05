@@ -3394,6 +3394,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 groupAssignments: groupAssignments,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: intent == .finish,
+                workoutDurationSeconds: intent == .finish ? max(1, Int(Date().timeIntervalSince(startedAt))) : nil,
                 difficultyRating: difficultyRating,
                 energyBefore: parityEnergyBefore,
                 energyAfter: parityEnergyAfter,
