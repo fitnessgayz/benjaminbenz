@@ -1181,7 +1181,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     Button {
                         showingLeaveConfirmation = true
                     } label: {
-                        Label("Leave", systemImage: "chevron.left")
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left")
+                            Text("Back")
+                        }
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
                     }
                     .disabled(isWorkoutEntryLocked || isLeavingWorkout)
                     .accessibilityIdentifier("workout.leave")
@@ -1190,7 +1195,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if coachAccountID == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { commentsExpanded.toggle() } label: {
-                        Label("Comments", systemImage: "bubble.left")
+                        HStack(spacing: 5) {
+                            Image(systemName: "bubble.left")
+                            Text("Comments")
+                        }
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
                     }
                     .disabled(previewMode)
                     .accessibilityIdentifier("workout.commentsToggle")
@@ -1587,16 +1597,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLine, lineWidth: 1) }
     }
 
     private var workoutDatePicker: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 8) {
             Image(systemName: "calendar")
                 .font(FWBFont.headline)
-                .foregroundStyle(Color.fwbLime)
-                .frame(width: 42, height: 42)
-                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                .foregroundStyle(Color.fwbMuted)
+                .frame(width: 30, height: 40)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Date")
@@ -1683,31 +1695,37 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
                 Spacer(minLength: 0)
             } else {
-                Color.clear
-                    .frame(width: 48, height: 1)
-                    .accessibilityHidden(true)
+                Button("Reset") { parityResetPrompt = true }
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(minWidth: 72, minHeight: 52)
+                    .padding(.horizontal, 10)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                    .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime.opacity(0.6), lineWidth: 1) }
+                    .accessibilityIdentifier("workout.parity.reset")
                 Button { parityStart() } label: {
-                    Text("START")
+                    Text("Start")
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .accessibilityIdentifier("workout.start")
             }
-            Button("Reset") { parityResetPrompt = true }
-                .font(FWBFont.footnote.weight(.bold))
-                .frame(width: 48)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("workout.parity.reset")
+            if paritySessionStarted {
+                Button("Reset") { parityResetPrompt = true }
+                    .font(FWBFont.footnote.weight(.bold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("workout.parity.reset")
+            }
         }
         .foregroundStyle(Color.fwbWarmWhite)
     }
 
     private var workoutGymCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Gym location (optional)", systemImage: "mappin.and.ellipse")
+            Text("Gym location (optional)")
                 .font(FWBFont.subheadline.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
+                .foregroundStyle(Color.fwbWarmWhite)
             HStack(spacing: 8) {
                 TextField("Gym, Home, or Outdoors", text: $gymName)
                     .textInputAutocapitalization(.words)
@@ -1809,7 +1827,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.horizontal, 2)
     }
 
     private var gymHistory: [String] {
@@ -4370,7 +4388,7 @@ private struct WorkoutSourceRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .foregroundStyle(Color.fwbLime)
                 Text(description)
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
