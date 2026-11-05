@@ -1035,7 +1035,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                                 Label("Add exercise", systemImage: "plus.circle.fill")
                                     .frame(maxWidth: .infinity, minHeight: 48)
                             }
-                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbAccentFill))
                             .accessibilityIdentifier("workout.addExercise")
                         }
                     } else {

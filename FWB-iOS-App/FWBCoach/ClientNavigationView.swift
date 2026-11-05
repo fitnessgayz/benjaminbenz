@@ -213,6 +213,7 @@ struct ClientRootView: View {
     @State private var isKeyboardVisible = false
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
+    @State private var workoutChoicesRequest: UUID?
     @State private var routedWorkout: ClientWorkoutRoute?
 
     @MainActor
@@ -302,7 +303,7 @@ struct ClientRootView: View {
                                     }
                                 }
                         }
-                        .id(tab == .workouts ? workoutProgramOverviewRequest : nil)
+                        .id(tab == .workouts ? workoutProgramOverviewRequest ?? workoutChoicesRequest : nil)
                         .environment(\.clientNavigationTabID, tab.rawValue)
                         .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
                         .environment(\.openClientWorkout, openWorkout)
@@ -414,6 +415,7 @@ struct ClientRootView: View {
             case .daily(let entry):
                 DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
                     modal = nil
+                    workoutChoicesRequest = nil
                     workoutProgramOverviewRequest = UUID()
                     visitedTabs.insert(.workouts)
                     selectedTab = .workouts
@@ -464,7 +466,14 @@ struct ClientRootView: View {
                 dailyReadiness: dailyReadiness, openDailyCheckIn: { entry in
                     guard dailyReadiness.state == .loaded, modal == nil else { return }
                     modal = .daily(entry)
-                }
+                },
+                activeWorkout: activeWorkout,
+                openWorkouts: {
+                    workoutProgramOverviewRequest = nil
+                    workoutChoicesRequest = UUID()
+                    selectTab(.workouts)
+                },
+                resumeWorkout: { session in openWorkout(.resume(session)) }
             )
         case .workouts:
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,

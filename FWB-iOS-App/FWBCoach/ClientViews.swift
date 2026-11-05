@@ -10,6 +10,9 @@ struct ClientDashboardView: View {
     let openProfile: () -> Void
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
+    @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
+    let openWorkouts: () -> Void
+    let resumeWorkout: (ActiveWorkoutSession) -> Void
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -28,6 +31,11 @@ struct ClientDashboardView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
+                            Text("Welcome back.")
+                                .font(FWBFont.subheadline)
+                                .foregroundStyle(Color.fwbMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            homeWorkoutAction
                             ClientHomeWeekPlanner(
                                 clientEmail: account.email,
                                 assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
@@ -35,7 +43,6 @@ struct ClientDashboardView: View {
                                 previewMode: store.isPreview
                             )
                             ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
-                            ResumeWorkoutCard()
                             GymCheckInCard(account: account, previewMode: store.isPreview)
                             checkInLinks
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
@@ -91,6 +98,7 @@ struct ClientDashboardView: View {
             // re-enters a lazy stack's viewport.
             VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
+                homeWorkoutAction
                 ClientHomeWeekPlanner(
                     clientEmail: account.email,
                     assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
@@ -98,7 +106,6 @@ struct ClientDashboardView: View {
                     previewMode: store.isPreview
                 )
                 ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
-                ResumeWorkoutCard()
                 GymCheckInCard(account: account, previewMode: store.isPreview)
                 checkInLinks
             }
@@ -109,6 +116,37 @@ struct ClientDashboardView: View {
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    private var homeWorkoutAction: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Button {
+                if let session = activeWorkout.session {
+                    resumeWorkout(session)
+                } else {
+                    openWorkouts()
+                }
+            } label: {
+                HStack {
+                    Text(activeWorkout.session == nil ? "Start workout" : "Resume workout")
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.right")
+                }
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .accessibilityIdentifier(activeWorkout.session == nil ? "home.startWorkout" : "home.resumeWorkout")
+            .accessibilityHint(activeWorkout.session == nil
+                ? "Opens workout choices"
+                : "Continues your unfinished workout")
+
+            if let session = activeWorkout.session {
+                Text("\(session.workout.title.fwbWorkoutDisplayTitle) · Ready to continue")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityIdentifier("home.activeWorkoutTitle")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var checkInLinks: some View {
