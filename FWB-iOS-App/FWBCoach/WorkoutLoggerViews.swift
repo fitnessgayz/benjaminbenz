@@ -1368,7 +1368,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
                 approvedExercises: exerciseLibraryStore.exercises,
                 recentNames: parityHistory.sorted { $0.entryDate > $1.entryDate }
-                    .flatMap { $0.exercises.map(\.name) }
+                    .flatMap { session in
+                        var seen: Set<String> = []
+                        return session.exercises.map(\.name).filter {
+                            seen.insert(ExerciseNameIdentity.key(for: $0)).inserted
+                        }
+                    }
             ) { exerciseName in
                 applyExerciseEdit(request, exerciseName: exerciseName)
             }
@@ -7343,6 +7348,9 @@ private struct ExercisePickerSheet: View {
         self.onSave = onSave
         catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
             recentNames: recentNames)
+        if case .add = request.mode {
+            _recentOnly = State(initialValue: catalog.entries.contains { $0.recentRank != nil })
+        }
         if case .chooseName(_, let search) = request.mode {
             _exerciseName = State(initialValue: search)
         }
@@ -7459,6 +7467,11 @@ private struct ExercisePickerSheet: View {
                                 .autocorrectionDisabled()
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .tint(Color.fwbLime)
+                                .onChange(of: exerciseName) { value in
+                                    if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        recentOnly = false
+                                    }
+                                }
                                 .accessibilityIdentifier("workout.exercisePicker.name")
                             if !exerciseName.isEmpty {
                                 Button {
@@ -7575,17 +7588,24 @@ private struct ExercisePickerSheet: View {
                                         ForEach(catalog.families(for: section.entries,
                                             byUsage: section.muscle == "Recent" || section.muscle == "Recently used")) { family in
                                             if family.entries.count == 1, let entry = family.entries.first {
-                                                libraryEntryButton(entry)
+                                                libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
                                             } else {
                                                 DisclosureGroup {
                                                     ForEach(family.entries) { entry in
-                                                        libraryEntryButton(entry)
+                                                        libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
                                                     }
                                                 } label: {
                                                     HStack {
-                                                        Text(family.title)
-                                                            .font(FWBFont.subheadline.weight(.bold))
-                                                            .foregroundStyle(Color.fwbWarmWhite)
+                                                        VStack(alignment: .leading, spacing: 4) {
+                                                            Text(family.title)
+                                                                .font(FWBFont.subheadline.weight(.bold))
+                                                                .foregroundStyle(Color.fwbWarmWhite)
+                                                            if section.muscle == "Recent" || section.muscle == "Recently used" {
+                                                                Text(usageLabel(family.entries.reduce(0) { $0 + $1.useCount }))
+                                                                    .font(FWBFont.footnote)
+                                                                    .foregroundStyle(Color.fwbMuted)
+                                                            }
+                                                        }
                                                         Spacer()
                                                         Text("\(family.entries.count) variants")
                                                             .font(FWBFont.footnote)
@@ -7665,7 +7685,11 @@ private struct ExercisePickerSheet: View {
         return [.medium, .large]
     }
 
-    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry) -> some View {
+    private func usageLabel(_ count: Int) -> String {
+        "Used \(count) \(count == 1 ? "time" : "times")"
+    }
+
+    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool) -> some View {
         Button {
             onSave(entry.canonicalName)
             dismiss()
@@ -7673,10 +7697,11 @@ private struct ExercisePickerSheet: View {
             WorkoutExerciseLibraryRow(entry: entry,
                 approvedExercises: approvedExercises,
                 muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
-                    ?? entry.muscleSummary)
+                    ?? entry.muscleSummary,
+                showsUseCount: showsUseCount)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)")
+        .accessibilityLabel("Use \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
     }
 
     private var instructionText: String {
@@ -7764,6 +7789,7 @@ private struct WorkoutExerciseLibraryRow: View {
     let entry: WorkoutExerciseBrowseCatalog.Entry
     let approvedExercises: [ApprovedExercise]
     let muscleLabel: String
+    let showsUseCount: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -7785,6 +7811,12 @@ private struct WorkoutExerciseLibraryRow: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .background(Color.fwbCard, in: Capsule())
+
+                if showsUseCount {
+                    Text("Used \(entry.useCount) \(entry.useCount == 1 ? "time" : "times")")
+                        .font(FWBFont.footnote.weight(.medium))
+                        .foregroundStyle(Color.fwbMuted)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
