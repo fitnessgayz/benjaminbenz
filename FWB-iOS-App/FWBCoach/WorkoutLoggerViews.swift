@@ -7441,7 +7441,27 @@ private struct ExercisePickerSheet: View {
     }
 
     private var pendingCount: Int {
-        selectedExercises.count + (trimmedExerciseName.isEmpty ? 0 : 1)
+        selectedExercises.count
+    }
+
+    private var groupedSelectionPrompt: String {
+        switch selectedExercises.count {
+        case 0:
+            return "Pick the first exercise"
+        case 1 where minimumCount > 1:
+            return "First exercise selected. Pick the second."
+        case 2 where groupFormat == .circuit && minimumCount > 2:
+            return "Second exercise selected. Pick the third."
+        case 2 where groupFormat == .superset && canSave:
+            return "Second exercise selected. Ready to add."
+        case 3 where groupFormat == .circuit:
+            return "Third exercise selected. Ready to add."
+        default:
+            if groupFormat == .superset && !canSave {
+                return "Pick one more exercise to complete the next pair."
+            }
+            return "\(selectedExercises.count) \(selectedExercises.count == 1 ? "exercise" : "exercises") selected. Ready to add."
+        }
     }
 
     private var availableEntries: [WorkoutExerciseBrowseCatalog.Entry] {
@@ -7534,6 +7554,9 @@ private struct ExercisePickerSheet: View {
 
                         if isGroupedAdd {
                             VStack(alignment: .leading, spacing: 8) {
+                                Text(groupedSelectionPrompt)
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
                                 Text("SELECTED · \(selectedExercises.count) / \(minimumCount) REQUIRED")
                                     .font(FWBFont.footnote.weight(.bold))
                                     .foregroundStyle(Color.fwbLime)
@@ -7557,6 +7580,15 @@ private struct ExercisePickerSheet: View {
                                 Text("Keep choosing from the library to add more \(groupFormat == .circuit ? "to this circuit" : "superset pairs").")
                                     .font(FWBFont.footnote)
                                     .foregroundStyle(Color.fwbMuted)
+                                Button {
+                                    onSave(selectedExercises)
+                                    dismiss()
+                                } label: {
+                                    Label("Add \(pendingCount) \(pendingCount == 1 ? "exercise" : "exercises")", systemImage: "plus")
+                                }
+                                .buttonStyle(FWBPrimaryButtonStyle())
+                                .disabled(!canSave)
+                                .accessibilityIdentifier("workout.exercisePicker.save")
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -7762,7 +7794,7 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if !trimmedExerciseName.isEmpty && canSave && !isExactSuggestion {
+                        if !isGroupedAdd && !trimmedExerciseName.isEmpty && canSave && !isExactSuggestion {
                             Label(
                                 "Exact name not required. This will be saved as a manual exercise.",
                                 systemImage: "pencil.line"
@@ -7775,18 +7807,17 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        Button {
-                            onSave(isGroupedAdd
-                                ? selectedExercises + (trimmedExerciseName.isEmpty ? [] : [resolvedExerciseName])
-                                : [resolvedExerciseName])
-                            dismiss()
-                        } label: {
-                            Label(isGroupedAdd ? "Add \(pendingCount) \(pendingCount == 1 ? "exercise" : "exercises")" : customActionTitle,
-                                  systemImage: actionIcon)
+                        if !isGroupedAdd {
+                            Button {
+                                onSave([resolvedExerciseName])
+                                dismiss()
+                            } label: {
+                                Label(customActionTitle, systemImage: actionIcon)
+                            }
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                            .disabled(!canSave)
+                            .accessibilityIdentifier("workout.exercisePicker.save")
                         }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("workout.exercisePicker.save")
                     }
                     .padding(FWBLayout.pagePadding)
                 }
