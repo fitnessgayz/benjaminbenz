@@ -947,7 +947,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     } else if !isCustomWorkout && workout.format.lowercased() != "mobility" {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
-                    if isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
+                    if isCustomWorkout && !exercises.isEmpty && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Source")
                                 .font(FWBFont.footnote.weight(.bold))
@@ -1008,7 +1008,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                     if isCustomWorkout {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
-                        paritySessionControls
+                        if !exercises.isEmpty { paritySessionControls }
                     } else {
                         paritySessionControls
                     }
@@ -1030,6 +1030,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if isCustomWorkout {
                         if exercises.isEmpty {
                             firstExerciseCard
+                            if coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
+                                emptyWorkoutSourceOptions
+                            }
+                            paritySessionControls
                         } else {
                             Button { presentExercisePicker() } label: {
                                 Label("Add exercise", systemImage: "plus.circle.fill")
@@ -1665,20 +1669,55 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var firstExerciseCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("1st Exercise")
-                .font(FWBFont.headline.weight(.bold))
-                .foregroundStyle(Color.fwbInk)
-            Button { presentExercisePicker() } label: {
-                Label("Add a new exercise", systemImage: "plus.circle.fill")
-                    .frame(maxWidth: .infinity, minHeight: 48)
+        Button { presentExercisePicker() } label: {
+            VStack(spacing: 14) {
+                Image(systemName: "plus")
+                    .font(FWBFont.sized(38).weight(.medium))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 82, height: 82)
+                    .background(Color.fwbAccentFill, in: Circle())
+                    .shadow(color: Color.fwbAccentFill.opacity(0.4), radius: 18)
+                Text("Add your first exercise")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                Text("Build your workout as you go")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .accessibilityIdentifier("workout.addFirstExercise")
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 340)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .buttonStyle(.plain)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+        .accessibilityIdentifier("workout.addFirstExercise")
+    }
+
+    private var emptyWorkoutSourceOptions: some View {
+        HStack(spacing: 10) {
+            if let openClientLogs {
+                Button(action: openClientLogs) {
+                    Label("Past workout", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity, minHeight: 76)
+                }
+                .accessibilityIdentifier("workout.copyPastWorkout")
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+            }
+            NavigationLink {
+                SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                      previewMode: previewMode)
+            } label: {
+                Label("Saved program", systemImage: "bookmark")
+                    .frame(maxWidth: .infinity, minHeight: 76)
+            }
+            .accessibilityIdentifier("workout.program.viewAll")
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+            .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+        }
+        .font(FWBFont.footnote.weight(.semibold))
+        .foregroundStyle(Color.fwbWarmWhite)
+        .buttonStyle(.plain)
     }
 
     private var parityHistory: [WorkoutHistorySession] {
@@ -7540,12 +7579,16 @@ private struct ExercisePickerSheet: View {
         NavigationStack {
             ZStack {
                 Color.fwbBackground.ignoresSafeArea()
-
+                VStack(spacing: 0) {
+                    if isGroupedAdd {
+                        groupedSelectionHeader
+                            .padding(.horizontal, FWBLayout.pagePadding)
+                            .padding(.top, 8)
+                            .padding(.bottom, 12)
+                    }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if isGroupedAdd {
-                            groupedSelectionHeader
-                        } else {
+                        if !isGroupedAdd {
                             Text(request.title.uppercased())
                                 .font(FWBFont.sized(24).weight(.bold))
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -7799,24 +7842,6 @@ private struct ExercisePickerSheet: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .safeAreaInset(edge: .bottom) {
-                    if isGroupedAdd {
-                        Button {
-                            onSave(selectedExercises)
-                            dismiss()
-                        } label: {
-                            Text(groupFormat == .superset
-                                 ? "Add pair · \(min(selectedExercises.count, minimumCount))/\(minimumCount)"
-                                 : "Add circuit · \(min(selectedExercises.count, minimumCount))/\(minimumCount)")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("workout.exercisePicker.save")
-                        .padding(.horizontal, FWBLayout.pagePadding)
-                        .padding(.vertical, 10)
-                        .background(Color.fwbBackground)
-                    }
                 }
             }
             .navigationTitle(isGroupedAdd ? "Add \(groupFormat.title.lowercased())" : request.title)
@@ -7929,6 +7954,18 @@ private struct ExercisePickerSheet: View {
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
             }
+            Button {
+                onSave(selectedExercises)
+                dismiss()
+            } label: {
+                Text(groupFormat == .superset
+                     ? "Add pair · \(min(selectedExercises.count, minimumCount))/\(minimumCount)"
+                     : "Add circuit · \(min(selectedExercises.count, minimumCount))/\(minimumCount)")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(!canSave)
+            .accessibilityIdentifier("workout.exercisePicker.save")
         }
         .accessibilityIdentifier("workout.exercisePicker.groupedSelection")
     }
@@ -7958,7 +7995,9 @@ private struct ExercisePickerSheet: View {
             Text(title.uppercased())
                 .font(FWBFont.footnote.weight(.semibold))
                 .foregroundStyle(selected ? Color.black : Color.fwbLime)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
                 .background(selected ? Color.fwbAccentFill : Color.fwbSurface,
                     in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime, lineWidth: 1) }

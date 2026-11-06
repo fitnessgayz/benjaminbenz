@@ -14,6 +14,7 @@ struct ClientDashboardView: View {
     let openWorkouts: () -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
     @State private var isShowingNotificationInbox = false
+    @State private var atariPoseIndex = 0
 
     var body: some View {
         ZStack {
@@ -47,8 +48,7 @@ struct ClientDashboardView: View {
                                 openWorkouts: openWorkouts
                             )
                             ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
-                            GymCheckInCard(account: account, previewMode: store.isPreview)
-                            checkInLinks
+                            WeeklyCoachCheckInLink(clientEmail: account.email)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -62,6 +62,19 @@ struct ClientDashboardView: View {
                     }
                 }.padding(16)
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Button { openDailyCheckIn(.checkIn) } label: {
+                AtariMascotView(pose: AtariMascotPose.allHomePoses[atariPoseIndex], width: 68, height: 74)
+                    .padding(5)
+                    .background(Color.fwbCard, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.fwbAccentFill.opacity(0.8), lineWidth: 1) }
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 14)
+            .padding(.bottom, 12)
+            .accessibilityLabel("Open Daily check-in with Atari")
+            .accessibilityIdentifier("home.atariDailyCheckIn")
         }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
@@ -88,11 +101,20 @@ struct ClientDashboardView: View {
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
             NotificationInboxView(store: notificationStore)
         }
+        .onAppear { advanceAtariPose() }
         .refreshable {
+            advanceAtariPose()
             await store.reload()
             await notificationStore.reload()
             await messagingStore.refresh()
         }
+    }
+
+    private func advanceAtariPose() {
+        let key = "fwb.home.atariPose"
+        let next = (UserDefaults.standard.integer(forKey: key) + 1) % AtariMascotPose.allHomePoses.count
+        UserDefaults.standard.set(next, forKey: key)
+        atariPoseIndex = next
     }
 
     private func dashboard(_ program: ClientProgram) -> some View {
@@ -114,8 +136,7 @@ struct ClientDashboardView: View {
                     openWorkouts: openWorkouts
                 )
                 ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
-                GymCheckInCard(account: account, previewMode: store.isPreview)
-                checkInLinks
+                WeeklyCoachCheckInLink(clientEmail: account.email)
             }
             .padding(16)
         }
@@ -151,13 +172,6 @@ struct ClientDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var checkInLinks: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DailyCheckInHomeLink(store: dailyReadiness, open: openDailyCheckIn)
-            WeeklyCoachCheckInLink(clientEmail: account.email)
-        }
-        .accessibilityIdentifier("home.checkInLinks")
-    }
 }
 
 enum ClientWorkoutWeekStreak {
@@ -203,6 +217,10 @@ enum AtariMascotPose: Equatable {
     case sitting
     case smallDumbbell
 
+    static let allHomePoses: [AtariMascotPose] = [
+        .greeting, .celebrating, .encouraging, .resting, .bellyUp, .sitting, .smallDumbbell
+    ]
+
     var assetName: String {
         switch self {
         case .greeting: "AtariGreeting"
@@ -243,7 +261,6 @@ private struct ClientHomeWeekPlanner: View {
 
     @StateObject private var history = WorkoutHistoryStore()
     @StateObject private var gymCheckIns: GymCheckInStore
-    @State private var isShowingGymCheckIn = false
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopy = false
     @State private var entries: [CalendarWorkoutEntry] = []
@@ -425,17 +442,6 @@ private struct ClientHomeWeekPlanner: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color.fwbAccentFill.opacity(0.13), in: Capsule())
                     .overlay { Capsule().strokeBorder(Color.fwbAccentFill.opacity(0.4)) }
-                    Button {
-                        isShowingGymCheckIn = true
-                    } label: {
-                        Text("Gym check-in")
-                            .font(FWBFont.subheadline.weight(.bold))
-                            .foregroundStyle(Color.black)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color.fwbLime, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.gymCheckIn")
                 }
                 HStack(spacing: 4) {
                     ForEach(weekDates, id: \.self) { date in
@@ -527,9 +533,6 @@ private struct ClientHomeWeekPlanner: View {
         .task {
             Task { await gymCheckIns.refresh() }
             await refresh(force: true)
-        }
-        .sheet(isPresented: $isShowingGymCheckIn) {
-            GymCheckInPromptView(store: gymCheckIns) { isShowingGymCheckIn = false }
         }
         .navigationDestination(isPresented: $isShowingCopy) {
             if let copyPlan {

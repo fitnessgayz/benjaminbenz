@@ -894,7 +894,13 @@ struct ClientHomeCommunityPreview: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                if let event = community.wallEvents.first {
+                if community.wallEvents.isEmpty {
+                    Text(previewMode ? "Shared wins will appear here." : community.wallMessage.isEmpty ? "No shared wins in the past 3 days." : community.wallMessage)
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                        .padding(.bottom, 12)
+                }
+                ForEach(community.wallEvents) { event in
                     HStack(alignment: .top, spacing: 10) {
                         Text(CommunityAvatar.emoji(for: event.avatarID))
                             .font(FWBFont.title3)
@@ -926,38 +932,10 @@ struct ClientHomeCommunityPreview: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    Divider().overlay(Color.fwbLine).padding(.vertical, 10)
-                } else {
-                    Text(previewMode ? "Shared wins will appear here." : community.wallMessage.isEmpty ? "No shared wins in the past 3 days." : community.wallMessage)
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                        .padding(.bottom, 12)
-                }
-
-                NavigationLink {
-                    ClientCommunityView(account: account, opensChallenges: true)
-                } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "star.fill")
-                            .foregroundStyle(Color.fwbLime)
-                            .frame(width: 38, height: 38)
-                            .background(Color.fwbSurfaceSoft, in: Circle())
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Today's challenge")
-                                .font(FWBFont.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.fwbWarmWhite)
-                            Text("Choose an easy day or workout day in Community.")
-                                .font(FWBFont.footnote)
-                                .foregroundStyle(Color.fwbMuted)
-                            Text("Explore challenge →")
-                                .font(FWBFont.caption.weight(.semibold))
-                                .foregroundStyle(Color.fwbLime)
-                        }
-                        Spacer(minLength: 0)
+                    if event.id != community.wallEvents.last?.id {
+                        Divider().overlay(Color.fwbLine).padding(.vertical, 10)
                     }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("home.community.challenge")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fwbCard()
