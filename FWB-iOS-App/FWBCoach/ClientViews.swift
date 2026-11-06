@@ -807,38 +807,10 @@ struct WorkoutLibraryView: View {
                         .foregroundStyle(Color.fwbHeading)
                         .accessibilityAddTraits(.isHeader)
 
-                    NavigationLink {
-                        ClientWorkoutCalendarView(
-                            clientEmail: clientEmail,
-                            assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
-                            suggestedExercises: suggestedExercises,
-                            previewMode: store.isPreview
-                        )
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(FWBFont.title3)
-                                .foregroundStyle(Color.fwbWorkoutAccent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Workout calendar")
-                                    .font(FWBFont.subheadline.weight(.bold))
-                                    .foregroundStyle(Color.fwbWarmWhite)
-                                Text("Plan sessions from your coach or saved workouts.")
-                                    .font(FWBFont.footnote)
-                                    .foregroundStyle(Color.fwbMuted)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        .fwbCard()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workout.calendar")
-
                     ResumeWorkoutCard(compact: true)
 
                     if !programSelected {
+                        quickWorkoutLink(suggestedExercises: suggestedExercises)
                         VStack(alignment: .leading, spacing: 8) {
                             if !store.availablePrograms.isEmpty {
                                 ForEach(store.availablePrograms) { program in
@@ -862,8 +834,8 @@ struct WorkoutLibraryView: View {
                                     icon: "calendar"
                                 )
                             }
-                            customWorkoutLink(suggestedExercises: suggestedExercises)
                         }
+                        additionalWorkoutLinks
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
                             Button {
@@ -932,6 +904,35 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("formCheck.history")
 
+                    NavigationLink {
+                        ClientWorkoutCalendarView(
+                            clientEmail: clientEmail,
+                            assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                            suggestedExercises: suggestedExercises,
+                            previewMode: store.isPreview
+                        )
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(FWBFont.title3)
+                                .foregroundStyle(Color.fwbWorkoutAccent)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Workout calendar")
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                Text("Plan sessions from your coach or saved workouts.")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        .fwbCard()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.calendar")
+
                     Button { isShowingGymDirectory = true } label: {
                         WorkoutTrainingChoiceCard(
                             title: "Find a Gym",
@@ -973,7 +974,7 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    private func customWorkoutLink(suggestedExercises: [Exercise]) -> some View {
+    private func quickWorkoutLink(suggestedExercises: [Exercise]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             NavigationLink {
                 WorkoutLoggingView(
@@ -986,9 +987,10 @@ struct WorkoutLibraryView: View {
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Log Workout",
+                    title: "Start Quick Workout",
                     description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
-                    icon: "plus"
+                    icon: "plus",
+                    titleColor: .fwbAccentFill
                 )
             }
             .buttonStyle(.plain)
@@ -1002,6 +1004,11 @@ struct WorkoutLibraryView: View {
                     .accessibilityIdentifier("workout.program.savedLocation")
             }
 
+        }
+    }
+
+    private var additionalWorkoutLinks: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Button {
                 isChoosingGenerator = true
             } label: {

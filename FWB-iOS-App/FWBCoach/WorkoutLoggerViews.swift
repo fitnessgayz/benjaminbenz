@@ -1373,9 +1373,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         return session.exercises.map(\.name).filter {
                             seen.insert(ExerciseNameIdentity.key(for: $0)).inserted
                         }
-                    }
-            ) { exerciseName in
-                applyExerciseEdit(request, exerciseName: exerciseName)
+                    },
+                groupFormat: isCustomWorkout ? customWorkoutFormat : .single,
+                minimumCount: pickerMinimumCount(for: request)
+            ) { exerciseNames in
+                applyExerciseEdits(request, exerciseNames: exerciseNames)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListRequested"))) { _ in
@@ -2429,19 +2431,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     @ViewBuilder
     private var customExerciseActions: some View {
-        if isCustomWorkout {
+        if isCustomWorkout && customWorkoutFormat != .single {
+            Button {
+                pendingSlotAssignment = nil
+                exerciseEditorRequest = ExerciseEditorRequest(mode: .add(.newCircuit))
+            } label: {
+                Label(customWorkoutFormat == .superset ? "ADD SUPERSET EXERCISES" : "ADD CIRCUIT EXERCISES",
+                      systemImage: "plus")
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .accessibilityIdentifier("workout.addGroupedExercises")
+        } else if isCustomWorkout {
             CustomExerciseNameComposer(
                 suggestions: suggestionNames,
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
                 approvedExercises: exerciseLibraryStore.exercises,
                 format: customWorkoutFormat
             ) { exerciseName, placement in
-                let exercise = insertCustomExercise(
-                    code: nextAddedExerciseCode(),
-                    name: exerciseName,
-                    placement: placement
-                )
-                offerHistoryCopy(for: exercise)
+                applyExerciseEdits(ExerciseEditorRequest(mode: .add(placement)), exerciseNames: [exerciseName])
             }
         } else {
             Button {
@@ -3704,26 +3711,71 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func applyExerciseEdit(_ request: ExerciseEditorRequest, exerciseName: String) {
+    private func pickerMinimumCount(for request: ExerciseEditorRequest) -> Int {
+        guard isCustomWorkout, case .add = request.mode else { return 1 }
+        let target = customWorkoutFormat == .superset ? 2 : customWorkoutFormat == .circuit ? 3 : 1
+        guard let pendingSlotAssignment else { return target }
+        let filled = exercises.filter {
+            groupAssignments[$0.id]?.id == pendingSlotAssignment.id && !$0.name.isEmpty
+        }.count
+        if pendingSlotAssignment.kind == .circuit && filled >= target { return 1 }
+        return filled >= target ? target : max(1, target - filled)
+    }
+
+    private func applyExerciseEdits(_ request: ExerciseEditorRequest, exerciseNames: [String]) {
+        guard !exerciseNames.isEmpty else { return }
         switch request.mode {
         case .add(let placement):
-            let exercise = insertCustomExercise(
-                code: nextAddedExerciseCode(),
-                name: exerciseName,
-                placement: placement,
-                preferredAssignment: pendingSlotAssignment
-            )
+            let requestedAssignment = pendingSlotAssignment
+            let requestedFill = pickerMinimumCount(for: request)
+            let requestedFilledCount = exercises.filter {
+                groupAssignments[$0.id]?.id == requestedAssignment?.id && !$0.name.isEmpty
+            }.count
+            for (index, exerciseName) in exerciseNames.enumerated() {
+                let activeAssignment: WorkoutGroupAssignment? = {
+                    guard let requestedAssignment else { return nil }
+                    return requestedAssignment.kind == .circuit
+                        || (requestedFilledCount < 2 && index < requestedFill)
+                        ? requestedAssignment : nil
+                }()
+                let blank = exercises.first { candidate in
+                    candidate.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && (activeAssignment == nil || groupAssignments[candidate.id]?.id == activeAssignment?.id)
+                }
+                let exercise: Exercise
+                if let blank {
+                    renameExercise(code: blank.code, to: exerciseName.fwbTitleCased)
+                    exercise = exercises.first { $0.code == blank.code } ?? blank
+                } else {
+                    exercise = insertCustomExercise(
+                        code: nextAddedExerciseCode(), name: exerciseName,
+                        placement: index == 0 ? placement : .currentGroup,
+                        preferredAssignment: activeAssignment
+                    )
+                }
+                if index == 0 { offerHistoryCopy(for: exercise) }
+            }
             pendingSlotAssignment = nil
-            offerHistoryCopy(for: exercise)
         case .substitute(let exercise):
-            substituteExercise(exercise, with: exerciseName)
+            substituteExercise(exercise, with: exerciseNames[0])
             if let replacement = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: replacement)
             }
         case .chooseName(let exercise, _):
-            renameExercise(code: exercise.code, to: exerciseName.fwbTitleCased)
+            renameExercise(code: exercise.code, to: exerciseNames[0].fwbTitleCased)
             if let renamed = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: renamed)
+            }
+        }
+        if !previewMode {
+            Task {
+                do {
+                    try await AppConfiguration.supabase
+                        .rpc("notify_coach_custom_exercises", params: ["p_names": exerciseNames])
+                        .execute()
+                } catch {
+                    // Exercise selection remains available if notification delivery fails.
+                }
             }
         }
     }
@@ -7330,7 +7382,9 @@ private struct ExercisePickerSheet: View {
     let suggestionMuscleLabels: [String: String]
     let approvedExercises: [ApprovedExercise]
     let recentNames: [String]
-    let onSave: (String) -> Void
+    let groupFormat: CustomWorkoutFormat
+    let minimumCount: Int
+    let onSave: ([String]) -> Void
     private let catalog: WorkoutExerciseBrowseCatalog
 
     @State private var exerciseName = ""
@@ -7338,15 +7392,19 @@ private struct ExercisePickerSheet: View {
     @State private var selectedMuscle: String?
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
+    @State private var selectedExercises: [String] = []
 
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
-         onSave: @escaping (String) -> Void) {
+         groupFormat: CustomWorkoutFormat, minimumCount: Int,
+         onSave: @escaping ([String]) -> Void) {
         self.request = request
         self.suggestions = suggestions
         self.suggestionMuscleLabels = suggestionMuscleLabels
         self.approvedExercises = approvedExercises
         self.recentNames = recentNames
+        self.groupFormat = groupFormat
+        self.minimumCount = minimumCount
         self.onSave = onSave
         catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
             recentNames: recentNames)
@@ -7375,6 +7433,15 @@ private struct ExercisePickerSheet: View {
         case .add: return nil
         case .substitute(let exercise), .chooseName(let exercise, _): return exercise.name
         }
+    }
+
+    private var isGroupedAdd: Bool {
+        guard case .add = request.mode else { return false }
+        return groupFormat != .single
+    }
+
+    private var pendingCount: Int {
+        selectedExercises.count + (trimmedExerciseName.isEmpty ? 0 : 1)
     }
 
     private var availableEntries: [WorkoutExerciseBrowseCatalog.Entry] {
@@ -7440,6 +7507,10 @@ private struct ExercisePickerSheet: View {
     }
 
     private var canSave: Bool {
+        if isGroupedAdd {
+            return pendingCount >= minimumCount
+                && (groupFormat != .superset || (pendingCount - minimumCount).isMultiple(of: 2))
+        }
         guard !trimmedExerciseName.isEmpty else { return false }
         guard let currentExerciseName else { return true }
         return resolvedExerciseName.caseInsensitiveCompare(currentExerciseName) != .orderedSame
@@ -7452,7 +7523,7 @@ private struct ExercisePickerSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text(request.title.uppercased())
+                        Text((isGroupedAdd ? "Add \(groupFormat.title) Exercises" : request.title).uppercased())
                             .font(FWBFont.sized(24).weight(.bold))
 
                             .foregroundStyle(Color.fwbWarmWhite)
@@ -7460,6 +7531,38 @@ private struct ExercisePickerSheet: View {
                         Text(instructionText)
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
+
+                        if isGroupedAdd {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("SELECTED · \(selectedExercises.count) / \(minimumCount) REQUIRED")
+                                    .font(FWBFont.footnote.weight(.bold))
+                                    .foregroundStyle(Color.fwbLime)
+                                ForEach(selectedExercises.indices, id: \.self) { index in
+                                    HStack(spacing: 10) {
+                                        Text("\(index + 1). \(selectedExercises[index].fwbTitleCased)")
+                                            .font(FWBFont.subheadline.weight(.semibold))
+                                            .foregroundStyle(Color.fwbWarmWhite)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Button {
+                                            selectedExercises.remove(at: index)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(Color.fwbMuted)
+                                                .frame(width: 44, height: 44)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove \(selectedExercises[index])")
+                                    }
+                                }
+                                Text("Keep choosing from the library to add more \(groupFormat == .circuit ? "to this circuit" : "superset pairs").")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+                        }
 
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
@@ -7516,6 +7619,18 @@ private struct ExercisePickerSheet: View {
                         .frame(minHeight: 50)
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+
+                        if isGroupedAdd && !trimmedExerciseName.isEmpty {
+                            Button {
+                                selectedExercises.append(resolvedExerciseName)
+                                exerciseName = ""
+                            } label: {
+                                Label("Add typed name to selection", systemImage: "plus.circle.fill")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .accessibilityIdentifier("workout.exercisePicker.queueTyped")
+                        }
 
                         HStack(spacing: 8) {
                             browseButton("All exercises", selected: !recentOnly) { recentOnly = false }
@@ -7647,7 +7762,7 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if canSave && !isExactSuggestion {
+                        if !trimmedExerciseName.isEmpty && canSave && !isExactSuggestion {
                             Label(
                                 "Exact name not required. This will be saved as a manual exercise.",
                                 systemImage: "pencil.line"
@@ -7661,10 +7776,13 @@ private struct ExercisePickerSheet: View {
                         }
 
                         Button {
-                            onSave(resolvedExerciseName)
+                            onSave(isGroupedAdd
+                                ? selectedExercises + (trimmedExerciseName.isEmpty ? [] : [resolvedExerciseName])
+                                : [resolvedExerciseName])
                             dismiss()
                         } label: {
-                            Label(customActionTitle, systemImage: actionIcon)
+                            Label(isGroupedAdd ? "Add \(pendingCount) \(pendingCount == 1 ? "exercise" : "exercises")" : customActionTitle,
+                                  systemImage: actionIcon)
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .disabled(!canSave)
@@ -7690,6 +7808,7 @@ private struct ExercisePickerSheet: View {
 
     private var libraryDetents: Set<PresentationDetent> {
         if case .chooseName = request.mode { return [.large] }
+        if isGroupedAdd { return [.large] }
         return [.medium, .large]
     }
 
@@ -7699,8 +7818,13 @@ private struct ExercisePickerSheet: View {
 
     private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool, highlighted: Bool = false) -> some View {
         Button {
-            onSave(entry.canonicalName)
-            dismiss()
+            if isGroupedAdd {
+                selectedExercises.append(entry.canonicalName)
+                exerciseName = ""
+            } else {
+                onSave([entry.canonicalName])
+                dismiss()
+            }
         } label: {
             WorkoutExerciseLibraryRow(entry: entry,
                 approvedExercises: approvedExercises,
@@ -7716,7 +7840,9 @@ private struct ExercisePickerSheet: View {
     private var instructionText: String {
         switch request.mode {
         case .add:
-            return "Browse the library or type your own name or short description. It does not need to be the exact exercise name."
+            return isGroupedAdd
+                ? "Choose \(minimumCount) exercises before adding them. Keep selecting to build a larger \(groupFormat == .circuit ? "circuit" : "set of superset pairs")."
+                : "Browse the library or type your own name or short description. It does not need to be the exact exercise name."
         case .substitute:
             return "Choose a library alternative or type a manual name while keeping the program’s sets and rest time."
         case .chooseName:

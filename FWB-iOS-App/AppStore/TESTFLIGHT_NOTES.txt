@@ -1,5 +1,7 @@
 What to test in this update:
 
+- In Workouts, check that Start Quick Workout is first in gold and Workout Calendar is directly above Find a Gym.
+- Add a Superset by choosing two exercises in one picker, or a Circuit by choosing three. Try adding a fourth Circuit exercise and a manually typed exercise name before confirming.
 - Scroll Home and Progress repeatedly. Report any freezing or crashes.
 - Scroll the Workouts tab, open a workout log, and scroll it repeatedly. If it freezes, report the screen, approximate time, and build number; this build can collect Apple hang diagnostics for investigation.
 - Log a trainer, custom, and generated workout. Check that the compact Log boxes save each set, fill the next set, and start the rest timer after logging.
