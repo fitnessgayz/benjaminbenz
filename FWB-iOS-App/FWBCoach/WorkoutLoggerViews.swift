@@ -861,6 +861,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityResetPrompt = false
+    @State private var parityFinishPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
     @State private var showingLeaveConfirmation = false
@@ -1217,7 +1218,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .onChange(of: achievementHistoryStore.hasCompleteHistory) { _ in refreshProgressionRecommendations() }
     }
 
-    var body: some View {
+    private var workoutWithLifecycle: some View {
         workoutWithReferenceData
         .overlay(alignment: .top) {
             if let praiseBanner {
@@ -1419,6 +1420,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 break
             }
         }
+    }
+
+    var body: some View {
+        workoutWithLifecycle
         .sheet(item: $exerciseEditorRequest, onDismiss: { pendingSlotAssignment = nil }) { request in
             ExercisePickerSheet(
                 request: request,
@@ -1565,9 +1570,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
             }
         }
-        .confirmationDialog("Reset this workout draft?", isPresented: $parityResetPrompt, titleVisibility: .visible) {
-            Button("Reset draft", role: .destructive) { parityReset() }
-        } message: { Text("Start a fresh workout draft. Previously saved workout history is kept.") }
+        .alert("Reset this workout?", isPresented: $parityResetPrompt) {
+            Button("Reset Workout", role: .destructive) { parityReset() }
+                .accessibilityIdentifier("workout.confirmReset")
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
+        .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
+            Button("Save & Finish Workout") { parityRequestFinish(confirmed: true) }
+                .accessibilityIdentifier("workout.confirmFinish")
+            Button("Keep Logging", role: .cancel) {}
+        } message: { Text("Save this workout to Logs and end the session?") }
         .confirmationDialog("Set options", isPresented: Binding(get: { parityEditingSet != nil }, set: { if !$0 { parityEditingSet = nil } }), titleVisibility: .visible) {
             if let id = parityEditingSet, let row = drafts.first(where: { $0.id == id }), let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
                 ForEach(WorkoutSetType.allCases, id: \.self) { type in
@@ -2535,7 +2547,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func parityRequestFinish() {
+    private func parityRequestFinish(confirmed: Bool = false) {
+        guard !isWorkoutEntryLocked && !isSyncing && logStore.state != .loading else { return }
         normalizeOptionalGymName()
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
             parityMessage = message
@@ -2544,6 +2557,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityValidation[group.id] = message
                 scrollRequest = WorkoutScrollRequest(target: "workout.parity.\(group.id)")
             }
+            return
+        }
+        if coachAccountID == nil && !confirmed {
+            parityFinishPrompt = true
             return
         }
         if !paritySessionStarted && !parityStart() { return }
