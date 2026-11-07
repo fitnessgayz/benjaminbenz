@@ -1424,7 +1424,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 request: request,
                 suggestions: suggestionNames,
                 suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
-                approvedExercises: exerciseLibraryStore.exercises,
+                approvedExercises: pickerApprovedExercises,
                 recentNames: parityHistory.sorted { $0.entryDate > $1.entryDate }
                     .flatMap { session in
                         var seen: Set<String> = []
@@ -2636,6 +2636,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var isCustomWorkout: Bool {
         workout.format.lowercased() == "custom"
+    }
+
+    private var pickerApprovedExercises: [ApprovedExercise] {
+#if DEBUG
+        if previewMode { return WorkoutGeneratorAuditRootView.library }
+#endif
+        return exerciseLibraryStore.exercises
     }
 
     private var customWorkoutFormatBinding: Binding<CustomWorkoutFormat> {
@@ -7837,47 +7844,7 @@ private struct ExercisePickerSheet: View {
                             .accessibilityIdentifier("workout.exercisePicker.queueTyped")
                         }
 
-                        if isGroupedAdd {
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 8) {
-                                    browseButton("Recent", selected: recentOnly) {
-                                        recentOnly = true
-                                        selectedMuscle = nil
-                                    }
-                                    .disabled(!catalog.entries.contains { $0.recentRank != nil })
-                                    browseButton("All", selected: !recentOnly && selectedMuscle == nil) {
-                                        recentOnly = false
-                                        selectedMuscle = nil
-                                    }
-                                    ForEach(availableMuscles, id: \.self) { muscle in
-                                        muscleButton(muscle, value: muscle)
-                                    }
-                                }
-                            }
-                            .scrollIndicators(.hidden)
-                        } else {
-                            HStack(spacing: 8) {
-                                browseButton("All exercises", selected: !recentOnly) { recentOnly = false }
-                                browseButton("Recent", selected: recentOnly) { recentOnly = true }
-                                    .disabled(!catalog.entries.contains { $0.recentRank != nil })
-                            }
-                            VStack(alignment: .leading, spacing: 9) {
-                                Text("BROWSE BY MUSCLE")
-                                    .font(FWBFont.footnote.weight(.bold))
-                                    .tracking(0.6)
-                                    .foregroundStyle(Color.fwbMuted)
-                                ScrollView(.horizontal) {
-                                    HStack(spacing: 8) {
-                                        muscleButton("All muscles", value: nil)
-                                        ForEach(availableMuscles, id: \.self) { muscle in
-                                            muscleButton(muscle, value: muscle)
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                                .scrollIndicators(.hidden)
-                            }
-                        }
+                        browseFilters
 
                         if !isGroupedAdd { Picker("Equipment", selection: $selectedEquipment) {
                             Text("All equipment").tag(String?.none)
@@ -8191,9 +8158,36 @@ private struct ExercisePickerSheet: View {
         }
     }
 
+    private var browseFilters: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("BROWSE BY MUSCLE")
+                .font(FWBFont.footnote.weight(.bold))
+                .tracking(0.6)
+                .foregroundStyle(Color.fwbMuted)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    browseButton("Recent", selected: recentOnly) {
+                        recentOnly = true
+                        selectedMuscle = nil
+                    }
+                    .disabled(!catalog.entries.contains { $0.recentRank != nil })
+                    browseButton("All", selected: !recentOnly && selectedMuscle == nil) {
+                        recentOnly = false
+                        selectedMuscle = nil
+                    }
+                    ForEach(availableMuscles, id: \.self) { muscle in
+                        muscleButton(muscle, value: muscle)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
     private func browseButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(isGroupedAdd ? title : title.uppercased())
+            Text(title)
                 .font(FWBFont.footnote.weight(.semibold))
                 .foregroundStyle(isGroupedAdd ? (selected ? Color.fwbAccentFill : Color.fwbWarmWhite)
                     : (selected ? Color.black : Color.fwbLime))
