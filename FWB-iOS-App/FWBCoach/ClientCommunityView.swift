@@ -879,6 +879,15 @@ struct ClientHomeCommunityPreview: View {
         _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
     }
 
+    private var recentWallEvents: [CommunityWallEvent] {
+        let events = community.wallEvents
+        guard let latest = events.compactMap(\.occurredDate).max() else { return Array(events.prefix(1)) }
+        return events.filter { event in
+            guard let date = event.occurredDate else { return false }
+            return Calendar.current.isDate(date, inSameDayAs: latest)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -894,13 +903,13 @@ struct ClientHomeCommunityPreview: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                if community.wallEvents.isEmpty {
+                if recentWallEvents.isEmpty {
                     Text(previewMode ? "Shared wins will appear here." : community.wallMessage.isEmpty ? "No shared wins in the past 3 days." : community.wallMessage)
                         .font(FWBFont.footnote)
                         .foregroundStyle(Color.fwbMuted)
                         .padding(.bottom, 12)
                 }
-                ForEach(community.wallEvents) { event in
+                ForEach(recentWallEvents) { event in
                     HStack(alignment: .top, spacing: 10) {
                         Text(CommunityAvatar.emoji(for: event.avatarID))
                             .font(FWBFont.title3)
@@ -932,7 +941,7 @@ struct ClientHomeCommunityPreview: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    if event.id != community.wallEvents.last?.id {
+                    if event.id != recentWallEvents.last?.id {
                         Divider().overlay(Color.fwbLine).padding(.vertical, 10)
                     }
                 }
