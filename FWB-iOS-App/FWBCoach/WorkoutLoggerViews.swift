@@ -1759,9 +1759,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
             }
             .accessibilityIdentifier("workout.parity.reset")
-            Button(paritySessionStarted ? "Workout started" : "Start workout") { parityStart() }
+            Button(paritySessionStarted ? "Finish workout" : "Start workout") {
+                if paritySessionStarted { parityRequestFinish() }
+                else { parityStart() }
+            }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(paritySessionStarted)
                 .accessibilityIdentifier("workout.start")
         }
     }
@@ -7752,7 +7754,7 @@ private struct ExercisePickerSheet: View {
                         .padding(.vertical, 10)
                         .frame(minHeight: 50)
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+                        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime.opacity(0.45), lineWidth: 1) }
 
                         if isGroupedAdd && !trimmedExerciseName.isEmpty {
                             Button {
@@ -8247,7 +8249,7 @@ private struct WorkoutExerciseLibraryRow: View {
         .padding(10)
         .frame(minHeight: compact ? 82 : 112)
         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(highlighted ? Color.fwbLime.opacity(0.65) : Color.fwbLine, lineWidth: 1) }
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? Color.fwbAccentFill.opacity(0.75) : highlighted ? Color.fwbLime.opacity(0.65) : Color.fwbLine, lineWidth: 1) }
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

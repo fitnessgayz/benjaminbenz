@@ -8,19 +8,31 @@ struct ProgressDashboardView: View {
     @StateObject private var store = WorkoutHistoryStore()
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
 
+    private var auditSessions: [WorkoutHistorySession]? {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--ui-audit") ? WorkoutHistoryAudit.sessions : nil
+#else
+        nil
+#endif
+    }
+
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
             switch store.state {
             case .idle, .loading:
-                FWBLoadingState(
-                    title: "Building your progress view",
-                    message: "Your completed training and personal bests will appear here."
-                )
+                if let auditSessions {
+                    ProgressDashboardContent(sessions: auditSessions, weeklyWorkoutGoal: weeklyWorkoutGoal, statsAccount: statsAccount)
+                } else {
+                    FWBLoadingState(
+                        title: "Building your progress view",
+                        message: "Your completed training and personal bests will appear here."
+                    )
+                }
             case .loaded:
                 ProgressDashboardContent(
-                    sessions: store.sessions,
+                    sessions: auditSessions ?? store.sessions,
                     weeklyWorkoutGoal: weeklyWorkoutGoal,
                     statsAccount: statsAccount
                 )
@@ -32,11 +44,13 @@ struct ProgressDashboardView: View {
         }
         .navigationTitle("Progress")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload(email: clientEmail)
         }
         .task {
+            if auditSessions != nil { return }
             await store.loadIfNeeded(email: clientEmail)
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
@@ -47,14 +61,29 @@ struct ProgressDashboardView: View {
 
 private struct ProgressDashboardContent: View {
     let statsAccount: SignedInAccount?
-    let snapshot: ProgressSnapshot
+    let sessions: [WorkoutHistorySession]
+    let weeklyWorkoutGoal: Int
     let shareSummary: ProgressShareSummary
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
+    @State private var selectedRange: ProgressTimeRange = .threeMonths
+    @State private var selectedTab: ProgressDashboardTab = {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--audit-progress-lifts") ? .lifts : .overview
+#else
+        .overview
+#endif
+    }()
+    @State private var isShowingShare = false
+
+    private var snapshot: ProgressSnapshot {
+        ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal)
+    }
 
     init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?) {
         self.statsAccount = statsAccount
+        self.sessions = sessions
+        self.weeklyWorkoutGoal = weeklyWorkoutGoal
         let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
-        self.snapshot = snapshot
         let weeklyCompleted = sessions.filter { session in
             guard let date = ProgressFormat.dateValue(session.entryDate) else { return false }
             return Calendar.current.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
@@ -84,20 +113,111 @@ private struct ProgressDashboardContent: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                if let statsAccount {
-                    ClientStatsPreviewCard(account: statsAccount)
+                HStack {
+                    Text("Progress")
+                        .font(FWBFont.title.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { isShowingShare = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(FWBFont.headline.weight(.semibold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .frame(width: 44, height: 44)
+                            .background(Color.fwbSurface, in: Circle())
+                            .overlay { Circle().strokeBorder(Color.fwbLine) }
+                    }
+                    .accessibilityLabel("Share your progress")
                 }
-                ProgressHero()
-                ProgressOverviewGrid(snapshot: snapshot)
-                PersonalRecordsSection(records: snapshot.exerciseRecords)
-                ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
-                TrainingVolumeCard(points: snapshot.volumePoints)
-                ProgressSharePanel(summary: shareSummary)
+                .padding(.bottom, 2)
+
+                HStack(spacing: 3) {
+                    ForEach(ProgressTimeRange.allCases) { range in
+                        Button { selectedRange = range } label: {
+                            Text(range.rawValue)
+                                .font(FWBFont.footnote.weight(.bold))
+                                .foregroundStyle(selectedRange == range ? Color.fwbWarmWhite : Color.fwbMuted)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(selectedRange == range ? Color.fwbSurfaceRaised : .clear,
+                                            in: RoundedRectangle(cornerRadius: 11))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selectedRange == range ? .isSelected : [])
+                    }
+                }
+                .padding(3)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityIdentifier("progress.range")
+
+                HStack(spacing: 3) {
+                    ForEach(ProgressDashboardTab.allCases) { tab in
+                        Button { selectedTab = tab } label: {
+                            Text(tab.rawValue)
+                                .font(FWBFont.footnote.weight(.bold))
+                                .foregroundStyle(selectedTab == tab ? Color.black : Color.fwbMuted)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(selectedTab == tab ? Color.fwbAccentFill : .clear,
+                                            in: RoundedRectangle(cornerRadius: 11))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                    }
+                }
+                .padding(3)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityIdentifier("progress.section")
+
+                switch selectedTab {
+                case .overview:
+                    ProgressOverviewGrid(snapshot: snapshot)
+                    TrainingVolumeCard(points: snapshot.volumePoints)
+                    ProgressLatestBests(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
+                case .lifts:
+                    ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
+                case .body:
+                    if let statsAccount {
+                        ClientStatsPreviewCard(account: statsAccount)
+                    } else {
+                        Text("Measurements are available when your client profile is connected.")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                            .fwbCard()
+                    }
+                }
             }
             .padding(16)
         }
         .task { await exerciseLibrary.loadIfNeeded() }
+        .sheet(isPresented: $isShowingShare) {
+            ScrollView { ProgressSharePanel(summary: shareSummary).padding(16) }
+                .background(Color.fwbBackground)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
+}
+
+private enum ProgressTimeRange: String, CaseIterable, Identifiable {
+    case fourWeeks = "4 wk", threeMonths = "3 mo", all = "All"
+    var id: String { rawValue }
+
+    func filter(_ sessions: [WorkoutHistorySession]) -> [WorkoutHistorySession] {
+        guard self != .all else { return sessions }
+        let calendar = Calendar.current
+        let cutoff = self == .fourWeeks
+            ? calendar.date(byAdding: .day, value: -28, to: Date())
+            : calendar.date(byAdding: .month, value: -3, to: Date())
+        guard let cutoff else { return sessions }
+        return sessions.filter {
+            guard let date = ProgressFormat.dateValue($0.entryDate) else { return false }
+            return date >= calendar.startOfDay(for: cutoff)
+        }
+    }
+}
+
+private enum ProgressDashboardTab: String, CaseIterable, Identifiable {
+    case overview = "Overview", lifts = "Lifts", body = "Body"
+    var id: String { rawValue }
 }
 
 private struct ProgressHero: View {
@@ -137,22 +257,18 @@ private struct ProgressOverviewGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
             ProgressMetricCard(
-                icon: "checkmark.circle.fill",
                 label: "Workouts",
                 value: "\(snapshot.workoutCount)"
             )
             ProgressMetricCard(
-                icon: "square.stack.3d.up.fill",
                 label: "Sets logged",
                 value: "\(snapshot.totalSets)"
             )
             ProgressMetricCard(
-                icon: "scalemass.fill",
                 label: "Total volume",
                 value: ProgressFormat.compactWeight(snapshot.totalVolume)
             )
             ProgressMetricCard(
-                icon: "trophy.fill",
                 label: "Personal bests",
                 value: "\(snapshot.personalBestCount)"
             )
@@ -161,107 +277,61 @@ private struct ProgressOverviewGrid: View {
 }
 
 private struct ProgressMetricCard: View {
-    let icon: String
     let label: String
     let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: icon)
-                .font(FWBFont.headline.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label)
-                    .font(FWBFont.footnote.bold())
-                    .foregroundStyle(Color.fwbMuted)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(value)
-                    .font(FWBFont.title2.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label.uppercased())
+                .font(FWBFont.caption2.weight(.medium))
+                .foregroundStyle(Color.fwbMuted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
-        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-        .fwbCard()
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(12)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
+        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine) }
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct TrainingVolumeCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    enum Range: String, CaseIterable, Identifiable {
-        case recent = "Recent"
-        case all = "All time"
-
-        var id: String { rawValue }
-    }
-
     let points: [ProgressVolumePoint]
-
-    @State private var range: Range = .recent
-
-    private var adaptiveControlLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-    }
-
-    private var displayedPoints: [ProgressVolumePoint] {
-        switch range {
-        case .recent: return Array(points.suffix(12))
-        case .all: return points
-        }
-    }
+    @State private var axisByMonth = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Training volume")
-                        .font(FWBFont.footnote.bold())
-                        .foregroundStyle(Color.fwbLime)
-                    Text("Workload trend")
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                }
-
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("VOLUME PER WORKOUT (LB)")
+                    .font(FWBFont.caption.weight(.bold))
+                    .tracking(0.8)
+                    .foregroundStyle(Color.fwbMuted)
                 Spacer()
-
-                Text(ProgressFormat.compactWeight(displayedPoints.reduce(0) { $0 + $1.volume }))
-                    .font(FWBFont.headline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .accessibilityLabel("Total displayed volume")
-            }
-
-            adaptiveControlLayout {
-                ForEach(Range.allCases) { option in
-                    Button {
-                        range = option
-                    } label: {
-                        Text(option.rawValue)
-                            .font(FWBFont.footnote.bold())
-                            .foregroundStyle(range == option ? Color.black : Color.fwbWarmWhite)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 44)
-                            .background(range == option ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(range == option ? .isSelected : [])
+                Menu {
+                    Button("Week") { axisByMonth = false }
+                    Button("Month") { axisByMonth = true }
+                } label: {
+                    Text(axisByMonth ? "Month ⌄" : "Week ⌄")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                        .frame(minHeight: 44)
                 }
+                .accessibilityLabel("Chart date labels")
             }
 
-            if displayedPoints.allSatisfy({ $0.volume <= 0 }) {
+            if points.allSatisfy({ $0.volume <= 0 }) {
                 Text("Log weight and reps to start your volume chart.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, minHeight: 150, alignment: .center)
             } else {
-                Chart(displayedPoints) { point in
+                Chart(points) { point in
                     AreaMark(
                         x: .value("Date", point.date),
                         y: .value("Volume", point.volume)
@@ -291,7 +361,7 @@ private struct TrainingVolumeCard: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                         AxisGridLine().foregroundStyle(Color.fwbLine.opacity(0.35))
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        AxisValueLabel(format: axisByMonth ? .dateTime.month(.abbreviated) : .dateTime.month(.abbreviated).day())
                             .foregroundStyle(Color.fwbMuted)
                     }
                 }
@@ -306,17 +376,124 @@ private struct TrainingVolumeCard: View {
                         }
                     }
                 }
-                .frame(height: 190)
+                .frame(height: 170)
                 .accessibilityLabel("Training volume trend")
-                .accessibilityValue("\(displayedPoints.count) logged training days")
+                .accessibilityValue("\(points.count) logged training days")
             }
 
-            Text(displayedPoints.count == 1 ? "Finish another workout to create a trend line." : "Based on \(displayedPoints.count) logged training days.")
+            Text(points.count == 1 ? "Finish another workout to create a trend line." : "\(points.count) logged training days · rest days skipped")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
         .fwbCard()
-        .animation(.easeOut(duration: 0.18), value: range)
+    }
+}
+
+private struct ProgressLatestBests: View {
+    let records: [ProgressExerciseRecord]
+    let exercises: [ApprovedExercise]
+    let showAll: () -> Void
+
+    private func approvedExercise(for name: String) -> ApprovedExercise? {
+        let key = ExerciseNameIdentity.key(for: name)
+        return exercises.first { exercise in
+            ([exercise.name] + exercise.aliases).contains { ExerciseNameIdentity.key(for: $0) == key }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("LATEST PERSONAL BESTS")
+                    .font(FWBFont.caption.weight(.bold))
+                    .tracking(1)
+                    .foregroundStyle(Color.fwbMuted)
+                Spacer()
+                Button("See all \(records.count) ›", action: showAll)
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(minHeight: 44)
+            }
+            if records.isEmpty {
+                Text("Log a working set to see your personal bests.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fwbCard()
+            } else {
+                ForEach(records.sorted { $0.latestDate > $1.latestDate }.prefix(2)) { record in
+                    NavigationLink { ProgressExerciseDetailView(record: record) } label: {
+                        HStack(spacing: 10) {
+                            ProgressExerciseThumbnail(exercise: approvedExercise(for: record.name), name: record.name, size: 44)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(record.name.fwbTitleCased)
+                                    .font(FWBFont.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                    .lineLimit(1)
+                                Text("\(record.workoutCount) workouts · Last done \(ProgressFormat.displayDate(record.latestDate))")
+                                    .font(FWBFont.caption)
+                                    .foregroundStyle(Color.fwbMuted)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Text(record.bestSetDescription.replacingOccurrences(of: " lb", with: "").replacingOccurrences(of: " reps", with: ""))
+                                .font(FWBFont.subheadline.weight(.bold))
+                                .foregroundStyle(Color.fwbLime)
+                                .lineLimit(1)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+private struct ProgressExerciseThumbnail: View {
+    let exercise: ApprovedExercise?
+    let name: String
+    let size: CGFloat
+
+    private var imageURL: URL? {
+        if let approved = exercise?.imageURL.flatMap(URL.init(string:)) { return approved }
+#if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("--ui-audit") else { return nil }
+        let slug: String?
+        switch name.lowercased() {
+        case "seated cable row": slug = "seated-cable-row-neutral-grip"
+        case "dumbbell chest press": slug = "bosu-dumbbell-chest-press"
+        case "romanian deadlift": slug = "barbell-romanian-deadlift"
+        default: slug = nil
+        }
+        return slug.flatMap {
+            URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-11-04/webp-480/\($0).webp")
+        }
+#else
+        return nil
+#endif
+    }
+
+    var body: some View {
+        Group {
+            if let imageURL {
+                ExerciseBrandedArtwork(
+                    urls: [ExerciseMediaURL.thumbnail(for: imageURL), imageURL].compactMap { $0 },
+                    isBranded: ExerciseMediaURL.isBrandedCard(imageURL)
+                )
+            } else {
+                Image(systemName: "dumbbell")
+                    .font(FWBFont.headline)
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbSurface)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.fwbLine) }
+        .accessibilityHidden(true)
     }
 }
 
@@ -324,11 +501,38 @@ private struct ExerciseProgressSection: View {
     private let progressRecords: [ProgressExerciseRecord]
     private let exerciseByName: [String: ApprovedExercise]
     @State private var visibleCount = 12
+    @State private var muscleFilter = "All"
+    @State private var sortByChange = true
+
+    private let filters = ["All", "Legs", "Glutes", "Chest", "Back"]
+
+    private func muscleLabel(for record: ProgressExerciseRecord) -> String {
+        let libraryMuscle = exerciseByName[ExerciseNameIdentity.key(for: record.name)]?.primaryMuscle ?? ""
+        if !libraryMuscle.isEmpty { return libraryMuscle.fwbTitleCased }
+        let name = record.name.lowercased()
+        if name.contains("glute") || name.contains("hip thrust") { return "Glutes" }
+        if name.contains("chest") || name.contains("pec") { return "Chest" }
+        if name.contains("row") || name.contains("lat") || name.contains("pulldown") { return "Back" }
+        if name.contains("leg") || name.contains("squat") || name.contains("lunge") || name.contains("deadlift") { return "Legs" }
+        return "Exercise"
+    }
+
+    private var filteredRecords: [ProgressExerciseRecord] {
+        let matching = progressRecords.filter { record in
+            guard muscleFilter != "All" else { return true }
+            let muscle = muscleLabel(for: record).lowercased()
+            return muscle.contains(muscleFilter.lowercased()) ||
+                (muscleFilter == "Legs" && ["quad", "hamstring"].contains { muscle.contains($0) })
+        }
+        return matching.sorted {
+            if sortByChange && ($0.workoutCount == 1) != ($1.workoutCount == 1) { return $0.workoutCount > 1 }
+            if sortByChange && $0.progressChange != $1.progressChange { return $0.progressChange > $1.progressChange }
+            return $0.latestDate > $1.latestDate
+        }
+    }
 
     init(records: [ProgressExerciseRecord], exercises: [ApprovedExercise]) {
-        progressRecords = records
-            .filter { $0.startingProgressPoint != nil && $0.latestProgressPoint != nil }
-            .sorted { $0.latestDate > $1.latestDate }
+        progressRecords = records.filter { $0.startingProgressPoint != nil && $0.latestProgressPoint != nil }
         var index: [String: ApprovedExercise] = [:]
         for exercise in exercises {
             for name in [exercise.name] + exercise.aliases {
@@ -341,31 +545,62 @@ private struct ExerciseProgressSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ProgressSectionHeading(
-                kicker: "Exercise progress",
-                title: "Where you started vs. now",
-                detail: "Compare your first logged result with your most recent performance."
-            )
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(filters, id: \.self) { filter in
+                        Button { muscleFilter = filter; visibleCount = 12 } label: {
+                            Text(filter)
+                                .font(FWBFont.footnote.weight(.semibold))
+                                .foregroundStyle(muscleFilter == filter ? Color.fwbAccentFill : Color.fwbWarmWhite)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .background(muscleFilter == filter ? Color.fwbAccentFill.opacity(0.15) : Color.fwbSurface,
+                                            in: Capsule())
+                                .overlay { Capsule().strokeBorder(muscleFilter == filter ? Color.fwbAccentFill : .clear) }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(muscleFilter == filter ? .isSelected : [])
+                    }
+                }
+            }
+
+            HStack {
+                Text("STARTED VS. NOW · BEST SET")
+                    .font(FWBFont.caption2.bold())
+                    .tracking(0.7)
+                    .foregroundStyle(Color.fwbMuted)
+                Spacer()
+                Menu {
+                    Button("Change") { sortByChange = true }
+                    Button("Recent") { sortByChange = false }
+                } label: {
+                    Text("Sort: \(sortByChange ? "Change" : "Recent") ⌄")
+                        .font(FWBFont.caption.bold())
+                        .foregroundStyle(Color.fwbLime)
+                        .frame(minHeight: 44)
+                }
+            }
 
             if progressRecords.isEmpty {
-                Text("Log the same exercise in another workout to see how far you’ve come.")
+                Text("Log an exercise to see your lift progress here.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fwbCard()
             } else {
-                ForEach(progressRecords.prefix(visibleCount)) { record in
+                ForEach(filteredRecords.prefix(visibleCount)) { record in
                     NavigationLink {
                         ProgressExerciseDetailView(record: record)
                     } label: {
                         ExerciseProgressComparisonCard(
                             record: record,
+                            muscle: muscleLabel(for: record),
                             exercise: exerciseByName[ExerciseNameIdentity.key(for: record.name)]
                         )
                     }
                     .buttonStyle(.plain)
                 }
-                if visibleCount < progressRecords.count {
+                if visibleCount < filteredRecords.count {
                     Button("Show more exercises") { visibleCount += 12 }
                         .font(FWBFont.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity)
@@ -380,6 +615,7 @@ private struct ExerciseProgressComparisonCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let record: ProgressExerciseRecord
+    let muscle: String
     let exercise: ApprovedExercise?
 
     private var comparisonLayout: AnyLayout {
@@ -387,63 +623,53 @@ private struct ExerciseProgressComparisonCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                if let image = exercise?.imageURL.flatMap(URL.init(string:)) {
-                    ExerciseBrandedArtwork(
-                        urls: [ExerciseMediaURL.thumbnail(for: image), image].compactMap { $0 },
-                        isBranded: ExerciseMediaURL.isBrandedCard(image)
-                    )
-                        .frame(width: 84, height: 64).clipShape(RoundedRectangle(cornerRadius: 12))
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 10) {
+                ProgressExerciseThumbnail(exercise: exercise, name: record.name, size: 54)
+                VStack(alignment: .leading, spacing: 3) {
                 Text(record.name.fwbTitleCased)
-                    .font(FWBFont.headline.weight(.bold))
+                    .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .lineLimit(3)
-                if let exercise, !exercise.primaryMuscle.isEmpty {
-                    Text(exercise.primaryMuscle.fwbTitleCased).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                }
+                    .lineLimit(2)
+                Text("\(muscle) · \(record.workoutCount) \(record.workoutCount == 1 ? "workout" : "workouts")")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
                 }
 
                 Spacer(minLength: 4)
 
-                Text(record.progressChangeDescription)
-                    .font(FWBFont.footnote.weight(.bold))
-                    .foregroundStyle(record.progressChange > 0 ? Color.black : Color.fwbWarmWhite)
+                Text(record.workoutCount == 1 ? "New" : record.progressChange > 0 ? "▲ \(record.progressChangeDescription)" : record.progressChange < 0 ? "▼ \(ProgressFormat.number(abs(record.progressChange))) lb" : "0 lb")
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(record.progressChange > 0 && record.workoutCount > 1 ? Color.black : Color.fwbMuted)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(record.progressChange > 0 ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+                    .background(record.progressChange > 0 && record.workoutCount > 1 ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
             }
 
-            comparisonLayout {
-                ExerciseProgressValue(
-                    label: "Started",
-                    value: record.startingProgressDescription,
-                    date: record.startingProgressPoint.map(\.date)
-                )
-
-                Image(systemName: dynamicTypeSize.isAccessibilitySize ? "arrow.down" : "arrow.right")
-                    .font(FWBFont.footnote.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                    .accessibilityHidden(true)
-
-                ExerciseProgressValue(
-                    label: "Now",
-                    value: record.latestProgressDescription,
-                    date: record.latestProgressPoint.map(\.date)
-                )
-
-                Image(systemName: "chevron.right")
-                    .font(FWBFont.footnote.bold())
+            if record.workoutCount == 1 {
+                Text("\(record.latestProgressDescription) · \(ProgressFormat.displayDate(record.latestDate)). Log it once more to see progress.")
+                    .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
-                    .accessibilityHidden(true)
+            } else {
+                comparisonLayout {
+                    ExerciseProgressValue(label: "Started", value: record.startingProgressDescription, date: record.startingProgressPoint.map(\.date))
+                    Image(systemName: dynamicTypeSize.isAccessibilitySize ? "arrow.down" : "arrow.right")
+                        .font(FWBFont.footnote.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityHidden(true)
+                    ExerciseProgressValue(label: "Now", value: record.latestProgressDescription, date: record.latestProgressPoint.map(\.date))
+                }
+                if record.progressChange < 0 {
+                    Text("Compare reps before reading this as a drop.")
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(13)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
+        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine) }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows complete exercise progress")
     }
@@ -691,6 +917,7 @@ private struct ProgressExerciseDetailView: View {
         }
         .navigationTitle("Exercise Progress")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .animation(.easeOut(duration: 0.18), value: metric)
     }

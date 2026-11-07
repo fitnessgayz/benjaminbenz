@@ -1,5 +1,6 @@
 import SwiftUI
 import Supabase
+import UserNotifications
 
 struct ClientDashboardView: View {
     @ObservedObject var store: ClientProgramStore
@@ -14,7 +15,6 @@ struct ClientDashboardView: View {
     let openWorkouts: () -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
     @State private var isShowingNotificationInbox = false
-    @State private var atariPoseIndex = 0
 
     var body: some View {
         ZStack {
@@ -63,19 +63,6 @@ struct ClientDashboardView: View {
                 }.padding(16)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            Button { openDailyCheckIn(.checkIn) } label: {
-                AtariMascotView(pose: AtariMascotPose.allHomePoses[atariPoseIndex], width: 68, height: 74)
-                    .padding(5)
-                    .background(Color.fwbCard, in: Circle())
-                    .overlay { Circle().strokeBorder(Color.fwbAccentFill.opacity(0.8), lineWidth: 1) }
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, 14)
-            .padding(.bottom, 12)
-            .accessibilityLabel("Open Daily check-in with Atari")
-            .accessibilityIdentifier("home.atariDailyCheckIn")
-        }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
@@ -101,20 +88,11 @@ struct ClientDashboardView: View {
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
             NotificationInboxView(store: notificationStore)
         }
-        .onAppear { advanceAtariPose() }
         .refreshable {
-            advanceAtariPose()
             await store.reload()
             await notificationStore.reload()
             await messagingStore.refresh()
         }
-    }
-
-    private func advanceAtariPose() {
-        let key = "fwb.home.atariPose"
-        let next = (UserDefaults.standard.integer(forKey: key) + 1) % AtariMascotPose.allHomePoses.count
-        UserDefaults.standard.set(next, forKey: key)
-        atariPoseIndex = next
     }
 
     private func dashboard(_ program: ClientProgram) -> some View {
@@ -378,7 +356,7 @@ private struct ClientHomeWeekPlanner: View {
                             Text("LAST WORKOUT")
                                 .font(FWBFont.caption.weight(.bold))
                                 .tracking(1)
-                                .foregroundStyle(Color.fwbAccentFill)
+                                .foregroundStyle(Color.fwbHeading)
                             Text(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
                                 .font(FWBFont.subheadline.weight(.bold))
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -404,10 +382,10 @@ private struct ClientHomeWeekPlanner: View {
                         isShowingCopy = true
                     }
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(Color.fwbLime)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 44)
-                    .overlay { Capsule().strokeBorder(Color.fwbAccentFill, lineWidth: 1.5) }
+                    .overlay { Capsule().strokeBorder(Color.fwbLime, lineWidth: 1.5) }
                     .accessibilityIdentifier("home.repeatLastWorkout")
                 }
                 .padding(16)
@@ -1037,7 +1015,8 @@ struct WorkoutLibraryView: View {
                     title: "Start Quick Workout",
                     description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
                     icon: "plus",
-                    titleColor: .fwbAccentFill
+                    titleColor: .fwbAccentFill,
+                    isPrimary: true
                 )
             }
             .buttonStyle(.plain)
@@ -1234,6 +1213,7 @@ struct WorkoutTrainingChoiceCard: View {
     let icon: String
     var titleColor: Color = .fwbHeading
     var accent: Color = .fwbWorkoutAccent
+    var isPrimary = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
@@ -1265,7 +1245,7 @@ struct WorkoutTrainingChoiceCard: View {
 
             Image(systemName: "arrow.right")
                 .font(FWBFont.caption.weight(.semibold))
-                .foregroundStyle(Color.fwbMuted)
+                .foregroundStyle(Color.fwbLime)
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1273,7 +1253,7 @@ struct WorkoutTrainingChoiceCard: View {
         .background(Color.fwbCard.opacity(0.5), in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
         .overlay {
             RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
-                .strokeBorder(Color.fwbLine, lineWidth: 1)
+                .strokeBorder(isPrimary ? Color.fwbAccentFill.opacity(0.55) : Color.fwbLine, lineWidth: 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
         .accessibilityElement(children: .combine)
@@ -1583,227 +1563,201 @@ struct AccountView: View {
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
 
+    @State private var isSearchingSettings = false
+    @State private var settingsSearch = ""
+    @State private var notificationPermissionLabel: String?
+
+    private var membershipLabel: String? {
+        guard let program = programStore.program else { return nil }
+        if program.accountType == "beta_tester" { return "App access only" }
+        return ["personal_training": "Personal training", "online_training": "Online training",
+                "app_access_only": "App access only"][program.membershipType] ?? "Not set"
+    }
+
+    private func matches(_ text: String) -> Bool {
+        settingsSearch.isEmpty || text.localizedCaseInsensitiveContains(settingsSearch)
+    }
+
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
-
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    SectionHeading(kicker: "Your app", title: "Settings")
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack {
+                        Text("Settings")
+                            .font(FWBFont.title.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { isSearchingSettings.toggle(); if !isSearchingSettings { settingsSearch = "" } } label: {
+                            Image(systemName: isSearchingSettings ? "xmark" : "magnifyingglass")
+                                .font(FWBFont.headline)
+                                .foregroundStyle(Color.fwbWarmWhite)
+                                .frame(width: 44, height: 44)
+                                .background(Color.fwbSurface, in: Circle())
+                                .overlay { Circle().strokeBorder(Color.fwbLine) }
+                        }
+                        .accessibilityLabel(isSearchingSettings ? "Close settings search" : "Search settings")
+                    }
+                    if isSearchingSettings {
+                        TextField("Search settings", text: $settingsSearch)
+                            .textInputAutocapitalization(.never)
+                            .padding(12)
+                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .accessibilityIdentifier("settings.search")
+                    }
 
+                    ProfilePhotoAccountCard(account: account, store: profilePhotoStore,
+                                            clientName: programStore.program?.clientName,
+                                            membershipLabel: membershipLabel)
+                        .id(account.id)
+                    if let program = programStore.program, program.accountType != "beta_tester",
+                       let requested = program.membershipRequestedType,
+                       requested != program.membershipType {
+                        Text("Membership change requested · Awaiting Benjamin's confirmation")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbWorkoutAccent)
+                    }
                     if notificationStore.unreadCount > 0,
-                       let latestUnread = notificationStore.notifications.first(where: \.isUnread) {
-                        NavigationLink {
-                            NotificationInboxView(store: notificationStore)
-                        } label: {
-                            SettingsUnreadUpdatesCard(
-                                notification: latestUnread,
-                                unreadCount: notificationStore.unreadCount
-                            )
+                       let latest = notificationStore.notifications.first(where: \.isUnread) {
+                        NavigationLink { NotificationInboxView(store: notificationStore) } label: {
+                            SettingsUnreadUpdatesCard(notification: latest, unreadCount: notificationStore.unreadCount)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.unreadUpdates")
                     }
 
-                    ProfilePhotoAccountCard(account: account, store: profilePhotoStore)
-                        .id(account.id)
-
-                    if let program = programStore.program {
-                        let membership = program.accountType == "beta_tester" ? "App access only" :
-                            (["personal_training": "Personal training", "online_training": "Online training",
-                              "app_access_only": "App access only"][program.membershipType] ?? "Not set")
-                        Text("Membership: \(membership)")
-                            .font(FWBFont.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.fwbMuted)
-                            .accessibilityIdentifier("settings.membership")
-                        if program.accountType != "beta_tester",
-                           let requested = program.membershipRequestedType,
-                           requested != program.membershipType,
-                           let requestedLabel = ["personal_training": "Personal training",
-                                                 "online_training": "Online training"][requested] {
-                            Text("\(requestedLabel) requested · Awaiting Benjamin's confirmation")
-                                .font(FWBFont.footnote)
-                                .foregroundStyle(Color.fwbWorkoutAccent)
-                                .accessibilityIdentifier("settings.membershipPending")
+                    SettingsGroup(title: "ACCOUNT") {
+                        if matches("Notifications") {
+                            NavigationLink { NotificationPreferencesView(account: account) } label: {
+                                SettingsRow(title: "Notifications", icon: "bell", detail: notificationPermissionLabel, trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain)
+                        }
+                        if matches("Password Security") {
+                            NavigationLink { PasswordChangeView(sessionStore: sessionStore) } label: {
+                                SettingsRow(title: "Password & Security", icon: "lock", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.changePassword")
                         }
                     }
-
-                    VStack(spacing: 0) {
-                        NavigationLink {
-                            AppearanceSettingsView()
-                        } label: {
-                            SettingsRow(title: "Appearance", icon: "circle.lefthalf.filled", trailingIcon: "chevron.right")
+                    SettingsGroup(title: "TRAINING") {
+                        if matches("Workout settings") {
+                            NavigationLink { WorkoutSettingsView() } label: {
+                                SettingsRow(title: "Workout settings", icon: "dumbbell", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.appearance")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            ClientDockCustomizationView(preferences: dockPreferences)
-                        } label: {
-                            SettingsRow(title: "Customize bottom tabs", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
+                        if matches("Sessions") {
+                            NavigationLink { ClientSessionsView(store: programStore, account: account) } label: {
+                                SettingsRow(title: "Sessions", icon: "calendar", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.sessions")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.customizeBottomTabs")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            CommunitySettingsView(account: account)
-                        } label: {
-                            SettingsRow(title: "Community & sharing", icon: "person.2.fill", trailingIcon: "chevron.right")
+                        if matches("Food calories macros Nutrition") {
+                            NavigationLink { NutritionTargetsView(store: programStore) } label: {
+                                SettingsRow(title: "Food · calories & macros", icon: "fork.knife", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("more.food")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.communitySharing")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            NutritionTargetsView(store: programStore)
-                        } label: {
-                            SettingsRow(title: "Food · calories & macros", icon: "fork.knife", trailingIcon: "chevron.right")
+                        if matches("PAR-Q questionnaire") {
+                            NavigationLink { ClientQuestionnaireView(account: account) } label: {
+                                SettingsRow(title: "PAR-Q questionnaire", icon: "list.bullet.rectangle", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.questionnaire")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("more.food")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            ClientQuestionnaireView(account: account)
-                        } label: {
-                            SettingsRow(title: "PAR-Q fitness questionnaire", icon: "list.clipboard", trailingIcon: "chevron.right")
+                    }
+                    SettingsGroup(title: "HEALTH & DEVICES") {
+                        if matches("Apple Health Watch") {
+                            NavigationLink { AppleHealthImportSettingsView(account: account) } label: {
+                                SettingsRow(title: "Apple Health & Watch", icon: "heart.fill", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.questionnaire")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            ClientSessionsView(store: programStore, account: account)
-                        } label: {
-                            SettingsRow(title: "Sessions", icon: "calendar.badge.clock", trailingIcon: "chevron.right")
+                        if matches("Apple Watch widgets") {
+                            NavigationLink { AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? []) } label: {
+                                SettingsRow(title: "Apple Watch & widgets", icon: "applewatch", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.sessions")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            ClientStatsView(account: account)
-                        } label: {
-                            SettingsRow(title: "Stats & measurements", icon: "ruler", trailingIcon: "chevron.right")
+                    }
+                    SettingsGroup(title: "APP") {
+                        if matches("Appearance dark light theme") {
+                            NavigationLink { AppearanceSettingsView() } label: {
+                                SettingsRow(title: "Appearance & tabs", icon: "circle.lefthalf.filled", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.appearance")
                         }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            WorkoutSettingsView()
-                        } label: {
-                            SettingsRow(title: "Workout settings", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
+                        if matches("Customize bottom tabs") {
+                            NavigationLink { ClientDockCustomizationView(preferences: dockPreferences) } label: {
+                                SettingsRow(title: "Customize bottom tabs", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.customizeBottomTabs")
                         }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            AppleHealthImportSettingsView(account: account)
-                        } label: {
-                            SettingsRow(title: "Apple Health imports", icon: "heart.fill", trailingIcon: "chevron.right")
+                        if matches("Community sharing") {
+                            NavigationLink { CommunitySettingsView(account: account) } label: {
+                                SettingsRow(title: "Community & sharing", icon: "person.2.fill", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.communitySharing")
                         }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? [])
-                        } label: {
-                            SettingsRow(title: "Apple Watch & widgets", icon: "applewatch", trailingIcon: "chevron.right")
+                        if matches("Stats measurements") {
+                            NavigationLink { ClientStatsView(account: account) } label: {
+                                SettingsRow(title: "Stats & measurements", icon: "ruler", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            NotificationPreferencesView(account: account)
-                        } label: {
-                            SettingsRow(title: "Notifications", icon: "bell.badge", trailingIcon: "chevron.right")
+                        if matches("How to use the app") {
+                            NavigationLink { ClientTutorialView(onFinish: {}) } label: {
+                                SettingsRow(title: "How to use the app", icon: "questionmark.circle", trailingIcon: "chevron.right")
+                            }.buttonStyle(.plain).accessibilityIdentifier("settings.appTutorial")
                         }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            PasswordChangeView(sessionStore: sessionStore)
-                        } label: {
-                            SettingsRow(title: "Change password", icon: "key.fill", trailingIcon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.changePassword")
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            ClientTutorialView(onFinish: {})
-                        } label: {
-                            SettingsRow(title: "How to use the app", icon: "questionmark.circle.fill", trailingIcon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.appTutorial")
-
-                        Divider().overlay(Color.fwbLine)
-
                         Link(destination: AppConfiguration.clientWebPortalURL) {
                             SettingsRow(title: "Open web app", icon: "globe")
                         }
-
-                        Divider().overlay(Color.fwbLine)
-
-                        NavigationLink {
-                            PrivacyPolicyView()
-                        } label: {
-                            SettingsRow(title: "Privacy policy", icon: "hand.raised", trailingIcon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
-
-                        Divider().overlay(Color.fwbLine)
-
+                    }
+                    SettingsGroup(title: "SUPPORT & PRIVACY") {
                         Link(destination: AppConfiguration.supportURL) {
                             SettingsRow(title: "Help and support", icon: "questionmark.circle")
                         }
-
-                        Divider().overlay(Color.fwbLine)
-
+                        NavigationLink { PrivacyPolicyView() } label: {
+                            SettingsRow(title: "Privacy policy", icon: "hand.raised", trailingIcon: "chevron.right")
+                        }.buttonStyle(.plain)
                         Link(destination: AppConfiguration.accountDeletionRequestURL) {
                             SettingsRow(title: "Request account deletion", icon: "person.crop.circle.badge.minus")
                         }
                     }
-                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
-                            .stroke(Color.fwbLine, lineWidth: 1)
-                    }
-
-                    FWBBrandPromise()
-                        .padding(.horizontal, 4)
-
-                    Button(role: .destructive) {
-                        Task { await sessionStore.signOut() }
-                    } label: {
+                    Button(role: .destructive) { Task { await sessionStore.signOut() } } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                     }
                     .buttonStyle(FWBDestructiveButtonStyle())
                     .disabled(sessionStore.isSubmitting)
+                    FWBBrandPromise().padding(.horizontal, 4)
                 }
                 .padding(FWBLayout.pagePadding)
             }
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .navigationDestination(isPresented: $isShowingFood) {
             NutritionTargetsView(store: programStore)
+        }
+        .task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            notificationPermissionLabel = switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: "On"
+            case .denied: "Off"
+            case .notDetermined: "Not set"
+            @unknown default: nil
+            }
+        }
+    }
+}
+
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(FWBFont.caption2.weight(.bold))
+                .tracking(1)
+                .foregroundStyle(Color.fwbMuted)
+                .padding(.leading, 4)
+            VStack(spacing: 0) { content }
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
         }
     }
 }
@@ -1897,6 +1851,7 @@ private struct PrivacyPolicyView: View {
 private struct SettingsRow: View {
     let title: String
     let icon: String
+    var detail: String? = nil
     var trailingIcon = "arrow.up.right"
 
     var body: some View {
@@ -1907,11 +1862,18 @@ private struct SettingsRow: View {
             Text(title)
                 .foregroundStyle(Color.fwbWarmWhite)
             Spacer()
+            if let detail {
+                Text(detail)
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+            }
             Image(systemName: trailingIcon)
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
-        .padding(17)
+        .padding(.horizontal, 15)
+        .frame(minHeight: 53)
+        .overlay(alignment: .bottom) { Color.fwbLine.frame(height: 0.5).padding(.leading, 14) }
     }
 }
 

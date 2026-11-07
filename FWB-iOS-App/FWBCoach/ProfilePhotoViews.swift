@@ -8,12 +8,17 @@ private enum ProfilePhotoSheet: String, Identifiable {
 
 struct ProfilePhotoAccountCard: View {
     let account: SignedInAccount
+    let clientName: String?
+    let membershipLabel: String?
     @StateObject private var store: ProfilePhotoStore
     @State private var sheet: ProfilePhotoSheet?
     @Environment(\.scenePhase) private var scenePhase
 
-    init(account: SignedInAccount, store: ProfilePhotoStore? = nil) {
+    init(account: SignedInAccount, store: ProfilePhotoStore? = nil,
+         clientName: String? = nil, membershipLabel: String? = nil) {
         self.account = account
+        self.clientName = clientName
+        self.membershipLabel = membershipLabel
         _store = StateObject(wrappedValue: store ?? ProfilePhotoStore(accountID: account.id))
     }
 
@@ -22,7 +27,15 @@ struct ProfilePhotoAccountCard: View {
             Button { sheet = .editor } label: {
                 HStack(spacing: 14) {
                     ZStack(alignment: .bottomTrailing) {
-                        ProfilePhotoAvatar(data: store.imageData, size: 64)
+                        if store.imageData == nil {
+                            Text(String(((clientName?.isEmpty == false ? clientName : nil) ?? account.email).prefix(1)).uppercased())
+                                .font(FWBFont.title3.weight(.bold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                                .frame(width: 64, height: 64)
+                                .background(Color.fwbSurfaceRaised, in: Circle())
+                        } else {
+                            ProfilePhotoAvatar(data: store.imageData, size: 64)
+                        }
                         Image(systemName: "camera.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Color.fwbBackground)
@@ -31,17 +44,29 @@ struct ProfilePhotoAccountCard: View {
                             .overlay { Circle().stroke(Color.fwbCard, lineWidth: 2) }
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(account.email)
-                            .font(FWBFont.subheadline.weight(.semibold))
+                        Text((clientName?.isEmpty == false ? clientName : nil) ?? account.email)
+                            .font(FWBFont.subheadline.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)
-                            .lineLimit(2)
+                            .lineLimit(1)
                             .multilineTextAlignment(.leading)
-                        Text("Client account")
-                            .font(FWBFont.caption)
-                            .foregroundStyle(Color.fwbMuted)
-                        Text(store.imageData == nil ? "Add profile photo" : "Change profile photo")
-                            .font(FWBFont.caption.weight(.semibold))
-                            .foregroundStyle(Color.fwbLime)
+                        if clientName?.isEmpty == false {
+                            Text(account.email)
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                                .lineLimit(1)
+                        }
+                        if let membershipLabel {
+                            Text(membershipLabel)
+                                .font(FWBFont.caption2.weight(.bold))
+                                .foregroundStyle(Color.fwbAccentFill)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.fwbAccentFill.opacity(0.14), in: Capsule())
+                        } else {
+                            Text(store.imageData == nil ? "Add profile photo" : "Change profile photo")
+                                .font(FWBFont.caption.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                        }
                     }
                     Spacer(minLength: 0)
                     if store.isLoading { ProgressView().tint(Color.fwbLime) }
@@ -59,14 +84,20 @@ struct ProfilePhotoAccountCard: View {
             .accessibilityValue(account.email)
             .accessibilityIdentifier("settings.profilePhoto")
 
-            if let error = store.errorMessage, sheet == nil {
-                Text(error)
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-                Button("Try again") { Task { await store.load() } }
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .accessibilityIdentifier("settings.profilePhoto.retry")
+            if let error = store.errorMessage, sheet == nil,
+               !ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+                HStack(spacing: 8) {
+                    Text(error)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("Try again") { Task { await store.load() } }
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("settings.profilePhoto.retry")
+                }
             }
         }
         .fwbCard()
