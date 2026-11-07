@@ -89,6 +89,39 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertFalse(warmUp.containsEntry)
     }
 
+    func testLoggingBlankFieldsUsesExactGraySuggestionsIncludingZeroWeight() {
+        let draft = WorkoutSetDraft(exercise: row, setNumber: 1)
+        let guidance = WorkoutSetFieldGuidance.make(for: row, draft: draft, drafts: [draft], previousRecords: [:])
+        XCTAssertEqual(guidance.weight, "0")
+        XCTAssertEqual(guidance.reps, "10")
+        let logged = guidance.applyingToBlankFields(of: draft)
+        XCTAssertEqual(logged.weight, "0")
+        XCTAssertEqual(logged.reps, "10")
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: logged))
+        XCTAssertFalse(draft.containsEntry)
+    }
+
+    func testLoggingKeepsTypedValuesAndRejectsGrayZeroOrRangeReps() {
+        let draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "45")
+        let range = WorkoutSetFieldGuidance.make(for: press, draft: draft, drafts: [draft], previousRecords: [:])
+        let unresolved = range.applyingToBlankFields(of: draft)
+        XCTAssertEqual(unresolved.weight, "45")
+        XCTAssertTrue(unresolved.reps.isEmpty)
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: unresolved))
+
+        let noReps = WorkoutSetFieldGuidance(previous: nil, weight: "0", reps: "0")
+        let zeroReps = noReps.applyingToBlankFields(of: WorkoutSetDraft(exercise: press, setNumber: 1))
+        XCTAssertEqual(zeroReps.weight, "0")
+        XCTAssertTrue(zeroReps.reps.isEmpty)
+        XCTAssertNotNil(WorkoutParityModel.validationMessage(for: zeroReps))
+
+        let typed = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "60", reps: "8")
+        let unchanged = WorkoutSetFieldGuidance(previous: nil, weight: "40", reps: "10")
+            .applyingToBlankFields(of: typed)
+        XCTAssertEqual(unchanged.weight, "60")
+        XCTAssertEqual(unchanged.reps, "8")
+    }
+
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
         let exercises = [press, row, squat]
         let groups = WorkoutParityModel.groups(exercises: exercises, assignments: [:])

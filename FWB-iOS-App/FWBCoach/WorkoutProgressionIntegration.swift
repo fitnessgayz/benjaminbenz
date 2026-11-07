@@ -8,7 +8,8 @@ enum WorkoutProgressionIntegration {
         return config.repMin...config.repMax
     }
 
-    /// Keep prescribed reps as guidance rather than treating them as logged data.
+    /// Show prescribed reps as guidance. A single exact target can be used when
+    /// logging a blank field; a range still needs an exact performed count.
     static func recommendedRepsPlaceholder(for exercise: Exercise, drafts: [WorkoutSetDraft], setNumber: Int = 1) -> String? {
         if let range = recommendedRepRange(for: exercise, drafts: drafts) {
             return range.lowerBound == range.upperBound
@@ -16,7 +17,7 @@ enum WorkoutProgressionIntegration {
                 : "\(range.lowerBound)–\(range.upperBound)"
         }
         // Coach and generated prescriptions still provide guidance when progression is off.
-        // These are placeholders only; the athlete must enter the reps they actually complete.
+        // Ranges still require an exact completed rep count when logging.
         var target = exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return nil }
         target = target.replacingOccurrences(of: #"\s*@\s*[\d.]+\s*(?:lb|kg)\s*$"#, with: "", options: .regularExpression)
@@ -116,12 +117,30 @@ enum WorkoutProgressionIntegration {
     }
 }
 
-/// Display-only guidance for an unlogged working set. Neither value is copied
-/// into the draft; a client must still enter the weight and reps they perform.
+/// Guidance for an unlogged working set. Exact placeholder values are copied
+/// into blank fields only when the client logs the set.
 struct WorkoutSetFieldGuidance {
     let previous: WorkoutHistoryRecord?
     let weight: String
     let reps: String
+
+    /// A placeholder becomes a logged value only when it represents one exact,
+    /// valid number. A rep range is a target, not a completed rep count.
+    func applyingToBlankFields(of draft: WorkoutSetDraft) -> WorkoutSetDraft {
+        var resolved = draft
+        let suggestedWeight = weight.trimmingCharacters(in: .whitespacesAndNewlines)
+        if resolved.weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let value = Double(suggestedWeight), value.isFinite, value >= 0 {
+            resolved.weight = suggestedWeight
+        }
+        let suggestedReps = reps.trimmingCharacters(in: .whitespacesAndNewlines)
+        if resolved.setType != .timed,
+           resolved.reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let value = Double(suggestedReps), value.isFinite, value > 0 {
+            resolved.reps = suggestedReps
+        }
+        return resolved
+    }
 
     static func make(
         for exercise: Exercise,

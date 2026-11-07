@@ -986,7 +986,8 @@ private struct WorkoutParitySetRow: View {
             .overlay { RoundedRectangle(cornerRadius: 11).stroke(focus == field ? WorkoutParityStyle.ink : WorkoutParityStyle.line, lineWidth: 1) }
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
             .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" :
-                previous.map { "Last logged \(WorkoutParityModel.historySummary($0)). This is a reference, not an entered value." } ?? "")
+                label == "Seconds" ? "Enter the duration completed." :
+                "An exact grey suggestion is used when this field is blank and you log the set. Enter an exact rep count for a range.")
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }
 

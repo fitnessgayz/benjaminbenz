@@ -2327,13 +2327,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber)
     }
 
-    private func parityLogRows(_ rows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int) {
+    private func parityLogRows(_ incomingRows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int) {
         // A previous set can still be syncing to the web. This set is queued on
         // the iPhone first, so network latency must not block its Log action.
         guard didLoadSession, paritySavingGroup == nil else { return }
-        guard !rows.isEmpty else {
+        guard !incomingRows.isEmpty else {
             parityValidation[group.id] = round == 0 ? "Enter a warm-up weight and reps, or continue to your working sets." : nil
             return
+        }
+        let rows = incomingRows.map { row -> WorkoutSetDraft in
+            guard let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return row }
+            let guidance = WorkoutSetFieldGuidance.make(
+                for: exercise, draft: row, drafts: drafts,
+                previousRecords: entryReferenceData.previousRecords(for: exercise)
+            )
+            return guidance.applyingToBlankFields(of: row)
         }
         for row in rows {
             if row.isWarmUp && [row.weight, row.reps, row.duration].allSatisfy({
@@ -2354,7 +2362,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityValidation[group.id] = nil
         guard parityStart() else { return }
         let ids = Set(rows.map(\.id))
-        for index in drafts.indices where ids.contains(drafts[index].id) { drafts[index].isCompleted = true }
+        for row in rows {
+            guard let index = drafts.firstIndex(where: { $0.id == row.id }) else { continue }
+            drafts[index].weight = row.weight
+            drafts[index].reps = row.reps
+            drafts[index].isCompleted = true
+        }
         paritySavingGroup = group.id
         let savedToken = draftPersistenceToken
         let savedExercises = exercises
