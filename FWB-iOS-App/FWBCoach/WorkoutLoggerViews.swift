@@ -1088,23 +1088,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.finishLater")
                     }
 
-                    if !compactEmptyCustomWorkout {
-                        Button {
-                            parityRequestFinish()
-                        } label: {
-                            HStack(spacing: 10) {
-                                if isSyncing && activeSaveIntent == .finish {
-                                    ProgressView()
-                                        .tint(.black)
-                                } else {
-                                    Image(systemName: "checkmark")
-                                }
-                                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Save & finish workout")
-                            }
-                        }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
-                        .accessibilityIdentifier("workout.finish")
+                    if !compactEmptyCustomWorkout && !paritySessionStarted {
+                        finishWorkoutButton
                     }
                 }
                 .disabled(isWorkoutEntryLocked)
@@ -1134,6 +1119,39 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             }
         }
+    }
+
+    private var finishWorkoutButton: some View {
+        Button {
+            parityRequestFinish()
+        } label: {
+            HStack(spacing: 10) {
+                if isSyncing && activeSaveIntent == .finish {
+                    ProgressView().tint(.black)
+                } else {
+                    Image(systemName: "checkmark")
+                }
+                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Save & finish workout")
+            }
+        }
+        .buttonStyle(FWBPrimaryButtonStyle())
+        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+        .accessibilityIdentifier("workout.finish")
+    }
+
+    private var floatingFinishWorkoutBar: some View {
+        finishWorkoutButton
+            .padding(.horizontal, FWBLayout.pagePadding)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            .background {
+                LinearGradient(
+                    colors: [Color.fwbBackground.opacity(0), Color.fwbBackground.opacity(0.96), Color.fwbBackground],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+            }
     }
 
     private var nextNumericField: WorkoutLogFocus? {
@@ -1252,6 +1270,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onNext: advanceNumericField,
                     onDone: dismissNumericKeyboard
                 )
+            } else if paritySessionStarted && parityFinishedAt == nil && !compactEmptyCustomWorkout && !gymNameFocused {
+                floatingFinishWorkoutBar
             }
         }
         .task(id: dateString) {
