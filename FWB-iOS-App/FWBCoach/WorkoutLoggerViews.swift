@@ -1000,13 +1000,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.copiedSessionNotice")
                     }
 
-                    if usesCompactCustomWorkoutSetup {
-                        if !exercises.isEmpty { paritySessionControls }
-                    } else if isCustomWorkout {
+                    if isCustomWorkout && !usesCompactCustomWorkoutSetup {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
-                        if !exercises.isEmpty { paritySessionControls }
-                    } else {
-                        paritySessionControls
+                    }
+                    if coachAccountID != nil {
+                        if !isCustomWorkout || !exercises.isEmpty { paritySessionControls }
+                    } else if paritySessionStarted {
+                        paritySessionTimer.frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     HStack(spacing: 6) {
@@ -1029,7 +1029,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             if usesCompactCustomWorkoutSetup && !paritySessionStarted {
                                 emptyWorkoutSourceOptions
                             }
-                            compactWorkoutStartControls
+                            if coachAccountID != nil { compactWorkoutStartControls }
                         } else {
                             Button { presentExercisePicker() } label: {
                                 Label("Add Exercise", systemImage: "plus.circle.fill")
@@ -1121,8 +1121,39 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityIdentifier("workout.finish")
     }
 
-    private var floatingFinishWorkoutBar: some View {
-        finishWorkoutButton
+    private var floatingWorkoutActionBar: some View {
+        HStack(spacing: 10) {
+            if paritySessionStarted {
+                Menu {
+                    Button("Reset Workout", role: .destructive) { parityResetPrompt = true }
+                        .accessibilityIdentifier("workout.parity.reset")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(FWBFont.title3.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .frame(width: 48, height: 54)
+                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
+                        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
+                }
+                .accessibilityLabel("Workout Options")
+                .accessibilityHint("Opens reset options")
+                .accessibilityIdentifier("workout.more")
+                finishWorkoutButton
+            } else {
+                Button("Reset") { parityResetPrompt = true }
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(minWidth: 76, minHeight: 54)
+                    .padding(.horizontal, 8)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
+                    .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLime.opacity(0.6)) }
+                    .accessibilityIdentifier("workout.parity.reset")
+                Button("Start Workout") { _ = parityStart() }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("workout.start")
+            }
+        }
+        .disabled(isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
             .padding(.horizontal, FWBLayout.pagePadding)
             .padding(.top, 14)
             .padding(.bottom, 8)
@@ -1252,9 +1283,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onNext: advanceNumericField,
                     onDone: dismissNumericKeyboard
                 )
-            } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused &&
-                        (paritySessionStarted || !exercises.isEmpty) {
-                floatingFinishWorkoutBar
+            } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused {
+                floatingWorkoutActionBar
             }
         }
         .task(id: dateString) {
@@ -1880,12 +1910,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var paritySessionControls: some View {
         HStack(spacing: 6) {
             if paritySessionStarted {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let elapsed = max(0, Int((parityFinishedAt ?? context.date).timeIntervalSince(startedAt)))
-                    Label(String(format: "%02d:%02d", elapsed / 60, elapsed % 60), systemImage: "stopwatch")
-                        .monospacedDigit().font(FWBFont.headline.weight(.bold))
-                        .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
-                }
+                paritySessionTimer
                 Spacer(minLength: 0)
             }
             Button("Reset") { parityResetPrompt = true }
@@ -1909,6 +1934,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
                 .accessibilityIdentifier("workout.start")
             }
+        }
+        .foregroundStyle(Color.fwbWarmWhite)
+    }
+
+    private var paritySessionTimer: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsed = max(0, Int((parityFinishedAt ?? context.date).timeIntervalSince(startedAt)))
+            Label(String(format: "%02d:%02d", elapsed / 60, elapsed % 60), systemImage: "stopwatch")
+                .monospacedDigit()
+                .font(FWBFont.headline.weight(.bold))
+                .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
         }
         .foregroundStyle(Color.fwbWarmWhite)
     }
