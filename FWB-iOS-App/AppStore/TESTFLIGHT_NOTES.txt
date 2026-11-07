@@ -1,17 +1,9 @@
 What to test in this update:
 
-- In Workouts, check that Start Quick Workout is first in gold and Workout Calendar is directly above Find a Gym.
-- Add a Superset by choosing two exercises in one picker, or a Circuit by choosing three. Try adding a fourth Circuit exercise and a manually typed exercise name before confirming.
-- In that picker, check the first, second, and Circuit third exercise prompts. Add exercises should appear directly under the selected list, without scrolling past the library. Try it with the keyboard open.
-- Scroll Home and Progress repeatedly. Report any freezing or crashes.
-- Scroll the Workouts tab, open a workout log, and scroll it repeatedly. If it freezes, report the screen, approximate time, and build number; this build can collect Apple hang diagnostics for investigation.
-- Log a trainer, custom, and generated workout. Check that the compact Log boxes save each set, fill the next set, and start the rest timer after logging.
-- In a custom superset or circuit, Add exercise should fill the current group before starting another. New supersets have two slots and new circuits three; rest starts after the last exercise of a completed round is logged.
-- Check exercise history and previous weights at two gyms. Only matching exercises and their own gym weights should appear.
-- Search the exercise library and check the larger highlighted muscle images.
-- Reorder or hide bottom tabs in Settings, then reset them. Settings should remain available.
-- Open Stats & Measurements from the Progress preview. The Progress tab should not open a second sheet when tapped twice.
-- Open “How to use the app” from Settings. The tutorial should not appear automatically on sign-in. Check the signed-out Sign up request screen.
-- Check that Voice log and RIR controls are absent. In Community & sharing, save an emoji avatar and confirm it appears throughout Community.
+- In a Quick Start workout, confirm Reset and Start Workout stay visible at the bottom as you scroll. After starting, confirm Save & Finish Workout stays visible and Reset is under Workout Options (…). Check the same controls in a trainer-prescribed workout.
+- Try finishing and resetting a workout. Each action should ask for confirmation before changing or clearing the session.
+- In Add Exercise, Recent should be the first and default Browse by Muscle choice, followed by All and the muscle groups. Search and select an exercise with the keyboard open.
+- Log a set without typing in Weight or Reps when exact grey numbers appear. Those numbers should become the logged values. A grey weight of 0 should work; a grey rep count of 0 or a range such as 8–12 should require an exact positive rep count.
+- Open Settings and tap several rows. They should respond promptly and open the expected screen.
 
-Please report any crash, failed save, timer issue, or display problem through TestFlight feedback.
+Please report any failed save, crash, or display problem through TestFlight feedback with the build number.
