@@ -1734,7 +1734,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         HStack(spacing: 7) {
             compactSetupButton(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar", section: .date)
             compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell", section: .gym)
-            compactSetupButton(customWorkoutFormat.title, icon: "square.3.layers.3d", section: .format)
+            compactSetupButton(customWorkoutFormat.title, icon: "square.stack.3d.up", section: .format)
+                .layoutPriority(1)
         }
         .frame(maxWidth: .infinity)
         .padding(9)
