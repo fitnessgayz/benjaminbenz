@@ -1578,6 +1578,25 @@ struct AccountView: View {
         settingsSearch.isEmpty || text.localizedCaseInsensitiveContains(settingsSearch)
     }
 
+    private func settingsLink<Destination: View>(
+        _ destinationID: ErrorReporting.SettingsDestination,
+        title: String,
+        icon: String,
+        detail: String? = nil,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+                .onAppear { ErrorReporting.finishSettingsNavigation(to: destinationID) }
+        } label: {
+            SettingsRow(title: title, icon: icon, detail: detail, trailingIcon: "chevron.right")
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded {
+            ErrorReporting.beginSettingsNavigation(to: destinationID)
+        })
+    }
+
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
@@ -1630,75 +1649,75 @@ struct AccountView: View {
 
                     SettingsGroup(title: "ACCOUNT") {
                         if matches("Notifications") {
-                            NavigationLink { NotificationPreferencesView(account: account) } label: {
-                                SettingsRow(title: "Notifications", icon: "bell", detail: notificationPermissionLabel, trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain)
+                            settingsLink(.notifications, title: "Notifications", icon: "bell", detail: notificationPermissionLabel) {
+                                NotificationPreferencesView(account: account)
+                            }
                         }
                         if matches("Password Security") {
-                            NavigationLink { PasswordChangeView(sessionStore: sessionStore) } label: {
-                                SettingsRow(title: "Password & Security", icon: "lock", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.changePassword")
+                            settingsLink(.password, title: "Password & Security", icon: "lock") {
+                                PasswordChangeView(sessionStore: sessionStore)
+                            }.accessibilityIdentifier("settings.changePassword")
                         }
                     }
                     SettingsGroup(title: "TRAINING") {
                         if matches("Workout settings") {
-                            NavigationLink { WorkoutSettingsView() } label: {
-                                SettingsRow(title: "Workout settings", icon: "dumbbell", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain)
+                            settingsLink(.workoutSettings, title: "Workout settings", icon: "dumbbell") {
+                                WorkoutSettingsView()
+                            }
                         }
                         if matches("Sessions") {
-                            NavigationLink { ClientSessionsView(store: programStore, account: account) } label: {
-                                SettingsRow(title: "Sessions", icon: "calendar", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.sessions")
+                            settingsLink(.sessions, title: "Sessions", icon: "calendar") {
+                                ClientSessionsView(store: programStore, account: account)
+                            }.accessibilityIdentifier("settings.sessions")
                         }
                         if matches("Food calories macros Nutrition") {
-                            NavigationLink { NutritionTargetsView(store: programStore) } label: {
-                                SettingsRow(title: "Food · calories & macros", icon: "fork.knife", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("more.food")
+                            settingsLink(.nutrition, title: "Food · calories & macros", icon: "fork.knife") {
+                                NutritionTargetsView(store: programStore)
+                            }.accessibilityIdentifier("more.food")
                         }
                         if matches("PAR-Q questionnaire") {
-                            NavigationLink { ClientQuestionnaireView(account: account) } label: {
-                                SettingsRow(title: "PAR-Q questionnaire", icon: "list.bullet.rectangle", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.questionnaire")
+                            settingsLink(.questionnaire, title: "PAR-Q questionnaire", icon: "list.bullet.rectangle") {
+                                ClientQuestionnaireView(account: account)
+                            }.accessibilityIdentifier("settings.questionnaire")
                         }
                     }
                     SettingsGroup(title: "HEALTH & DEVICES") {
                         if matches("Apple Health Watch") {
-                            NavigationLink { AppleHealthImportSettingsView(account: account) } label: {
-                                SettingsRow(title: "Apple Health & Watch", icon: "heart.fill", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain)
+                            settingsLink(.appleHealth, title: "Apple Health & Watch", icon: "heart.fill") {
+                                AppleHealthImportSettingsView(account: account)
+                            }
                         }
                         if matches("Apple Watch widgets") {
-                            NavigationLink { AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? []) } label: {
-                                SettingsRow(title: "Apple Watch & widgets", icon: "applewatch", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain)
+                            settingsLink(.appleWatch, title: "Apple Watch & widgets", icon: "applewatch") {
+                                AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? [])
+                            }
                         }
                     }
                     SettingsGroup(title: "APP") {
                         if matches("Appearance dark light theme") {
-                            NavigationLink { AppearanceSettingsView() } label: {
-                                SettingsRow(title: "Appearance & tabs", icon: "circle.lefthalf.filled", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.appearance")
+                            settingsLink(.appearance, title: "Appearance & tabs", icon: "circle.lefthalf.filled") {
+                                AppearanceSettingsView()
+                            }.accessibilityIdentifier("settings.appearance")
                         }
                         if matches("Customize bottom tabs") {
-                            NavigationLink { ClientDockCustomizationView(preferences: dockPreferences) } label: {
-                                SettingsRow(title: "Customize bottom tabs", icon: "slider.horizontal.3", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.customizeBottomTabs")
+                            settingsLink(.bottomTabs, title: "Customize bottom tabs", icon: "slider.horizontal.3") {
+                                ClientDockCustomizationView(preferences: dockPreferences)
+                            }.accessibilityIdentifier("settings.customizeBottomTabs")
                         }
                         if matches("Community sharing") {
-                            NavigationLink { CommunitySettingsView(account: account) } label: {
-                                SettingsRow(title: "Community & sharing", icon: "person.2.fill", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.communitySharing")
+                            settingsLink(.community, title: "Community & sharing", icon: "person.2.fill") {
+                                CommunitySettingsView(account: account)
+                            }.accessibilityIdentifier("settings.communitySharing")
                         }
                         if matches("Stats measurements") {
-                            NavigationLink { ClientStatsView(account: account) } label: {
-                                SettingsRow(title: "Stats & measurements", icon: "ruler", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain)
+                            settingsLink(.stats, title: "Stats & measurements", icon: "ruler") {
+                                ClientStatsView(account: account)
+                            }
                         }
                         if matches("How to use the app") {
-                            NavigationLink { ClientTutorialView(onFinish: {}) } label: {
-                                SettingsRow(title: "How to use the app", icon: "questionmark.circle", trailingIcon: "chevron.right")
-                            }.buttonStyle(.plain).accessibilityIdentifier("settings.appTutorial")
+                            settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
+                                ClientTutorialView(onFinish: {})
+                            }.accessibilityIdentifier("settings.appTutorial")
                         }
                         Link(destination: AppConfiguration.clientWebPortalURL) {
                             SettingsRow(title: "Open web app", icon: "globe")
@@ -1708,9 +1727,9 @@ struct AccountView: View {
                         Link(destination: AppConfiguration.supportURL) {
                             SettingsRow(title: "Help and support", icon: "questionmark.circle")
                         }
-                        NavigationLink { PrivacyPolicyView() } label: {
-                            SettingsRow(title: "Privacy policy", icon: "hand.raised", trailingIcon: "chevron.right")
-                        }.buttonStyle(.plain)
+                        settingsLink(.privacy, title: "Privacy policy", icon: "hand.raised") {
+                            PrivacyPolicyView()
+                        }
                         Link(destination: AppConfiguration.accountDeletionRequestURL) {
                             SettingsRow(title: "Request account deletion", icon: "person.crop.circle.badge.minus")
                         }

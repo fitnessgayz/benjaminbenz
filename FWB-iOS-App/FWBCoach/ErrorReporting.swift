@@ -4,6 +4,11 @@ import Sentry
 /// Only fixed operation codes enter telemetry. Never pass account, workout,
 /// nutrition, questionnaire, HealthKit, photo, request, or backend error text to Sentry.
 enum ErrorReporting {
+    enum SettingsDestination: String {
+        case notifications, password, workoutSettings, sessions, nutrition, questionnaire
+        case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy
+    }
+
     enum Operation: String, CaseIterable {
         case loadPrograms = "programs.load"
         case saveWorkoutLayout = "workout_layout.save"
@@ -76,6 +81,26 @@ enum ErrorReporting {
 
     @MainActor private static var started = false
     @MainActor private static var lastReports: [String: Date] = [:]
+    @MainActor private static var settingsNavigation: (any Span)?
+    @MainActor private static var settingsDestination: SettingsDestination?
+
+    @MainActor static func beginSettingsNavigation(to destination: SettingsDestination) {
+        guard started else { return }
+        settingsNavigation?.finish()
+        settingsDestination = destination
+        settingsNavigation = SentrySDK.startTransaction(
+            name: "Settings / \(destination.rawValue)",
+            operation: "ui.navigation",
+            bindToScope: false
+        )
+    }
+
+    @MainActor static func finishSettingsNavigation(to destination: SettingsDestination) {
+        guard settingsDestination == destination else { return }
+        settingsNavigation?.finish()
+        settingsNavigation = nil
+        settingsDestination = nil
+    }
 
     @MainActor static func start() {
         guard !started, NSClassFromString("XCTestCase") == nil else { return }
