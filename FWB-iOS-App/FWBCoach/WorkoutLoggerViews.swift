@@ -115,7 +115,15 @@ private struct ExerciseMuscleThumbnail: View {
 
     var body: some View {
         Group {
-            if let asset = ExerciseMuscleHighlight.assetName(for: name, in: approvedExercises) {
+            if let approved = approvedExercises.first(where: {
+                ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: name)
+                    || $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == ExerciseNameIdentity.key(for: name) }
+            }), let rawURL = approved.imageURL, let url = URL(string: rawURL), !rawURL.isEmpty {
+                ExerciseBrandedArtwork(
+                    urls: [ExerciseMediaURL.thumbnail(for: url), url].compactMap { $0 },
+                    isBranded: ExerciseMediaURL.isBrandedCard(url)
+                )
+            } else if let asset = ExerciseMuscleHighlight.assetName(for: name, in: approvedExercises) {
                 Image(asset)
                     .resizable()
                     .scaledToFit()
@@ -785,6 +793,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var defaultGymName: String?
     @State private var hiddenGymNames: [String] = []
     @State private var gymHistoryExpanded = false
+    @State private var isShowingCompactWorkoutSetup = false
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
@@ -939,8 +948,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 // viewport. LazyVStack can recycle a focused row during edits and
                 // reset the workout's scroll position to the top.
                 VStack(alignment: .leading, spacing: 16) {
-                    workoutSelector
-                        .padding(.horizontal, -20)
+                    if !compactEmptyCustomWorkout {
+                        workoutSelector
+                            .padding(.horizontal, -20)
+                    }
 
                     if embedded {
                         EmbeddedWorkoutHeader(workout: workout)
@@ -984,10 +995,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
-                    workoutDateCard
-                    if coachAccountID == nil {
-                        workoutGymCard
-                            .id("workout.gym")
+                    if compactEmptyCustomWorkout {
+                        compactWorkoutSetupBar
+                    } else {
+                        workoutDateCard
+                        if coachAccountID == nil {
+                            workoutGymCard
+                                .id("workout.gym")
+                        }
                     }
 
                     if let seedSession {
@@ -1006,7 +1021,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.copiedSessionNotice")
                     }
 
-                    if isCustomWorkout {
+                    if compactEmptyCustomWorkout {
+                        EmptyView()
+                    } else if isCustomWorkout {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
                         if !exercises.isEmpty { paritySessionControls }
                     } else {
@@ -1033,7 +1050,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             if coachAccountID == nil && seedSession == nil && !isGeneratedWorkout {
                                 emptyWorkoutSourceOptions
                             }
-                            paritySessionControls
+                            compactWorkoutStartControls
                         } else {
                             Button { presentExercisePicker() } label: {
                                 Label("Add exercise", systemImage: "plus.circle.fill")
@@ -1048,8 +1065,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
 
 
-                    paritySessionSummary
-                        .id("workout.summary")
+                    if !compactEmptyCustomWorkout {
+                        paritySessionSummary
+                            .id("workout.summary")
+                    }
 
                     statusMessage
                     if let parityMessage {
@@ -1058,7 +1077,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .accessibilityIdentifier("workout.parity.message")
                     }
 
-                    if coachAccountID == nil && !previewMode {
+                    if !compactEmptyCustomWorkout && coachAccountID == nil && !previewMode {
                         Button {
                             finishWorkoutLater()
                         } label: {
@@ -1069,22 +1088,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.finishLater")
                     }
 
-                    Button {
-                        parityRequestFinish()
-                    } label: {
-                        HStack(spacing: 10) {
-                            if isSyncing && activeSaveIntent == .finish {
-                                ProgressView()
-                                    .tint(.black)
-                            } else {
-                                Image(systemName: "checkmark")
+                    if !compactEmptyCustomWorkout {
+                        Button {
+                            parityRequestFinish()
+                        } label: {
+                            HStack(spacing: 10) {
+                                if isSyncing && activeSaveIntent == .finish {
+                                    ProgressView()
+                                        .tint(.black)
+                                } else {
+                                    Image(systemName: "checkmark")
+                                }
+                                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Save & finish workout")
                             }
-                            Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Save & finish workout")
                         }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                        .accessibilityIdentifier("workout.finish")
                     }
-                    .buttonStyle(FWBPrimaryButtonStyle())
-                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
-                    .accessibilityIdentifier("workout.finish")
                 }
                 .disabled(isWorkoutEntryLocked)
                 .padding(FWBLayout.pagePadding)
@@ -1668,6 +1689,83 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
     }
 
+    private var compactEmptyCustomWorkout: Bool {
+        isCustomWorkout && exercises.isEmpty && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout
+    }
+
+    private var compactWorkoutSetupBar: some View {
+        Button { isShowingCompactWorkoutSetup = true } label: {
+            HStack(spacing: 7) {
+                compactSetupChip(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar")
+                compactSetupChip(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell")
+                compactSetupChip(customWorkoutFormat.title, icon: "square.3.layers.3d")
+                Image(systemName: "pencil")
+                    .font(FWBFont.footnote.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .frame(width: 36, height: 36)
+                    .background(Color.fwbSurfaceSoft, in: Circle())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(9)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit workout date, gym, and format")
+        .accessibilityIdentifier("workout.compactSetup")
+        .sheet(isPresented: $isShowingCompactWorkoutSetup) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        workoutDateCard
+                        workoutGymCard
+                        WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
+                    }
+                    .padding(20)
+                }
+                .background(Color.fwbBackground)
+                .navigationTitle("Workout setup")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isShowingCompactWorkoutSetup = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func compactSetupChip(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(FWBFont.caption.weight(.semibold))
+            .foregroundStyle(Color.fwbWarmWhite)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(Color.fwbSurfaceSoft, in: Capsule())
+    }
+
+    private var compactWorkoutStartControls: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Button("Reset workout", role: .destructive) { parityResetPrompt = true }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .frame(width: 54, height: 54)
+                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
+                    .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
+            }
+            .accessibilityIdentifier("workout.parity.reset")
+            Button(paritySessionStarted ? "Workout started" : "Start workout") { parityStart() }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(paritySessionStarted)
+                .accessibilityIdentifier("workout.start")
+        }
+    }
+
     private var firstExerciseCard: some View {
         Button { presentExercisePicker() } label: {
             VStack(spacing: 14) {
@@ -1685,10 +1783,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 340)
+            .frame(maxWidth: .infinity, minHeight: 390)
         }
         .buttonStyle(.plain)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .background(
+            LinearGradient(colors: [Color.fwbCard, Color.fwbBackground], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+        )
         .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
         .accessibilityIdentifier("workout.addFirstExercise")
     }
@@ -7587,7 +7688,7 @@ private struct ExercisePickerSheet: View {
                             .padding(.bottom, 12)
                     }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: isGroupedAdd ? 12 : 18) {
                         if !isGroupedAdd {
                             Text(request.title.uppercased())
                                 .font(FWBFont.sized(24).weight(.bold))
@@ -7600,7 +7701,7 @@ private struct ExercisePickerSheet: View {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(Color.fwbLime)
-                            TextField("Type or search any exercise name", text: $exerciseName)
+                            TextField(isGroupedAdd ? "Search any exercise" : "Type or search any exercise name", text: $exerciseName)
                                 .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -7707,7 +7808,7 @@ private struct ExercisePickerSheet: View {
                             }
                         }
 
-                        Picker("Equipment", selection: $selectedEquipment) {
+                        if !isGroupedAdd { Picker("Equipment", selection: $selectedEquipment) {
                             Text("All equipment").tag(String?.none)
                             ForEach(catalog.equipmentGroups, id: \.self) { equipment in
                                 Text(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased)
@@ -7716,7 +7817,11 @@ private struct ExercisePickerSheet: View {
                         }
                         .pickerStyle(.menu)
                         .accessibilityIdentifier("workout.exercisePicker.equipment")
+                        }
 
+                        if isGroupedAdd {
+                            groupedLibraryResults
+                        } else {
                         VStack(alignment: .leading, spacing: 0) {
                             HStack {
                                 Text("EXERCISE LIBRARY")
@@ -7800,6 +7905,7 @@ private struct ExercisePickerSheet: View {
                         }
                         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+                        }
 
                         if case .substitute(let exercise) = request.mode {
                             Label(
@@ -7862,6 +7968,23 @@ private struct ExercisePickerSheet: View {
         if case .chooseName = request.mode { return [.large] }
         if isGroupedAdd { return [.large] }
         return [.medium, .large]
+    }
+
+    private var groupedLibraryResults: some View {
+        LazyVStack(spacing: 9) {
+            if visibleEntries.isEmpty {
+                Text("No library match. Add the typed name to your selection above.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            } else {
+                ForEach(visibleSections.flatMap(\.entries)) { entry in
+                    libraryEntryButton(entry, showsUseCount: true)
+                }
+            }
+        }
+        .accessibilityIdentifier("workout.exercisePicker.groupedResults")
     }
 
     private func usageLabel(_ count: Int) -> String {
@@ -7936,11 +8059,12 @@ private struct ExercisePickerSheet: View {
                         }
                         .foregroundStyle(Color.fwbWarmWhite)
                         .padding(10)
-                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .frame(maxWidth: .infinity, minHeight: 56)
                         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
                         .overlay {
                             RoundedRectangle(cornerRadius: 12).strokeBorder(
-                                index == selectedExercises.count ? Color.fwbAccentFill : Color.fwbLine)
+                                index == (canSave ? minimumCount - 1 : selectedExercises.count)
+                                    ? Color.fwbAccentFill : Color.fwbLine)
                         }
                     }
                     .buttonStyle(.plain)
@@ -7963,7 +8087,13 @@ private struct ExercisePickerSheet: View {
                      : "Add circuit · \(min(selectedExercises.count, minimumCount))/\(minimumCount)")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
+            .font(FWBFont.subheadline.weight(.bold))
+            .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
+            .frame(minHeight: 52)
+            .background(canSave ? Color.fwbAccentFill : Color.fwbCard,
+                        in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(canSave ? Color.fwbAccentFill : Color.fwbLine) }
+            .buttonStyle(.plain)
             .disabled(!canSave)
             .accessibilityIdentifier("workout.exercisePicker.save")
         }
@@ -7992,15 +8122,16 @@ private struct ExercisePickerSheet: View {
 
     private func browseButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title.uppercased())
+            Text(isGroupedAdd ? title : title.uppercased())
                 .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(selected ? Color.black : Color.fwbLime)
+                .foregroundStyle(isGroupedAdd ? (selected ? Color.fwbAccentFill : Color.fwbWarmWhite)
+                    : (selected ? Color.black : Color.fwbLime))
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(selected ? Color.fwbAccentFill : Color.fwbSurface,
-                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
-                .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime, lineWidth: 1) }
+                .frame(minHeight: isGroupedAdd ? 36 : 44)
+                .background(isGroupedAdd ? (selected ? Color.fwbAccentFill.opacity(0.18) : Color.fwbCard)
+                    : (selected ? Color.fwbAccentFill : Color.fwbSurface), in: Capsule())
+                .overlay { Capsule().strokeBorder(isGroupedAdd ? (selected ? Color.fwbAccentFill : .clear) : Color.fwbLime) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -8071,23 +8202,25 @@ private struct WorkoutExerciseLibraryRow: View {
                 fallbackSystemName: entry.fallbackIconSymbol,
                 width: compact ? 64 : 92, height: compact ? 64 : 92)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: compact ? 4 : 8) {
                 Text(entry.name.fwbTitleCased)
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(highlighted ? Color.fwbLime : Color.fwbWarmWhite)
+                    .foregroundStyle(highlighted && !compact ? Color.fwbLime : Color.fwbWarmWhite)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text(muscleLabel)
+                Text(compact && showsUseCount
+                     ? "\(muscleLabel) · \(entry.useCount > 0 ? "Used \(entry.useCount)×" : "New")"
+                     : muscleLabel)
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.fwbCard, in: Capsule())
+                    .padding(.horizontal, compact ? 0 : 9)
+                    .padding(.vertical, compact ? 0 : 5)
+                    .background(compact ? Color.clear : Color.fwbCard, in: Capsule())
 
-                if showsUseCount {
+                if showsUseCount && !compact {
                     Text("Used \(entry.useCount) \(entry.useCount == 1 ? "time" : "times")")
                         .font(FWBFont.footnote.weight(.medium))
                         .foregroundStyle(Color.fwbMuted)

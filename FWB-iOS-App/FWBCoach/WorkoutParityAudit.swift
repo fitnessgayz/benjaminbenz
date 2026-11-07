@@ -20,16 +20,29 @@ struct WorkoutParityAuditRootView: View {
                 .accessibilityIdentifier("workout.parityAudit.scenario")
             }
 
-            WorkoutLoggingView(
-                workout: selection.workout,
-                clientEmail: "parity.preview@example.invalid",
-                embedded: true,
-                previewMode: true,
-                previewFormat: selection.format
-            ) {
-                EmptyView()
+            if ProcessInfo.processInfo.arguments.contains("--parity-capture") {
+                NavigationStack {
+                    WorkoutLoggingView(
+                        workout: selection.workout,
+                        clientEmail: "parity.preview@example.invalid",
+                        previewMode: true,
+                        previewFormat: selection.format
+                    ) { EmptyView() }
+                    .navigationTitle("Log Workout")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+                .environment(\.openClientLogs, {})
+                .id(selection)
+            } else {
+                WorkoutLoggingView(
+                    workout: selection.workout,
+                    clientEmail: "parity.preview@example.invalid",
+                    embedded: true,
+                    previewMode: true,
+                    previewFormat: selection.format
+                ) { EmptyView() }
+                .id(selection)
             }
-            .id(selection)
         }
         .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("--parity-narrow") ? 320 : .infinity)
         .background(Color.fwbBackground)

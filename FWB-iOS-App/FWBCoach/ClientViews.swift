@@ -343,8 +343,7 @@ private struct ClientHomeWeekPlanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if !hasActiveWorkout {
-                VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 11) {
                     Text("YOUR NEXT WORKOUT")
                         .font(FWBFont.caption.weight(.bold))
                         .tracking(1.1)
@@ -363,13 +362,12 @@ private struct ClientHomeWeekPlanner: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    LinearGradient(colors: [Color.fwbCard, Color.fwbAccentFill.opacity(0.14)],
-                                   startPoint: .bottom, endPoint: .top),
+                    RadialGradient(colors: [Color.fwbAccentFill.opacity(0.24), Color.fwbCard],
+                                   center: .topTrailing, startRadius: 5, endRadius: 300),
                     in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
                 )
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
                 .accessibilityIdentifier("home.nextWorkout")
-            }
 
             if let lastWorkout {
                 HStack(spacing: 0) {
@@ -503,31 +501,6 @@ private struct ClientHomeWeekPlanner: View {
             .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
             .accessibilityIdentifier("home.weekPlanner")
 
-            DisclosureGroup("More milestones") {
-                VStack(spacing: 8) {
-                    HStack(spacing: 0) {
-                        Button { selectedMetric = max(0, selectedMetric - 1) } label: {
-                            Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                        }
-                        .disabled(selectedMetric == 0)
-                        TabView(selection: $selectedMetric) {
-                            activityMetric(pose: .greeting, value: "\(streak)", label: "Week streak", detail: "Weeks with a logged workout").tag(0)
-                            activityMetric(pose: .celebrating, value: activityTotals.map { "\($0.challengeStreak)" } ?? "—", label: "Challenge streak", detail: "Consecutive completed daily challenges").tag(1)
-                            activityMetric(pose: .encouraging, value: activityTotals.map { "\($0.gymVisits)" } ?? "—", label: "Completed gym visits", detail: "Total gym check-ins").tag(2)
-                        }
-                        .tabViewStyle(.page(indexDisplayMode: .never))
-                        .frame(height: dynamicTypeSize.isAccessibilitySize ? 260 : 102)
-                        Button { selectedMetric = min(2, selectedMetric + 1) } label: {
-                            Image(systemName: "chevron.right").frame(width: 44, height: 44)
-                        }
-                        .disabled(selectedMetric == 2)
-                    }
-                }
-                .tint(Color.fwbAccentFill)
-            }
-            .font(FWBFont.footnote.weight(.semibold))
-            .foregroundStyle(Color.fwbMuted)
-            .accessibilityIdentifier("home.activityMetrics")
         }
         .onAppear { reloadCalendar() }
         .task {
@@ -652,6 +625,8 @@ private struct ClientGreeting: View {
         Text("Welcome back, \(program.clientName).")
             .font(FWBFont.title.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
             .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

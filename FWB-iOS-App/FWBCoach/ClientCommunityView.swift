@@ -938,8 +938,10 @@ struct ClientHomeCommunityPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .fwbCard()
         }
+        .padding(16)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
         .accessibilityIdentifier("home.community")
         .task { if !previewMode { await community.loadHomePreview() } }
         .onChange(of: isSelected) { _, selected in
