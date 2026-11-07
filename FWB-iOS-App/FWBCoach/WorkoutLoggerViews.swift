@@ -1843,29 +1843,26 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
                 }
                 Spacer(minLength: 0)
-            } else {
-                Button("Reset") { parityResetPrompt = true }
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(minWidth: 72, minHeight: 52)
-                    .padding(.horizontal, 10)
-                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
-                    .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime.opacity(0.6), lineWidth: 1) }
-                    .accessibilityIdentifier("workout.parity.reset")
-                Button { parityStart() } label: {
-                    Text("Start")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityIdentifier("workout.start")
             }
-            if paritySessionStarted {
-                Button("Reset") { parityResetPrompt = true }
-                    .font(FWBFont.footnote.weight(.bold))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("workout.parity.reset")
+            Button("Reset") { parityResetPrompt = true }
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(minWidth: 72, minHeight: 52)
+                .padding(.horizontal, 10)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius).stroke(Color.fwbLime.opacity(0.6), lineWidth: 1) }
+                .accessibilityIdentifier("workout.parity.reset")
+            Button {
+                if paritySessionStarted { parityRequestFinish() }
+                else { _ = parityStart() }
+            } label: {
+                Text(paritySessionStarted ? "Finish workout" : "Start workout")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+            .accessibilityIdentifier("workout.start")
         }
         .foregroundStyle(Color.fwbWarmWhite)
     }
