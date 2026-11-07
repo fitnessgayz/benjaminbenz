@@ -1873,6 +1873,7 @@ private struct SettingsRow: View {
         }
         .padding(.horizontal, 15)
         .frame(minHeight: 53)
+        .contentShape(Rectangle())
         .overlay(alignment: .bottom) { Color.fwbLine.frame(height: 0.5).padding(.leading, 14) }
     }
 }
