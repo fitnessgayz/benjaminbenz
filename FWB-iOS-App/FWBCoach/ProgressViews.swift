@@ -63,7 +63,6 @@ private struct ProgressDashboardContent: View {
     let statsAccount: SignedInAccount?
     let sessions: [WorkoutHistorySession]
     let weeklyWorkoutGoal: Int
-    let shareSummary: ProgressShareSummary
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
     @State private var selectedRange: ProgressTimeRange = .threeMonths
     @State private var selectedTab: ProgressDashboardTab = {
@@ -83,6 +82,9 @@ private struct ProgressDashboardContent: View {
         self.statsAccount = statsAccount
         self.sessions = sessions
         self.weeklyWorkoutGoal = weeklyWorkoutGoal
+    }
+
+    private var shareSummary: ProgressShareSummary {
         let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
         let weeklyCompleted = sessions.filter { session in
             guard let date = ProgressFormat.dateValue(session.entryDate) else { return false }
@@ -107,7 +109,7 @@ private struct ProgressDashboardContent: View {
             .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
             .prefix(2).map(\.title)
         summary.workoutCount = snapshot.workoutCount
-        self.shareSummary = summary
+        return summary
     }
 
     var body: some View {
