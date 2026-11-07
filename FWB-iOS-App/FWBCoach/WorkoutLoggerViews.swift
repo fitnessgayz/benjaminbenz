@@ -751,6 +751,19 @@ private struct WorkoutStatusBarScrollGuard: UIViewRepresentable {
 }
 
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
+    private enum CompactSetupSection: String, Identifiable {
+        case date, gym, format
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .date: "Workout date"
+            case .gym: "Gym location"
+            case .format: "Workout format"
+            }
+        }
+    }
+
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -793,7 +806,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var defaultGymName: String?
     @State private var hiddenGymNames: [String] = []
     @State private var gymHistoryExpanded = false
-    @State private var isShowingCompactWorkoutSetup = false
+    @State private var compactSetupSection: CompactSetupSection?
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
@@ -1667,16 +1680,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .font(FWBFont.footnote.bold())
                     .tracking(0.8)
                     .foregroundStyle(Color.fwbMuted)
-                DatePicker("Date", selection: Binding(get: { entryDate }, set: { date in
-                    persistActiveWorkout()
-                    paritySessionStarted = false
-                    parityFinishedAt = nil
-                    entryDate = date
-                }), in: ...Date(), displayedComponents: .date)
+                DatePicker("Date", selection: workoutDateBinding, in: ...Date(), displayedComponents: .date)
                     .labelsHidden()
                     .tint(Color.fwbLime)
             }
         }
+    }
+
+    private var workoutDateBinding: Binding<Date> {
+        Binding(get: { entryDate }, set: { date in
+            persistActiveWorkout()
+            paritySessionStarted = false
+            parityFinishedAt = nil
+            entryDate = date
+        })
     }
 
     private var webSyncLabel: some View {
@@ -1714,46 +1731,74 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var compactWorkoutSetupBar: some View {
-        Button { isShowingCompactWorkoutSetup = true } label: {
-            HStack(spacing: 7) {
-                compactSetupChip(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar")
-                compactSetupChip(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell")
-                compactSetupChip(customWorkoutFormat.title, icon: "square.3.layers.3d")
-                Image(systemName: "pencil")
-                    .font(FWBFont.footnote.weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .frame(width: 36, height: 36)
-                    .background(Color.fwbSurfaceSoft, in: Circle())
-            }
-            .frame(maxWidth: .infinity)
-            .padding(9)
-            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
+        HStack(spacing: 7) {
+            compactSetupButton(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar", section: .date)
+            compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell", section: .gym)
+            compactSetupButton(customWorkoutFormat.title, icon: "square.3.layers.3d", section: .format)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Edit workout date, gym, and format")
+        .frame(maxWidth: .infinity)
+        .padding(9)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
         .accessibilityIdentifier("workout.compactSetup")
-        .sheet(isPresented: $isShowingCompactWorkoutSetup) {
+        .sheet(item: $compactSetupSection) { section in
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        workoutDateCard
-                        workoutGymCard
-                        WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
+                        switch section {
+                        case .date:
+                            DatePicker("Workout date", selection: workoutDateBinding,
+                                       in: ...Date(), displayedComponents: .date)
+                                .datePickerStyle(.graphical)
+                                .tint(Color.fwbLime)
+                                .accessibilityIdentifier("workout.compactDatePicker")
+                        case .gym:
+                            workoutGymCard
+                        case .format:
+                            ForEach(CustomWorkoutFormat.allCases) { format in
+                                Button {
+                                    customWorkoutFormatBinding.wrappedValue = format
+                                    compactSetupSection = nil
+                                } label: {
+                                    HStack {
+                                        Text(format.title)
+                                        Spacer()
+                                        if customWorkoutFormat == format {
+                                            Image(systemName: "checkmark")
+                                                .foregroundStyle(Color.fwbLime)
+                                        }
+                                    }
+                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, 14)
+                                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("workout.compactFormat.\(format.rawValue)")
+                            }
+                        }
                     }
                     .padding(20)
                 }
                 .background(Color.fwbBackground)
-                .navigationTitle("Workout setup")
+                .navigationTitle(section.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { isShowingCompactWorkoutSetup = false }
+                        Button("Done") { compactSetupSection = nil }
                     }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents(section == .date ? [.large] : [.medium, .large])
         }
+    }
+
+    private func compactSetupButton(_ title: String, icon: String, section: CompactSetupSection) -> some View {
+        Button { compactSetupSection = section } label: {
+            compactSetupChip(title, icon: icon)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Change workout \(section.rawValue)")
+        .accessibilityIdentifier("workout.compactSetup.\(section.rawValue)")
     }
 
     private func compactSetupChip(_ title: String, icon: String) -> some View {
