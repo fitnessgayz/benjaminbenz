@@ -8041,13 +8041,13 @@ private struct ExercisePickerSheet: View {
                         if index < selectedExercises.count { selectedExercises.remove(at: index) }
                     } label: {
                         HStack(spacing: 8) {
-                            Text(String(UnicodeScalar(65 + index)!))
+                            Text("\(index + 1)")
                                 .font(FWBFont.footnote.weight(.bold))
                                 .frame(width: 30, height: 30)
                                 .background(Color.fwbSurfaceSoft, in: Circle())
                             Text(index < selectedExercises.count
                                  ? selectedExercises[index].fwbTitleCased
-                                 : "Pick \(index == 0 ? "first" : index == 1 ? "second" : "third")")
+                                 : "Exercise \(index + 1)")
                                 .font(FWBFont.footnote.weight(.semibold))
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
