@@ -1412,10 +1412,10 @@ private struct WorkoutRoutineCard: View {
                         suggestedExercises: suggestedExercises,
                         previewMode: store.isPreview
                     )
-                    .navigationTitle("Workout Log")
+                    .navigationTitle("Log Workout")
                     .navigationBarTitleDisplayMode(.inline)
                 } label: {
-                    Label("Start workout", systemImage: "play.fill")
+                    Label("Start Workout", systemImage: "play.fill")
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(workout.exercises.isEmpty || store.workoutLayoutSaveState == .saving)

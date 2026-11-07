@@ -974,6 +974,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     if usesCompactCustomWorkoutSetup {
                         compactWorkoutSetupBar
+                    } else if usesCompactPrescribedWorkoutSetup {
+                        compactWorkoutSetupBar
                     } else {
                         workoutDateCard
                         if coachAccountID == nil {
@@ -1068,7 +1070,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.finishLater")
                     }
 
-                    if !compactEmptyCustomWorkout && !paritySessionStarted {
+                    if !compactEmptyCustomWorkout && !paritySessionStarted && coachAccountID != nil {
                         finishWorkoutButton
                     }
                 }
@@ -1250,7 +1252,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onNext: advanceNumericField,
                     onDone: dismissNumericKeyboard
                 )
-            } else if paritySessionStarted && parityFinishedAt == nil && !gymNameFocused {
+            } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused &&
+                        (paritySessionStarted || !exercises.isEmpty) {
                 floatingFinishWorkoutBar
             }
         }
@@ -1685,13 +1688,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout
     }
 
+    private var usesCompactPrescribedWorkoutSetup: Bool {
+        !isCustomWorkout && coachAccountID == nil && seedSession == nil
+    }
+
+    private var compactWorkoutFormatTitle: String {
+        if isCustomWorkout { return customWorkoutFormat.title }
+        switch workout.format.lowercased() {
+        case "superset": return "Superset"
+        case "circuit": return "Circuit"
+        case "mobility": return "Mobility"
+        default: return "Straight Sets"
+        }
+    }
+
     private var compactWorkoutSetupBar: some View {
         HStack(spacing: 7) {
             compactSetupButton(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar", section: .date)
                 .frame(width: 68)
             compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell", section: .gym)
-            compactSetupButton(customWorkoutFormat.title, icon: "square.stack.3d.up", section: .format)
-                .frame(width: 104)
+            if isCustomWorkout {
+                compactSetupButton(compactWorkoutFormatTitle, icon: "square.stack.3d.up", section: .format)
+                    .frame(width: 104)
+            } else {
+                compactSetupChip(compactWorkoutFormatTitle, icon: "square.stack.3d.up")
+                    .frame(width: 104)
+                    .accessibilityLabel("Workout format: \(compactWorkoutFormatTitle), set by trainer")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(9)
@@ -2487,6 +2510,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             return
         }
+        if !paritySessionStarted && !parityStart() { return }
         saveWorkout(intent: .finish)
     }
 
