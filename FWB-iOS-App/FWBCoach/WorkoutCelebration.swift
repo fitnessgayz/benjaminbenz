@@ -497,7 +497,7 @@ struct WorkoutCelebrationView: View {
 
                     ProgressSharePanel(summary: .workout(celebration))
 
-                    Button("CONTINUE") {
+                    Button("Continue") {
                         dismiss()
                         onContinue()
                     }

@@ -48,7 +48,6 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
     @State private var didLoadSession = false
     @State private var restoredPersistenceToken: String?
     @State private var isFinishing = false
-    @State private var difficultyPrompt: WorkoutDifficultyPromptRequest?
     @State private var completionCelebration: WorkoutCelebration?
     @FocusState private var focusedField: CardioLogFocus?
 
@@ -140,13 +139,6 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
-        }
-        .sheet(item: $difficultyPrompt) { request in
-            WorkoutDifficultyPromptView(request: request) { rating in
-                finishWorkout(difficultyRating: rating)
-            }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
         }
         .sheet(item: $completionCelebration) { celebration in
             WorkoutCelebrationView(celebration: celebration)
@@ -563,10 +555,10 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
 
     private var actionButtons: some View {
         Button {
-            difficultyPrompt = WorkoutDifficultyPromptRequest(workoutTitle: normalizedCardioType)
+            finishWorkout(difficultyRating: nil)
         } label: {
             Label(
-                isFinishing ? "FINISHING…" : "SAVE & FINISH CARDIO",
+                isFinishing ? "Finishing…" : "Save & Finish Cardio",
                 systemImage: "checkmark"
             )
         }
