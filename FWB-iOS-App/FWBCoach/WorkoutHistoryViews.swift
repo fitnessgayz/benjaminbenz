@@ -2001,10 +2001,21 @@ struct WorkoutHistoryDetailView: View {
     @State private var currentIndex: Int
     @State private var selectedSet: WorkoutHistoryEditSelection?
     @State private var isConfirmingDelete = false
+    @State private var isRenamingWorkout = false
+    @State private var isSavingWorkoutTitle = false
+    @State private var workoutTitleDraft = ""
+    @State private var workoutTitleError: String?
 
     private var canEditSavedSession: Bool {
         guard let sessionID = currentSession.sessionID else { return true }
         return activeWorkoutStore?.session?.id != sessionID
+    }
+
+    private var canRenameSavedSession: Bool {
+        guard let clientEmail, canEditSavedSession, currentSession.sessionID != nil else { return false }
+        let signedInEmail = AppConfiguration.supabase.auth.currentSession?.user.email?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return signedInEmail == clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     @MainActor init(
@@ -2059,9 +2070,26 @@ struct WorkoutHistoryDetailView: View {
                         Text(WorkoutHistoryFormat.date(currentSession.entryDate))
                             .font(FWBFont.footnote.bold())
                             .foregroundStyle(Color.fwbLime)
-                        Text(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (currentSession.gymName.map { " · \($0)" } ?? ""))
-                            .font(FWBFont.title.weight(.bold))
-                            .foregroundStyle(Color.fwbWarmWhite)
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (currentSession.gymName.map { " · \($0)" } ?? ""))
+                                .font(FWBFont.title.weight(.bold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            if canRenameSavedSession {
+                                Button {
+                                    workoutTitleDraft = currentSession.workoutTitle
+                                    isRenamingWorkout = true
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(FWBFont.subheadline.weight(.bold))
+                                        .foregroundStyle(Color.fwbLime)
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isSavingWorkoutTitle)
+                                .accessibilityLabel("Edit workout title")
+                                .accessibilityIdentifier("workoutHistory.editTitle")
+                            }
+                        }
                     }
 
                     WorkoutHistorySummary(session: currentSession)
@@ -2132,6 +2160,21 @@ struct WorkoutHistoryDetailView: View {
         } message: {
             Text("This removes the workout and its logged sets. This cannot be undone.")
         }
+        .alert("Edit Workout Title", isPresented: $isRenamingWorkout) {
+            TextField("Workout title", text: $workoutTitleDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { renameWorkout() }
+        } message: {
+            Text("Give this workout a name you can find in Logs.")
+        }
+        .alert("Couldn’t Change Workout Title", isPresented: Binding(
+            get: { workoutTitleError != nil },
+            set: { if !$0 { workoutTitleError = nil } }
+        )) {
+            Button("OK") { workoutTitleError = nil }
+        } message: {
+            Text(workoutTitleError ?? "Please try again.")
+        }
         .sheet(item: $selectedSet) { selection in
             if let clientEmail {
                 WorkoutHistorySetEditor(
@@ -2153,6 +2196,26 @@ struct WorkoutHistoryDetailView: View {
     private var shareText: String {
         "\(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(currentSession.entryDate))\n"
             + "\(currentSession.exercises.count) exercises · \(currentSession.strengthSetCount) sets · \(Int(currentSession.totalVolume.rounded()).formatted()) lb\nFitness with Benjamin"
+    }
+
+    private func renameWorkout() {
+        guard let clientEmail, canRenameSavedSession else { return }
+        let cleaned = workoutTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else {
+            workoutTitleError = "Enter a workout title."
+            return
+        }
+        guard cleaned != currentSession.workoutTitle else { return }
+        isSavingWorkoutTitle = true
+        Task {
+            do {
+                currentSession = try await SupabaseWorkoutTitleService().rename(currentSession, email: clientEmail, to: String(cleaned.prefix(80)))
+                NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
+            } catch {
+                workoutTitleError = "The title could not be saved. Check your connection and refresh Logs before trying again."
+            }
+            isSavingWorkoutTitle = false
+        }
     }
 
     private func browse(_ step: Int) {
@@ -2712,6 +2775,10 @@ struct WorkoutHistoryCSVDocument: FileDocument {
 #if DEBUG
 enum WorkoutHistoryAudit {
     static let sessions: [WorkoutHistorySession] = [
+        session(date: "2026-11-07", title: "Saturday Strength", gymName: "Fitness SF Soma", exercises: [
+            ("A1", "Dumbbell Shoulder Press", 35.0, 8.0),
+            ("A2", "Goblet Squat", 60.0, 10.0)
+        ]),
         session(date: "2026-09-24", title: "Custom workout · Full body workout · e5b179d1-d9b9-4347-9bf9-7cdbb1e5c7b5", exercises: [
             ("A1", "Goblet Squat", 40.0, 10.0),
             ("A2", "Dumbbell Chest Press", 30.0, 10.0),
@@ -2728,6 +2795,7 @@ enum WorkoutHistoryAudit {
     private static func session(
         date: String,
         title: String,
+        gymName: String? = nil,
         exercises: [(String, String, Double, Double)]
     ) -> WorkoutHistorySession {
         let records = exercises.enumerated().flatMap { exerciseIndex, exercise in
@@ -2738,6 +2806,7 @@ enum WorkoutHistoryAudit {
                     workoutTitle: title,
                     exerciseCode: exercise.0,
                     exerciseName: exercise.1,
+                    gymName: gymName,
                     exerciseOrder: exerciseIndex,
                     setNumber: set,
                     weightUsed: exercise.2,

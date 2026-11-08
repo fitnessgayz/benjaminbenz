@@ -1,5 +1,9 @@
 What to test in this update:
 
+- On Workouts, confirm the coach-created option reads Trainer Program.
+- In a Quick Start workout, add exercises from different muscle groups and check the generated workout title. Tap the title to give it any name, then check that the same name appears in Home and Logs. Open a saved workout in Logs to rename it again.
+- Tap an exercise title in a Quick Start log to reopen Change Exercise. Confirm the set rows and any entered Weight and Reps remain after selecting a different exercise.
+- On Home, try Gym Check In and confirm a completed check-in is shown for the day.
 - In Progress → Body, open the latest monthly training report. Check that the workout, working set, exercise, and active week counts match your web report. If your month has no workouts, the report should still open and show zeroes.
 - In Settings → Notifications, open a monthly report alert and tap View Report. New monthly alerts are scheduled for the 1st of each month; the October report was made available without a late alert.
 

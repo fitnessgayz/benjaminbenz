@@ -246,21 +246,32 @@ struct WorkoutParityGroupView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
-                        if isCustom && exercise.name.isEmpty {
+                        if isCustom {
                             Button {
                                 actions.browseLibrary(exercise, "")
                             } label: {
-                                Text("CHOOSE EXERCISE")
-                                    .font(WorkoutParityStyle.heading(17))
-                                    .foregroundStyle(WorkoutParityStyle.green)
-                                    .lineLimit(2)
-                                    .frame(minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                HStack(spacing: 5) {
+                                    Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
+                                        .font(WorkoutParityStyle.heading(17))
+                                        .foregroundStyle(exercise.name.isEmpty ? WorkoutParityStyle.green : WorkoutParityStyle.ink)
+                                        .lineLimit(2)
+                                    if !exercise.name.isEmpty {
+                                        Image(systemName: "chevron.down")
+                                            .font(FWBFont.sized(11).weight(.bold))
+                                            .foregroundStyle(Color.fwbLime)
+                                    }
+                                }
+                                .frame(minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Choose exercise for \(labels[exercise.code] ?? "this slot")")
-                            .accessibilityHint("Opens the exercise library")
-                            .accessibilityIdentifier("workout.parity.chooseExercise.\(exercise.code)")
+                            .accessibilityLabel(exercise.name.isEmpty
+                                ? "Choose exercise for \(labels[exercise.code] ?? "this slot")"
+                                : "Change \(exercise.name) exercise")
+                            .accessibilityHint("Opens the exercise picker")
+                            .accessibilityIdentifier(exercise.name.isEmpty
+                                ? "workout.parity.chooseExercise.\(exercise.code)"
+                                : "workout.parity.changeExercise.\(exercise.code)")
                         } else {
                             Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
                                 .font(WorkoutParityStyle.heading(17))

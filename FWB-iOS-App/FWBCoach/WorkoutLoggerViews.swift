@@ -814,6 +814,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var drafts: [WorkoutSetDraft]
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
+    @State private var customWorkoutTitle: String?
+    @State private var titleDraft = ""
+    @State private var isEditingWorkoutTitle = false
     @State private var startedAt = Date()
     @State private var sessionID = UUID()
     @State private var baseRemoteUpdatedAt: Date?
@@ -948,6 +951,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         _customWorkoutFormat = State(
             initialValue: previewFormat ?? (seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single)
         )
+        _customWorkoutTitle = State(initialValue: resumeSession?.snapshot.workoutTitle == workout.title
+            ? nil : resumeSession?.snapshot.workoutTitle)
     }
 
     private var workoutContent: some View {
@@ -975,6 +980,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     if usesCompactCustomWorkoutSetup {
                         compactWorkoutSetupBar
+                        quickWorkoutTitleControl
                     } else if usesCompactPrescribedWorkoutSetup {
                         compactWorkoutSetupBar
                     } else {
@@ -1003,6 +1009,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                     if isCustomWorkout && !usesCompactCustomWorkoutSetup {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
+                        quickWorkoutTitleControl
                     }
                     if coachAccountID != nil {
                         if !isCustomWorkout || !exercises.isEmpty { paritySessionControls }
@@ -1424,6 +1431,38 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     var body: some View {
         workoutWithLifecycle
+        .sheet(isPresented: $isEditingWorkoutTitle) {
+            NavigationStack {
+                Form {
+                    TextField("Workout title", text: $titleDraft)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled(false)
+                        .accessibilityIdentifier("workout.titleEditor.field")
+                    Button("Use Muscle Based Title") {
+                        customWorkoutTitle = nil
+                        isEditingWorkoutTitle = false
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .background(Color.fwbBackground)
+                .navigationTitle("Workout Title")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { isEditingWorkoutTitle = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            let cleaned = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !cleaned.isEmpty { customWorkoutTitle = String(cleaned.prefix(80)) }
+                            isEditingWorkoutTitle = false
+                        }
+                        .disabled(titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .sheet(item: $exerciseEditorRequest, onDismiss: { pendingSlotAssignment = nil }) { request in
             ExercisePickerSheet(
                 request: request,
@@ -2383,7 +2422,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else {
                 result = await offlineSyncStore.save(
                     email: clientEmail, sessionID: savedSessionID, workoutTemplateID: workout.id,
-                    workoutTitle: workout.title, gymName: savedGymName, entryDate: savedDate, exercises: savedExercises,
+                    workoutTitle: workoutLogTitle, gymName: savedGymName, entryDate: savedDate, exercises: savedExercises,
                     drafts: savedDrafts, groupAssignments: savedAssignments,
                     baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false,
                     loggedSetsOnly: true, deferNetworkSync: true
@@ -2436,7 +2475,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         ActiveWorkoutSession(
             snapshot: OfflineWorkoutSession(
                 clientEmail: clientEmail, sessionID: sessionID, workoutTemplateID: workout.id,
-                entryDate: dateString, workoutTitle: workout.title, gymName: gymName,
+                entryDate: dateString, workoutTitle: workoutLogTitle, gymName: gymName,
                 exercises: exercises, drafts: drafts,
                 groupAssignments: groupAssignments, baseRemoteUpdatedAt: baseRemoteUpdatedAt
             ),
@@ -2472,6 +2511,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         gymName = active.snapshot.gymName ?? ""
         drafts = active.snapshot.restoredDrafts
         groupAssignments = active.snapshot.restoredGroupAssignments
+        let restoredTitle = active.snapshot.workoutTitle
+        customWorkoutTitle = restoredTitle == generatedQuickWorkoutTitle || restoredTitle == workout.title
+            ? nil : restoredTitle
         customWorkoutFormat = WorkoutSequencePlanner.restoredCustomFormat(
             exercises: exercises,
             assignments: groupAssignments,
@@ -2585,7 +2627,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = Date()
         activeWorkoutStore?.clear(sessionID: sessionID)
         parityMessage = "Preview workout finished. No account or workout history was changed."
-        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workout.title, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal, sessionID: sessionID, recordAwards: false)
+        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workoutLogTitle, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal, sessionID: sessionID, recordAwards: false)
     }
 
     private func parityReset() {
@@ -2597,6 +2639,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = nil
         parityMessage = nil
         exercises = isCustomWorkout && !isGeneratedWorkout ? [] : workout.exercises
+        customWorkoutTitle = nil
         drafts = initialDrafts(for: exercises)
         groupAssignments = isCustomWorkout && !isGeneratedWorkout ? [:] : WorkoutSequencePlanner.inferredAssignments(for: workout)
         prepareParitySession()
@@ -2641,7 +2684,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         parityExercise = nil
                         Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 300_000_000)
-                            formCheckContext = FormCheckContext(exerciseCode: exercise.code, exerciseName: exercise.name, workoutTitle: workout.title)
+                            formCheckContext = FormCheckContext(exerciseCode: exercise.code, exerciseName: exercise.name, workoutTitle: workoutLogTitle)
                         }
                     }.buttonStyle(FWBSecondaryButtonStyle()).disabled(previewMode)
                     }
@@ -2666,6 +2709,81 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var isCustomWorkout: Bool {
         workout.format.lowercased() == "custom"
+    }
+
+    private var generatedQuickWorkoutTitle: String {
+        var muscles: [String] = []
+        for exercise in exercises {
+            let catalogCategory = ExerciseLibrary.category(for: exercise.name)
+            guard let raw = (entryReferenceData.suggestionMuscleLabels[ExerciseNameIdentity.key(for: exercise.name)]?
+                .components(separatedBy: " · ").first
+                ?? (catalogCategory?.lowercased() == "other" ? nil : catalogCategory)
+                ?? Self.muscleHint(in: exercise.name))?.lowercased() else { continue }
+            let muscle: String
+            switch raw {
+            case let value where value.contains("glute"): muscle = "Glutes"
+            case let value where value.contains("quad") || value.contains("hamstring") || value.contains("calf") || value.contains("leg"): muscle = "Legs"
+            case let value where value.contains("chest") || value.contains("pectoral"): muscle = "Chest"
+            case let value where value.contains("back") || value.contains("lat"): muscle = "Back"
+            case let value where value.contains("shoulder") || value.contains("delt"): muscle = "Shoulders"
+            case let value where value.contains("bicep") || value.contains("tricep") || value.contains("arm") || value.contains("forearm"): muscle = "Arms"
+            case let value where value.contains("ab") || value.contains("core"): muscle = "Core"
+            default: muscle = raw.trimmingCharacters(in: .whitespacesAndNewlines).capitalized
+            }
+            if !muscle.isEmpty && !muscles.contains(muscle) { muscles.append(muscle) }
+        }
+        guard !muscles.isEmpty else {
+            guard let first = exercises.first(where: { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+                return workout.title
+            }
+            return String(first.name.fwbTitleCased.prefix(70)) + " Workout"
+        }
+        if muscles.count > 3 { return "Full Body Workout" }
+        return muscles.joined(separator: " & ") + " Workout"
+    }
+
+    private var workoutLogTitle: String {
+        guard isCustomWorkout else { return workout.title }
+        return customWorkoutTitle ?? generatedQuickWorkoutTitle
+    }
+
+    private static func muscleHint(in name: String) -> String? {
+        let lower = name.lowercased()
+        if lower.contains("glute") || lower.contains("hip thrust") { return "Glutes" }
+        if lower.contains("quad") || lower.contains("hamstring") || lower.contains("leg") || lower.contains("squat") { return "Legs" }
+        if lower.contains("chest") || lower.contains("bench press") { return "Chest" }
+        if lower.contains("shoulder") || lower.contains("delt") { return "Shoulders" }
+        if lower.contains("bicep") || lower.contains("tricep") { return "Arms" }
+        if lower.contains("back") || lower.contains("row") || lower.contains("pulldown") { return "Back" }
+        if lower.contains("ab ") || lower.contains("crunch") || lower.contains("plank") { return "Core" }
+        return nil
+    }
+
+    private var quickWorkoutTitleControl: some View {
+        Button {
+            titleDraft = workoutLogTitle
+            isEditingWorkoutTitle = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "pencil.line")
+                    .foregroundStyle(Color.fwbLime)
+                Text(workoutLogTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .foregroundStyle(Color.fwbWarmWhite)
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.fwbLine) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Change workout title, currently \(workoutLogTitle)")
+        .accessibilityIdentifier("workout.quickTitle")
     }
 
     private var pickerApprovedExercises: [ApprovedExercise] {
@@ -2810,7 +2928,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         let snapshot = FWBWatchWorkoutSnapshot(
             accountID: account.id.uuidString.lowercased(), sessionID: session,
-            title: workout.title, exerciseID: exercise.id, exerciseName: exercise.name,
+            title: workoutLogTitle, exerciseID: exercise.id, exerciseName: exercise.name,
             setID: draft.id.uuidString.lowercased(), setNumber: draft.setNumber,
             totalSets: drafts.filter { matches($0, exercise) && !$0.isWarmUp }.count,
             suggestedWeight: Double(draft.weight), suggestedReps: Int(draft.reps), weightUnit: "lb",
@@ -2850,7 +2968,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedSessionID = sessionID
         let token = draftPersistenceToken
         let result = await offlineSyncStore.save(email: clientEmail, sessionID: savedSessionID,
-            workoutTemplateID: workout.id, workoutTitle: workout.title, gymName: gymName, entryDate: dateString,
+            workoutTemplateID: workout.id, workoutTitle: workoutLogTitle, gymName: gymName, entryDate: dateString,
             exercises: exercises, drafts: drafts, groupAssignments: groupAssignments,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true)
         paritySavingGroup = nil
@@ -2983,7 +3101,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 formCheckContext = FormCheckContext(
                     exerciseCode: exercise.code,
                     exerciseName: exercise.name,
-                    workoutTitle: workout.title
+                    workoutTitle: workoutLogTitle
                 )
             },
             allowsClientActions: coachAccountID == nil
@@ -3415,7 +3533,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func copySource(for exercise: Exercise) -> WorkoutExerciseCopySource? {
         WorkoutCopyHistory.previousExercise(
             for: exercise,
-            workoutTitle: workout.title,
+            workoutTitle: workoutLogTitle,
             before: dateString,
             sessions: achievementHistoryStore.sessions,
             gymName: coachAccountID == nil ? gymName : nil
@@ -3568,7 +3686,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .joined(separator: "\u{1F}")
             }
             .joined(separator: "\u{1E}")
-        return (WorkoutGym.cleaned(gymName) ?? "") + "\u{1D}" + exercisePart + "\u{1D}" + setPart + "\u{1D}" + groupPart
+        return (WorkoutGym.cleaned(gymName) ?? "") + "\u{1D}" + workoutLogTitle + "\u{1D}" + exercisePart + "\u{1D}" + setPart + "\u{1D}" + groupPart
     }
 
     private var shouldPersistDraft: Bool {
@@ -3609,7 +3727,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             email: clientEmail,
             sessionID: sessionID,
             workoutTemplateID: workout.id,
-            workoutTitle: workout.title,
+            workoutTitle: workoutLogTitle,
             gymName: gymName,
             entryDate: dateString,
             exercises: exercises,
@@ -3646,7 +3764,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 email: clientEmail,
                 sessionID: sessionID,
                 workoutTemplateID: workout.id,
-                workoutTitle: workout.title,
+                workoutTitle: workoutLogTitle,
                 gymName: gymName,
                 entryDate: dateString,
                 exercises: exercises,
@@ -3686,7 +3804,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 WatchCompanionBridge.shared.publish(workout: nil)
                 let celebration = WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail,
-                    workoutTitle: workout.title,
+                    workoutTitle: workoutLogTitle,
                     entryDate: dateString,
                     startedAt: startedAt,
                     drafts: drafts,
@@ -3701,7 +3819,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                 if coachAccountID == nil {
                     await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
-                        title: workout.title,
+                        title: workoutLogTitle,
                         entryDate: entryDate,
                         startedAt: startedAt,
                         endedAt: Date()
@@ -4364,6 +4482,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         groupAssignments = WorkoutSequencePlanner.inferredAssignments(for: workout)
 
         if isCustomWorkout && !isGeneratedWorkout {
+            customWorkoutTitle = nil
             exercises = []
             drafts = []
         } else {

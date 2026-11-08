@@ -583,7 +583,7 @@ private struct ClientTutorialDemoView: View {
         case .workoutChoices:
             VStack(alignment: .leading, spacing: 8) {
                 demoHeading("WORKOUTS")
-                demoAction("Trainer Prescribed Workouts", icon: "list.bullet.rectangle", highlighted: false)
+                demoAction("Trainer Program", icon: "list.bullet.rectangle", highlighted: false)
                 demoAction("Log Workout", icon: "plus", highlighted: false)
                 demoAction("Generate Workout", icon: "sparkles", highlighted: true)
                 demoAction("Cardio & Mobility", icon: "figure.mixed.cardio", highlighted: false)

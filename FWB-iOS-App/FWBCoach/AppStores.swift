@@ -1217,6 +1217,53 @@ final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionSer
 }
 
 @MainActor
+final class SupabaseWorkoutTitleService {
+    private struct TitleUpdate: Encodable {
+        let workoutTitle: String
+        enum CodingKeys: String, CodingKey { case workoutTitle = "workout_title" }
+    }
+
+    private let client: SupabaseClient
+
+    init(client: SupabaseClient = AppConfiguration.supabase) { self.client = client }
+
+    func rename(_ session: WorkoutHistorySession, email: String, to title: String) async throws -> WorkoutHistorySession {
+        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.count <= 80, let sessionID = session.sessionID,
+              !session.records.isEmpty, session.records.allSatisfy({ $0.rowID != nil }) else {
+            throw WorkoutHistoryCorrectionError.unavailable
+        }
+        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let accountEmail = (try await client.auth.session.user.email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedEmail.isEmpty, accountEmail == normalizedEmail else {
+            throw WorkoutHistoryCorrectionError.differentAccount
+        }
+        let existing: [WorkoutHistoryRecord] = try await client.from("client_workout_logs")
+            .select("*")
+            .eq("client_email", value: normalizedEmail)
+            .eq("session_id", value: sessionID.uuidString.lowercased())
+            .execute().value
+        let expectedIDs = Set(session.records.compactMap(\.rowID))
+        guard Set(existing.compactMap(\.rowID)) == expectedIDs,
+              existing.allSatisfy({ $0.workoutTitle == session.workoutTitle }) else {
+            throw WorkoutHistoryCorrectionError.changed
+        }
+        let updated: [WorkoutHistoryRecord] = try await client.from("client_workout_logs")
+            .update(TitleUpdate(workoutTitle: cleaned))
+            .eq("client_email", value: normalizedEmail)
+            .eq("session_id", value: sessionID.uuidString.lowercased())
+            .eq("workout_title", value: session.workoutTitle)
+            .select("*")
+            .execute().value
+        guard Set(updated.compactMap(\.rowID)) == expectedIDs else {
+            throw WorkoutHistoryCorrectionError.changed
+        }
+        return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: cleaned, records: updated)
+    }
+}
+
+@MainActor
 final class WorkoutHistoryStore: ObservableObject {
     enum LoadState: Equatable {
         case idle

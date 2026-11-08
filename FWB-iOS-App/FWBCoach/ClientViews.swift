@@ -241,6 +241,7 @@ private struct ClientHomeWeekPlanner: View {
     @StateObject private var gymCheckIns: GymCheckInStore
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopy = false
+    @State private var isShowingGymCheckIn = false
     @State private var entries: [CalendarWorkoutEntry] = []
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var calendarMessage: String?
@@ -272,12 +273,24 @@ private struct ClientHomeWeekPlanner: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
     }
 
-    private var workoutDays: Set<String> { Set(history.sessions.map(\.entryDate)) }
+    private var workoutDays: Set<String> {
+#if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+            return Set(WorkoutHistoryAudit.sessions.map(\.entryDate))
+        }
+#endif
+        return Set(history.sessions.map(\.entryDate))
+    }
     private var streak: Int {
         ClientWorkoutWeekStreak.count(workoutDays: workoutDays, today: today, calendar: .current)
     }
     private var lastWorkout: WorkoutHistorySession? {
-        history.sessions
+#if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+            return WorkoutHistoryAudit.sessions.first
+        }
+#endif
+        return history.sessions
             .filter { $0.records.contains { $0.completedAt != nil } }
             .max { left, right in
                 if left.entryDate != right.entryDate { return left.entryDate < right.entryDate }
@@ -419,6 +432,24 @@ private struct ClientHomeWeekPlanner: View {
                     .background(Color.fwbAccentFill.opacity(0.13), in: Capsule())
                     .overlay { Capsule().strokeBorder(Color.fwbAccentFill.opacity(0.4)) }
                 }
+                Button {
+                    isShowingGymCheckIn = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: gymCheckIns.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
+                        Text(gymCheckIns.isCheckedInToday ? "Checked In At The Gym" : "Gym Check In")
+                        Spacer(minLength: 4)
+                        if !gymCheckIns.isCheckedInToday { Image(systemName: "chevron.right") }
+                    }
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .background(Color.fwbLime.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .disabled(gymCheckIns.isCheckedInToday || gymCheckIns.isSaving)
+                .accessibilityIdentifier("home.gymCheckIn")
                 HStack(spacing: 4) {
                     ForEach(weekDates, id: \.self) { date in
                         let dayKey = key(date)
@@ -491,6 +522,9 @@ private struct ClientHomeWeekPlanner: View {
                                    seedSession: copyPlan.session, previewMode: previewMode)
                     .id(copyPlan.workout.id)
             }
+        }
+        .sheet(isPresented: $isShowingGymCheckIn) {
+            GymCheckInPromptView(store: gymCheckIns) { isShowingGymCheckIn = false }
         }
         .onChange(of: isSelected) { _, selected in
             if selected {
@@ -844,7 +878,7 @@ struct WorkoutLibraryView: View {
                                         programSelected = true
                                     } label: {
                                         WorkoutTrainingChoiceCard(
-                                            title: "Trainer Prescribed Workouts",
+                                            title: "Trainer Program",
                                             description: "\(program.programTitle) · \(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
                                             icon: "calendar"
                                         )
@@ -854,7 +888,7 @@ struct WorkoutLibraryView: View {
                                 }
                             } else {
                                 WorkoutTrainingChoiceCard(
-                                    title: "Trainer Prescribed Workouts",
+                                    title: "Trainer Program",
                                     description: "Your trainer will add your workouts here.",
                                     icon: "calendar"
                                 )
