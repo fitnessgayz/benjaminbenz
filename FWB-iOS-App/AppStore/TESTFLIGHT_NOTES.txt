@@ -1,5 +1,6 @@
 What to test in this update:
 
+- In Logs, saved workout titles and dates should be electric blue. Apple Health workout titles and dates should stay warm white.
 - In a Quick Start workout, confirm Reset and Start Workout stay visible at the bottom as you scroll. After starting, confirm Save & Finish Workout stays visible and Reset is under Workout Options (…). Check the same controls in a trainer-prescribed workout.
 - Try finishing and resetting a workout. Each action should ask for confirmation before changing or clearing the session.
 - In Add Exercise, Recent should be the first and default Browse by Muscle choice, followed by All and the muscle groups. Search and select an exercise with the keyboard open.

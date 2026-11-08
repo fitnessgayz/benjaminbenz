@@ -1504,7 +1504,7 @@ private struct WorkoutLogTimelineRow: View {
             VStack(spacing: 2) {
                 Text(entry.date.formatted(.dateTime.day()))
                     .font(FWBFont.title3.weight(.semibold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(entry.session == nil ? Color.fwbWarmWhite : Color.fwbHeading)
                 Text(entry.date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                     .font(FWBFont.caption2)
                     .foregroundStyle(Color.fwbMuted)
@@ -1515,7 +1515,7 @@ private struct WorkoutLogTimelineRow: View {
                     Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased
                          + (session.gymName.map { " · \($0)" } ?? ""))
                         .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbWarmWhite)
+                        .foregroundStyle(Color.fwbHeading)
                         .lineLimit(1)
                     Text("\(session.exercises.count) exercises · \(session.strengthSetCount) sets · \(Int(session.totalVolume.rounded()).formatted()) lb")
                         .font(FWBFont.caption)
