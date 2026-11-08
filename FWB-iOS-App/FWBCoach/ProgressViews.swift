@@ -1,11 +1,96 @@
 import Charts
+import Supabase
 import SwiftUI
+
+struct MonthlyTrainingReportHighlight: Decodable, Identifiable {
+    let name: String
+    let type: String
+    let value: String
+    var id: String { "\(name):\(type)" }
+}
+
+struct MonthlyTrainingReport: Decodable, Identifiable {
+    let id: UUID
+    let reportMonth: String
+    let clientName: String
+    let workouts: Int
+    let workingSets: Int
+    let activeWeeks: Int
+    let exerciseCount: Int
+    let highlights: [MonthlyTrainingReportHighlight]
+
+    enum CodingKeys: String, CodingKey {
+        case id, workouts, highlights
+        case reportMonth = "report_month"
+        case clientName = "client_name"
+        case workingSets = "working_sets"
+        case activeWeeks = "active_weeks"
+        case exerciseCount = "exercise_count"
+    }
+
+    var monthKey: String { String(reportMonth.prefix(7)) }
+    var monthLabel: String {
+        let input = DateFormatter()
+        input.dateFormat = "yyyy-MM-dd"
+        input.timeZone = TimeZone(secondsFromGMT: 0)
+        let output = DateFormatter()
+        output.dateFormat = "MMMM yyyy"
+        output.timeZone = TimeZone(secondsFromGMT: 0)
+        return input.date(from: reportMonth).map(output.string) ?? reportMonth
+    }
+    var nextMonthLabel: String {
+        let input = DateFormatter()
+        input.dateFormat = "yyyy-MM-dd"
+        input.timeZone = TimeZone(secondsFromGMT: 0)
+        let output = DateFormatter()
+        output.dateFormat = "MMMM"
+        output.timeZone = TimeZone(secondsFromGMT: 0)
+        guard let date = input.date(from: reportMonth),
+              let next = Calendar(identifier: .gregorian).date(byAdding: .month, value: 1, to: date)
+        else { return "Next month" }
+        return output.string(from: next)
+    }
+}
+
+@MainActor
+final class MonthlyTrainingReportStore: ObservableObject {
+    @Published private(set) var latest: MonthlyTrainingReport?
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
+    private let client: SupabaseClient
+
+    init(client: SupabaseClient = AppConfiguration.supabase) { self.client = client }
+
+    func reload(monthKey: String? = nil) async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            var query = client.from("client_monthly_training_reports")
+                .select("id,report_month,client_name,workouts,working_sets,active_weeks,exercise_count,highlights")
+            if let monthKey, monthKey.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
+                query = query.eq("report_month", value: "\(monthKey)-01")
+            }
+            let reports: [MonthlyTrainingReport] = try await query
+                .order("report_month", ascending: false)
+                .limit(1)
+                .execute()
+                .value
+            latest = reports.first
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = "Your monthly report could not load. Pull down to retry."
+        }
+    }
+}
 
 struct ProgressDashboardView: View {
     let clientEmail: String
     var statsAccount: SignedInAccount? = nil
 
     @StateObject private var store = WorkoutHistoryStore()
+    @StateObject private var monthlyReports = MonthlyTrainingReportStore()
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
 
     private var auditSessions: [WorkoutHistorySession]? {
@@ -23,7 +108,7 @@ struct ProgressDashboardView: View {
             switch store.state {
             case .idle, .loading:
                 if let auditSessions {
-                    ProgressDashboardContent(sessions: auditSessions, weeklyWorkoutGoal: weeklyWorkoutGoal, statsAccount: statsAccount)
+                    ProgressDashboardContent(sessions: auditSessions, weeklyWorkoutGoal: weeklyWorkoutGoal, statsAccount: statsAccount, monthlyReport: monthlyReports.latest)
                 } else {
                     FWBLoadingState(
                         title: "Building your progress view",
@@ -34,7 +119,8 @@ struct ProgressDashboardView: View {
                 ProgressDashboardContent(
                     sessions: auditSessions ?? store.sessions,
                     weeklyWorkoutGoal: weeklyWorkoutGoal,
-                    statsAccount: statsAccount
+                    statsAccount: statsAccount,
+                    monthlyReport: monthlyReports.latest
                 )
             case .failed(let message):
                 FWBErrorState(message: message) {
@@ -48,13 +134,18 @@ struct ProgressDashboardView: View {
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload(email: clientEmail)
+            await monthlyReports.reload()
         }
         .task {
             if auditSessions != nil { return }
             await store.loadIfNeeded(email: clientEmail)
+            await monthlyReports.reload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
-            Task { await store.reload(email: clientEmail) }
+            Task {
+                await store.reload(email: clientEmail)
+                await monthlyReports.reload()
+            }
         }
     }
 }
@@ -63,6 +154,7 @@ private struct ProgressDashboardContent: View {
     let statsAccount: SignedInAccount?
     let sessions: [WorkoutHistorySession]
     let weeklyWorkoutGoal: Int
+    let monthlyReport: MonthlyTrainingReport?
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
     @State private var selectedRange: ProgressTimeRange = .threeMonths
     @State private var selectedTab: ProgressDashboardTab = {
@@ -78,10 +170,11 @@ private struct ProgressDashboardContent: View {
         ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal)
     }
 
-    init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?) {
+    init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?, monthlyReport: MonthlyTrainingReport?) {
         self.statsAccount = statsAccount
         self.sessions = sessions
         self.weeklyWorkoutGoal = weeklyWorkoutGoal
+        self.monthlyReport = monthlyReport
     }
 
     private var shareSummary: ProgressShareSummary {
@@ -185,6 +278,9 @@ private struct ProgressDashboardContent: View {
                             .foregroundStyle(Color.fwbMuted)
                             .fwbCard()
                     }
+                    if let monthlyReport {
+                        MonthlyTrainingReportCard(report: monthlyReport)
+                    }
                 }
             }
             .padding(16)
@@ -196,6 +292,171 @@ private struct ProgressDashboardContent: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+    }
+}
+
+private struct MonthlyTrainingReportCard: View {
+    let report: MonthlyTrainingReport
+    @State private var isShowingReport = false
+
+    var body: some View {
+        Button { isShowingReport = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.up.right")
+                    .font(FWBFont.headline.weight(.bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 44, height: 44)
+                    .background(Color.fwbAccentFill, in: Circle())
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("LATEST MONTHLY REPORT")
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Text("\(report.monthLabel) training report")
+                        .font(FWBFont.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text("\(report.workouts) workouts · \(report.workingSets) working sets · \(report.activeWeeks) active weeks")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                    Text("View Report →")
+                        .font(FWBFont.footnote.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .padding(.top, 4)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 15))
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.fwbAccentFill)
+                    .frame(width: 4)
+                    .padding(.vertical, 6)
+            }
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("progress.monthlyReport")
+        .sheet(isPresented: $isShowingReport) {
+            NavigationStack {
+                MonthlyTrainingReportDetail(report: report)
+            }
+        }
+    }
+}
+
+struct MonthlyTrainingReportView: View {
+    let monthKey: String?
+    @StateObject private var store = MonthlyTrainingReportStore()
+
+    var body: some View {
+        Group {
+            if let report = store.latest {
+                MonthlyTrainingReportDetail(report: report)
+            } else if store.isLoading {
+                FWBLoadingState(title: "Loading your report", message: "Your private monthly training summary will appear here.")
+            } else if let error = store.errorMessage {
+                FWBErrorState(message: error) { Task { await store.reload(monthKey: monthKey) } }
+            } else {
+                FWBEmptyState(icon: "doc.text", title: "Report not ready", message: "Your monthly report will appear here once it is generated.")
+            }
+        }
+        .background(Color.fwbBackground)
+        .task { await store.reload(monthKey: monthKey) }
+    }
+}
+
+private struct MonthlyTrainingReportDetail: View {
+    let report: MonthlyTrainingReport
+
+    private var focus: [String] {
+        [report.workouts < 4
+            ? "Schedule at least one workout each week."
+            : "Keep training frequency near \(report.workouts) sessions per month.",
+         "Add load or reps only when prescribed reps stay controlled.",
+         "Log every working set so comparisons stay complete."]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Fitness with Benjamin")
+                        .font(FWBFont.footnote.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Text("\(report.monthLabel)\nMonthly Training Report")
+                        .font(FWBFont.title.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text(report.clientName)
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fwbCard()
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    reportMetric("Workouts", report.workouts)
+                    reportMetric("Working sets", report.workingSets)
+                    reportMetric("Exercises", report.exerciseCount)
+                    reportMetric("Active weeks", report.activeWeeks)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Exercise Highlights")
+                        .font(FWBFont.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    if report.highlights.isEmpty {
+                        Text("No comparable exercise sets were logged this month.")
+                            .foregroundStyle(Color.fwbMuted)
+                    } else {
+                        ForEach(report.highlights) { highlight in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(highlight.name).font(FWBFont.subheadline.weight(.bold))
+                                Text("\(highlight.type) · \(highlight.value)")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fwbCard()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("\(report.nextMonthLabel) Focus")
+                        .font(FWBFont.headline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    ForEach(focus, id: \.self) { item in
+                        Label(item, systemImage: "checkmark.circle")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fwbCard()
+
+                Text("Based on working sets logged in \(report.monthLabel).")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .padding(16)
+        }
+        .background(Color.fwbBackground)
+        .navigationTitle("Monthly Report")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func reportMetric(_ title: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("\(value)")
+                .font(FWBFont.title2.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+            Text(title)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+        }
+        .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+        .fwbCard()
     }
 }
 

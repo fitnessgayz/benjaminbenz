@@ -1,5 +1,8 @@
 What to test in this update:
 
+- In Progress → Body, open the latest monthly training report. Check that the workout, working set, exercise, and active week counts match your web report. If your month has no workouts, the report should still open and show zeroes.
+- In Settings → Notifications, open a monthly report alert and tap View Report. New monthly alerts are scheduled for the 1st of each month; the October report was made available without a late alert.
+
 - In Logs, saved workout titles and dates should be electric blue. Apple Health workout titles and dates should stay warm white.
 - In a Quick Start workout, confirm Reset and Start Workout stay visible at the bottom as you scroll. After starting, confirm Save & Finish Workout stays visible and Reset is under Workout Options (…). Check the same controls in a trainer-prescribed workout.
 - Try finishing and resetting a workout. Each action should ask for confirmation before changing or clearing the session.

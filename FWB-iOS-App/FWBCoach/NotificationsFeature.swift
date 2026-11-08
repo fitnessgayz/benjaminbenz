@@ -51,6 +51,7 @@ enum ClientNotificationCategory: String, CaseIterable {
     case workoutReminder = "workout_reminder"
     case achievement
     case weeklyCheckIn = "weekly_check_in"
+    case monthlyReport = "monthly_report"
     case general
 
     var label: String {
@@ -60,6 +61,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .workoutReminder: "Workout reminder"
         case .achievement: "Achievement"
         case .weeklyCheckIn: "Weekly check-in"
+        case .monthlyReport: "Monthly report"
         case .general: "FWB Training update"
         }
     }
@@ -71,6 +73,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .workoutReminder: "figure.strengthtraining.traditional"
         case .achievement: "trophy.fill"
         case .weeklyCheckIn: "checklist"
+        case .monthlyReport: "chart.bar.doc.horizontal"
         case .general: "bell.fill"
         }
     }
@@ -696,6 +699,19 @@ private struct NotificationDetailView: View {
                         .font(FWBFont.body)
                         .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if notification.kind == "monthly_report" {
+                        NavigationLink {
+                            MonthlyTrainingReportView(monthKey: notification.webURL
+                                .flatMap { URLComponents(string: $0)?.queryItems?.first(where: { $0.name == "report" })?.value })
+                        } label: {
+                            Label("View Report", systemImage: "arrow.up.right")
+                                .font(FWBFont.headline.weight(.bold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.fwbAccentFill)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fwbCard()
