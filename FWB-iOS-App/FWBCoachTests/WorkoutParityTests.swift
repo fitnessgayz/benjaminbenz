@@ -1106,14 +1106,15 @@ final class WorkoutParityTests: XCTestCase {
                 approvedExercise("Leg Curl", primaryMuscle: "hamstrings")
             ])
 
-        XCTAssertEqual(catalog.muscleGroups, ["Chest", "Shoulders", "Triceps", "Hamstrings"])
+        XCTAssertEqual(catalog.muscleGroups, ["Chest", "Hamstrings"])
         XCTAssertEqual(catalog.visible(query: "incline", category: "All", muscle: "Triceps")
-            .map(\.name), ["Incline Press", "DB Incline"])
+            .map(\.name), [])
         XCTAssertEqual(catalog.visible(query: "", category: "All", muscle: "Hamstrings")
             .map(\.name), ["Leg Curl"])
         XCTAssertEqual(catalog.sections(for: catalog.entries).map(\.muscle), ["Chest", "Hamstrings"])
         let shoulderMatches = catalog.visible(query: "", category: "All", muscle: "Shoulders")
-        XCTAssertEqual(catalog.sections(for: shoulderMatches, selectedMuscle: "Shoulders").map(\.muscle), ["Shoulders"])
+        XCTAssertTrue(shoulderMatches.isEmpty)
+        XCTAssertTrue(catalog.sections(for: shoulderMatches, selectedMuscle: "Shoulders").isEmpty)
     }
 
     func testExerciseLibraryIconsUsePrimaryMuscleAndRetainCategoryFallback() {
@@ -1208,6 +1209,99 @@ final class WorkoutParityTests: XCTestCase {
             ["Kettlebell Swing"])
         XCTAssertEqual(catalog.families(for: back, byUsage: true).first?.entries.first?.name,
             "Single Arm Machine Lat Pulldown")
+    }
+
+    func testExerciseFamiliesKeepDistinctMovementsAndGroupUsefulVariations() {
+        let names = [
+            "Barbell Bench Press", "Incline Dumbbell Chest Press", "Machine Chest Press",
+            "Cable Chest Fly", "High-to-Low Cable Fly", "Low-to-High Cable Fly",
+            "Hip Thrust", "Single Leg Hip Thrust", "Hip Thrust Machine", "Glute Bridge with Pause"
+        ]
+        let approved = names.map { name in
+            approvedExercise(name, primaryMuscle: name.contains("Hip Thrust") || name.contains("Glute Bridge")
+                ? "glutes" : "chest")
+        }
+        let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: approved)
+        let chest = catalog.visible(query: "", category: "All", muscle: "Chest")
+        let chestFamilies = catalog.families(for: chest)
+        XCTAssertEqual(chestFamilies.first(where: { $0.title == "Chest Press" })?.entries.count, 3)
+        XCTAssertEqual(chestFamilies.first(where: { $0.title == "Chest Fly" })?.entries.count, 3)
+
+        let glutes = catalog.visible(query: "", category: "All", muscle: "Glutes")
+        let gluteFamilies = catalog.families(for: glutes)
+        XCTAssertEqual(gluteFamilies.first(where: { $0.title == "Hip Thrust" })?.entries.count, 3)
+        XCTAssertEqual(gluteFamilies.first(where: { $0.title == "Glute Bridge" })?.entries.count, 1)
+    }
+
+    func testChestPressFamilyListsBasicThenEquipmentAngleAndGripVariations() {
+        let names = ["Underhand Grip Chest Press", "Incline Dumbbell Chest Press",
+            "Neutral Grip Chest Press", "Chest Press", "Single Arm Chest Press",
+            "Decline Dumbbell Chest Press", "Dumbbell Chest Press", "Incline Dumbbell Press"]
+        let approved = names.map { approvedExercise($0, primaryMuscle: "chest") }
+        let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: approved)
+        let family = catalog.families(for: catalog.entries).first { $0.title == "Chest Press" }
+        XCTAssertEqual(family?.entries.map(\.name), ["Chest Press", "Dumbbell Chest Press",
+            "Incline Dumbbell Chest Press", "Incline Dumbbell Press",
+            "Decline Dumbbell Chest Press", "Single Arm Chest Press",
+            "Neutral Grip Chest Press", "Underhand Grip Chest Press"])
+    }
+
+    func testDeadliftSquatAndLatPulldownFamiliesUseBasicMovementHeadings() {
+        let namesAndMuscles = [
+            ("Barbell Deadlift", "quads"), ("Dumbbell Romanian Deadlift", "hamstrings"),
+            ("Sumo Deadlift", "glutes"), ("Trap-Bar Deadlift", "full_body"),
+            ("Barbell Back Squat", "quads"), ("Goblet Squat", "quads"),
+            ("Glute Squat Machine", "glutes"), ("Hack Squat", "quads"),
+            ("Squat Jump", "full_body"), ("Lat Pulldown", "lats"),
+            ("Lat Pulldown Machine", "back"), ("Close-Grip Lat Pulldown", "lats")
+        ]
+        let approved = namesAndMuscles.map { approvedExercise($0.0, primaryMuscle: $0.1) }
+        let catalog = WorkoutExerciseBrowseCatalog(names: namesAndMuscles.map { $0.0 }, approvedExercises: approved)
+        let families = catalog.families(for: catalog.entries)
+        XCTAssertEqual(families.first(where: { $0.title == "Deadlift" })?.entries.map(\.name),
+            ["Barbell Deadlift", "Trap-Bar Deadlift", "Dumbbell Romanian Deadlift", "Sumo Deadlift"])
+        XCTAssertEqual(families.first(where: { $0.title == "Squat" })?.entries.count, 4)
+        XCTAssertEqual(families.first(where: { $0.title == "Lat Pulldown" })?.entries.map(\.name),
+            ["Lat Pulldown", "Lat Pulldown Machine", "Close-Grip Lat Pulldown"])
+        XCTAssertFalse(families.first(where: { $0.title == "Squat" })?.entries.contains(where: { $0.name == "Squat Jump" }) ?? false)
+        let sections = catalog.sections(for: catalog.entries)
+        XCTAssertTrue(sections.first(where: { $0.muscle == "Full Body" })?.entries.contains(where: { $0.name == "Barbell Deadlift" }) == true)
+    }
+
+    func testBicepsAndTricepsFamiliesKeepDistinctMovements() {
+        let namesAndMuscles = [
+            ("Dumbbell Curl", "biceps"), ("Barbell Curl", "biceps"),
+            ("Hammer Curl", "biceps"), ("Incline Dumbbell Curl", "biceps"),
+            ("Cable Triceps Pushdown", "triceps"), ("Rope Triceps Pressdown", "triceps"),
+            ("Overhead Cable Triceps Extension", "triceps"), ("Single Arm Triceps Ext", "triceps"),
+            ("Bench Dip", "triceps"), ("Assisted Dip", "triceps"),
+            ("Dumbbell Skull Crusher", "triceps"), ("EZ-Bar Skull Crusher", "triceps"),
+            ("JM Press", "triceps"), ("Close-Grip Barbell Bench Press", "triceps")
+        ]
+        let approved = namesAndMuscles.map { approvedExercise($0.0, primaryMuscle: $0.1) }
+        let catalog = WorkoutExerciseBrowseCatalog(names: namesAndMuscles.map { $0.0 }, approvedExercises: approved)
+        let families = catalog.families(for: catalog.entries)
+        XCTAssertEqual(families.first(where: { $0.title == "Biceps Curl" })?.entries.map(\.name),
+            ["Dumbbell Curl", "Barbell Curl", "Hammer Curl", "Incline Dumbbell Curl"])
+        for title in ["Triceps Pushdown", "Triceps Extension", "Triceps Dip", "Skull Crusher", "Triceps Press"] {
+            XCTAssertEqual(families.first(where: { $0.title == title })?.entries.count, 2, title)
+        }
+    }
+
+    func testSecondaryMusclesStayInDetailsWithoutCrossListingCompounds() {
+        let approved = [
+            approvedExercise("Barbell Row", primaryMuscle: "back", secondaryMuscles: ["biceps"]),
+            approvedExercise("Barbell Bench Press", primaryMuscle: "chest", secondaryMuscles: ["triceps"])
+        ]
+        let catalog = WorkoutExerciseBrowseCatalog(names: approved.map(\.name), approvedExercises: approved)
+        let sections = catalog.sections(for: catalog.entries)
+        XCTAssertEqual(sections.first(where: { $0.muscle == "Back" })?.entries.map(\.name), ["Barbell Row"])
+        XCTAssertNil(sections.first(where: { $0.muscle == "Biceps" }))
+        XCTAssertEqual(sections.first(where: { $0.muscle == "Chest" })?.entries.map(\.name), ["Barbell Bench Press"])
+        XCTAssertNil(sections.first(where: { $0.muscle == "Triceps" }))
+        XCTAssertTrue(catalog.visible(query: "", category: "All", muscle: "Biceps").isEmpty)
+        XCTAssertTrue(catalog.visible(query: "", category: "All", muscle: "Triceps").isEmpty)
+        XCTAssertEqual(sections.reduce(0) { $0 + $1.entries.count }, 2)
     }
 
     func testExerciseLibrarySearchMatchesPluralExerciseNames() {

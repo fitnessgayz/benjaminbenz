@@ -50,15 +50,6 @@ struct WorkoutExerciseBrowseCatalog {
         let entries: [Entry]
     }
 
-    private static let familyModifiers: Set<String> = [
-        "barbell", "dumbbell", "dumbell", "db", "kettlebell", "kb", "cable", "machine", "smith",
-        "band", "banded", "resistance", "plate", "trx", "bodyweight", "weighted", "assisted",
-        "wide", "close", "narrow", "neutral", "reverse", "underhand", "overhand", "pronated",
-        "supinated", "grip", "single", "one", "arm", "leg", "alternating", "unilateral", "bilateral",
-        "seated", "standing", "lying", "incline", "decline", "flat", "supported",
-        "front", "back", "high", "low", "horizontal", "vertical", "iso", "lateral"
-    ]
-
     private static func searchWords(_ value: String) -> [String] {
         let words = ExerciseNameIdentity.displayKey(for: value)
             .replacingOccurrences(of: "pull down", with: "pulldown")
@@ -84,26 +75,118 @@ struct WorkoutExerciseBrowseCatalog {
         return String(word.dropLast())
     }
 
-    private static func familyKey(_ name: String) -> String {
-        let name = name.replacingOccurrences(of: "chest supported", with: "supported", options: .caseInsensitive)
-        let words = searchWords(name).filter { !familyModifiers.contains($0) }
-        return words.isEmpty ? ExerciseNameIdentity.displayKey(for: name) : words.joined(separator: " ")
+    private static func family(for entry: Entry) -> (key: String, title: String) {
+        let name = searchWords(entry.name).joined(separator: " ")
+        let muscle = entry.primaryMuscle
+
+        // Keep this list narrow. A shared movement pattern (for example, every
+        // horizontal press) does not mean two exercises are variations of one lift.
+        let groups: [(String, String, (String) -> Bool)] = [
+            ("chest", "Chest Press", { $0.contains("bench press") || $0.contains("chest press")
+                || $0.contains("dumbbell press") }),
+            ("chest", "Chest Fly", { $0.contains("chest fly") || $0.contains("cable fly") || $0.contains("pec deck") }),
+            ("chest", "Push-Up", { $0.contains("push up") }),
+            ("back", "Lat Pulldown", { $0.contains("lat pulldown") && !$0.contains("straight arm") }),
+            ("back", "Straight-Arm Pulldown", { $0.contains("straight arm") && $0.contains("pulldown") }),
+            ("back", "Row", { $0.contains("row") && !$0.contains("upright row") }),
+            ("back", "Pull-Up", { $0.contains("pull up") && !$0.contains(" or ") }),
+            ("shoulders", "Shoulder Press", { $0.contains("shoulder press") || $0.contains("overhead press") }),
+            ("shoulders", "Lateral Raise", { $0.contains("lateral raise") }),
+            ("biceps", "Biceps Curl", { $0.contains("curl") }),
+            ("triceps", "Triceps Pushdown", { $0.contains("tricep") && ($0.contains("pushdown") || $0.contains("pressdown") || $0.contains("pulldown")) }),
+            ("triceps", "Triceps Kickback", { $0.contains("tricep") && $0.contains("kickback") }),
+            ("triceps", "Skull Crusher", { $0.contains("skull crusher") }),
+            ("triceps", "Triceps Extension", { $0.contains("tricep") && ($0.contains("extension") || $0.contains(" ext")) }),
+            ("triceps", "Triceps Dip", { $0.contains("dip") }),
+            ("triceps", "Triceps Press", { $0.contains("press") || $0 == "tricep push" }),
+            ("quads", "Leg Press", { $0.contains("leg press") }),
+            ("quads", "Squat", { Self.isSquatVariation($0) }),
+            ("glutes", "Squat", { Self.isSquatVariation($0) }),
+            ("full body", "Squat", { Self.isSquatVariation($0) }),
+            ("quads", "Deadlift", { $0.contains("deadlift") || $0.contains(" rdl") }),
+            ("glutes", "Deadlift", { $0.contains("deadlift") || $0.contains(" rdl") }),
+            ("hamstrings", "Deadlift", { $0.contains("deadlift") || $0.contains(" rdl") }),
+            ("full body", "Deadlift", { $0.contains("deadlift") || $0.contains(" rdl") }),
+            ("quads", "Lunge", { $0.contains("lunge") }),
+            ("glutes", "Lunge", { $0.contains("lunge") }),
+            ("hamstrings", "Leg Curl", { $0.contains("leg curl") }),
+            ("glutes", "Hip Thrust", { $0.contains("hip thrust") }),
+            ("glutes", "Glute Bridge", { $0.contains("glute bridge") || $0.contains("floor bridge") }),
+            ("glutes", "Glute Kickback", { $0.contains("glute kickback") || $0.contains("machine kickback") }),
+            ("calves", "Calf Raise", { $0.contains("calf raise") }),
+            ("core", "Sit-Up", { $0 == "sit up" || $0.contains(" sit up") }),
+            ("core", "Plank", { $0 == "plank" || $0.contains(" plank") && !$0.contains("side plank") }),
+            ("core", "Side Plank", { $0.contains("side plank") })
+        ]
+        if let group = groups.first(where: { $0.0 == muscle.lowercased() && $0.2(name) }) {
+            return (group.1.lowercased(), group.1)
+        }
+        return (name, entry.name)
+    }
+
+    private static func isSquatVariation(_ name: String) -> Bool {
+        name.contains("squat") && !["jump", "stretch", "rotation", "to row", "hip hinge", " rdl"]
+            .contains(where: name.contains)
+    }
+
+    private static func browseMuscle(for entry: Entry) -> String {
+        switch family(for: entry).title {
+        case "Deadlift": return "Full Body"
+        case "Squat": return "Quads"
+        default: return entry.primaryMuscle
+        }
+    }
+
+    private static func variationOrder(_ name: String, familyTitle: String) -> (Int, Int) {
+        let value = searchWords(name).joined(separator: " ")
+        if value == searchWords(familyTitle).joined(separator: " ") { return (0, 0) }
+        if familyTitle == "Deadlift", value == "barbell deadlift" { return (0, 1) }
+        if familyTitle == "Squat", value == "barbell back squat" { return (0, 1) }
+        let equipment = ["dumbbell", "barbell", "trap bar", "cable", "machine", "smith", "kettlebell", "band"]
+        let equipmentRank = equipment.firstIndex(where: value.contains).map { $0 + 1 } ?? 0
+        if familyTitle == "Biceps Curl" {
+            if value == "dumbbell curl" { return (0, 0) }
+            if value == "barbell curl" || value == "cable curl" { return (1, equipmentRank) }
+            if value.contains("hammer") { return (2, equipmentRank) }
+            if value.contains("preacher") { return (3, equipmentRank) }
+            if value.contains("spider") { return (4, equipmentRank) }
+            if value.contains("concentration") { return (5, equipmentRank) }
+            if value.contains("incline") { return (6, equipmentRank) }
+            if value.contains("single arm") { return (7, equipmentRank) }
+            return (8, equipmentRank)
+        }
+        if familyTitle == "Triceps Pushdown", value == "cable tricep pushdown" { return (0, 0) }
+        if familyTitle == "Deadlift" {
+            if value.contains("romanian") || value.contains(" rdl") { return (2, equipmentRank) }
+            if value.contains("sumo") { return (3, equipmentRank) }
+            if value.contains("stiff leg") { return (4, equipmentRank) }
+        }
+        if familyTitle == "Squat" {
+            if value.contains("front squat") { return (2, equipmentRank) }
+            if value.contains("single leg") || value.contains("pistol") { return (4, equipmentRank) }
+            if value.contains("bulgarian") || value.contains("split squat") { return (5, equipmentRank) }
+        }
+        if value.contains("incline") { return (2, equipmentRank) }
+        if value.contains("decline") { return (3, equipmentRank) }
+        if value.contains("single arm") || value.contains("single leg") { return (4, equipmentRank) }
+        if value.contains("neutral grip") { return (5, equipmentRank) }
+        if value.contains("underhand grip") || value.contains("supinated") { return (6, equipmentRank) }
+        if value.contains("overhand grip") || value.contains("pronated") { return (7, equipmentRank) }
+        if value.contains("wide grip") || value.contains("close grip") || value.contains("narrow grip") {
+            return (8, equipmentRank)
+        }
+        return (1, equipmentRank)
     }
 
     func families(for entries: [Entry], byUsage: Bool = false) -> [Family] {
-        let grouped = Dictionary(grouping: entries) { "\($0.primaryMuscle)|\(Self.familyKey($0.name))" }
+        let grouped = Dictionary(grouping: entries) { "\(Self.browseMuscle(for: $0))|\(Self.family(for: $0).key)" }
         return grouped.map { key, variants in
-            let title = variants.map(\.name).min { left, right in
-                if left.count != right.count { return left.count < right.count }
-                return left < right
-            } ?? key
+            let title = Self.family(for: variants[0]).title
             return Family(id: key, title: title, entries: variants.sorted { left, right in
-                if byUsage {
-                    if left.useCount != right.useCount { return left.useCount > right.useCount }
-                    let leftRank = left.recentRank ?? Int.max
-                    let rightRank = right.recentRank ?? Int.max
-                    if leftRank != rightRank { return leftRank < rightRank }
-                }
+                let leftOrder = Self.variationOrder(left.name, familyTitle: title)
+                let rightOrder = Self.variationOrder(right.name, familyTitle: title)
+                if leftOrder.0 != rightOrder.0 { return leftOrder.0 < rightOrder.0 }
+                if leftOrder.1 != rightOrder.1 { return leftOrder.1 < rightOrder.1 }
                 return left.name.localizedStandardCompare(right.name) == .orderedAscending
             })
         }.sorted { left, right in
@@ -156,7 +239,6 @@ struct WorkoutExerciseBrowseCatalog {
             useCounts[canonicalKey, default: 0] += 1
         }
 
-        var knownGroups: Set<String> = []
         var knownEquipment: Set<String> = []
         entries = names.map { name in
             let approved = approvedByName[ExerciseNameIdentity.key(for: name)]
@@ -165,7 +247,6 @@ struct WorkoutExerciseBrowseCatalog {
             let muscles = ([approved?.primaryMuscle].compactMap { $0 }
                 + (approved?.secondaryMuscles ?? [])).compactMap(Self.muscleName)
                 .filter { seenMuscles.insert($0).inserted }
-            knownGroups.formUnion(muscles)
             if let equipment = approved?.equipment, !equipment.isEmpty { knownEquipment.insert(equipment) }
             let fallback = ExerciseLibrary.category(for: name) ?? "Other"
             return Entry(name: name,
@@ -180,6 +261,7 @@ struct WorkoutExerciseBrowseCatalog {
                 useCount: useCounts[ExerciseNameIdentity.key(for: canonicalName), default: 0])
         }
         equipmentGroups = knownEquipment.sorted()
+        let knownGroups = Set(entries.flatMap { [$0.primaryMuscle, Self.browseMuscle(for: $0)] })
         muscleGroups = knownGroups.sorted { left, right in
             let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
             let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
@@ -192,16 +274,19 @@ struct WorkoutExerciseBrowseCatalog {
         return entries.filter { entry in
             let labels = [entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases
             let searchText = Self.searchWords(labels.joined(separator: " ")).joined(separator: " ")
+            let matchesMuscle = muscle.map { target in
+                entry.primaryMuscle == target || Self.browseMuscle(for: entry) == target
+            } ?? true
             return (search.isEmpty || search.allSatisfy { searchText.contains($0) })
                 && (category == "All" || entry.category == category)
-                && (muscle.map { entry.muscles.contains($0) } ?? true)
+                && matchesMuscle
                 && (equipment.map { entry.equipment == $0 } ?? true)
                 && (!recentOnly || entry.recentRank != nil)
         }
     }
 
     func sections(for entries: [Entry], selectedMuscle: String? = nil) -> [Section] {
-        let grouped = Dictionary(grouping: entries) { selectedMuscle ?? $0.primaryMuscle }
+        let grouped = Dictionary(grouping: entries) { selectedMuscle ?? Self.browseMuscle(for: $0) }
         return grouped.keys.sorted { left, right in
             let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
             let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max

@@ -7900,7 +7900,7 @@ private struct ExercisePickerSheet: View {
     private var availableMuscles: [String] {
         let names = Set(availableEntries.filter {
             selectedCategory == "All" || $0.category == selectedCategory
-        }.flatMap(\.muscles))
+        }.map(\.primaryMuscle))
         return catalog.muscleGroups.filter { names.contains($0) }
     }
 
@@ -8109,14 +8109,44 @@ private struct ExercisePickerSheet: View {
                     .padding(.vertical, 12)
             } else {
                 ForEach(visibleSections) { section in
-                    Text("\(section.muscle.uppercased()) · \(section.entries.count)")
+                    Text(section.muscle.uppercased())
                         .font(FWBFont.sized(10).weight(.bold))
                         .tracking(0.6)
                         .foregroundStyle(Color.fwbMuted)
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                    ForEach(section.entries) { entry in
-                        libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
-                        FWBRule()
+                    if !trimmedExerciseName.isEmpty || recentOnly ||
+                        section.muscle == "Recently used" || section.muscle == "Suggested alternatives" {
+                        ForEach(section.entries) { entry in
+                            libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
+                            FWBRule()
+                        }
+                    } else {
+                        ForEach(catalog.families(for: section.entries)) { family in
+                            if family.entries.count == 1, let entry = family.entries.first {
+                                libraryEntryButton(entry, showsUseCount: false)
+                                FWBRule()
+                            } else {
+                                DisclosureGroup {
+                                    ForEach(family.entries) { entry in
+                                        libraryEntryButton(entry, showsUseCount: false)
+                                        FWBRule()
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(family.title)
+                                            .font(FWBFont.subheadline.weight(.bold))
+                                            .foregroundStyle(Color.fwbWarmWhite)
+                                        Spacer(minLength: 6)
+                                        Text("\(family.entries.count) variations")
+                                            .font(FWBFont.caption.weight(.semibold))
+                                            .foregroundStyle(Color.fwbLime)
+                                    }
+                                    .padding(.vertical, 8)
+                                }
+                                .tint(Color.fwbLime)
+                                .accessibilityLabel("\(family.title), \(family.entries.count) variations")
+                            }
+                        }
                     }
                 }
             }
@@ -8371,7 +8401,7 @@ private struct WorkoutExerciseLibraryRow: View {
                 fallbackSystemName: entry.fallbackIconSymbol, width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name.fwbTitleCased)
-                    .font(FWBFont.sized(13).weight(.semibold))
+                    .font(FWBFont.sized(15, relativeTo: .subheadline).weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .lineLimit(1)
                 Text(detail)
