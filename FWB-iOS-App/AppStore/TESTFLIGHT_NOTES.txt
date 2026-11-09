@@ -11,6 +11,8 @@ What to test in this update:
 - In a Quick Start workout, confirm Reset and Start Workout stay visible at the bottom as you scroll. After starting, confirm Save & Finish Workout stays visible and Reset is under Workout Options (…). Check the same controls in a trainer-prescribed workout.
 - Try finishing and resetting a workout. Each action should ask for confirmation before changing or clearing the session.
 - In Add Exercise, Recent should be the first and default Browse by Muscle choice, followed by All and the muscle groups. Search and select an exercise with the keyboard open.
+- Check the compact Add Exercise list while searching: exercise results should remain visible above the keyboard. Superset should show numbered Exercise 1 and 2 slots; Circuit should show Exercise 1, 2, 3, and another slot when you add more.
+- After logging a grouped set, check that the rest timer scrolls into view and its controls and labels are fully visible.
 - Log a set without typing in Weight or Reps when exact grey numbers appear. Those numbers should become the logged values. A grey weight of 0 should work; a grey rep count of 0 or a range such as 8–12 should require an exact positive rep count.
 - Open Settings and tap several rows. They should respond promptly and open the expected screen.
 

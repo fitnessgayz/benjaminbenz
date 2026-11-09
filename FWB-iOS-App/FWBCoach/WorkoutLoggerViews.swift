@@ -1103,7 +1103,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .onChange(of: scrollRequest) { request in
                 guard let request else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    scrollProxy.scrollTo(request.target, anchor: .top)
+                    scrollProxy.scrollTo(request.target,
+                        anchor: request.target.hasPrefix("workout.rest.") ? .center : .top)
                 }
                 scrollRequest = nil
             }
@@ -1477,6 +1478,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                     },
                 groupFormat: isCustomWorkout ? customWorkoutFormat : .single,
+                existingGroupExercises: pendingSlotAssignment.map { assignment in
+                    exercises.filter { groupAssignments[$0.id]?.id == assignment.id && !$0.name.isEmpty }
+                        .map(\.name)
+                } ?? [],
                 minimumCount: pickerMinimumCount(for: request)
             ) { exerciseNames in
                 applyExerciseEdits(request, exerciseNames: exerciseNames)
@@ -2468,6 +2473,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else if remaining && groupIsReady {
                 restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
             } else { restTimerStore.dismiss() }
+            if restTimerStore.isVisible {
+                scrollRequest = WorkoutScrollRequest(target: "workout.rest.\(group.id)")
+            }
         }
     }
 
@@ -7750,6 +7758,7 @@ private struct ExercisePickerSheet: View {
     let approvedExercises: [ApprovedExercise]
     let recentNames: [String]
     let groupFormat: CustomWorkoutFormat
+    let existingGroupExercises: [String]
     let minimumCount: Int
     let onSave: ([String]) -> Void
     private let catalog: WorkoutExerciseBrowseCatalog
@@ -7760,10 +7769,11 @@ private struct ExercisePickerSheet: View {
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
     @State private var selectedExercises: [String] = []
+    @FocusState private var searchFocused: Bool
 
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
-         groupFormat: CustomWorkoutFormat, minimumCount: Int,
+         groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
         self.suggestions = suggestions
@@ -7771,6 +7781,7 @@ private struct ExercisePickerSheet: View {
         self.approvedExercises = approvedExercises
         self.recentNames = recentNames
         self.groupFormat = groupFormat
+        self.existingGroupExercises = existingGroupExercises
         self.minimumCount = minimumCount
         self.onSave = onSave
         catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
@@ -7910,25 +7921,18 @@ private struct ExercisePickerSheet: View {
                 VStack(spacing: 0) {
                     if isGroupedAdd {
                         groupedSelectionHeader
-                            .padding(.horizontal, FWBLayout.pagePadding)
-                            .padding(.top, 8)
-                            .padding(.bottom, 12)
+                        .padding(.horizontal, FWBLayout.pagePadding)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
                     }
+                ScrollViewReader { scrollProxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: isGroupedAdd ? 12 : 18) {
-                        if !isGroupedAdd {
-                            Text(request.title.uppercased())
-                                .font(FWBFont.sized(24).weight(.bold))
-                                .foregroundStyle(Color.fwbWarmWhite)
-                            Text(instructionText)
-                                .font(FWBFont.subheadline)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(Color.fwbLime)
                             TextField(isGroupedAdd ? "Search any exercise" : "Type or search any exercise name", text: $exerciseName)
+                                .focused($searchFocused)
                                 .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -7939,6 +7943,7 @@ private struct ExercisePickerSheet: View {
                                     }
                                 }
                                 .accessibilityIdentifier("workout.exercisePicker.name")
+                                .accessibilityHint(instructionText)
                             if !exerciseName.isEmpty {
                                 Button {
                                     exerciseName = ""
@@ -7964,135 +7969,31 @@ private struct ExercisePickerSheet: View {
                                     .accessibilityIdentifier("workout.exercisePicker.category.\(category)")
                                 }
                             } label: {
-                                Image(systemName: selectedCategory == "All" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                                Image(systemName: selectedCategory == "All" && selectedEquipment == nil
+                                      ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                                     .font(FWBFont.subheadline.weight(.semibold))
                                     .foregroundStyle(Color.fwbLime)
                                     .frame(width: 32, height: 32)
                                     .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Filter exercises")
-                            .accessibilityValue(selectedCategory)
-                            .accessibilityHint("Choose a category for the exercise library")
+                            .accessibilityValue("\(selectedCategory), \(selectedEquipment ?? "All equipment")")
+                            .accessibilityHint("Choose a category or equipment for the exercise library")
                             .accessibilityIdentifier("workout.exercisePicker.filter")
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 50)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime.opacity(0.45), lineWidth: 1) }
-
-                        if isGroupedAdd && !trimmedExerciseName.isEmpty {
-                            Button {
-                                selectedExercises.append(resolvedExerciseName)
-                                exerciseName = ""
-                            } label: {
-                                Label("Add typed name to selection", systemImage: "plus.circle.fill")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(FWBSecondaryButtonStyle())
-                            .accessibilityIdentifier("workout.exercisePicker.queueTyped")
-                        }
+                        .id("exercisePickerSearch")
 
                         browseFilters
 
-                        if !isGroupedAdd { Picker("Equipment", selection: $selectedEquipment) {
-                            Text("All equipment").tag(String?.none)
-                            ForEach(catalog.equipmentGroups, id: \.self) { equipment in
-                                Text(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased)
-                                    .tag(Optional(equipment))
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityIdentifier("workout.exercisePicker.equipment")
+                        if !trimmedExerciseName.isEmpty && !isExactSuggestion && (isGroupedAdd || canSave) {
+                            manualExerciseRow
                         }
 
-                        if isGroupedAdd {
-                            groupedLibraryResults
-                        } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack {
-                                Text("EXERCISE LIBRARY")
-                                    .font(FWBFont.footnote.weight(.semibold))
-                                    .tracking(0.8)
-                                    .foregroundStyle(Color.fwbLime)
-                                Spacer()
-                                Text("\(visibleEntries.count) RESULTS")
-                                    .font(FWBFont.footnote.weight(.bold))
-                                    .foregroundStyle(Color.fwbMuted)
-                            }
-                            .padding(12)
-
-                            FWBRule()
-
-                            if visibleEntries.isEmpty {
-                                Text("No library match. You can add the typed name as a custom exercise below.")
-                                    .font(FWBFont.footnote)
-                                    .foregroundStyle(Color.fwbMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(14)
-                            } else {
-                                LazyVStack(spacing: 8) {
-                                    ForEach(visibleSections) { section in
-                                        HStack {
-                                            Text(section.muscle.uppercased())
-                                                .font(FWBFont.footnote.weight(.bold))
-                                                .tracking(0.5)
-                                                .foregroundStyle(Color.fwbLime)
-                                            Spacer()
-                                            Text("\(section.entries.count)")
-                                                .font(FWBFont.footnote.weight(.semibold))
-                                                .foregroundStyle(Color.fwbMuted)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .frame(minHeight: 40)
-                                        .background(Color.fwbSurface)
-                                        if !trimmedExerciseName.isEmpty {
-                                            ForEach(section.entries) { entry in
-                                                libraryEntryButton(entry, showsUseCount: false, highlighted: true)
-                                            }
-                                        } else {
-                                            ForEach(catalog.families(for: section.entries,
-                                                byUsage: section.muscle == "Recent" || section.muscle == "Recently used")) { family in
-                                                if family.entries.count == 1, let entry = family.entries.first {
-                                                    libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
-                                                } else {
-                                                    DisclosureGroup {
-                                                        ForEach(family.entries) { entry in
-                                                            libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used", highlighted: true)
-                                                        }
-                                                    } label: {
-                                                        HStack {
-                                                            VStack(alignment: .leading, spacing: 4) {
-                                                                Text(family.title)
-                                                                    .font(FWBFont.subheadline.weight(.bold))
-                                                                    .foregroundStyle(Color.fwbWarmWhite)
-                                                                if section.muscle == "Recent" || section.muscle == "Recently used" {
-                                                                    Text(usageLabel(family.entries.reduce(0) { $0 + $1.useCount }))
-                                                                        .font(FWBFont.footnote)
-                                                                        .foregroundStyle(Color.fwbMuted)
-                                                                }
-                                                            }
-                                                            Spacer()
-                                                            Text("View \(family.entries.count) variants")
-                                                                .font(FWBFont.footnote.weight(.bold))
-                                                                .foregroundStyle(Color.fwbLime)
-                                                        }
-                                                        .padding(12)
-                                                    }
-                                                    .tint(Color.fwbLime)
-                                                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                                                    .accessibilityLabel("\(family.title), view \(family.entries.count) variants")
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(8)
-                            }
-                        }
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                        }
+                        pickerResults
 
                         if case .substitute(let exercise) = request.mode {
                             Label(
@@ -8107,37 +8008,23 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if !isGroupedAdd && !trimmedExerciseName.isEmpty && canSave && !isExactSuggestion {
-                            Label(
-                                "Exact name not required. This will be saved as a manual exercise.",
-                                systemImage: "pencil.line"
-                            )
-                            .font(FWBFont.footnote.weight(.semibold))
-                            .foregroundStyle(Color.fwbMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                        }
-
-                        if !isGroupedAdd {
-                            Button {
-                                onSave([resolvedExerciseName])
-                                dismiss()
-                            } label: {
-                                Label(customActionTitle, systemImage: actionIcon)
-                            }
-                            .buttonStyle(FWBPrimaryButtonStyle())
-                            .disabled(!canSave)
-                            .accessibilityIdentifier("workout.exercisePicker.save")
-                        }
                     }
-                    .padding(FWBLayout.pagePadding)
+                    .padding(.horizontal, FWBLayout.pagePadding)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onChange(of: searchFocused) { _, isFocused in
+                    if isFocused {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            scrollProxy.scrollTo("exercisePickerSearch", anchor: .top)
+                        }
+                    }
+                }
+                }
                 }
             }
-            .navigationTitle(isGroupedAdd ? "Add \(groupFormat.title.lowercased())" : request.title)
+            .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
@@ -8147,38 +8034,75 @@ private struct ExercisePickerSheet: View {
                 }
             }
         }
-        .presentationDetents(libraryDetents)
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 
-    private var libraryDetents: Set<PresentationDetent> {
-        if case .chooseName = request.mode { return [.large] }
-        if isGroupedAdd { return [.large] }
-        return [.medium, .large]
+    private var manualExerciseRow: some View {
+        Button {
+            if isGroupedAdd {
+                selectedExercises.append(resolvedExerciseName)
+                exerciseName = ""
+            } else {
+                onSave([resolvedExerciseName])
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle.dashed")
+                    .font(FWBFont.sized(20))
+                    .foregroundStyle(Color.fwbLime)
+                Text("Add “\(trimmedExerciseName)” as custom")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(isGroupedAdd ? "workout.exercisePicker.queueTyped" : "workout.exercisePicker.save")
     }
 
-    private var groupedLibraryResults: some View {
-        LazyVStack(spacing: 9) {
+    private var pickerResults: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(trimmedExerciseName.isEmpty ? (recentOnly ? "RECENT" : "EXERCISES") : "\(visibleEntries.count) RESULTS")
+                    .font(FWBFont.sized(10).weight(.bold))
+                    .tracking(0.7)
+                    .foregroundStyle(Color.fwbMuted)
+                Spacer()
+            }
+            .frame(minHeight: 28)
             if visibleEntries.isEmpty {
-                Text("No library match. Add the typed name to your selection above.")
+                Text("No matching exercises. Try another search or add a custom exercise.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(.vertical, 12)
             } else {
-                ForEach(visibleSections.flatMap(\.entries)) { entry in
-                    libraryEntryButton(entry, showsUseCount: true)
+                ForEach(visibleSections) { section in
+                    Text("\(section.muscle.uppercased()) · \(section.entries.count)")
+                        .font(FWBFont.sized(10).weight(.bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    ForEach(section.entries) { entry in
+                        libraryEntryButton(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
+                        FWBRule()
+                    }
                 }
             }
         }
-        .accessibilityIdentifier("workout.exercisePicker.groupedResults")
+        .accessibilityIdentifier("workout.exercisePicker.results")
     }
 
     private func usageLabel(_ count: Int) -> String {
         "Used \(count) \(count == 1 ? "time" : "times")"
     }
 
-    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool, highlighted: Bool = false) -> some View {
+    private func libraryEntryButton(_ entry: WorkoutExerciseBrowseCatalog.Entry, showsUseCount: Bool) -> some View {
         let isSelected = isGroupedAdd && selectedExercises.contains(entry.canonicalName)
         return Button {
             if isGroupedAdd {
@@ -8197,92 +8121,83 @@ private struct ExercisePickerSheet: View {
                 approvedExercises: approvedExercises,
                 muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
                     ?? entry.muscleSummary,
-                showsUseCount: showsUseCount || isGroupedAdd,
-                highlighted: highlighted,
-                compact: isGroupedAdd,
                 selected: isSelected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(isSelected ? "Remove" : "Use") \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
     }
 
-    private var groupedProgressTitle: String {
-        if selectedExercises.count < minimumCount {
-            let position = selectedExercises.count
-            let ordinal = ["FIRST", "SECOND", "THIRD"]
-            return "STEP \(position + 1) OF \(minimumCount) · PICK \(position < ordinal.count ? ordinal[position] : "NEXT") EXERCISE"
-        }
-        if groupFormat == .superset && !canSave { return "PICK SECOND EXERCISE FOR THE NEXT PAIR" }
-        return "\(groupFormat == .superset ? "PAIR" : "CIRCUIT") READY · \(selectedExercises.count) SELECTED"
+    private var groupedSlotCount: Int {
+        let base = groupFormat == .superset ? 2 : 3
+        let filled = existingGroupExercises.count + selectedExercises.count
+        return max(base, filled + (groupFormat == .circuit && filled >= base ? 1 : 0))
     }
 
     private var groupedSelectionHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(groupedProgressTitle)
-                .font(FWBFont.footnote.weight(.bold))
-                .tracking(0.8)
-                .foregroundStyle(Color.fwbAccentFill)
-                .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                ForEach(0..<minimumCount, id: \.self) { index in
-                    Button {
-                        if index < selectedExercises.count { selectedExercises.remove(at: index) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("\(index + 1)")
-                                .font(FWBFont.footnote.weight(.bold))
-                                .frame(width: 30, height: 30)
-                                .background(Color.fwbSurfaceSoft, in: Circle())
-                            Text(index < selectedExercises.count
-                                 ? selectedExercises[index].fwbTitleCased
-                                 : "Exercise \(index + 1)")
-                                .font(FWBFont.footnote.weight(.semibold))
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if index < selectedExercises.count {
-                                Image(systemName: "checkmark.circle.fill")
+                Text(groupFormat == .superset ? "SUPERSET" : "CIRCUIT")
+                    .font(FWBFont.footnote.weight(.bold))
+                    .tracking(0.7)
+                    .foregroundStyle(Color.fwbAccentFill)
+                Text("\(existingGroupExercises.count + selectedExercises.count) selected")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                Spacer(minLength: 0)
+                Button {
+                    onSave(selectedExercises)
+                    dismiss()
+                } label: {
+                    Text(groupFormat == .superset ? "Add Superset" : "Add Circuit")
+                        .font(FWBFont.footnote.weight(.bold))
+                        .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 34)
+                        .background(canSave ? Color.fwbAccentFill : Color.fwbCard, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSave)
+                .accessibilityIdentifier("workout.exercisePicker.save")
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(0..<groupedSlotCount, id: \.self) { index in
+                        let selectedIndex = index - existingGroupExercises.count
+                        let isSelected = selectedExercises.indices.contains(selectedIndex)
+                        let title = index < existingGroupExercises.count
+                            ? existingGroupExercises[index]
+                            : isSelected ? selectedExercises[selectedIndex] : "Exercise \(index + 1)"
+                        Button {
+                            if isSelected { selectedExercises.remove(at: selectedIndex) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\(index + 1)")
+                                    .font(FWBFont.sized(11).weight(.bold))
                                     .foregroundStyle(Color.fwbAccentFill)
+                                Text(title.fwbTitleCased)
+                                    .font(FWBFont.sized(11).weight(.semibold))
+                                    .foregroundStyle(index < existingGroupExercises.count || isSelected
+                                        ? Color.fwbWarmWhite : Color.fwbMuted)
+                                    .lineLimit(1)
+                                if isSelected {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(FWBFont.sized(10))
+                                        .foregroundStyle(Color.fwbLime)
+                                }
                             }
+                            .padding(.horizontal, 9)
+                            .frame(width: groupFormat == .superset ? 154 : 112, height: 36, alignment: .leading)
+                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(isSelected ? Color.fwbLime : Color.fwbLine) }
                         }
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12).strokeBorder(
-                                index == (canSave ? minimumCount - 1 : selectedExercises.count)
-                                    ? Color.fwbAccentFill : Color.fwbLine)
-                        }
+                        .buttonStyle(.plain)
+                        .disabled(!isSelected)
+                        .accessibilityLabel(isSelected ? "\(title), selected. Remove exercise" : title)
+                        .accessibilityIdentifier("workout.exercisePicker.slot.\(index + 1)")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(index >= selectedExercises.count)
-                    .accessibilityLabel(index < selectedExercises.count
-                        ? "\(selectedExercises[index]), selected. Remove exercise" : "Pick exercise \(index + 1)")
                 }
             }
-            if selectedExercises.count > minimumCount {
-                Text("\(selectedExercises.count - minimumCount) more selected")
-                    .font(FWBFont.caption)
-                    .foregroundStyle(Color.fwbMuted)
-            }
-            Button {
-                onSave(selectedExercises)
-                dismiss()
-            } label: {
-                Text(groupFormat == .superset
-                     ? "Add pair · \(min(selectedExercises.count, minimumCount))/\(minimumCount)"
-                     : "Add circuit · \(min(selectedExercises.count, minimumCount))/\(minimumCount)")
-                    .frame(maxWidth: .infinity)
-            }
-            .font(FWBFont.subheadline.weight(.bold))
-            .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
-            .frame(minHeight: 52)
-            .background(canSave ? Color.fwbAccentFill : Color.fwbCard,
-                        in: RoundedRectangle(cornerRadius: 13))
-            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(canSave ? Color.fwbAccentFill : Color.fwbLine) }
-            .buttonStyle(.plain)
-            .disabled(!canSave)
-            .accessibilityIdentifier("workout.exercisePicker.save")
+            .scrollIndicators(.hidden)
         }
         .accessibilityIdentifier("workout.exercisePicker.groupedSelection")
     }
@@ -8308,13 +8223,30 @@ private struct ExercisePickerSheet: View {
     }
 
     private var browseFilters: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("BROWSE BY MUSCLE")
-                .font(FWBFont.footnote.weight(.bold))
-                .tracking(0.6)
-                .foregroundStyle(Color.fwbMuted)
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Menu {
+                    Button("All Equipment") { selectedEquipment = nil }
+                    ForEach(catalog.equipmentGroups, id: \.self) { equipment in
+                        Button(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased) {
+                            selectedEquipment = equipment
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(selectedEquipment.map { $0.replacingOccurrences(of: "_", with: " ").fwbTitleCased } ?? "Equipment")
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down").font(FWBFont.sized(9).weight(.bold))
+                    }
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 34)
+                    .background(Color.fwbSurface, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color.fwbLime.opacity(0.65)) }
+                }
+                .accessibilityIdentifier("workout.exercisePicker.equipment")
+                Rectangle().fill(Color.fwbLine).frame(width: 1, height: 24)
                     browseButton("Recent", selected: recentOnly) {
                         recentOnly = true
                         selectedMuscle = nil
@@ -8327,25 +8259,22 @@ private struct ExercisePickerSheet: View {
                     ForEach(availableMuscles, id: \.self) { muscle in
                         muscleButton(muscle, value: muscle)
                     }
-                }
-                .padding(.vertical, 2)
             }
-            .scrollIndicators(.hidden)
+            .padding(.vertical, 2)
         }
+        .scrollIndicators(.hidden)
     }
 
     private func browseButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(isGroupedAdd ? (selected ? Color.fwbAccentFill : Color.fwbWarmWhite)
-                    : (selected ? Color.black : Color.fwbLime))
+                .foregroundStyle(selected ? Color.black : Color.fwbLime)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 14)
-                .frame(minHeight: isGroupedAdd ? 36 : 44)
-                .background(isGroupedAdd ? (selected ? Color.fwbAccentFill.opacity(0.18) : Color.fwbCard)
-                    : (selected ? Color.fwbAccentFill : Color.fwbSurface), in: Capsule())
-                .overlay { Capsule().strokeBorder(isGroupedAdd ? (selected ? Color.fwbAccentFill : .clear) : Color.fwbLime) }
+                .frame(minHeight: 34)
+                .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
+                .overlay { Capsule().strokeBorder(selected ? Color.fwbAccentFill : Color.fwbLime.opacity(0.65)) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -8390,9 +8319,9 @@ private struct ExercisePickerSheet: View {
                 .font(FWBFont.footnote.weight(.semibold))
                 .foregroundStyle(selected ? Color.black : Color.fwbLime)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 44)
+                .frame(minHeight: 34)
                 .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
-                .overlay { Capsule().stroke(Color.fwbLime, lineWidth: 1) }
+                .overlay { Capsule().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -8405,64 +8334,35 @@ private struct WorkoutExerciseLibraryRow: View {
     let entry: WorkoutExerciseBrowseCatalog.Entry
     let approvedExercises: [ApprovedExercise]
     let muscleLabel: String
-    let showsUseCount: Bool
-    let highlighted: Bool
-    let compact: Bool
     let selected: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        let equipment = entry.equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased
+        let detail = [equipment, muscleLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+        return HStack(spacing: 10) {
             ExerciseMuscleThumbnail(name: entry.name, approvedExercises: approvedExercises,
-                fallbackSystemName: entry.fallbackIconSymbol,
-                width: compact ? 64 : 92, height: compact ? 64 : 92)
-
-            VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+                fallbackSystemName: entry.fallbackIconSymbol, width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name.fwbTitleCased)
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(highlighted && !compact ? Color.fwbLime : Color.fwbWarmWhite)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(compact && showsUseCount
-                     ? "\(muscleLabel) · \(entry.useCount > 0 ? "Used \(entry.useCount)×" : "New")"
-                     : muscleLabel)
-                    .font(FWBFont.footnote.weight(.semibold))
+                    .font(FWBFont.sized(13).weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .lineLimit(1)
+                Text(detail)
+                    .font(FWBFont.sized(11))
                     .foregroundStyle(Color.fwbMuted)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                    .padding(.horizontal, compact ? 0 : 9)
-                    .padding(.vertical, compact ? 0 : 5)
-                    .background(compact ? Color.clear : Color.fwbCard, in: Capsule())
-
-                if showsUseCount && !compact {
-                    Text("Used \(entry.useCount) \(entry.useCount == 1 ? "time" : "times")")
-                        .font(FWBFont.footnote.weight(.medium))
-                        .foregroundStyle(Color.fwbMuted)
-                }
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            if selected {
-                Text("Selected")
-                    .font(FWBFont.caption.weight(.bold))
-                    .foregroundStyle(Color.fwbAccentFill)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
-                    .background(Color.fwbAccentFill.opacity(0.14), in: Capsule())
-            } else {
-                Image(systemName: "plus")
-                    .font(FWBFont.sized(20).weight(.medium))
-                    .foregroundStyle(Color.black)
-                    .frame(width: 42, height: 42)
-                    .background(Color.fwbLime, in: Circle())
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: selected ? "checkmark" : "plus")
+                .font(FWBFont.sized(15).weight(.bold))
+                .foregroundStyle(Color.black)
+                .frame(width: 30, height: 30)
+                .background(Color.fwbLime, in: Circle())
+                .accessibilityHidden(true)
         }
-        .padding(10)
-        .frame(minHeight: compact ? 82 : 112)
-        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? Color.fwbAccentFill.opacity(0.75) : highlighted ? Color.fwbLime.opacity(0.65) : Color.fwbLine, lineWidth: 1) }
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 7)
+        .frame(minHeight: 58)
+        .contentShape(Rectangle())
     }
 }
 

@@ -180,6 +180,7 @@ struct WorkoutParityGroupView: View {
 
             VStack(spacing: 0) {
                 roundActionFooter
+                    .id("workout.rest.\(group.id)")
                 notesSection
             }
             .background(WorkoutParityStyle.paper)
@@ -432,22 +433,25 @@ struct WorkoutParityGroupView: View {
             if restTimer.isVisible && restingRound != nil {
                 HStack(spacing: 8) {
                     Button { restTimer.adjust(seconds: -15) } label: {
-                        Text("−15").frame(width: 48, height: 44)
+                        Text("−15").frame(width: 48, height: 48)
                     }
                     Button {
                         if restTimer.phase == .complete { restTimer.dismiss() }
                         else { restTimer.togglePause() }
                     } label: {
                         Text(restTimer.phase == .complete ? "Rest complete" : "Rest \(restTimer.timeLabel) · \(restTimer.phase == .paused ? "Resume" : "Pause")")
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     Button { restTimer.adjust(seconds: 15) } label: {
-                        Text("+15").frame(width: 48, height: 44)
+                        Text("+15").frame(width: 48, height: 48)
                     }
                 }
                 .font(WorkoutParityStyle.heading(11))
                 .buttonStyle(WorkoutParityControlStyle(accented: false))
                 .padding(.horizontal, 12)
+                .padding(.vertical, 12)
             }
         }
     }
