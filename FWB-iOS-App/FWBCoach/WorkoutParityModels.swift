@@ -183,6 +183,12 @@ struct WorkoutExerciseBrowseCatalog {
         return grouped.map { key, variants in
             let title = Self.family(for: variants[0]).title
             return Family(id: key, title: title, entries: variants.sorted { left, right in
+                if byUsage {
+                    if left.useCount != right.useCount { return left.useCount > right.useCount }
+                    let leftRank = left.recentRank ?? Int.max
+                    let rightRank = right.recentRank ?? Int.max
+                    if leftRank != rightRank { return leftRank < rightRank }
+                }
                 let leftOrder = Self.variationOrder(left.name, familyTitle: title)
                 let rightOrder = Self.variationOrder(right.name, familyTitle: title)
                 if leftOrder.0 != rightOrder.0 { return leftOrder.0 < rightOrder.0 }
