@@ -748,7 +748,6 @@ struct WorkoutLibraryView: View {
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
     @State private var newlySavedProgramID: UUID?
-    @State private var isShowingGymDirectory = false
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @ObservedObject var store: ClientProgramStore
     let messagingStore: MessagingInboxStore?
@@ -821,9 +820,6 @@ struct WorkoutLibraryView: View {
             await exerciseLibraryStore.reload()
         }
         .task { await exerciseLibraryStore.loadIfNeeded() }
-        .sheet(isPresented: $isShowingGymDirectory) {
-            GymDirectoryView()
-        }
         .onChange(of: clientEmail) { _, _ in
             newlySavedProgramID = nil
             isChoosingGenerator = false
@@ -861,10 +857,35 @@ struct WorkoutLibraryView: View {
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Choose Your Workout")
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbHeading)
-                        .accessibilityAddTraits(.isHeader)
+                    if programSelected {
+                        HStack(spacing: 12) {
+                            Button {
+                                programSelected = false
+                            } label: {
+                                Label("Back", systemImage: "chevron.left")
+                                    .font(FWBFont.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.fwbLime)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(Color.fwbCard, in: Capsule())
+                                    .overlay { Capsule().strokeBorder(Color.fwbLine, lineWidth: 1) }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Returns to workout choices")
+                            .accessibilityIdentifier("workout.backToChoices")
+
+                            Text("Trainer Program")
+                                .font(FWBFont.title3.weight(.bold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                        }
+                    } else {
+                        Text("Choose Your Workout")
+                            .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbHeading)
+                            .accessibilityAddTraits(.isHeader)
+                    }
 
                     ResumeWorkoutCard(compact: true)
 
@@ -897,22 +918,6 @@ struct WorkoutLibraryView: View {
                         additionalWorkoutLinks
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
-                            Button {
-                                programSelected = false
-                            } label: {
-                                Label("Back to workout choices", systemImage: "arrow.left")
-                                    .font(FWBFont.subheadline.weight(.bold))
-                                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 48)
-                                    .background(
-                                        Color.fwbAccentFill,
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Returns to the workout selection screen")
-                            .accessibilityIdentifier("workout.backToChoices")
                             if let program = store.program {
                                 Text(program.programTitle)
                                     .font(FWBFont.title2.weight(.bold))
@@ -956,14 +961,6 @@ struct WorkoutLibraryView: View {
                         cardioMobilityLink
                     }
                     NavigationLink {
-                        FormCheckHistoryView(clientEmail: clientEmail)
-                    } label: {
-                        workoutUtilityLabel("Form Checks", icon: "video.badge.waveform")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("formCheck.history")
-
-                    NavigationLink {
                         ClientWorkoutCalendarView(
                             clientEmail: clientEmail,
                             assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
@@ -992,16 +989,6 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.calendar")
 
-                    Button { isShowingGymDirectory = true } label: {
-                        WorkoutTrainingChoiceCard(
-                            title: "Find a Gym",
-                            description: "Search nearby gyms and hotel gyms, read reviews, or add a place.",
-                            icon: "mappin.and.ellipse"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.isPreview)
-                    .accessibilityIdentifier("gym.directory.open")
                 }
                 .padding(FWBLayout.pagePadding)
             }
@@ -1016,20 +1003,6 @@ struct WorkoutLibraryView: View {
                     scrollProxy.scrollTo("workout.customWorkout", anchor: .top)
                 }
             }
-        }
-    }
-
-    private func workoutUtilityLabel(_ title: String, icon: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(Color.fwbWorkoutAccent)
-            Text(title).foregroundStyle(Color.fwbWarmWhite)
-        }
-        .font(FWBFont.footnote.weight(.semibold))
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
-                .strokeBorder(Color.fwbLine, lineWidth: 1)
         }
     }
 

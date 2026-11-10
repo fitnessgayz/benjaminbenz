@@ -173,6 +173,122 @@ final class WorkoutParityTests: XCTestCase {
         )
     }
 
+    func testChangingWorkoutFormatKeepsEnteredExerciseAndCanReturnToStraightSets() {
+        let loggedSet = WorkoutSetDraft(exercise: press, setNumber: 1,
+                                        weight: "45", reps: "8", isCompleted: true)
+        let unusedSlot = Exercise(code: "ADD02", name: "", prescription: "3 sets")
+        let unusedDraft = WorkoutSetDraft(exercise: unusedSlot, setNumber: 1)
+        let cleaned = WorkoutSequencePlanner.removingUnusedPlaceholders(
+            exercises: [press, unusedSlot], drafts: [loggedSet, unusedDraft]
+        )
+
+        XCTAssertEqual(cleaned.exercises, [press])
+        XCTAssertEqual(cleaned.drafts, [loggedSet])
+
+        for format in [CustomWorkoutFormat.superset, .circuit] {
+            let assignments = format == .circuit
+                ? WorkoutRoundLayout.circuitAssignments(exercises: cleaned.exercises)
+                : WorkoutSequencePlanner.customAssignments(for: format, exercises: cleaned.exercises)
+            let incomplete = WorkoutSequencePlanner.firstIncompleteCustomGroup(
+                for: format, exercises: cleaned.exercises, assignments: assignments
+            )
+            XCTAssertEqual(incomplete, assignments[press.id])
+
+            let straightAssignments = WorkoutSequencePlanner.customAssignments(
+                for: .single, exercises: cleaned.exercises
+            )
+            XCTAssertTrue(straightAssignments.isEmpty)
+            XCTAssertEqual(cleaned.exercises[0].id, press.id)
+            XCTAssertEqual(cleaned.drafts[0], loggedSet)
+        }
+    }
+
+    func testChangingFormatPreservesAnUnfilledExerciseWithEnteredNotes() {
+        let unnamed = Exercise(code: "ADD03", name: "", prescription: "3 sets")
+        let notedSet = WorkoutSetDraft(exercise: unnamed, setNumber: 1, notes: "Use lighter weight")
+        let cleaned = WorkoutSequencePlanner.removingUnusedPlaceholders(
+            exercises: [press, unnamed], drafts: [WorkoutSetDraft(exercise: press, setNumber: 1), notedSet]
+        )
+        XCTAssertEqual(cleaned.exercises.map(\.id), [press.id, unnamed.id])
+        XCTAssertTrue(cleaned.drafts.contains(notedSet))
+    }
+
+    func testReturningToStraightSetsClearsOnlyUnusedWarmUps() {
+        let workingSet = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "45", reps: "8", isCompleted: true)
+        let emptyWarmUp = WorkoutSetDraft(exercise: press, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp)
+        let enteredWarmUp = WorkoutSetDraft(exercise: press, setNumber: WorkoutSetNumber.warmUp(2),
+                                            weight: "20", reps: "10", setType: .warmUp)
+
+        let restored = WorkoutSequencePlanner.removingUnenteredWarmUps([workingSet, emptyWarmUp, enteredWarmUp])
+        XCTAssertEqual(restored, [workingSet, enteredWarmUp])
+    }
+
+    func testAllCustomWorkoutFormatsCanSwitchInEitherDirectionWithoutLosingLogs() {
+        let unusedSlot = Exercise(code: "ADD04", name: "", prescription: "3 sets")
+        let loggedSets = [
+            WorkoutSetDraft(exercise: press, setNumber: 1, weight: "45", reps: "8", isCompleted: true),
+            WorkoutSetDraft(exercise: row, setNumber: 1, weight: "35", reps: "10", notes: "Slow tempo"),
+            WorkoutSetDraft(exercise: squat, setNumber: 1, weight: "0", reps: "12")
+        ]
+        let formats = CustomWorkoutFormat.allCases
+
+        for startingFormat in formats {
+            let starting = WorkoutSequencePlanner.transition(
+                to: startingFormat,
+                exercises: [press, row, squat, unusedSlot],
+                drafts: loggedSets + [WorkoutSetDraft(exercise: unusedSlot, setNumber: 1)]
+            )
+            for nextFormat in formats where nextFormat != startingFormat {
+                let switched = WorkoutSequencePlanner.transition(
+                    to: nextFormat, exercises: starting.exercises, drafts: starting.drafts
+                )
+                XCTAssertEqual(switched.exercises.map(\.id), [press.id, row.id, squat.id])
+                XCTAssertEqual(switched.drafts, loggedSets)
+                if nextFormat == .single {
+                    XCTAssertTrue(switched.assignments.isEmpty)
+                } else {
+                    let expectedKind: WorkoutGroupKind = nextFormat == .superset ? .superset : .circuit
+                    XCTAssertEqual(switched.assignments.count, 3)
+                    XCTAssertTrue(switched.assignments.values.allSatisfy { $0.kind == expectedKind })
+                }
+                let labels = WorkoutSequencePlanner.customExerciseLabels(
+                    exercises: switched.exercises, assignments: switched.assignments
+                )
+                let expectedLabels = nextFormat == .single ? ["A1", "B1", "C1"]
+                    : nextFormat == .superset ? ["A1", "A2", "B1"] : ["A1", "A2", "A3"]
+                XCTAssertEqual([press, row, squat].compactMap { labels[$0.id] }, expectedLabels)
+
+                let returned = WorkoutSequencePlanner.transition(
+                    to: startingFormat, exercises: switched.exercises, drafts: switched.drafts
+                )
+                XCTAssertEqual(returned.exercises.map(\.id), [press.id, row.id, squat.id])
+                XCTAssertEqual(returned.drafts, loggedSets)
+            }
+        }
+    }
+
+    func testSecondSupersetExerciseBecomesB1WhenReturningToStraightSets() {
+        let logged = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "50", reps: "8", isCompleted: true)
+        let superset = WorkoutSequencePlanner.transition(
+            to: .superset, exercises: [press, row], drafts: [logged, WorkoutSetDraft(exercise: row, setNumber: 1)]
+        )
+        let groupedLabels = WorkoutSequencePlanner.customExerciseLabels(
+            exercises: superset.exercises, assignments: superset.assignments
+        )
+        XCTAssertEqual(groupedLabels[press.id], "A1")
+        XCTAssertEqual(groupedLabels[row.id], "A2")
+
+        let straight = WorkoutSequencePlanner.transition(
+            to: .single, exercises: superset.exercises, drafts: superset.drafts
+        )
+        let straightLabels = WorkoutSequencePlanner.customExerciseLabels(
+            exercises: straight.exercises, assignments: straight.assignments
+        )
+        XCTAssertEqual(straightLabels[press.id], "A1")
+        XCTAssertEqual(straightLabels[row.id], "B1")
+        XCTAssertEqual(straight.drafts.first, logged)
+    }
+
     func testAssignedNonadjacentGroupsRetainOrderAndPrescriptions() {
         let workout = Workout(title: "Assigned", format: "superset", exercises: [press, squat, row])
         let groups = WorkoutParityModel.groups(exercises: workout.exercises,

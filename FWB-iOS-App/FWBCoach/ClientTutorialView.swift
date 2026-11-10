@@ -371,8 +371,7 @@ private struct ClientTutorialPage {
             message: "I’ll help you plan ahead. In Workouts, open Workout calendar, pick a date, and tap Add workout to this day. Choose a coach workout or a saved program; tap the planned card when you're ready to train.",
             destinations: [
                 .init(icon: "calendar", title: "Pick a day", detail: "Dates with planned or completed workouts are marked in the calendar."),
-                .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar."),
-                .init(icon: "mappin.and.ellipse", title: "Find a gym", detail: "Gym search is at the bottom of Choose Your Workout.")
+                .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar.")
             ]
         ),
         Self(

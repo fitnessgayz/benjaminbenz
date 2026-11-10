@@ -76,6 +76,110 @@ struct GuidedWorkoutStep: Equatable {
 enum WorkoutSequencePlanner {
     static let editableGroupIDs = ["A", "B", "C", "D", "E", "F"]
 
+    static func removingUnusedPlaceholders(
+        exercises: [Exercise],
+        drafts: [WorkoutSetDraft]
+    ) -> (exercises: [Exercise], drafts: [WorkoutSetDraft]) {
+        let unusedCodes = Set(exercises.filter { exercise in
+            exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !drafts.contains { draft in
+                    draft.exerciseCode == exercise.code && (draft.containsEntry || draft.isCompleted)
+                }
+        }.map(\.code))
+        return (
+            exercises.filter { !unusedCodes.contains($0.code) },
+            drafts.filter { !unusedCodes.contains($0.exerciseCode) }
+        )
+    }
+
+    static func removingUnenteredWarmUps(_ drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
+        drafts.filter { !$0.isWarmUp || $0.containsEntry || $0.isCompleted }
+    }
+
+    static func transition(
+        to format: CustomWorkoutFormat,
+        exercises: [Exercise],
+        drafts: [WorkoutSetDraft]
+    ) -> (exercises: [Exercise], drafts: [WorkoutSetDraft], assignments: [String: WorkoutGroupAssignment]) {
+        let cleaned = removingUnusedPlaceholders(exercises: exercises, drafts: drafts)
+        let nextDrafts = format == .single
+            ? removingUnenteredWarmUps(cleaned.drafts)
+            : cleaned.drafts
+        let assignments = format == .circuit
+            ? WorkoutRoundLayout.circuitAssignments(exercises: cleaned.exercises)
+            : customAssignments(for: format, exercises: cleaned.exercises)
+        return (cleaned.exercises, nextDrafts, assignments)
+    }
+
+    static func customExerciseLabels(
+        exercises: [Exercise],
+        assignments: [String: WorkoutGroupAssignment],
+        preferredPrefixes: [String: String] = [:]
+    ) -> [String: String] {
+        let preferred = Dictionary(exercises.compactMap { exercise -> (String, String)? in
+            guard let assignment = assignments[exercise.id] else { return nil }
+            if let prefix = preferredPrefixes[assignment.id] { return (assignment.id, prefix) }
+            guard assignment.id.hasPrefix("CUSTOM_"),
+                  let number = Int(assignment.id.split(separator: "_").last ?? ""), number > 0 else { return nil }
+            return (assignment.id, groupLetter(number))
+        }, uniquingKeysWith: { first, _ in first })
+        let reserved = Set(preferred.values)
+        var used = Set<String>()
+        var groupPrefixes: [String: String] = [:]
+        var positions: [String: Int] = [:]
+        var nextNumber = 1
+        var labels: [String: String] = [:]
+
+        for exercise in exercises {
+            let key = assignments[exercise.id]?.id ?? "exercise:\(exercise.id)"
+            if groupPrefixes[key] == nil {
+                if let chosen = preferred[key], !used.contains(chosen) {
+                    groupPrefixes[key] = chosen
+                } else {
+                    while reserved.contains(groupLetter(nextNumber)) || used.contains(groupLetter(nextNumber)) {
+                        nextNumber += 1
+                    }
+                    groupPrefixes[key] = groupLetter(nextNumber)
+                    nextNumber += 1
+                }
+                used.insert(groupPrefixes[key]!)
+            }
+            positions[key, default: 0] += 1
+            labels[exercise.id] = "\(groupPrefixes[key]!)\(positions[key]!)"
+        }
+        return labels
+    }
+
+    private static func groupLetter(_ number: Int) -> String {
+        var number = max(number, 1)
+        var letter = ""
+        while number > 0 {
+            number -= 1
+            letter = String(UnicodeScalar(65 + number % 26)!) + letter
+            number /= 26
+        }
+        return letter
+    }
+
+    static func firstIncompleteCustomGroup(
+        for format: CustomWorkoutFormat,
+        exercises: [Exercise],
+        assignments: [String: WorkoutGroupAssignment]
+    ) -> WorkoutGroupAssignment? {
+        guard format != .single else { return nil }
+        let requiredCount = requiredCustomGroupSize(for: format)
+        let kind: WorkoutGroupKind = format == .superset ? .superset : .circuit
+        for exercise in exercises {
+            guard let assignment = assignments[exercise.id], assignment.kind == kind else { continue }
+            let filledCount = exercises.filter {
+                assignments[$0.id]?.id == assignment.id &&
+                    !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }.count
+            if filledCount < requiredCount { return assignment }
+        }
+        return nil
+    }
+
     static func requiredCustomGroupSize(for format: CustomWorkoutFormat) -> Int {
         switch format {
         case .single: 1

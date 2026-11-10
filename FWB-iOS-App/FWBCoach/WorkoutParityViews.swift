@@ -144,6 +144,7 @@ struct WorkoutParityGroupView: View {
     let actions: WorkoutParityActions
     var canCopyPR = false
     var showInlineGrouping = true
+    var workoutFormat: CustomWorkoutFormat = .single
     var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     var applyProgression: (Exercise) -> Void = { _ in }
     var canEditProgression = false
@@ -303,6 +304,8 @@ struct WorkoutParityGroupView: View {
                         if isCustom && showInlineGrouping {
                             Button("Make superset") { actions.changeFormat(.superset) }
                             Button("Make circuit") { actions.changeFormat(.circuit) }
+                        } else if isCustom && workoutFormat != .single {
+                            Button("Switch workout to Straight Sets") { actions.changeFormat(.single) }
                         }
                         Button("Personal records and history") {
                             actions.showPR(highlightedRound ?? roundCount)
@@ -509,6 +512,8 @@ struct WorkoutParityGroupView: View {
             if isCustom && showInlineGrouping {
                 Button("Make superset") { actions.changeFormat(.superset) }
                 Button("Make circuit") { actions.changeFormat(.circuit) }
+            } else if isCustom && workoutFormat != .single {
+                Button("Switch workout to Straight Sets") { actions.changeFormat(.single) }
             }
             Button("Personal records and history") {
                 actions.showPR(highlightedRound ?? roundCount)

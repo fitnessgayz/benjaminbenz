@@ -2171,6 +2171,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ),
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
             showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
+            workoutFormat: customWorkoutFormat,
             progressionRecommendations: progressionRecommendations,
             applyProgression: applyProgressionTargets,
             canEditProgression: isCustomWorkout && !paritySessionStarted && drafts.allSatisfy { $0.progressionTarget == nil },
@@ -2230,12 +2231,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }) {
             exerciseEditorRequest = ExerciseEditorRequest(mode: .chooseName(emptySlot, search: ""))
         } else {
-            exerciseEditorRequest = ExerciseEditorRequest(mode: .add(isCustomWorkout ? .newCircuit : .currentGroup))
+            pendingSlotAssignment = isCustomWorkout
+                ? WorkoutSequencePlanner.firstIncompleteCustomGroup(
+                    for: customWorkoutFormat, exercises: exercises, assignments: groupAssignments
+                ) : nil
+            exerciseEditorRequest = ExerciseEditorRequest(mode: .add(
+                isCustomWorkout && pendingSlotAssignment == nil ? .newCircuit : .currentGroup
+            ))
         }
     }
 
     private func parityChangeGroup(_ group: WorkoutParityGroup, to format: CustomWorkoutFormat) {
         guard isCustomWorkout else { return }
+        if group.exercises.count == 1 || (format == .single && customWorkoutFormat != .single) {
+            updateCustomWorkoutFormat(format)
+            return
+        }
         for exercise in group.exercises { groupAssignments.removeValue(forKey: exercise.id) }
         guard format != .single else { return }
         let assignment = WorkoutGroupAssignment(id: "CUSTOM_\(format.rawValue.uppercased())_\(UUID().uuidString)", kind: format == .superset ? .superset : .circuit, label: "\(format.title) \(group.number)")
@@ -3366,6 +3377,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func displayExerciseLabel(_ exercise: Exercise) -> String {
+        if isCustomWorkout {
+            return WorkoutSequencePlanner.customExerciseLabels(
+                exercises: exercises,
+                assignments: groupAssignments,
+                preferredPrefixes: supersetDisplayPrefixes
+            )[exercise.id] ?? "A1"
+        }
         guard let section = sequenceSections.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) }),
               let assignment = section.assignment, assignment.kind == .superset,
               let position = section.exercises.firstIndex(where: { $0.id == exercise.id }),
@@ -4284,16 +4302,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func updateCustomWorkoutFormat(_ format: CustomWorkoutFormat) {
         guard isCustomWorkout else { return }
-        if exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) && !drafts.contains(where: \.containsEntry) {
-            exercises = []
-            drafts = []
-        }
+        guard format != customWorkoutFormat else { return }
+        let transition = WorkoutSequencePlanner.transition(to: format, exercises: exercises, drafts: drafts)
+        exercises = transition.exercises
+        drafts = transition.drafts
+        pendingSlotAssignment = nil
         customWorkoutFormat = format
         if !previewMode { Self.saveCustomWorkoutFormat(format, for: clientEmail) }
         withAnimation(.easeInOut(duration: 0.22)) {
-            groupAssignments = format == .circuit
-                ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
-                : WorkoutSequencePlanner.customAssignments(for: format, exercises: exercises)
+            groupAssignments = transition.assignments
         }
         prepareParitySession()
     }
@@ -7769,6 +7786,7 @@ private struct ExercisePickerSheet: View {
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
     @State private var selectedExercises: [String] = []
+    @State private var replacementIndex: Int?
     @FocusState private var searchFocused: Bool
 
     init(request: ExerciseEditorRequest, suggestions: [String],
@@ -7927,7 +7945,7 @@ private struct ExercisePickerSheet: View {
                     }
                 ScrollViewReader { scrollProxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(Color.fwbLime)
@@ -8012,7 +8030,7 @@ private struct ExercisePickerSheet: View {
 
                     }
                     .padding(.horizontal, FWBLayout.pagePadding)
-                    .padding(.top, 8)
+                    .padding(.top, 6)
                     .padding(.bottom, 16)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -8068,8 +8086,7 @@ private struct ExercisePickerSheet: View {
     private var manualExerciseRow: some View {
         Button {
             if isGroupedAdd {
-                selectedExercises.append(resolvedExerciseName)
-                exerciseName = ""
+                applyGroupedSelection(resolvedExerciseName)
             } else {
                 onSave([resolvedExerciseName])
                 dismiss()
@@ -8094,13 +8111,6 @@ private struct ExercisePickerSheet: View {
 
     private var pickerResults: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            if trimmedExerciseName.isEmpty {
-                Text(recentOnly ? "RECENT" : "EXERCISES")
-                    .font(FWBFont.sized(10).weight(.bold))
-                    .tracking(0.7)
-                    .foregroundStyle(Color.fwbMuted)
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            }
             if visibleEntries.isEmpty {
                 Text("No matching exercises. Try another search or add a custom exercise.")
                     .font(FWBFont.footnote)
@@ -8113,7 +8123,7 @@ private struct ExercisePickerSheet: View {
                         .font(FWBFont.sized(10).weight(.bold))
                         .tracking(0.6)
                         .foregroundStyle(Color.fwbMuted)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
                     if !trimmedExerciseName.isEmpty || recentOnly ||
                         section.muscle == "Recently used" || section.muscle == "Suggested alternatives" {
                         ForEach(section.entries) { entry in
@@ -8165,15 +8175,39 @@ private struct ExercisePickerSheet: View {
 
     private func chooseEntry(_ entry: WorkoutExerciseBrowseCatalog.Entry) {
         if isGroupedAdd {
-            if let index = selectedExerciseIndex(for: entry) {
-                selectedExercises.remove(at: index)
-            } else {
-                selectedExercises.append(entry.canonicalName)
-            }
-            exerciseName = ""
+            applyGroupedSelection(entry.canonicalName)
         } else {
             onSave([entry.canonicalName])
             dismiss()
+        }
+    }
+
+    private func applyGroupedSelection(_ name: String) {
+        let key = ExerciseNameIdentity.key(for: name)
+        let existingIndex = selectedExercises.firstIndex {
+            ExerciseNameIdentity.key(for: $0) == key
+        }
+        if let target = replacementIndex, selectedExercises.indices.contains(target) {
+            if let existingIndex, existingIndex != target {
+                selectedExercises.swapAt(target, existingIndex)
+            } else if existingIndex == nil {
+                selectedExercises[target] = name
+            }
+            replacementIndex = nil
+            searchFocused = false
+        } else if let existingIndex {
+            removeSelectedExercise(at: existingIndex)
+        } else {
+            selectedExercises.append(name)
+        }
+        exerciseName = ""
+    }
+
+    private func removeSelectedExercise(at index: Int) {
+        selectedExercises.remove(at: index)
+        if let replacementIndex {
+            if replacementIndex == index { self.replacementIndex = nil }
+            else if replacementIndex > index { self.replacementIndex = replacementIndex - 1 }
         }
     }
 
@@ -8189,7 +8223,7 @@ private struct ExercisePickerSheet: View {
                 selected: isSelected)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(isSelected ? "Remove" : "Use") \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
+        .accessibilityLabel("\(replacementIndex != nil ? "Replace with" : isSelected ? "Remove" : "Use") \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
     }
 
     private var groupedSlotCount: Int {
@@ -8208,35 +8242,61 @@ private struct ExercisePickerSheet: View {
                         let title = index < existingGroupExercises.count
                             ? existingGroupExercises[index]
                             : isSelected ? selectedExercises[selectedIndex] : "Exercise \(index + 1)"
-                        Button {
-                            if isSelected { selectedExercises.remove(at: selectedIndex) }
-                        } label: {
-                            HStack(spacing: 5) {
-                                if index < existingGroupExercises.count || isSelected {
-                                    Text("\(index + 1)")
-                                        .font(FWBFont.sized(11).weight(.bold))
-                                        .foregroundStyle(Color.fwbAccentFill)
-                                }
-                                Text(title.fwbTitleCased)
-                                    .font(FWBFont.sized(11).weight(.semibold))
-                                    .foregroundStyle(index < existingGroupExercises.count || isSelected
-                                        ? Color.fwbWarmWhite : Color.fwbMuted)
-                                    .lineLimit(1)
+                        HStack(spacing: 0) {
+                            Button {
                                 if isSelected {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(FWBFont.sized(10))
-                                        .foregroundStyle(Color.fwbLime)
+                                    replacementIndex = selectedIndex
+                                } else {
+                                    replacementIndex = nil
                                 }
+                                exerciseName = ""
+                                searchFocused = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if index < existingGroupExercises.count || isSelected {
+                                        Text("\(index + 1)")
+                                            .font(FWBFont.sized(11).weight(.bold))
+                                            .foregroundStyle(Color.fwbAccentFill)
+                                    }
+                                    Text(title.fwbTitleCased)
+                                        .font(FWBFont.sized(11).weight(.semibold))
+                                        .foregroundStyle(index < existingGroupExercises.count || isSelected
+                                            ? Color.fwbWarmWhite : Color.fwbMuted)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .padding(.leading, 9)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 9)
-                            .frame(width: groupFormat == .superset ? 124 : 86, height: 36, alignment: .leading)
-                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
-                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(isSelected ? Color.fwbLime : Color.fwbLine) }
+                            .buttonStyle(.plain)
+                            .disabled(index < existingGroupExercises.count)
+                            .accessibilityLabel(index < existingGroupExercises.count
+                                ? title : isSelected ? "Replace \(title)" : "Pick exercise \(index + 1)")
+                            .accessibilityIdentifier("workout.exercisePicker.slot.\(index + 1)")
+
+                            if isSelected {
+                                Button {
+                                    removeSelectedExercise(at: selectedIndex)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(FWBFont.sized(12))
+                                        .foregroundStyle(Color.fwbLime)
+                                        .frame(width: 28, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove \(title)")
+                                .accessibilityIdentifier("workout.exercisePicker.removeSlot.\(index + 1)")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!isSelected)
-                        .accessibilityLabel(isSelected ? "\(title), selected. Remove exercise" : title)
-                        .accessibilityIdentifier("workout.exercisePicker.slot.\(index + 1)")
+                        .frame(width: groupFormat == .superset ? 140 : 108, height: 44)
+                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(replacementIndex == selectedIndex && isSelected
+                                    ? Color.fwbAccentFill : isSelected ? Color.fwbLime : Color.fwbLine)
+                        }
                     }
                 }
             }
@@ -8248,7 +8308,7 @@ private struct ExercisePickerSheet: View {
                 Text("Add")
                     .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
-                    .frame(width: 54, height: 36)
+                    .frame(width: 54, height: 44)
                     .background(canSave ? Color.fwbAccentFill : Color.fwbCard, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -8396,9 +8456,9 @@ private struct WorkoutExerciseLibraryRow: View {
     var body: some View {
         let equipment = entry.equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased
         let detail = [equipment, muscleLabel].filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             ExerciseMuscleThumbnail(name: entry.name, approvedExercises: approvedExercises,
-                fallbackSystemName: entry.fallbackIconSymbol, width: 44, height: 44)
+                fallbackSystemName: entry.fallbackIconSymbol, width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name.fwbTitleCased)
                     .font(FWBFont.sized(15, relativeTo: .subheadline).weight(.bold))
@@ -8427,8 +8487,8 @@ private struct WorkoutExerciseLibraryRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, 7)
-        .frame(minHeight: 58)
+        .padding(.vertical, 4)
+        .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
 }
