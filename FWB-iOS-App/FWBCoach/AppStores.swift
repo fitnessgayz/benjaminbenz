@@ -937,10 +937,12 @@ final class ExerciseLibraryStore: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private let client: SupabaseClient
+    private let cache: ExerciseLibraryCache
     private var didLoad = false
 
-    init(client: SupabaseClient = AppConfiguration.supabase) {
+    init(client: SupabaseClient = AppConfiguration.supabase, cacheURL: URL? = nil) {
         self.client = client
+        cache = cacheURL.map { ExerciseLibraryCache(fileURL: $0) } ?? .shared
     }
 
     var suggestionNames: [String] {
@@ -955,8 +957,12 @@ final class ExerciseLibraryStore: ObservableObject {
 
         defer { isLoading = false }
 
+        if exercises.isEmpty, let cached = await cache.load() {
+            exercises = cached
+        }
+
         do {
-            exercises = try await client
+            let response = try await client
                 .from("exercise_library")
                 .select()
                 // Opt in only for library reads; older clients exclude recovery movements.
@@ -966,13 +972,15 @@ final class ExerciseLibraryStore: ObservableObject {
                 .order("sort_order", ascending: true)
                 .order("name", ascending: true)
                 .execute()
-                .value
+            exercises = try JSONDecoder().decode([ApprovedExercise].self, from: response.data)
+            try? await cache.store(response.data)
         } catch is CancellationError {
             didLoad = false
         } catch {
-            exercises = []
             didLoad = false
-            errorMessage = "The exercise library could not load. Check your connection and try again."
+            if exercises.isEmpty {
+                errorMessage = "The exercise library could not load. Check your connection and try again."
+            }
         }
     }
 
@@ -980,6 +988,34 @@ final class ExerciseLibraryStore: ObservableObject {
         guard !isLoading else { return }
         didLoad = false
         await loadIfNeeded()
+    }
+}
+
+private actor ExerciseLibraryCache {
+    static let shared = ExerciseLibraryCache()
+
+    private let fileManager: FileManager
+    private let fileURL: URL
+
+    init(fileManager: FileManager = .default, fileURL: URL? = nil) {
+        self.fileManager = fileManager
+        let applicationSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first ?? fileManager.temporaryDirectory
+        self.fileURL = fileURL ?? applicationSupport
+            .appendingPathComponent("FWBTraining", isDirectory: true)
+            .appendingPathComponent("exercise-library.json", isDirectory: false)
+    }
+
+    func load() -> [ApprovedExercise]? {
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode([ApprovedExercise].self, from: data)
+    }
+
+    func store(_ data: Data) throws {
+        // A failed refresh must never replace a usable on-device catalog.
+        _ = try JSONDecoder().decode([ApprovedExercise].self, from: data)
+        try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 }
 

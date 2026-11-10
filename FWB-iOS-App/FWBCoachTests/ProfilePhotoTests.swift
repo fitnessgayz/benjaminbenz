@@ -181,6 +181,24 @@ final class ProfilePhotoTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    func testConcurrentProfilePhotoLoadsUseOneDownload() async {
+        let repository = makeRepository()
+        repository.holdNextDownload = true
+        let store = makeStore(repository)
+        let started = expectation(description: "Profile photo download started")
+        repository.downloadStarted = { started.fulfill() }
+
+        let first = Task { await store.load() }
+        await fulfillment(of: [started], timeout: 1)
+        await store.load()
+        XCTAssertEqual(repository.downloadedPaths.count, 1)
+
+        repository.resumeDownload()
+        await first.value
+        XCTAssertEqual(store.imageData, originalImage)
+        XCTAssertFalse(store.isLoading)
+    }
+
     func testAnotherStoreLoadsCommittedPhotoAndItsRemoval() async {
         let repository = makeRepository()
         let originalStore = makeStore(repository)

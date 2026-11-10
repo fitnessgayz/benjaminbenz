@@ -151,10 +151,12 @@ struct WorkoutParityGroupView: View {
     var editProgression: (Exercise) -> Void = { _ in }
     var personalRecordSummaries: [String: String] = [:]
     var previousRecords: [String: [Int: WorkoutHistoryRecord]] = [:]
+    var canReorder = false
 
     @State private var notesExpanded = false
     @State private var prHelpPresented = false
     @State private var expandedProgression: Set<String> = []
+    @State private var isCollapsed = false
 
     private var groupDrafts: [WorkoutSetDraft] {
         let codes = Set(group.exercises.map(\.code))
@@ -162,6 +164,9 @@ struct WorkoutParityGroupView: View {
     }
 
     private var workingDrafts: [WorkoutSetDraft] { groupDrafts.filter { !$0.isWarmUp } }
+    private var isComplete: Bool {
+        !workingDrafts.isEmpty && workingDrafts.allSatisfy(\.isCompleted)
+    }
     private var roundCount: Int { max(WorkoutParityModel.roundCount(group: group, drafts: drafts), 1) }
     private var highlightedRound: Int? {
         WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts)
@@ -175,22 +180,41 @@ struct WorkoutParityGroupView: View {
                     .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
 
-            ForEach(group.exercises) { exercise in
-                exerciseLogCard(exercise)
-            }
+            if isCollapsed {
+                if group.exercises.count == 1 {
+                    collapsedSingleCard
+                }
+                if restTimer.isVisible && restingRound != nil {
+                    roundActionFooter
+                        .id("workout.rest.\(group.id)")
+                        .background(WorkoutParityStyle.paper)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                }
+            } else {
+                ForEach(group.exercises) { exercise in
+                    exerciseLogCard(exercise)
+                }
 
-            VStack(spacing: 0) {
-                roundActionFooter
-                    .id("workout.rest.\(group.id)")
-                notesSection
+                VStack(spacing: 0) {
+                    roundActionFooter
+                        .id("workout.rest.\(group.id)")
+                    notesSection
+                }
+                .background(WorkoutParityStyle.paper)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
-            .background(WorkoutParityStyle.paper)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
         }
         .foregroundStyle(WorkoutParityStyle.ink)
         .disabled(isSaving)
         .accessibilityIdentifier("workout.parity.group.\(group.id)")
+        .onAppear {
+            if isComplete { isCollapsed = true }
+        }
+        .onChange(of: isComplete) { _, complete in
+            withAnimation(.easeOut(duration: 0.18)) { isCollapsed = complete }
+        }
         .alert("Personal records", isPresented: $prHelpPresented) {
             Button("Got it", role: .cancel) { }
         } message: {
@@ -297,6 +321,10 @@ struct WorkoutParityGroupView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if group.exercises.count == 1 {
+                    if canReorder { reorderHandle }
+                    collapseButton
+                }
                 Menu {
                     Button("Exercise details") { actions.showExercise(exercise) }
                     Button("Exercise history") { actions.showHistory(exercise) }
@@ -466,6 +494,8 @@ struct WorkoutParityGroupView: View {
                 groupTitle.fixedSize()
                 Spacer(minLength: 0)
                 groupCompletion.fixedSize()
+                if canReorder { reorderHandle }
+                collapseButton
                 groupOptionsMenu
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -473,20 +503,69 @@ struct WorkoutParityGroupView: View {
                 HStack {
                     groupCompletion
                     Spacer()
+                    if canReorder { reorderHandle }
+                    collapseButton
                     groupOptionsMenu
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if group.exercises.count > 1 {
-            Text("Tap LOG for each set, then continue to the next \(group.format == .superset ? "superset" : "circuit") round.")
+            Text(isCollapsed
+                ? group.exercises.map(\.name).joined(separator: " · ")
+                : "Tap LOG for each set, then continue to the next \(group.format == .superset ? "superset" : "circuit") round.")
                 .font(FWBFont.sized(12))
                 .foregroundStyle(WorkoutParityStyle.muted)
+                .lineLimit(2)
         }
         }
         .padding(16)
         .background(WorkoutParityStyle.cream)
         .overlay(alignment: .bottom) { separator }
+    }
+
+    private var collapsedSingleCard: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(group.title)
+                    .font(WorkoutParityStyle.heading(17))
+                    .lineLimit(2)
+                groupCompletion
+            }
+            Spacer(minLength: 4)
+            if canReorder { reorderHandle }
+            collapseButton
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkoutParityStyle.paper)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+    }
+
+    private var collapseButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.18)) { isCollapsed.toggle() }
+        } label: {
+            Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                .font(FWBFont.sized(14).weight(.bold))
+                .frame(width: 36, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(isCollapsed ? "Expand" : "Collapse") \(group.title)")
+        .accessibilityIdentifier("workout.parity.toggleCollapse.\(group.id)")
+    }
+
+    private var reorderHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(FWBFont.sized(17).weight(.semibold))
+            .foregroundStyle(WorkoutParityStyle.green)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .draggable(group.id)
+            .accessibilityLabel("Drag to reorder \(group.title)")
+            .accessibilityHint("Move this card above or below another workout card")
+            .accessibilityIdentifier("workout.parity.reorderHandle.\(group.id)")
     }
 
     private var groupTitle: some View {

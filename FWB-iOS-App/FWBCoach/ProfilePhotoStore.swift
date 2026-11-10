@@ -116,7 +116,7 @@ final class ProfilePhotoStore: ObservableObject {
     }
 
     func load() async {
-        guard !isSaving else { return }
+        guard !isSaving, !isLoading else { return }
         operationGeneration += 1
         let generation = operationGeneration
         isLoading = true

@@ -828,6 +828,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var lastAutosavedPersistenceToken: String?
     @State private var exerciseEditorRequest: ExerciseEditorRequest?
     @State private var sequenceEditorRequest: SequenceEditorRequest?
+    @State private var reorderTargetGroupID: String?
     @State private var exerciseNavigationRequest: ExerciseNavigationRequest?
     @State private var pendingNavigationTarget: String?
     @State private var pendingAddExerciseFromNavigation = false
@@ -1030,6 +1031,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     ForEach(parityGroups) { group in
                         parityGroupView(group)
+                            .dropDestination(for: String.self) { groupIDs, _ in
+                                guard let sourceID = groupIDs.first else { return false }
+                                return moveParityGroup(from: sourceID, to: group.id)
+                            } isTargeted: { targeted in
+                                if targeted { reorderTargetGroupID = group.id }
+                                else if reorderTargetGroupID == group.id { reorderTargetGroupID = nil }
+                            }
+                            .overlay {
+                                if reorderTargetGroupID == group.id {
+                                    RoundedRectangle(cornerRadius: 20)
+                                        .stroke(Color.fwbLime, lineWidth: 2)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                             .id("workout.parity.\(group.id)")
                     }
                     if isCustomWorkout {
@@ -2201,8 +2216,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }, uniquingKeysWith: { first, _ in first }),
             previousRecords: Dictionary(group.exercises.map { exercise in
                 (exercise.code, entryReferenceData.previousRecords(for: exercise))
-            }, uniquingKeysWith: { first, _ in first })
+            }, uniquingKeysWith: { first, _ in first }),
+            canReorder: exercises.count > group.exercises.count && !isWorkoutEntryLocked
         )
+    }
+
+    private func moveParityGroup(from sourceID: String, to targetID: String) -> Bool {
+        guard !isWorkoutEntryLocked,
+              let reordered = WorkoutParityModel.movingGroup(
+                in: exercises, assignments: groupAssignments,
+                from: sourceID, to: targetID
+              ) else { return false }
+        focusedField = nil
+        parityFocusedField = nil
+        reorderTargetGroupID = nil
+        withAnimation(.easeOut(duration: 0.2)) { exercises = reordered }
+        return true
     }
 
     private func prepareParitySession() {
@@ -7963,8 +7992,7 @@ private struct ExercisePickerSheet: View {
             .filter { availableNames.contains($0.name) }
     }
 
-    private var visibleSections: [WorkoutExerciseBrowseCatalog.Section] {
-        let entries = visibleEntries
+    private func visibleSections(for entries: [WorkoutExerciseBrowseCatalog.Entry]) -> [WorkoutExerciseBrowseCatalog.Section] {
         if recentOnly {
             return [.init(muscle: "Recent", entries: entries.sorted {
                 $0.useCount == $1.useCount
@@ -8017,6 +8045,8 @@ private struct ExercisePickerSheet: View {
     }
 
     var body: some View {
+        let displayedEntries = visibleEntries
+        let displayedSections = visibleSections(for: displayedEntries)
         NavigationStack {
             ZStack {
                 Color.fwbBackground.ignoresSafeArea()
@@ -8091,7 +8121,7 @@ private struct ExercisePickerSheet: View {
 
                         browseFilters
 
-                        pickerResults
+                        pickerResults(entries: displayedEntries, sections: displayedSections)
                             .id(selectedExercises)
 
                         if case .substitute(let exercise) = request.mode {
@@ -8131,10 +8161,10 @@ private struct ExercisePickerSheet: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                if !trimmedExerciseName.isEmpty && !visibleEntries.isEmpty {
+                if !trimmedExerciseName.isEmpty && !displayedEntries.isEmpty {
                     ToolbarItemGroup(placement: .keyboard) {
                         HStack(spacing: 6) {
-                            ForEach(Array(visibleSections.flatMap(\.entries).prefix(2))) { entry in
+                            ForEach(Array(displayedSections.flatMap(\.entries).prefix(2))) { entry in
                                 let isSelected = isGroupedAdd && selectedExerciseIndex(for: entry) != nil
                                 Button {
                                     chooseEntry(entry)
@@ -8245,16 +8275,19 @@ private struct ExercisePickerSheet: View {
         .accessibilityIdentifier(isGroupedAdd ? "workout.exercisePicker.queueTyped" : "workout.exercisePicker.save")
     }
 
-    private var pickerResults: some View {
+    private func pickerResults(
+        entries: [WorkoutExerciseBrowseCatalog.Entry],
+        sections: [WorkoutExerciseBrowseCatalog.Section]
+    ) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            if visibleEntries.isEmpty {
+            if entries.isEmpty {
                 Text("No matching exercises. Try another search or add a custom exercise.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)
             } else {
-                ForEach(visibleSections) { section in
+                ForEach(sections) { section in
                     Text(section.muscle.uppercased())
                         .font(FWBFont.sized(10).weight(.bold))
                         .tracking(0.6)

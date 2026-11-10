@@ -784,6 +784,8 @@ struct WorkoutLibraryView: View {
     var body: some View {
         Group {
             switch store.state {
+            case .loading where store.program != nil:
+                libraryContent
             case .idle, .loading:
                 VStack(spacing: 16) {
                     ResumeWorkoutCard()

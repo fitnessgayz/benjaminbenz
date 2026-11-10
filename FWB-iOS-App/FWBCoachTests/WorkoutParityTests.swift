@@ -132,6 +132,32 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(reordered[1].id, groups[0].id)
     }
 
+    func testDraggingWorkoutCardsMovesGroupedExercisesTogether() throws {
+        let lunge = Exercise(code: "C1", name: "Lunge")
+        let pair = WorkoutGroupAssignment(id: "A", kind: .superset, label: "Pair")
+        let assignments = [press.id: pair, row.id: pair]
+        let original = [press, row, squat, lunge]
+        let cards = WorkoutParityModel.groups(exercises: original, assignments: assignments)
+
+        let movedDown = try XCTUnwrap(WorkoutParityModel.movingGroup(
+            in: original, assignments: assignments,
+            from: cards[0].id, to: cards[2].id
+        ))
+        XCTAssertEqual(movedDown, [squat, lunge, press, row])
+        XCTAssertEqual(WorkoutParityModel.groups(exercises: movedDown, assignments: assignments)
+            .map(\.id), [cards[1].id, cards[2].id, cards[0].id])
+
+        let movedUp = try XCTUnwrap(WorkoutParityModel.movingGroup(
+            in: original, assignments: assignments,
+            from: cards[2].id, to: cards[0].id
+        ))
+        XCTAssertEqual(movedUp, [lunge, press, row, squat])
+        XCTAssertNil(WorkoutParityModel.movingGroup(
+            in: original, assignments: assignments,
+            from: cards[0].id, to: cards[0].id
+        ))
+    }
+
     func testCustomSupersetsAndCircuitsUseTheSameProjection() {
         let exercises = [press, row, squat]
         let pairs = WorkoutParityModel.groups(exercises: exercises,
@@ -1489,7 +1515,11 @@ final class ExerciseLibraryStoreTests: XCTestCase {
                 global: .init(session: session)
             )
         )
-        let store = ExerciseLibraryStore(client: client)
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("exercise-library-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+        let cacheURL = cacheDirectory.appendingPathComponent("catalog.json")
+        let store = ExerciseLibraryStore(client: client, cacheURL: cacheURL)
 
         await store.loadIfNeeded()
 
@@ -1517,6 +1547,12 @@ final class ExerciseLibraryStoreTests: XCTestCase {
         let otherRequest = try XCTUnwrap(requests.last)
         XCTAssertEqual(otherRequest.url?.path, "/rest/v1/workout_programs")
         XCTAssertNil(otherRequest.value(forHTTPHeaderField: "x-fwb-recovery-catalog"))
+
+        transport.failLibraryRequests = true
+        let offlineStore = ExerciseLibraryStore(client: client, cacheURL: cacheURL)
+        await offlineStore.loadIfNeeded()
+        XCTAssertEqual(offlineStore.exercises.map(\.name), ["Standing Chest Opener"])
+        XCTAssertNil(offlineStore.errorMessage)
     }
 }
 
@@ -1529,6 +1565,20 @@ private struct ExerciseLibraryAuthStorage: AuthLocalStorage {
 private final class ExerciseLibraryHTTPStub: @unchecked Sendable {
     private let lock = NSLock()
     private var capturedRequests: [URLRequest] = []
+    private var shouldFailLibraryRequests = false
+
+    var failLibraryRequests: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return shouldFailLibraryRequests
+        }
+        set {
+            lock.lock()
+            shouldFailLibraryRequests = newValue
+            lock.unlock()
+        }
+    }
 
     var requests: [URLRequest] {
         lock.lock()
@@ -1566,6 +1616,11 @@ private final class ExerciseLibraryURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if Self.transport?.failLibraryRequests == true,
+           request.url?.path == "/rest/v1/exercise_library" {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         guard let transport = Self.transport, let url = request.url,
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                              headerFields: ["Content-Type": "application/json"]) else {

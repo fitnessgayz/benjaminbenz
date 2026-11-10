@@ -211,6 +211,8 @@ struct WorkoutExerciseBrowseCatalog {
     let entries: [Entry]
     let muscleGroups: [String]
     let equipmentGroups: [String]
+    private let searchTextByName: [String: String]
+    private let browseMuscleByName: [String: String]
 
     private static let muscleOrder = [
         "Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
@@ -246,7 +248,7 @@ struct WorkoutExerciseBrowseCatalog {
         }
 
         var knownEquipment: Set<String> = []
-        entries = names.map { name in
+        let builtEntries = names.map { name in
             let approved = approvedByName[ExerciseNameIdentity.key(for: name)]
             let canonicalName = approved?.name ?? name
             var seenMuscles: Set<String> = []
@@ -266,8 +268,17 @@ struct WorkoutExerciseBrowseCatalog {
                 recentRank: recentRanks[ExerciseNameIdentity.key(for: canonicalName)],
                 useCount: useCounts[ExerciseNameIdentity.key(for: canonicalName), default: 0])
         }
+        entries = builtEntries
+        searchTextByName = builtEntries.reduce(into: [:]) { index, entry in
+            let labels = [entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases
+            index[entry.name] = Self.searchWords(labels.joined(separator: " ")).joined(separator: " ")
+        }
+        let browseIndex = builtEntries.reduce(into: [String: String]()) { index, entry in
+            index[entry.name] = Self.browseMuscle(for: entry)
+        }
+        browseMuscleByName = browseIndex
         equipmentGroups = knownEquipment.sorted()
-        let knownGroups = Set(entries.flatMap { [$0.primaryMuscle, Self.browseMuscle(for: $0)] })
+        let knownGroups = Set(builtEntries.flatMap { [$0.primaryMuscle, browseIndex[$0.name] ?? $0.primaryMuscle] })
         muscleGroups = knownGroups.sorted { left, right in
             let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
             let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
@@ -278,12 +289,10 @@ struct WorkoutExerciseBrowseCatalog {
     func visible(query: String, category: String, muscle: String?, equipment: String? = nil, recentOnly: Bool = false) -> [Entry] {
         let search = Self.searchWords(query)
         return entries.filter { entry in
-            let labels = [entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases
-            let searchText = Self.searchWords(labels.joined(separator: " ")).joined(separator: " ")
             let matchesMuscle = muscle.map { target in
-                entry.primaryMuscle == target || Self.browseMuscle(for: entry) == target
+                entry.primaryMuscle == target || browseMuscleByName[entry.name] == target
             } ?? true
-            return (search.isEmpty || search.allSatisfy { searchText.contains($0) })
+            return (search.isEmpty || search.allSatisfy { searchTextByName[entry.name]?.contains($0) == true })
                 && (category == "All" || entry.category == category)
                 && matchesMuscle
                 && (equipment.map { entry.equipment == $0 } ?? true)
@@ -292,7 +301,7 @@ struct WorkoutExerciseBrowseCatalog {
     }
 
     func sections(for entries: [Entry], selectedMuscle: String? = nil) -> [Section] {
-        let grouped = Dictionary(grouping: entries) { selectedMuscle ?? Self.browseMuscle(for: $0) }
+        let grouped = Dictionary(grouping: entries) { selectedMuscle ?? browseMuscleByName[$0.name] ?? $0.primaryMuscle }
         return grouped.keys.sorted { left, right in
             let leftIndex = Self.muscleOrder.firstIndex(of: left) ?? Int.max
             let rightIndex = Self.muscleOrder.firstIndex(of: right) ?? Int.max
@@ -556,6 +565,23 @@ enum WorkoutParityModel {
             ))
         }
         return result
+    }
+
+    /// Reorder visible cards as units so a superset or circuit keeps its members
+    /// and every logged set continues to refer to the same exercise code.
+    static func movingGroup(
+        in exercises: [Exercise],
+        assignments: [String: WorkoutGroupAssignment],
+        from sourceID: String,
+        to targetID: String
+    ) -> [Exercise]? {
+        var cards = groups(exercises: exercises, assignments: assignments)
+        guard sourceID != targetID,
+              let source = cards.firstIndex(where: { $0.id == sourceID }),
+              let target = cards.firstIndex(where: { $0.id == targetID }) else { return nil }
+        let moved = cards.remove(at: source)
+        cards.insert(moved, at: target)
+        return cards.flatMap(\.exercises)
     }
 
     /// Round zero contains optional warm-ups. Working rounds are ordinal, not
