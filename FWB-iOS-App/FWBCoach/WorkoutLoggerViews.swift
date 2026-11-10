@@ -1482,7 +1482,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     exercises.filter { groupAssignments[$0.id]?.id == assignment.id && !$0.name.isEmpty }
                         .map(\.name)
                 } ?? [],
-                minimumCount: pickerMinimumCount(for: request)
+                minimumCount: pickerMinimumCount(for: request),
+                allowsFormatChange: isCustomWorkout,
+                onFormatChange: { format in
+                    updateCustomWorkoutFormat(format)
+                    pendingSlotAssignment = WorkoutSequencePlanner.firstIncompleteCustomGroup(
+                        for: format, exercises: exercises, assignments: groupAssignments
+                    )
+                    return ExercisePickerGroupContext(
+                        existingGroupExercises: pendingSlotAssignment.map { assignment in
+                            exercises.filter { groupAssignments[$0.id]?.id == assignment.id && !$0.name.isEmpty }
+                                .map(\.name)
+                        } ?? [],
+                        minimumCount: pickerMinimumCount(for: request)
+                    )
+                }
             ) { exerciseNames in
                 applyExerciseEdits(request, exerciseNames: exerciseNames)
             }
@@ -7766,6 +7780,11 @@ private struct LoggerEmptyState: View {
     }
 }
 
+private struct ExercisePickerGroupContext {
+    let existingGroupExercises: [String]
+    let minimumCount: Int
+}
+
 private struct ExercisePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -7774,12 +7793,14 @@ private struct ExercisePickerSheet: View {
     let suggestionMuscleLabels: [String: String]
     let approvedExercises: [ApprovedExercise]
     let recentNames: [String]
-    let groupFormat: CustomWorkoutFormat
-    let existingGroupExercises: [String]
-    let minimumCount: Int
+    let allowsFormatChange: Bool
+    let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
     private let catalog: WorkoutExerciseBrowseCatalog
 
+    @State private var groupFormat: CustomWorkoutFormat
+    @State private var existingGroupExercises: [String]
+    @State private var minimumCount: Int
     @State private var exerciseName = ""
     @State private var selectedCategory = "All"
     @State private var selectedMuscle: String?
@@ -7792,16 +7813,19 @@ private struct ExercisePickerSheet: View {
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
+         allowsFormatChange: Bool, onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
         self.suggestions = suggestions
         self.suggestionMuscleLabels = suggestionMuscleLabels
         self.approvedExercises = approvedExercises
         self.recentNames = recentNames
-        self.groupFormat = groupFormat
-        self.existingGroupExercises = existingGroupExercises
-        self.minimumCount = minimumCount
+        self.allowsFormatChange = allowsFormatChange
+        self.onFormatChange = onFormatChange
         self.onSave = onSave
+        _groupFormat = State(initialValue: groupFormat)
+        _existingGroupExercises = State(initialValue: existingGroupExercises)
+        _minimumCount = State(initialValue: minimumCount)
         catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
             recentNames: recentNames)
         if case .add = request.mode {
@@ -7833,7 +7857,12 @@ private struct ExercisePickerSheet: View {
 
     private var isGroupedAdd: Bool {
         guard case .add = request.mode else { return false }
-        return groupFormat != .single
+        return groupFormat != .single || !selectedExercises.isEmpty
+    }
+
+    private var canChangeFormat: Bool {
+        guard allowsFormatChange, case .add = request.mode else { return false }
+        return true
     }
 
     private var pendingCount: Int {
@@ -7937,11 +7966,11 @@ private struct ExercisePickerSheet: View {
             ZStack {
                 Color.fwbBackground.ignoresSafeArea()
                 VStack(spacing: 0) {
+                    pickerHeader
                     if isGroupedAdd {
                         groupedSelectionHeader
-                        .padding(.horizontal, FWBLayout.pagePadding)
-                        .padding(.top, 0)
-                        .padding(.bottom, 4)
+                            .padding(.horizontal, FWBLayout.pagePadding)
+                            .padding(.bottom, 8)
                     }
                 ScrollViewReader { scrollProxy in
                 ScrollView {
@@ -8043,15 +8072,10 @@ private struct ExercisePickerSheet: View {
                 }
                 }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .navigationTitle(isGroupedAdd ? (groupFormat == .superset ? "Superset" : "Circuit") : request.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
-                        .foregroundStyle(Color.fwbLime)
-                }
                 if !trimmedExerciseName.isEmpty && !visibleEntries.isEmpty {
                     ToolbarItemGroup(placement: .keyboard) {
                         HStack(spacing: 6) {
@@ -8081,6 +8105,63 @@ private struct ExercisePickerSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var pickerHeader: some View {
+        HStack {
+            Button("Cancel") { dismiss() }
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 40)
+                .background(Color.fwbSurface, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.fwbLine) }
+            Spacer(minLength: 0)
+        }
+        .overlay {
+            if canChangeFormat {
+                Menu {
+                    ForEach(CustomWorkoutFormat.allCases) { format in
+                        Button {
+                            let context = onFormatChange(format)
+                            groupFormat = format
+                            existingGroupExercises = context.existingGroupExercises
+                            minimumCount = context.minimumCount
+                            replacementIndex = nil
+                        } label: {
+                            if groupFormat == format {
+                                Label(format.title, systemImage: "checkmark")
+                            } else {
+                                Text(format.title)
+                            }
+                        }
+                        .accessibilityIdentifier("workout.exercisePicker.format.\(format.rawValue)")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(groupFormat.title)
+                        Image(systemName: "chevron.down")
+                            .font(FWBFont.sized(11).weight(.bold))
+                    }
+                    .font(FWBFont.headline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Workout format, \(groupFormat.title)")
+                .accessibilityHint("Choose Straight Sets, Superset, or Circuit")
+                .accessibilityIdentifier("workout.exercisePicker.formatMenu")
+            } else {
+                Text(request.title)
+                    .font(FWBFont.headline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+            }
+        }
+        .padding(.horizontal, FWBLayout.pagePadding)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color.fwbBackground)
     }
 
     private var manualExerciseRow: some View {
@@ -8227,15 +8308,14 @@ private struct ExercisePickerSheet: View {
     }
 
     private var groupedSlotCount: Int {
-        let base = groupFormat == .superset ? 2 : 3
+        let base = groupFormat == .single ? 1 : groupFormat == .superset ? 2 : 3
         let filled = existingGroupExercises.count + selectedExercises.count
         return max(base, filled + (groupFormat == .circuit && filled >= base ? 1 : 0))
     }
 
     private var groupedSelectionHeader: some View {
-        HStack(spacing: 8) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
                     ForEach(0..<groupedSlotCount, id: \.self) { index in
                         let selectedIndex = index - existingGroupExercises.count
                         let isSelected = selectedExercises.indices.contains(selectedIndex)
@@ -8259,14 +8339,15 @@ private struct ExercisePickerSheet: View {
                                             .foregroundStyle(Color.fwbAccentFill)
                                     }
                                     Text(title.fwbTitleCased)
-                                        .font(FWBFont.sized(11).weight(.semibold))
+                                        .font(FWBFont.sized(12).weight(.semibold))
                                         .foregroundStyle(index < existingGroupExercises.count || isSelected
                                             ? Color.fwbWarmWhite : Color.fwbMuted)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .minimumScaleFactor(0.85)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .padding(.leading, 9)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -8282,7 +8363,7 @@ private struct ExercisePickerSheet: View {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(FWBFont.sized(12))
                                         .foregroundStyle(Color.fwbLime)
-                                        .frame(width: 28, height: 44)
+                                        .frame(width: 28, height: 52)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -8290,7 +8371,7 @@ private struct ExercisePickerSheet: View {
                                 .accessibilityIdentifier("workout.exercisePicker.removeSlot.\(index + 1)")
                             }
                         }
-                        .frame(width: groupFormat == .superset ? 140 : 108, height: 44)
+                        .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
                         .overlay {
                             RoundedRectangle(cornerRadius: 9)
@@ -8298,9 +8379,8 @@ private struct ExercisePickerSheet: View {
                                     ? Color.fwbAccentFill : isSelected ? Color.fwbLime : Color.fwbLine)
                         }
                     }
-                }
             }
-            .scrollIndicators(.hidden)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 onSave(selectedExercises)
                 dismiss()
@@ -8308,7 +8388,7 @@ private struct ExercisePickerSheet: View {
                 Text("Add")
                     .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
-                    .frame(width: 54, height: 44)
+                    .frame(width: 54, height: 52)
                     .background(canSave ? Color.fwbAccentFill : Color.fwbCard, in: Capsule())
             }
             .buttonStyle(.plain)
