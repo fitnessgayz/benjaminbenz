@@ -1,5 +1,6 @@
 What to test in this update:
 
+- Finish all sets for a straight-set exercise and confirm its log collapses to a compact row. Tap the row to reopen it and edit a set. Supersets and circuits should collapse after the whole group is complete and reopen the same way.
 - On Workouts, confirm the coach-created option reads Trainer Program.
 - In a Quick Start workout, add exercises from different muscle groups and check the generated workout title. Tap the title to give it any name, then check that the same name appears in Home and Logs. Open a saved workout in Logs to rename it again.
 - Tap an exercise title in a Quick Start log to reopen Change Exercise. Confirm the set rows and any entered Weight and Reps remain after selecting a different exercise.

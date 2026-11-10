@@ -845,6 +845,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var pendingExerciseRemoval: Exercise?
     @State private var substitutionOriginals: [String: Exercise] = [:]
     @State private var copiedDraftIDs: Set<UUID> = []
+    @State private var collapsedCompletedGroups: Set<String> = []
     @State private var didLoadSession = false
     @State private var restoredPersistenceToken: String?
     @State private var praiseBanner: WorkoutPraiseBannerItem?
@@ -1298,6 +1299,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .task(id: dateString) {
             didLoadSession = false
+            collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
             if !restoreActiveWorkout() {
                 if !previewMode { await loadSavedSets() }
@@ -3192,18 +3194,39 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     @ViewBuilder
     private func groupedSection(_ section: WorkoutSequenceSection, assignment: WorkoutGroupAssignment) -> some View {
+        let groupIsComplete = isGroupedSectionComplete(section, assignment: assignment)
+        let isCollapsed = collapsedCompletedGroups.contains(section.id)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(displayGroupLabel(assignment))
-                    .font(FWBFont.sized(21).weight(.bold))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                Spacer(minLength: 8)
-                Text("\(section.exercises.reduce(0) { $0 + completedRounds(for: section)[$1.id, default: 0] }) / \(section.exercises.reduce(0) { $0 + roundTargets(for: section)[$1.id, default: 0] }) complete")
-                    .font(FWBFont.sized(11).weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if isCollapsed { collapsedCompletedGroups.remove(section.id) }
+                    else { collapsedCompletedGroups.insert(section.id) }
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(displayGroupLabel(assignment))
+                        .font(FWBFont.sized(21).weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Spacer(minLength: 8)
+                    Text("\(section.exercises.reduce(0) { $0 + completedRounds(for: section)[$1.id, default: 0] }) / \(section.exercises.reduce(0) { $0 + roundTargets(for: section)[$1.id, default: 0] }) complete")
+                        .font(FWBFont.sized(11).weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                    Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                        .font(FWBFont.footnote.bold())
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(displayGroupLabel(assignment)), \(isCollapsed ? "expand" : "collapse")")
             .padding(.vertical, 4)
 
+            if isCollapsed {
+                Text(section.exercises.map(\.name).joined(separator: " · "))
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .lineLimit(2)
+            } else {
             ForEach(section.exercises) { exercise in
                 exerciseCard(for: exercise, initiallyExpanded: false, groupedSummary: true)
             }
@@ -3313,12 +3336,32 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .font(FWBFont.sized(11).weight(.medium))
             .foregroundStyle(Color.fwbMuted)
+            }
         }
         .padding(12)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 20))
         .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.fwbLine, lineWidth: 1) }
         .id("workout.group.\(section.id)")
         .accessibilityIdentifier("workout.group.\(section.id)")
+        .onAppear {
+            if groupIsComplete { collapsedCompletedGroups.insert(section.id) }
+        }
+        .onChange(of: groupIsComplete) { _, isComplete in
+            withAnimation(.easeOut(duration: 0.18)) {
+                if isComplete { collapsedCompletedGroups.insert(section.id) }
+                else { collapsedCompletedGroups.remove(section.id) }
+            }
+        }
+    }
+
+    private func isGroupedSectionComplete(_ section: WorkoutSequenceSection, assignment: WorkoutGroupAssignment) -> Bool {
+        if isCustomWorkout && !WorkoutSequencePlanner.customGroupIsComplete(
+            assignment, exercises: exercises, assignments: groupAssignments
+        ) { return false }
+        return !section.exercises.isEmpty && section.exercises.allSatisfy { exercise in
+            let sets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
+            return !sets.isEmpty && sets.allSatisfy(\.isCompleted)
+        }
     }
 
     private func supersetLetter(_ number: Int) -> String {
@@ -6651,6 +6694,14 @@ private struct WorkoutExerciseLogCard: View {
                 RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime, lineWidth: 2)
             }
         }
+        .onAppear {
+            if isExerciseComplete { isExpanded = false }
+        }
+        .onChange(of: isExerciseComplete) { _, isComplete in
+            withAnimation(.easeOut(duration: 0.18)) {
+                isExpanded = !isComplete
+            }
+        }
         .onChange(of: isGuidedCurrent) { isCurrent in
             guard isCurrent, !groupedSummary else { return }
             withAnimation(.easeOut(duration: 0.18)) {
@@ -6902,6 +6953,10 @@ private struct WorkoutExerciseLogCard: View {
 
     private var completedSetCount: Int {
         workingDrafts.filter(\.isCompleted).count
+    }
+
+    private var isExerciseComplete: Bool {
+        !workingDrafts.isEmpty && workingDrafts.allSatisfy(\.isCompleted)
     }
 
     private var hasExerciseEntry: Bool {
