@@ -814,7 +814,7 @@ private struct ExerciseProgressSection: View {
                         Button { muscleFilter = filter; visibleCount = 12 } label: {
                             Text(filter)
                                 .font(FWBFont.footnote.weight(.semibold))
-                                .foregroundStyle(muscleFilter == filter ? Color.fwbAccentFill : Color.fwbWarmWhite)
+                                .foregroundStyle(muscleFilter == filter ? Color.fwbGoldText : Color.fwbWarmWhite)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
                                 .background(muscleFilter == filter ? Color.fwbAccentFill.opacity(0.15) : Color.fwbSurface,
