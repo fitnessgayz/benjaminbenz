@@ -89,6 +89,12 @@ extension Color {
     static let fwbWorkoutAccentInk = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : .white
     })
+    // Gold remains bright for filled controls, with a darker ink for text on light cards.
+    static let fwbGoldText = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
+            : UIColor(red: 118 / 255, green: 88 / 255, blue: 0, alpha: 1)
+    })
     static let fwbLime = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)

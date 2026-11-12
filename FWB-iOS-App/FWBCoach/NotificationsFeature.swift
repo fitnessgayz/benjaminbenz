@@ -711,6 +711,7 @@ private struct NotificationDetailView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Color.fwbAccentFill)
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -1059,7 +1059,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                                 Label("Add Exercise", systemImage: "plus.circle.fill")
                                     .frame(maxWidth: .infinity, minHeight: 48)
                             }
-                            .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbAccentFill))
+                            .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
                             .accessibilityIdentifier("workout.addExercise")
                             if usesCompactCustomWorkoutSetup && !paritySessionStarted {
                                 emptyWorkoutSourceOptions
@@ -4919,7 +4919,7 @@ private struct WorkoutSourceRow: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(FWBFont.title3.weight(.semibold))
-                .foregroundStyle(Color.fwbAccentFill)
+                .foregroundStyle(Color.fwbWorkoutAccent)
                 .frame(width: 40, height: 40)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -7892,6 +7892,7 @@ private struct ExercisePickerSheet: View {
     @State private var recentOnly = false
     @State private var selectedExercises: [String] = []
     @State private var replacementIndex: Int?
+    @State private var showAddExerciseCardPrompt = false
     @FocusState private var searchFocused: Bool
 
     init(request: ExerciseEditorRequest, suggestions: [String],
@@ -8190,6 +8191,17 @@ private struct ExercisePickerSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .alert(
+            groupFormat == .single ? "Add exercise card?" : "Add exercise?",
+            isPresented: $showAddExerciseCardPrompt
+        ) {
+            Button(groupFormat == .single ? "Add exercise card" : "Add exercise") {
+                saveSelectedExercises()
+            }
+            Button("Keep choosing", role: .cancel) {}
+        } message: {
+            Text(selectedExercises.map(\.fwbTitleCased).joined(separator: ", "))
+        }
     }
 
     private var pickerHeader: some View {
@@ -8251,7 +8263,7 @@ private struct ExercisePickerSheet: View {
 
     private var manualExerciseRow: some View {
         Button {
-            if isGroupedAdd {
+            if case .add = request.mode {
                 applyGroupedSelection(resolvedExerciseName)
             } else {
                 onSave([resolvedExerciseName])
@@ -8343,7 +8355,7 @@ private struct ExercisePickerSheet: View {
     }
 
     private func chooseEntry(_ entry: WorkoutExerciseBrowseCatalog.Entry) {
-        if isGroupedAdd {
+        if case .add = request.mode {
             applyGroupedSelection(entry.canonicalName)
         } else {
             onSave([entry.canonicalName])
@@ -8352,6 +8364,7 @@ private struct ExercisePickerSheet: View {
     }
 
     private func applyGroupedSelection(_ name: String) {
+        let wasReady = canSave
         let key = ExerciseNameIdentity.key(for: name)
         let existingIndex = selectedExercises.firstIndex {
             ExerciseNameIdentity.key(for: $0) == key
@@ -8370,6 +8383,16 @@ private struct ExercisePickerSheet: View {
             selectedExercises.append(name)
         }
         exerciseName = ""
+        if !wasReady && canSave {
+            searchFocused = false
+            showAddExerciseCardPrompt = true
+        }
+    }
+
+    private func saveSelectedExercises() {
+        guard canSave else { return }
+        onSave(selectedExercises)
+        dismiss()
     }
 
     private func removeSelectedExercise(at index: Int) {
@@ -8424,7 +8447,7 @@ private struct ExercisePickerSheet: View {
                                     if index < existingGroupExercises.count || isSelected {
                                         Text("\(index + 1)")
                                             .font(FWBFont.sized(11).weight(.bold))
-                                            .foregroundStyle(Color.fwbAccentFill)
+                                            .foregroundStyle(Color.fwbWorkoutAccent)
                                     }
                                     Text(title.fwbTitleCased)
                                         .font(FWBFont.sized(12).weight(.semibold))
@@ -8470,8 +8493,7 @@ private struct ExercisePickerSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                onSave(selectedExercises)
-                dismiss()
+                saveSelectedExercises()
             } label: {
                 Text("Add")
                     .font(FWBFont.footnote.weight(.bold))
@@ -8481,7 +8503,7 @@ private struct ExercisePickerSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
-            .accessibilityLabel(groupFormat == .superset ? "Add Superset" : "Add Circuit")
+            .accessibilityLabel(groupFormat == .single ? "Add exercise card" : "Add exercise")
             .accessibilityIdentifier("workout.exercisePicker.save")
         }
         .accessibilityIdentifier("workout.exercisePicker.groupedSelection")

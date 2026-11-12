@@ -276,7 +276,7 @@ private struct ClientTutorialPageView: View {
             Text("ATARI SAYS")
                 .font((compact ? FWBFont.caption2 : FWBFont.caption).weight(.heavy))
                 .tracking(0.7)
-                .foregroundStyle(Color(red: 0.46, green: 0.75, blue: 0.96))
+                .foregroundStyle(Color.fwbHeading)
 
             Text(page.message)
                 .font(compact ? FWBFont.footnote : FWBFont.subheadline)
@@ -544,7 +544,7 @@ private struct ClientTutorialDemoView: View {
 
             Image(systemName: "hand.point.up.left.fill")
                 .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Color.fwbAccentFill)
+                .foregroundStyle(Color.fwbWorkoutAccent)
                 .shadow(color: .black.opacity(0.28), radius: 3, y: 2)
                 .offset(handOffset(for: demo))
                 .offset(y: handOffset)

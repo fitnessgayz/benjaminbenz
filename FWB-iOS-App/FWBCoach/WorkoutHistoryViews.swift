@@ -221,7 +221,7 @@ struct WorkoutHistoryView: View {
             Spacer(minLength: 0)
             Text("\(sessions.count) \(sessions.count == 1 ? "session" : "sessions")")
                 .font(FWBFont.caption)
-                .foregroundStyle(Color.fwbAccentFill)
+                .foregroundStyle(Color.fwbWorkoutAccent)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 8)
                 .background(Color.fwbSurface, in: Capsule())

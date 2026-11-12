@@ -286,7 +286,7 @@ struct GymDirectoryView: View {
                                 Text(CommunityAvatar.emoji(for: review.avatarID))
                                 Text(review.nickname).font(FWBFont.subheadline.weight(.bold))
                                 Spacer()
-                                Text(String(repeating: "★", count: review.rating)).foregroundStyle(Color.fwbAccentFill)
+                                Text(String(repeating: "★", count: review.rating)).foregroundStyle(Color.fwbGoldText)
                             }
                             Text(review.body)
                             ScrollView(.horizontal) {

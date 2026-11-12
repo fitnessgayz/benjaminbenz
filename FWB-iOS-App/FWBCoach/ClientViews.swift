@@ -338,7 +338,7 @@ private struct ClientHomeWeekPlanner: View {
                     Text("YOUR NEXT WORKOUT")
                         .font(FWBFont.caption.weight(.bold))
                         .tracking(1.1)
-                        .foregroundStyle(Color.fwbAccentFill)
+                        .foregroundStyle(Color.fwbWorkoutAccent)
                     Text(nextWorkout?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Choose your next workout")
                         .font(FWBFont.title2.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
@@ -411,7 +411,7 @@ private struct ClientHomeWeekPlanner: View {
                     Text("YOUR WEEK")
                         .font(FWBFont.caption.weight(.bold))
                         .tracking(1)
-                        .foregroundStyle(Color.fwbAccentFill)
+                        .foregroundStyle(Color.fwbWorkoutAccent)
                     Spacer()
                     if let first = weekDates.first, let last = weekDates.last {
                         Text("\(first.formatted(.dateTime.month(.abbreviated).day()))–\(last.formatted(.dateTime.day()))")
@@ -427,29 +427,24 @@ private struct ClientHomeWeekPlanner: View {
                             .minimumScaleFactor(0.8)
                     }
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbAccentFill)
+                    .foregroundStyle(Color.fwbWorkoutAccent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color.fwbAccentFill.opacity(0.13), in: Capsule())
                     .overlay { Capsule().strokeBorder(Color.fwbAccentFill.opacity(0.4)) }
                 }
-                Button {
-                    isShowingGymCheckIn = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: gymCheckIns.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
-                        Text(gymCheckIns.isCheckedInToday ? "Checked In At The Gym" : "Gym Check In")
-                        Spacer(minLength: 4)
-                        if !gymCheckIns.isCheckedInToday { Image(systemName: "chevron.right") }
+                if gymCheckIns.isCheckedInToday {
+                    gymCheckInLabel
+                        .accessibilityIdentifier("home.gymCheckIn")
+                } else {
+                    Button {
+                        isShowingGymCheckIn = true
+                    } label: {
+                        gymCheckInLabel
                     }
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .padding(.horizontal, 12)
-                    .background(Color.fwbLime.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    .buttonStyle(.plain)
+                    .disabled(gymCheckIns.isSaving)
+                    .accessibilityIdentifier("home.gymCheckIn")
                 }
-                .buttonStyle(.plain)
-                .disabled(gymCheckIns.isCheckedInToday || gymCheckIns.isSaving)
-                .accessibilityIdentifier("home.gymCheckIn")
                 HStack(spacing: 4) {
                     ForEach(weekDates, id: \.self) { date in
                         let dayKey = key(date)
@@ -493,7 +488,7 @@ private struct ClientHomeWeekPlanner: View {
                 HStack(spacing: 16) {
                     Label("workout", systemImage: "circle.fill")
                         .labelStyle(.titleAndIcon)
-                        .foregroundStyle(Color.fwbAccentFill)
+                        .foregroundStyle(Color.fwbGoldText)
                     Label("gym", systemImage: "circle.fill")
                         .foregroundStyle(Color.fwbLime)
                 }
@@ -552,6 +547,20 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
+    private var gymCheckInLabel: some View {
+        HStack(spacing: 8) {
+            Image(systemName: gymCheckIns.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
+            Text(gymCheckIns.isCheckedInToday ? "Checked In At The Gym" : "Gym Check In")
+            Spacer(minLength: 4)
+            if !gymCheckIns.isCheckedInToday { Image(systemName: "chevron.right") }
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .foregroundStyle(Color.fwbLime)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.horizontal, 12)
+        .background(Color.fwbLime.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private func activityMetric(pose: AtariMascotPose, value: String, label: String, detail: String) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -562,7 +571,7 @@ private struct ClientHomeWeekPlanner: View {
                             height: dynamicTypeSize.isAccessibilitySize ? 62 : 66)
             Text(value)
                 .font(FWBFont.sized(dynamicTypeSize.isAccessibilitySize ? 25 : 30).weight(.heavy))
-                .foregroundStyle(Color(red: 0.38, green: 0.74, blue: 1))
+                .foregroundStyle(Color.fwbHeading)
                 .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
@@ -1024,7 +1033,7 @@ struct WorkoutLibraryView: View {
                     title: "Start Quick Workout",
                     description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
                     icon: "plus",
-                    titleColor: .fwbAccentFill,
+                    titleColor: .fwbWorkoutAccent,
                     isPrimary: true
                 )
             }

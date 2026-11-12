@@ -58,7 +58,7 @@ struct ProfilePhotoAccountCard: View {
                         if let membershipLabel {
                             Text(membershipLabel)
                                 .font(FWBFont.caption2.weight(.bold))
-                                .foregroundStyle(Color.fwbAccentFill)
+                                .foregroundStyle(Color.fwbGoldText)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Color.fwbAccentFill.opacity(0.14), in: Capsule())
