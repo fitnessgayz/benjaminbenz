@@ -8192,16 +8192,31 @@ private struct ExercisePickerSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .alert(
-            groupFormat == .single ? "Add exercise card?" : "Add exercise?",
+            addExerciseConfirmationTitle,
             isPresented: $showAddExerciseCardPrompt
         ) {
-            Button(groupFormat == .single ? "Add exercise card" : "Add exercise") {
+            Button(groupFormat == .single ? "Add exercise card" : "Add to workout") {
                 saveSelectedExercises()
             }
             Button("Keep choosing", role: .cancel) {}
         } message: {
-            Text(selectedExercises.map(\.fwbTitleCased).joined(separator: ", "))
+            Text(addExerciseConfirmationMessage)
         }
+    }
+
+    private var addExerciseConfirmationTitle: String {
+        if groupFormat == .single { return "Add exercise card?" }
+        return selectedExercises.count == 1
+            ? "Add this exercise to your workout?"
+            : "Add these \(selectedExercises.count) exercises to your workout?"
+    }
+
+    private var addExerciseConfirmationMessage: String {
+        let names = selectedExercises.map(\.fwbTitleCased).joined(separator: ", ")
+        guard groupFormat != .single else { return names }
+        let grouping = groupFormat == .circuit ? "circuit" : "superset"
+        let action = existingGroupExercises.isEmpty ? "start a new" : "join the current"
+        return "\(names) will \(action) \(grouping)."
     }
 
     private var pickerHeader: some View {
