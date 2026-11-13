@@ -986,7 +986,7 @@ struct WorkoutLibraryView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Workout calendar")
                                     .font(FWBFont.subheadline.weight(.bold))
-                                    .foregroundStyle(Color.fwbWarmWhite)
+                                    .foregroundStyle(Color.fwbHeading)
                                 Text("Plan sessions from your coach or saved workouts.")
                                     .font(FWBFont.footnote)
                                     .foregroundStyle(Color.fwbMuted)
@@ -1030,7 +1030,7 @@ struct WorkoutLibraryView: View {
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Start Quick Workout",
+                    title: "Log Workout",
                     description: "Open a saved workout plan or log your own exercises, sets, reps, and weights.",
                     icon: "plus",
                     titleColor: .fwbWorkoutAccent,

@@ -438,7 +438,9 @@ final class WorkoutCalculatorsTests: XCTestCase {
         let exercises = [
             Exercise(code: "CW01", name: "Squat"),
             Exercise(code: "CW02", name: "Push-up"),
-            Exercise(code: "CW03", name: "Row")
+            Exercise(code: "CW03", name: "Row"),
+            Exercise(code: "CW04", name: "Lunge"),
+            Exercise(code: "CW05", name: "Plank")
         ]
 
         let assignments = WorkoutSequencePlanner.customAssignments(
@@ -447,6 +449,8 @@ final class WorkoutCalculatorsTests: XCTestCase {
         )
 
         XCTAssertEqual(Set(assignments.values.map(\.id)), Set(["CUSTOM_CIRCUIT_1"]))
+        XCTAssertEqual(assignments.count, exercises.count)
+        XCTAssertEqual(WorkoutParityModel.groups(exercises: exercises, assignments: assignments).first?.exercises, exercises)
         XCTAssertEqual(WorkoutSequencePlanner.customFormat(from: assignments), .circuit)
     }
 

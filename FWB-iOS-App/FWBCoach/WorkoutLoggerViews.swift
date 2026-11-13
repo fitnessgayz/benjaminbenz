@@ -8430,6 +8430,8 @@ private struct ExercisePickerSheet: View {
                     ForEach(0..<groupedSlotCount, id: \.self) { index in
                         let selectedIndex = index - existingGroupExercises.count
                         let isSelected = selectedExercises.indices.contains(selectedIndex)
+                        let isNext = replacementIndex == nil
+                            && index == existingGroupExercises.count + selectedExercises.count
                         let title = index < existingGroupExercises.count
                             ? existingGroupExercises[index]
                             : isSelected ? selectedExercises[selectedIndex] : "Exercise \(index + 1)"
@@ -8444,6 +8446,11 @@ private struct ExercisePickerSheet: View {
                                 searchFocused = true
                             } label: {
                                 HStack(spacing: 5) {
+                                    if groupFormat == .circuit && index >= 3 && isNext {
+                                        Image(systemName: "plus.circle.fill")
+                                            .font(FWBFont.sized(15).weight(.semibold))
+                                            .foregroundStyle(Color.fwbAccentFill)
+                                    }
                                     if index < existingGroupExercises.count || isSelected {
                                         Text("\(index + 1)")
                                             .font(FWBFont.sized(11).weight(.bold))
@@ -8452,7 +8459,7 @@ private struct ExercisePickerSheet: View {
                                     Text(title.fwbTitleCased)
                                         .font(FWBFont.sized(12).weight(.semibold))
                                         .foregroundStyle(index < existingGroupExercises.count || isSelected
-                                            ? Color.fwbWarmWhite : Color.fwbMuted)
+                                            ? Color.fwbWarmWhite : isNext ? Color.fwbAccentFill : Color.fwbMuted)
                                         .lineLimit(2)
                                         .minimumScaleFactor(0.85)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -8465,6 +8472,7 @@ private struct ExercisePickerSheet: View {
                             .disabled(index < existingGroupExercises.count)
                             .accessibilityLabel(index < existingGroupExercises.count
                                 ? title : isSelected ? "Replace \(title)" : "Pick exercise \(index + 1)")
+                            .accessibilityValue(isNext ? "Next exercise" : "")
                             .accessibilityIdentifier("workout.exercisePicker.slot.\(index + 1)")
 
                             if isSelected {
@@ -8483,11 +8491,14 @@ private struct ExercisePickerSheet: View {
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                        .background(isNext ? Color.fwbAccentFill.opacity(0.12) : Color.fwbSurface,
+                                    in: RoundedRectangle(cornerRadius: 9))
                         .overlay {
                             RoundedRectangle(cornerRadius: 9)
                                 .strokeBorder(replacementIndex == selectedIndex && isSelected
-                                    ? Color.fwbAccentFill : isSelected ? Color.fwbLime : Color.fwbLine)
+                                    ? Color.fwbAccentFill : isNext ? Color.fwbAccentFill
+                                        : isSelected ? Color.fwbLime : Color.fwbLine,
+                                    lineWidth: isNext ? 2 : 1)
                         }
                     }
             }
