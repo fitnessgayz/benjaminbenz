@@ -730,6 +730,32 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertNil(ExercisePhotoPanelBounds.normalizedCropRect(in: small))
     }
 
+    func testPhotoBoundsHandleSixteenByNineAndNewWideCards() throws {
+        let layouts: [(CGSize, [CGRect])] = [
+            (CGSize(width: 768, height: 432), [
+                CGRect(x: 12, y: 14, width: 255, height: 360),
+                CGRect(x: 276, y: 14, width: 266, height: 360)
+            ]),
+            (CGSize(width: 768, height: 334), [
+                CGRect(x: 8, y: 8, width: 271, height: 287),
+                CGRect(x: 286, y: 8, width: 284, height: 287)
+            ])
+        ]
+        for (size, panels) in layouts {
+            let image = try photoBoundsFixture(background: .white, panels: panels,
+                                               labelsBelowPanels: true, size: size)
+            let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: image))
+            let pixels = CGRect(x: crop.minX * size.width, y: crop.minY * size.height,
+                                width: crop.width * size.width, height: crop.height * size.height)
+            for panel in panels {
+                XCTAssertTrue(pixels.insetBy(dx: -1, dy: -1).contains(panel),
+                              "Both exercise poses should remain in the crop")
+            }
+            XCTAssertLessThan(pixels.maxX, size.width * 0.8, "Instruction panel should be excluded")
+            XCTAssertLessThan(pixels.maxY, size.height * 0.9, "Printed pose labels should be excluded")
+        }
+    }
+
     private func photoBoundsFixture(
         background: UIColor,
         panels: [CGRect],

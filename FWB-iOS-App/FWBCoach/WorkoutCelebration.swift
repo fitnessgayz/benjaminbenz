@@ -13,6 +13,7 @@ struct WorkoutCelebration: Identifiable {
     let sessionKey: String
     let workoutTitle: String
     let headline: String
+    let atariPose: AtariMascotPose
     let message: String
     let metrics: [WorkoutCelebrationMetric]
     let achievements: [WorkoutPraiseAchievement]
@@ -58,6 +59,12 @@ enum WorkoutPraiseHaptics {
 
 @MainActor
 enum WorkoutPraiseEvaluator {
+    static let completionHeadlines = [
+        "WAY TO GO!", "YOU DID IT!", "STRONG WORK!", "NICE WORK!",
+        "KEEP IT UP!", "THAT'S A WIN!", "YOU SHOWED UP!", "GREAT EFFORT!",
+        "WORKOUT CRUSHED!", "LOOK AT YOU GO!", "ONE STEP STRONGER!", "WELL DONE!"
+    ]
+
     static func strength(
         clientEmail: String, workoutTitle: String, entryDate: String, startedAt: Date,
         drafts: [WorkoutSetDraft], history: [WorkoutHistorySession], weeklyGoal: Int,
@@ -132,7 +139,8 @@ enum WorkoutPraiseEvaluator {
         let leveledUp = reliable && (firstPresentation || !recordAwards) && after.level.number > before.level.number
         let weeklyCompleted = completedThisWeek(all, reference: entryDate)
         return WorkoutCelebration(sessionKey: sessionKey, workoutTitle: workoutTitle,
-            headline: leveledUp ? "LEVEL UP!" : achievements.isEmpty ? "YOU SHOWED UP." : "LOOK AT YOU GO!",
+            headline: completionHeadlines.randomElement() ?? "WELL DONE!",
+            atariPose: AtariMascotPose.allHomePoses.randomElement() ?? .celebrating,
             message: syncPending ? "Your workout is saved on this iPhone. Your wins will update after it syncs."
                 : !historyIsComplete ? "Workout saved. Refresh your history to see your latest badges and level."
                 : "Another step forward. Celebrate your effort, then recover well.",
@@ -545,7 +553,7 @@ struct WorkoutCelebrationView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer(minLength: 0)
-                    AtariMascotView(pose: .celebrating, width: 104, height: 109)
+                    AtariMascotView(pose: celebration.atariPose, width: 104, height: 109)
                 }
             }
             .padding(20)

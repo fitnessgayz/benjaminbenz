@@ -110,7 +110,7 @@ private struct ExerciseMuscleThumbnail: View {
     let name: String
     let approvedExercises: [ApprovedExercise]
     let fallbackSystemName: String
-    var width: CGFloat = 80
+    var width: CGFloat? = 80
     var height: CGFloat = 54
 
     var body: some View {
@@ -3225,7 +3225,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func groupedSection(_ section: WorkoutSequenceSection, assignment: WorkoutGroupAssignment) -> some View {
         let groupIsComplete = isGroupedSectionComplete(section, assignment: assignment)
         let isCollapsed = collapsedCompletedGroups.contains(section.id)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Button {
                 withAnimation(.easeOut(duration: 0.18)) {
                     if isCollapsed { collapsedCompletedGroups.remove(section.id) }
@@ -3236,10 +3236,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     Text(displayGroupLabel(assignment))
                         .font(FWBFont.sized(21).weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 8)
                     Text("\(section.exercises.reduce(0) { $0 + completedRounds(for: section)[$1.id, default: 0] }) / \(section.exercises.reduce(0) { $0 + roundTargets(for: section)[$1.id, default: 0] }) complete")
                         .font(FWBFont.sized(11).weight(.semibold))
                         .foregroundStyle(Color.fwbLime)
+                        .lineLimit(1)
                     Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
                         .font(FWBFont.footnote.bold())
                         .foregroundStyle(Color.fwbMuted)
@@ -3254,7 +3257,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 Text(section.exercises.map(\.name).joined(separator: " · "))
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                    .lineLimit(2)
+                    .lineLimit(1)
             } else {
             ForEach(section.exercises) { exercise in
                 exerciseCard(for: exercise, initiallyExpanded: false, groupedSummary: true)
@@ -3367,7 +3370,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .foregroundStyle(Color.fwbMuted)
             }
         }
-        .padding(12)
+        .padding(10)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 20))
         .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.fwbLine, lineWidth: 1) }
         .id("workout.group.\(section.id)")
@@ -6465,6 +6468,16 @@ private struct WorkoutExerciseLogCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if groupedSummary {
+                ExerciseMuscleThumbnail(
+                    name: exercise.name,
+                    approvedExercises: approvedExercises,
+                    fallbackSystemName: "figure.strengthtraining.traditional",
+                    width: nil,
+                    height: 164
+                )
+                .frame(maxWidth: .infinity)
+            }
             HStack(alignment: .top, spacing: 8) {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) {
@@ -7871,6 +7884,7 @@ private struct ExercisePickerGroupContext {
 
 private struct ExercisePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     let request: ExerciseEditorRequest
     let suggestions: [String]
@@ -8474,7 +8488,9 @@ private struct ExercisePickerSheet: View {
                                     Text(title.fwbTitleCased)
                                         .font(FWBFont.sized(12).weight(.semibold))
                                         .foregroundStyle(index < existingGroupExercises.count || isSelected
-                                            ? Color.fwbWarmWhite : isNext ? Color.fwbAccentFill : Color.fwbMuted)
+                                            ? Color.fwbWarmWhite : isNext
+                                                ? (colorScheme == .light ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
+                                                : Color.fwbMuted)
                                         .lineLimit(2)
                                         .minimumScaleFactor(0.85)
                                         .frame(maxWidth: .infinity, alignment: .leading)
