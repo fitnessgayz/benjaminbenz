@@ -643,6 +643,19 @@ final class WorkoutGeneratorTests: XCTestCase {
         }
     }
 
+    func testWeightLossGoalCreatesARepeatableProgramAndSurvivesSaving() throws {
+        let answers = WorkoutProgramAnswers(daysPerWeek: 3, goal: .weightLoss, minutes: 45)
+        let program = try WorkoutProgramGenerator.generate(answers: answers, library: library(), seed: 42, now: now)
+        XCTAssertEqual(program.title, "3-Day Weight Loss Plan")
+        XCTAssertTrue(program.guidance.contains("walking"))
+        XCTAssertEqual(program.sessions.count, 3)
+        XCTAssertTrue(program.sessions.flatMap { $0.launch.workout.exercises }
+            .contains { $0.prescription.contains("10-15") })
+        let restored = try JSONDecoder().decode(GeneratedWorkoutProgram.self, from: JSONEncoder().encode(program))
+        XCTAssertEqual(restored.answers.goal, .weightLoss)
+        XCTAssertEqual(restored.title, program.title)
+    }
+
     func testWeeklyProgramCarriesSelectedFormatAndSetCountsIntoSessions() throws {
         for format in [CustomWorkoutFormat.single, .superset, .circuit] {
             var answers = WorkoutProgramAnswers(daysPerWeek: 1, minutes: 60)

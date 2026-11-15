@@ -2,12 +2,14 @@ import Foundation
 
 enum WorkoutProgramGoal: String, Codable, CaseIterable, Identifiable {
     case strength, muscle, fitness
+    case weightLoss = "weight_loss"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .strength: "Build Strength"
         case .muscle: "Build Muscle"
         case .fitness: "Improve General Fitness"
+        case .weightLoss: "Weight Loss"
         }
     }
     var reps: String {
@@ -15,6 +17,7 @@ enum WorkoutProgramGoal: String, Codable, CaseIterable, Identifiable {
         case .strength: "5-8"
         case .muscle: "8-12"
         case .fitness: "10-15"
+        case .weightLoss: "10-15"
         }
     }
     var restSeconds: Int {
@@ -22,6 +25,7 @@ enum WorkoutProgramGoal: String, Codable, CaseIterable, Identifiable {
         case .strength: 120
         case .muscle: 90
         case .fitness: 60
+        case .weightLoss: 60
         }
     }
 }
@@ -112,10 +116,17 @@ struct GeneratedWorkoutProgram: Codable, Identifiable, Equatable {
     let createdAt: Date
     let answers: WorkoutProgramAnswers
     let sessions: [Session]
-    var title: String { "\(answers.daysPerWeek)-Day \(answers.trainingStyle == .strength ? answers.goal.title : answers.trainingStyle.title) Plan" }
+    var title: String {
+        let focus = answers.goal == .weightLoss ? answers.goal.title
+            : answers.trainingStyle == .strength ? answers.goal.title : answers.trainingStyle.title
+        return "\(answers.daysPerWeek)-Day \(focus) Plan"
+    }
     var summary: String { "\(answers.trainingStyle.title) · \(answers.focus.title) · \(answers.minutes) Min Per Session" }
     var guidance: String {
-        switch answers.trainingStyle {
+        if answers.goal == .weightLoss {
+            return "Use these workouts to build strength and stay consistent. Add comfortable walking or other activity on rest days, and pair the plan with a nutrition approach you can sustain. Increase weights gradually as your form improves."
+        }
+        return switch answers.trainingStyle {
         case .strength:
             "Repeat this schedule each week and move sessions to fit your life. Rest or take an easy walk on the other days. Start with a comfortable weight; when every set reaches the top of its rep range with controlled form, consider a small increase next time."
         case .hyrox:

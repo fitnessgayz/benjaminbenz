@@ -446,7 +446,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Save this plan to find its sessions in Workout calendar or Log Workout → Saved Workout Program.")
+                    Text("Save this plan to find its sessions in Workout calendar or Log Workout → Saved Generated Program.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)

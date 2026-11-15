@@ -1042,7 +1042,7 @@ struct WorkoutLibraryView: View {
             .id("workout.customWorkout")
 
             if newlySavedProgramID != nil {
-                Text("Plan saved. Find it in Log Workout → Saved Workout Program.")
+                Text("Plan saved. Find it in Log Workout → Saved Generated Program.")
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.program.savedLocation")
@@ -1057,7 +1057,7 @@ struct WorkoutLibraryView: View {
                 isChoosingGenerator = true
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Generate Workout",
+                    title: "AI Generated Workout Program",
                     description: "Build a weekly plan or create a workout for today.",
                     icon: "sparkles"
                 )
@@ -1111,7 +1111,7 @@ struct WorkoutLibraryView: View {
             .padding(FWBLayout.pagePadding)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Generate Workout")
+        .navigationTitle("AI Generated Workout Program")
         .navigationBarTitleDisplayMode(.inline)
     }
 

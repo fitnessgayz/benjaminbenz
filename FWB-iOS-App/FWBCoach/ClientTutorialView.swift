@@ -361,7 +361,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "Want a plan or just today’s session? The Generate Workout card offers both. Cardio & Mobility opens either type of session from one place.",
+            message: "Want a plan or just today’s session? The AI Generated Workout Program card offers both. Cardio & Mobility opens either type of session from one place.",
             atariPose: .encouraging,
             demo: .workoutChoices
         ),
@@ -441,13 +441,13 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Let’s make a weekly plan. Tap Generate Workout, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Workout → Saved Workout Program.",
+            message: "Let’s make a weekly plan. Tap AI Generated Workout Program, then Generate Workout Plan. Choose your training days, goal, focus, experience, time, and equipment. Review the schedule and save it to Log Workout → Saved Generated Program.",
             demo: .generatePlan
         ),
         Self(
             icon: "sparkles",
             title: "Generate today’s workout",
-            message: "Only need today’s session? Tap Generate Workout, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review it before starting.",
+            message: "Only need today’s session? Tap AI Generated Workout Program, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review it before starting.",
             demo: .generateWorkout
         ),
         Self(
@@ -584,7 +584,7 @@ private struct ClientTutorialDemoView: View {
                 demoHeading("WORKOUTS")
                 demoAction("Trainer Program", icon: "list.bullet.rectangle", highlighted: false)
                 demoAction("Log Workout", icon: "plus", highlighted: false)
-                demoAction("Generate Workout", icon: "sparkles", highlighted: true)
+                demoAction("AI Generated Workout Program", icon: "sparkles", highlighted: true)
                 demoAction("Cardio & Mobility", icon: "figure.mixed.cardio", highlighted: false)
             }
 
@@ -829,7 +829,7 @@ private struct ClientTutorialDemoView: View {
     private var accessibilityLabel: String {
         switch demo {
         case .workoutsTab: "Workouts highlighted in the bottom navigation"
-        case .workoutChoices: "Generate Workout highlighted among four workout choices"
+        case .workoutChoices: "AI Generated Workout Program highlighted among four workout choices"
         case .gymLocation: "Gym location field highlighted with an example gym name"
         case .addExercise: "First exercise card opens the exercise library"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"

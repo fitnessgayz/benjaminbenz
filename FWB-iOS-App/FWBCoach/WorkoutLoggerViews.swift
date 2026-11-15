@@ -1961,8 +1961,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         HStack(spacing: 10) {
             if let openClientLogs {
                 Button(action: openClientLogs) {
-                    Label("Past Workout", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity, minHeight: 76)
+                    workoutSourceLabel(
+                        "Past Workout", icon: "doc.on.doc",
+                        description: "Copy a completed workout from Logs."
+                    )
                 }
                 .accessibilityIdentifier("workout.copyPastWorkout")
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
@@ -1972,16 +1974,32 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
                                       previewMode: previewMode)
             } label: {
-                Label("Saved Program", systemImage: "bookmark")
-                    .frame(maxWidth: .infinity, minHeight: 76)
+                workoutSourceLabel(
+                    "Saved Generated Program", icon: "bookmark",
+                    description: "Start a workout from a plan you generated and saved."
+                )
             }
             .accessibilityIdentifier("workout.program.viewAll")
             .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
             .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
         }
-        .font(FWBFont.footnote.weight(.semibold))
         .foregroundStyle(Color.fwbWarmWhite)
         .buttonStyle(.plain)
+    }
+
+    private func workoutSourceLabel(_ title: String, icon: String, description: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon)
+                .font(FWBFont.footnote.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(description)
+                .font(FWBFont.caption)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
     }
 
     private var parityHistory: [WorkoutHistorySession] {
