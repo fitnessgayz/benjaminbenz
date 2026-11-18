@@ -139,6 +139,7 @@ struct WorkoutParityGroupView: View {
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
     let validationMessage: String?
+    let requestedOpenExerciseCode: String?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
     let actions: WorkoutParityActions
@@ -228,6 +229,10 @@ struct WorkoutParityGroupView: View {
         .onChange(of: isComplete) { _, complete in
             withAnimation(.easeOut(duration: 0.18)) { isCollapsed = complete }
         }
+        .onChange(of: requestedOpenExerciseCode) { _, code in
+            guard let code else { return }
+            exerciseExpansionOverrides[code] = true
+        }
         .alert("Personal records", isPresented: $prHelpPresented) {
             Button("Got it", role: .cancel) { }
         } message: {
@@ -244,8 +249,7 @@ struct WorkoutParityGroupView: View {
             }
         let media = mediaByCode[exercise.code]
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
-        let showsSets = exerciseExpansionOverrides[exercise.code]
-            ?? (group.exercises.count == 1 || group.exercises.first?.code == exercise.code)
+        let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
 
         return VStack(spacing: 0) {
             if let media, media.imageURL != nil {
@@ -490,6 +494,7 @@ struct WorkoutParityGroupView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
         .accessibilityIdentifier("workout.parity.exerciseCard.\(exercise.code)")
+        .id("workout.parity.exercise.\(exercise.id)")
     }
 
     private var exerciseTableHeadings: some View {

@@ -805,7 +805,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var recentGymNames: [String] = []
     @State private var defaultGymName: String?
     @State private var hiddenGymNames: [String] = []
-    @State private var gymHistoryExpanded = false
+    @State private var requestedOpenExerciseCode: String?
     @State private var compactSetupSection: CompactSetupSection?
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
@@ -1885,7 +1885,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                 }
             }
-            .presentationDetents(section == .date ? [.large] : [.medium, .large])
+            .presentationDetents(section == .date || section == .gym ? [.large] : [.medium, .large])
         }
     }
 
@@ -2073,18 +2073,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
                     .accessibilityIdentifier("workout.gymName")
-                if !gymHistory.isEmpty {
-                    Button { gymHistoryExpanded.toggle() } label: {
-                        Label("Gym history", systemImage: "clock.arrow.circlepath")
-                            .font(FWBFont.footnote.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(LoggerCompactButtonStyle(electricBlue: true))
-                    .accessibilityIdentifier("workout.gymHistory")
-                    .accessibilityValue(gymHistoryExpanded ? "Expanded" : "Collapsed")
-                }
             }
 
             if let selectedGym = WorkoutGym.cleaned(gymName) {
@@ -2111,14 +2099,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.defaultGym")
             }
 
-            if !gymHistory.isEmpty && gymHistoryExpanded {
+            if !gymHistory.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
+                    Text("Your gyms")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
                     ForEach(gymHistory, id: \.self) { name in
                         HStack(spacing: 8) {
                             Button {
                                 gymName = name
                                 gymNameFocused = false
-                                gymHistoryExpanded = false
                             } label: {
                                 HStack {
                                     Text(name)
@@ -2164,7 +2154,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var gymHistory: [String] {
-        WorkoutGym.history(recent: recentGymNames, sessionGyms: achievementHistoryStore.sessions.map(\.gymName), hidden: hiddenGymNames)
+        WorkoutGym.history(recent: [defaultGymName].compactMap { $0 } + recentGymNames,
+                           sessionGyms: achievementHistoryStore.sessions.map(\.gymName), hidden: hiddenGymNames)
     }
 
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
@@ -2178,6 +2169,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
             isSaving: isWorkoutEntryLocked,
             validationMessage: parityValidation[group.id],
+            requestedOpenExerciseCode: requestedOpenExerciseCode,
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
             actions: WorkoutParityActions(
@@ -2528,6 +2520,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             let roundComplete = !roundRows.isEmpty && roundRows.allSatisfy(\.isCompleted)
             if roundComplete { parityCopies.removeValue(forKey: "\(group.id)|\(round)") }
             parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
+            let nextExercise = rows.count == 1
+                ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: drafts)
+                : nil
+            if let nextExercise {
+                requestedOpenExerciseCode = nextExercise.code
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard sessionID == savedSessionID else { return }
+                    scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(nextExercise.id)")
+                }
+            }
             guard roundComplete else { return }
             parityRestGroup = group.id
             parityRestRound = round
@@ -2547,7 +2550,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else if remaining && groupIsReady {
                 restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
             } else { restTimerStore.dismiss() }
-            if restTimerStore.isVisible {
+            if restTimerStore.isVisible && nextExercise == nil {
                 scrollRequest = WorkoutScrollRequest(target: "workout.rest.\(group.id)")
             }
         }
@@ -4630,7 +4633,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         )
         guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
-        gymName = records.compactMap(\.gymName).first ?? ""
+        gymName = records.isEmpty ? (defaultGymName ?? "") : (records.compactMap(\.gymName).first ?? "")
         baseRemoteUpdatedAt = logStore.baseRemoteUpdatedAt
 
         if isGeneratedWorkout {

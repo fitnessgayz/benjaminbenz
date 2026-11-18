@@ -350,6 +350,35 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: -1, drafts: drafts).isEmpty)
     }
 
+    func testGroupedLoggingAdvancesThroughSupersetAndNextRound() {
+        let group = pairedGroup()
+        var drafts = [draft(press, set: 1), draft(row, set: 1),
+                      draft(press, set: 2), draft(row, set: 2)]
+        drafts[0].isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.nextExerciseToLog(after: drafts[0].id,
+            group: group, drafts: drafts), row)
+        drafts[1].isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.nextExerciseToLog(after: drafts[1].id,
+            group: group, drafts: drafts), press)
+        drafts[2].isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.nextExerciseToLog(after: drafts[2].id,
+            group: group, drafts: drafts), row)
+        drafts[3].isCompleted = true
+        XCTAssertNil(WorkoutParityModel.nextExerciseToLog(after: drafts[3].id,
+            group: group, drafts: drafts))
+    }
+
+    func testCircuitLoggingSkipsAlreadyCompletedExercise() {
+        let third = Exercise(code: "A3", name: "Lunge")
+        let group = WorkoutParityGroup(id: "circuit", number: 1, format: .circuit,
+                                       exercises: [press, row, third], title: "Circuit 1")
+        var drafts = [draft(press, set: 1), draft(row, set: 1), draft(third, set: 1)]
+        drafts[0].isCompleted = true
+        drafts[1].isCompleted = true
+        XCTAssertEqual(WorkoutParityModel.nextExerciseToLog(after: drafts[0].id,
+            group: group, drafts: drafts), third)
+    }
+
     func testStraightSetMenusAddWarmUpsAndWorkingSetsWithoutChangingEnteredRows() throws {
         let first = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "45", reps: "8")
         let initial = [first, draft(press, set: 2), draft(press, set: 3)]
