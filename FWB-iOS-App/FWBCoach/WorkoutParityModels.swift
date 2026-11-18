@@ -699,23 +699,20 @@ enum WorkoutParityModel {
         }
     }
 
-    /// Move through a grouped workout one exercise at a time, then wrap to the
-    /// first exercise's next unlogged round. Warm-ups follow the same order.
+    /// Prefer another exercise with an unfinished set before returning to the
+    /// current exercise. This also works when group members have different
+    /// warm-up or working-set counts.
     static func nextExerciseToLog(after loggedID: UUID, group: WorkoutParityGroup,
                                   drafts: [WorkoutSetDraft]) -> Exercise? {
         guard group.exercises.count > 1 else { return nil }
-        let exerciseOrder = Dictionary(uniqueKeysWithValues: group.exercises.enumerated().map { ($0.element.code, $0.offset) })
-        let ordered = drafts
-            .filter { exerciseOrder[$0.exerciseCode] != nil && !$0.exerciseName.isEmpty }
-            .sorted { left, right in
-                if left.isWarmUp != right.isWarmUp { return left.isWarmUp }
-                if left.setNumber != right.setNumber { return left.setNumber < right.setNumber }
-                return (exerciseOrder[left.exerciseCode] ?? 0) < (exerciseOrder[right.exerciseCode] ?? 0)
-            }
-        guard let index = ordered.firstIndex(where: { $0.id == loggedID }) else { return nil }
-        let following = Array(ordered.dropFirst(index + 1)) + Array(ordered.prefix(index + 1))
-        guard let next = following.first(where: { !$0.isCompleted }) else { return nil }
-        return group.exercises.first(where: { $0.code == next.exerciseCode })
+        guard let logged = drafts.first(where: { $0.id == loggedID }),
+              let index = group.exercises.firstIndex(where: { $0.code == logged.exerciseCode }) else { return nil }
+        let following = Array(group.exercises.dropFirst(index + 1)) + Array(group.exercises.prefix(index))
+        let hasUnfinishedSet: (Exercise) -> Bool = { exercise in
+            drafts.contains { $0.exerciseCode == exercise.code && !$0.exerciseName.isEmpty && !$0.isCompleted }
+        }
+        return following.first(where: hasUnfinishedSet)
+            ?? (hasUnfinishedSet(group.exercises[index]) ? group.exercises[index] : nil)
     }
 
     /// Working-round logging includes fully entered optional warm-ups without

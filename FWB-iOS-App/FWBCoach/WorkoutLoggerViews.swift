@@ -854,8 +854,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var historyCopyPrompt: WorkoutHistoryCopyPromptRequest?
     @State private var pendingHistoryCopyExerciseID: String?
     @State private var parityValidation: [String: String] = [:]
+    @State private var parityValidationDraftIDs: [String: UUID] = [:]
     @State private var parityCopies: [String: WorkoutParityCopyResult] = [:]
     @State private var paritySavingGroup: String?
+    @State private var queuedParityLogIDs: [UUID] = []
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
     @State private var parityMessage: String?
@@ -1098,7 +1100,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         finishWorkoutButton
                     }
                 }
-                .disabled(isWorkoutEntryLocked)
+                .disabled(isWorkoutSetEntryLocked)
                 .padding(FWBLayout.pagePadding)
                 .padding(.bottom, 22)
                 .background {
@@ -2167,8 +2169,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             isCustom: isCustomWorkout,
             suggestions: suggestionNames,
             suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
-            isSaving: isWorkoutEntryLocked,
+            isSaving: isWorkoutSetEntryLocked,
             validationMessage: parityValidation[group.id],
+            validationDraftID: parityValidationDraftIDs[group.id],
+            queuedLogIDs: Set(queuedParityLogIDs),
             requestedOpenExerciseCode: requestedOpenExerciseCode,
             restTimer: restTimerStore,
             restingRound: parityRestGroup == group.id ? parityRestRound : nil,
@@ -2265,6 +2269,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         restTimerStore.dismiss()
         parityValidation = [:]
+        parityValidationDraftIDs = [:]
+        queuedParityLogIDs = []
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
@@ -2434,7 +2440,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityLogSet(_ id: UUID, in group: WorkoutParityGroup) {
         guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
               group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return }
+        if paritySavingGroup != nil {
+            if !queuedParityLogIDs.contains(id) { queuedParityLogIDs.append(id) }
+            return
+        }
         parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber)
+    }
+
+    private func logNextQueuedParitySet() {
+        while !queuedParityLogIDs.isEmpty {
+            let id = queuedParityLogIDs.removeFirst()
+            guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
+                  let group = parityGroups.first(where: { group in
+                      group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) })
+                  }) else { continue }
+            parityLogSet(id, in: group)
+            if paritySavingGroup != nil { return }
+        }
     }
 
     private func parityLogRows(_ incomingRows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int) {
@@ -2458,18 +2480,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }) {
                 parityValidation[group.id] = "Enter warm-up weight and reps before logging it."
+                parityValidationDraftIDs[group.id] = row.id
                 return
             }
             guard !row.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 parityValidation[group.id] = "Name each exercise before logging this round."
+                parityValidationDraftIDs[group.id] = row.id
                 return
             }
             if let message = WorkoutParityModel.validationMessage(for: row) {
                 parityValidation[group.id] = "\(row.exerciseName): \(message)"
+                parityValidationDraftIDs[group.id] = row.id
                 return
             }
         }
         parityValidation[group.id] = nil
+        parityValidationDraftIDs[group.id] = nil
         guard parityStart() else { return }
         let ids = Set(rows.map(\.id))
         for row in rows {
@@ -2489,6 +2515,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         Task { @MainActor in
             let result: OfflineWorkoutSaveResult
             if previewMode {
+#if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--workout-group-slow-save-audit") {
+                    try? await Task.sleep(for: .seconds(30))
+                }
+#endif
                 result = .synced
             } else {
                 result = await offlineSyncStore.save(
@@ -2500,10 +2531,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             }
             paritySavingGroup = nil
-            guard sessionID == savedSessionID, dateString == savedDate else { return }
+            guard sessionID == savedSessionID, dateString == savedDate else {
+                queuedParityLogIDs.removeAll()
+                return
+            }
+            defer { logNextQueuedParitySet() }
             guard result == .synced || result == .queued else {
                 for index in drafts.indices where ids.contains(drafts[index].id) { drafts[index].isCompleted = false }
-                parityValidation[group.id] = "This set could not be saved. Your entries are still here; try logging again."
+                if case .invalid(let message) = result {
+                    parityValidation[group.id] = message
+                } else {
+                    parityValidation[group.id] = "This set could not be saved. Your entries are still here; try logging again."
+                }
+                parityValidationDraftIDs[group.id] = rows.first?.id
                 return
             }
             lastSuccessfulSave = .progress
@@ -2523,7 +2563,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             let nextExercise = rows.count == 1
                 ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: drafts)
                 : nil
-            if let nextExercise {
+            if let nextExercise, queuedParityLogIDs.isEmpty {
                 requestedOpenExerciseCode = nextExercise.code
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
@@ -3755,6 +3795,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     /// snapshot and must not interrupt typing while it waits for the network.
     private var isWorkoutEntryLocked: Bool {
         !didLoadSession || paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil
+    }
+
+    private var isWorkoutSetEntryLocked: Bool {
+        !didLoadSession || activeSaveIntent != nil || activeExerciseSaveID != nil
     }
 
     private var isSyncing: Bool {

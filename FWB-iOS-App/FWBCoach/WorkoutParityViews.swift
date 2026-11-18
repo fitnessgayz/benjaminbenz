@@ -139,6 +139,8 @@ struct WorkoutParityGroupView: View {
     let suggestionMuscleLabels: [String: String]
     let isSaving: Bool
     let validationMessage: String?
+    let validationDraftID: UUID?
+    let queuedLogIDs: Set<UUID>
     let requestedOpenExerciseCode: String?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
@@ -440,6 +442,7 @@ struct WorkoutParityGroupView: View {
                         nextSetAdvice: draft.isWarmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
                         focus: $focusedField,
                         showsColumnHeadings: false,
+                        isQueued: queuedLogIDs.contains(draft.id),
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
                         onLog: { focusedField = nil; actions.logSet(draft.id) },
                         onReopen: { actions.reopenDraft(draft.id) },
@@ -448,6 +451,14 @@ struct WorkoutParityGroupView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .id("workout.parity.draft.\(draft.id)")
+                    if validationDraftID == draft.id, let validationMessage, !validationMessage.isEmpty {
+                        Text(validationMessage)
+                            .font(FWBFont.sized(12).weight(.semibold))
+                            .foregroundStyle(Color.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .accessibilityIdentifier("workout.parity.validation.\(draft.id)")
+                    }
                     if draft.id != exerciseRows.last?.id { separator }
                 }
 
@@ -513,7 +524,7 @@ struct WorkoutParityGroupView: View {
 
     private var roundActionFooter: some View {
         return VStack(spacing: 8) {
-            if let validationMessage, !validationMessage.isEmpty {
+            if validationDraftID == nil, let validationMessage, !validationMessage.isEmpty {
                 Text(validationMessage)
                     .font(FWBFont.sized(12).weight(.semibold))
                     .foregroundStyle(Color.red)
@@ -1018,6 +1029,7 @@ private struct WorkoutParitySetRow: View {
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
     @FocusState.Binding var focus: WorkoutParityField?
     var showsColumnHeadings = true
+    var isQueued = false
     let onUseNextSetWeight: (Double) -> Void
     let onLog: () -> Void
     let onReopen: () -> Void
@@ -1046,13 +1058,15 @@ private struct WorkoutParitySetRow: View {
                         placeholder: repsPlaceholder)
                 }
                 Button(action: draft.isCompleted ? onReopen : onLog) {
-                    Image(systemName: draft.isCompleted ? "checkmark.square.fill" : "square")
+                    Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
                         .font(FWBFont.sized(25))
-                        .foregroundStyle(draft.isCompleted ? WorkoutParityStyle.green : WorkoutParityStyle.muted)
+                        .foregroundStyle(draft.isCompleted || isQueued ? WorkoutParityStyle.green : WorkoutParityStyle.muted)
                         .frame(width: 38, height: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" : "Log \(draft.exerciseName) set \(code)")
+                .disabled(isQueued)
+                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" :
+                    isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
                 .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
             }
             if let nextSetAdvice {

@@ -17,6 +17,8 @@ struct CoachAppView: View {
                 AppleFeaturesAuditView()
             } else if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
                 WorkoutInputAuditRootView()
+            } else if ProcessInfo.processInfo.arguments.contains("--workout-group-scroll-audit") {
+                WorkoutGroupScrollAuditRootView()
             } else if ProcessInfo.processInfo.environment["FWB_NOTIFICATIONS_PREVIEW"] == "1" {
                 NotificationFeatureDebugRootView()
             } else if ProcessInfo.processInfo.environment["FWB_UI_AUDIT"] == "1"
@@ -108,6 +110,26 @@ struct CoachAppView: View {
 }
 
 #if DEBUG
+private struct WorkoutGroupScrollAuditRootView: View {
+    private let workout = Workout(
+        id: UUID(uuidString: "4D7E2631-9462-424D-9795-25A2E0BD2A56")!,
+        title: "Group Scroll Audit",
+        focus: "Superset logging",
+        format: "superset",
+        exercises: [
+            Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 x 10"),
+            Exercise(code: "A2", name: "Dumbbell Row", prescription: "3 x 10")
+        ]
+    )
+
+    var body: some View {
+        NavigationStack {
+            WorkoutLoggingView(workout: workout, clientEmail: "preview.client@example.com", previewMode: true)
+                .navigationTitle("Group Scroll Audit")
+        }
+    }
+}
+
 private struct WorkoutInputAuditRootView: View {
     private let workout = Workout(
         id: UUID(uuidString: "4D7E2631-9462-424D-9795-25A2E0BD2A55")!,
