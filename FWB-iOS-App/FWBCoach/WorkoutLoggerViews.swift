@@ -879,7 +879,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @StateObject private var commentStore = WorkoutCommentStore()
     @ObservedObject private var offlineSyncStore: WorkoutOfflineSyncStore
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
-    @AppStorage("workoutDefaultRestSeconds") private var workoutDefaultRestSeconds = 0
+    @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
@@ -1886,9 +1886,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func effectiveRestSeconds(for exerciseCode: String) -> Int? {
-        let fallback = usesWorkoutRestDefault ? workoutDefaultRestSeconds : 0
-        let seconds = restSecondsOverridesByExerciseCode[exerciseCode] ?? fallback
-        return seconds > 0 ? seconds : nil
+        WorkoutRestTimerPreference.effectiveSeconds(
+            override: restSecondsOverridesByExerciseCode[exerciseCode],
+            currentDefault: usesWorkoutRestDefault ? workoutDefaultRestSeconds : 0
+        )
     }
 
     private var compactWorkoutFormatTitle: String {

@@ -102,6 +102,43 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertEqual(recovered.drafts.map(\.isCompleted), [true, false, false])
     }
 
+    func testCurrentSettingAppliesToFreshAndResumedExercisesWithoutOverridingTheirChoices() throws {
+        let suiteName = "workout-rest-preference-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let snapshot = fixture(restTimerOverrides: ["CW01": 120, "CW02": 0]).snapshot
+        let reopened = try JSONDecoder().decode(OfflineWorkoutSession.self, from: JSONEncoder().encode(snapshot))
+        let resumed = reopened.restoredRestTimerOverrides
+        let key = WorkoutRestTimerPreference.secondsKey
+        XCTAssertEqual(key, "workoutDefaultRestSeconds", "Existing settings must keep their stored value")
+
+        func effective(_ override: Int?) -> Int? {
+            WorkoutRestTimerPreference.effectiveSeconds(override: override, currentDefault: defaults.integer(forKey: key))
+        }
+
+        XCTAssertNil(effective(nil), "No saved default starts Off")
+        defaults.set(60, forKey: key)
+        XCTAssertEqual(effective(nil), 60, "New workout inherits the saved duration")
+        XCTAssertEqual(effective(resumed["UNSET"]), 60, "Resumed exercises without a choice inherit the current setting")
+        XCTAssertEqual(effective(resumed["CW01"]), 120)
+        XCTAssertNil(effective(resumed["CW02"]), "Explicit Off wins over an enabled default")
+
+        defaults.set(90, forKey: key)
+        XCTAssertEqual(effective(resumed["UNSET"]), 90, "A resumed workout never freezes the setting it started with")
+        XCTAssertEqual(effective(resumed["CW01"]), 120)
+        defaults.set(0, forKey: key)
+        XCTAssertNil(effective(nil), "Turning the default Off affects fresh and unset resumed exercises")
+        XCTAssertEqual(effective(resumed["CW01"]), 120)
+        XCTAssertNil(effective(resumed["CW02"]))
+
+        defaults.set(30, forKey: key)
+        var resetToDefault = resumed
+        resetToDefault.removeValue(forKey: "CW02")
+        XCTAssertEqual(effective(resetToDefault["CW02"]), 30, "Use workout default removes explicit Off")
+        XCTAssertEqual(effective(nil), 30, "New workouts do not inherit another workout’s overrides")
+    }
+
     func testOldRecoverySnapshotAndClearedOverridesFallBackToDefaults() throws {
         let original = fixture()
         let data = try JSONEncoder().encode(original.snapshot)

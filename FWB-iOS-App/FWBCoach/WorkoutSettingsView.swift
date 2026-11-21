@@ -113,10 +113,20 @@ private enum WorkoutReminderError: Error {
     case invalidSchedule
 }
 
+enum WorkoutRestTimerPreference {
+    // Device-wide preference shared by both Settings entry points and all client workouts.
+    static let secondsKey = "workoutDefaultRestSeconds"
+
+    static func effectiveSeconds(override: Int?, currentDefault: Int) -> Int? {
+        let seconds = override ?? currentDefault
+        return seconds > 0 ? seconds : nil
+    }
+}
+
 struct WorkoutSettingsView: View {
     private let showsReminders: Bool
 
-    @AppStorage("workoutDefaultRestSeconds") private var workoutDefaultRestSeconds = 0
+    @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
