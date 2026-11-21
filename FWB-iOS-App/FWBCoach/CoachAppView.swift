@@ -218,7 +218,7 @@ private struct LaunchView: View {
 
             VStack(spacing: 18) {
                 FWBMark(size: 76)
-                Text("FWB Training")
+                Text(FWBBrand.productName)
                     .font(FWBFont.title2.weight(.black))
                     .tracking(0.8)
                     .foregroundStyle(Color.white)
@@ -231,7 +231,7 @@ private struct LaunchView: View {
             }
             .padding(32)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("FWB Training. Preparing your training.")
+            .accessibilityLabel("\(FWBBrand.productName). Preparing your training.")
         }
     }
 }

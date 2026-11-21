@@ -9,6 +9,8 @@ struct WorkoutProgramGeneratorView: View {
     @StateObject private var libraryStore = ExerciseLibraryStore()
     @State private var answers = WorkoutProgramAnswers()
     @State private var step = 0
+    @State private var bodyWeight = ""
+    @State private var acceptedHealthTerms = false
     @State private var libraryLoaded = false
     @State private var generatedProgram: GeneratedWorkoutProgram?
     @State private var savedProgram: GeneratedWorkoutProgram?
@@ -26,14 +28,15 @@ struct WorkoutProgramGeneratorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 introduction
-                Text("Step \(step + 1) Of 3")
+                Text("Step \(step + 1) of 4")
                     .font(FWBFont.caption.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.program.step")
                 switch step {
                 case 0: scheduleQuestions
                 case 1: focusQuestions
-                default: equipmentQuestions
+                case 2: equipmentQuestions
+                default: healthTerms
                 }
                 if let errorMessage {
                     Text(errorMessage)
@@ -135,6 +138,16 @@ struct WorkoutProgramGeneratorView: View {
                            id: "experience.\(experience.id)") { answers.experience = experience }
                 }
             }
+            VStack(alignment: .leading, spacing: 8) {
+                question("Current weight")
+                TextField("Weight in lb (optional)", text: $bodyWeight)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(FWBTextFieldStyle())
+                    .accessibilityIdentifier("workout.program.bodyWeight")
+                Text("For your review here. Your weight stays out of the saved plan.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
         }
     }
 
@@ -162,6 +175,14 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
+            VStack(alignment: .leading, spacing: 12) {
+                question("Add cardio?")
+                ForEach(WorkoutProgramCardioPlacement.allCases) { placement in
+                    choice(
+                        placement.title, selected: answers.cardioPlacement == placement, id: "cardio.\(placement.id)"
+                    ) { answers.cardioPlacement = placement }
+                }
+            }
             if answers.trainingStyle == .strength {
                 WorkoutGenerationStructurePicker(
                     format: Binding(get: { answers.format }, set: { answers.format = $0 }),
@@ -171,7 +192,7 @@ struct WorkoutProgramGeneratorView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Plan Preferences").font(FWBFont.headline.weight(.bold))
-                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.trainingStyle.title) · \(answers.focus.title)\n\(answers.experience.title)"
+                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.trainingStyle.title) · \(answers.focus.title)\n\(answers.experience.title) · \(answers.cardioPlacement.title)"
                     + (answers.trainingStyle == .strength ? " · \(answers.format.title)\n\(answers.selectedWarmUpCount) warm-up · \(answers.selectedWorkingSetCount) sets" : ""))
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
@@ -179,6 +200,30 @@ struct WorkoutProgramGeneratorView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fwbCard()
         }
+    }
+
+    private var healthTerms: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            question("Health terms and policy")
+            Text("Talk with a healthcare professional before starting a new program if you have an injury or health condition. Choose activity that fits your health and fitness level.")
+                .foregroundStyle(Color.fwbMuted)
+            NavigationLink("Read the privacy policy") { PrivacyPolicyView() }
+                .font(FWBFont.subheadline.weight(.semibold))
+            if let currentWeight {
+                Text("Current weight for your review · \(currentWeight.formatted()) lb")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            Toggle("I’ve read and accept the health terms", isOn: $acceptedHealthTerms)
+                .tint(Color.fwbAccentFill)
+                .accessibilityIdentifier("workout.program.acceptHealthTerms")
+        }
+        .fwbCard()
+    }
+
+    private var currentWeight: Decimal? {
+        let value = Decimal(string: bodyWeight.trimmingCharacters(in: .whitespacesAndNewlines), locale: .current)
+        return value.flatMap { $0 > 0 ? $0 : nil }
     }
 
     private var navigationButtons: some View {
@@ -190,13 +235,13 @@ struct WorkoutProgramGeneratorView: View {
                         .buttonStyle(FWBSecondaryButtonStyle())
                         .accessibilityIdentifier("workout.program.back")
                 }
-                Button(step < 2 ? "Next" : "Generate Workout Plan") {
+                Button(step < 3 ? "Next" : "Generate Workout Plan") {
                     errorMessage = nil
-                    if step < 2 { step += 1 } else { generate() }
+                    if step < 3 { step += 1 } else { generate() }
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(step == 2 && (!libraryLoaded || library.isEmpty))
-                .accessibilityIdentifier(step < 2 ? "workout.program.next" : "workout.program.generate")
+                .disabled(step == 3 && (!acceptedHealthTerms || !libraryLoaded || library.isEmpty))
+                .accessibilityIdentifier(step < 3 ? "workout.program.next" : "workout.program.generate")
             }
             .padding(.horizontal, FWBLayout.pagePadding)
             .padding(.bottom, 12)
@@ -251,6 +296,7 @@ struct WorkoutProgramGeneratorView: View {
     }
 
     private func generate() {
+        guard acceptedHealthTerms else { return }
         do { generatedProgram = try WorkoutProgramGenerator.generate(answers: answers, library: library) }
         catch { errorMessage = error.localizedDescription }
     }
@@ -446,7 +492,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Save this plan to find its sessions in Workout calendar or Log Workout → Saved Generated Program.")
+                    Text("Find your saved plan under Workout → FWB Trainer → Saved FWB Workout. You can also schedule sessions in the Workout calendar.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)

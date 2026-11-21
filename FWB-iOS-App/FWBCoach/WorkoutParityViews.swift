@@ -19,6 +19,10 @@ struct WorkoutParityActions {
     var showExercise: (Exercise) -> Void
     var showHistory: (Exercise) -> Void
     var showMedia: (Exercise) -> Void
+    var setRestSeconds: (Exercise, Int?) -> Void
+    var reorderExercises: () -> Void
+    var replaceExercise: (Exercise) -> Void
+    var switchWorkoutFormat: (CustomWorkoutFormat) -> Void
 }
 
 private enum WorkoutParityStyle {
@@ -154,9 +158,16 @@ struct WorkoutParityGroupView: View {
     var editProgression: (Exercise) -> Void = { _ in }
     var personalRecordSummaries: [String: String] = [:]
     var previousRecords: [String: [Int: WorkoutHistoryRecord]] = [:]
+    var restSecondsByCode: [String: Int] = [:]
+    var restOverrideCodes: Set<String> = []
     var canReorder = false
+    var isClientLogger = false
+    var canReorderExercises = false
+    var showsSetSuggestions = true
+    var recordWeights: [String: Double] = [:]
 
     @State private var notesExpanded = false
+    @State private var expandedExerciseNotes: Set<String> = []
     @State private var prHelpPresented = false
     @State private var expandedProgression: Set<String> = []
     @State private var exerciseExpansionOverrides: [String: Bool] = [:]
@@ -215,7 +226,6 @@ struct WorkoutParityGroupView: View {
                 VStack(spacing: 0) {
                     roundActionFooter
                         .id("workout.rest.\(group.id)")
-                    notesSection
                 }
                 .background(WorkoutParityStyle.paper)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -271,66 +281,23 @@ struct WorkoutParityGroupView: View {
                 .padding(.horizontal, 11)
                 .padding(.top, 11)
             }
-            HStack(spacing: 9) {
-                if media?.imageURL == nil,
-                   let asset = ExerciseMuscleHighlight.assetName(
-                    for: exercise.name, primaryMuscle: media?.primaryMuscle
-                ) {
-                    Image(asset)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                        .accessibilityLabel("\(exercise.name) highlighted muscles")
-                } else if media?.imageURL == nil {
-                    ExerciseMuscleBadge(
-                        target: WorkoutMuscleTarget(
-                            muscle: media?.primaryMuscle ?? ExerciseLibrary.category(for: exercise.name) ?? ""
-                        ),
-                        fallbackSymbol: "figure.strengthtraining.traditional"
-                    )
-                    .frame(width: 54, height: 54)
-                    .accessibilityLabel("\(exercise.name) exercise icon")
-                }
-
+            VStack(alignment: .leading, spacing: 6) {
+                if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
+                        if isClientLogger, media?.imageURL == nil {
+                            exerciseFallbackArtwork(exercise, media: media, size: 38)
+                        }
                         Text(labels[exercise.code] ?? "1")
                             .font(WorkoutParityStyle.heading(12))
                             .foregroundStyle(WorkoutParityStyle.green)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
-                        if isCustom {
-                            Button {
-                                actions.browseLibrary(exercise, "")
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
-                                        .font(WorkoutParityStyle.heading(17))
-                                        .foregroundStyle(exercise.name.isEmpty ? WorkoutParityStyle.green : WorkoutParityStyle.ink)
-                                        .lineLimit(2)
-                                    if !exercise.name.isEmpty {
-                                        Image(systemName: "chevron.down")
-                                            .font(FWBFont.sized(11).weight(.bold))
-                                            .foregroundStyle(Color.fwbLime)
-                                    }
-                                }
-                                .frame(minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(exercise.name.isEmpty
-                                ? "Choose exercise for \(labels[exercise.code] ?? "this slot")"
-                                : "Change \(exercise.name) exercise")
-                            .accessibilityHint("Opens the exercise picker")
-                            .accessibilityIdentifier(exercise.name.isEmpty
-                                ? "workout.parity.chooseExercise.\(exercise.code)"
-                                : "workout.parity.changeExercise.\(exercise.code)")
-                        } else {
-                            Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
-                                .font(WorkoutParityStyle.heading(17))
-                                .lineLimit(2)
+                        exerciseTitleButton(exercise)
+                        if isClientLogger {
+                            Spacer(minLength: 0)
+                            exerciseOptionsMenu(exercise)
                         }
                     }
                     if let media {
@@ -353,73 +320,53 @@ struct WorkoutParityGroupView: View {
                             .foregroundStyle(WorkoutParityStyle.green)
                     }
                 }
-                Spacer(minLength: 0)
-                if group.exercises.count == 1 {
-                    if canReorder { reorderHandle }
-                    collapseButton
-                } else {
-                    Button {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            exerciseExpansionOverrides[exercise.code] = !showsSets
-                        }
-                    } label: {
-                        Image(systemName: showsSets ? "chevron.up" : "chevron.down")
-                            .font(FWBFont.sized(13).weight(.bold))
-                            .frame(width: 32, height: 36)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(showsSets ? "Hide" : "Show") sets for \(exercise.name)")
-                }
-                Menu {
-                    Button("Exercise details") { actions.showExercise(exercise) }
-                    Button("Exercise history") { actions.showHistory(exercise) }
-                    if group.exercises.count == 1 {
-                        if isCustom && showInlineGrouping {
-                            Button("Make superset") { actions.changeFormat(.superset) }
-                            Button("Make circuit") { actions.changeFormat(.circuit) }
-                        } else if isCustom && workoutFormat != .single {
-                            Button("Switch workout to Straight Sets") { actions.changeFormat(.single) }
-                        }
-                        Button("Personal records and history") {
-                            actions.showPR(highlightedRound ?? roundCount)
-                        }
-                    }
-                    if isCustom {
-                        Button("Change exercise") { actions.browseLibrary(exercise, "") }
-                        Button("Remove exercise", role: .destructive) { actions.deleteExercise(exercise) }
-                    }
-                    let warmUpCount = WorkoutParityModel.warmUpCount(group: group, drafts: drafts)
-                    Button(group.format == .single ? "Add warm-up set" : "Add warm-up round") {
-                        actions.setWarmUpCount(min(warmUpCount + 1, 3))
-                    }
-                    .disabled(warmUpCount >= 3)
-                    Button(group.format == .single ? "Remove last warm-up set" : "Remove last warm-up round") {
-                        actions.setWarmUpCount(max(warmUpCount - 1, 0))
-                    }
-                    .disabled(warmUpCount == 0)
-                    Button(group.format == .single ? "Delete last set" : "Delete last round") {
-                        actions.removeRound()
-                    }
-                    .disabled(roundCount <= 1)
-                    if canEditProgression && !exercise.name.isEmpty {
-                        Button("Progression settings") { editProgression(exercise) }
-                    }
-                    if let recommendation = progressionRecommendations[exercise.code],
-                       !recommendation.targets.isEmpty {
-                        Button(expandedProgression.contains(exercise.code) ? "Hide suggested targets" : "Show suggested targets") {
-                            if !expandedProgression.insert(exercise.code).inserted {
-                                expandedProgression.remove(exercise.code)
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(FWBFont.sized(18).weight(.bold))
-                        .frame(width: 40, height: 44)
-                }
-                .accessibilityLabel("More options for \(exercise.name)")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
             }
             .padding(11)
+
+            HStack(spacing: 8) {
+                Menu {
+                    if restOverrideCodes.contains(exercise.code) {
+                        Button("Use workout default") { actions.setRestSeconds(exercise, nil) }
+                    }
+                    Button("Off") { actions.setRestSeconds(exercise, 0) }
+                    ForEach([30, 60, 90, 120, 180], id: \.self) { seconds in
+                        Button(restDurationLabel(seconds)) { actions.setRestSeconds(exercise, seconds) }
+                    }
+                } label: {
+                    restNoteControlLabel(
+                        "Rest: \(restSecondsByCode[exercise.code].map(restDurationLabel) ?? "OFF")",
+                        icon: "clock"
+                    )
+                }
+                .accessibilityIdentifier("workout.parity.rest.\(exercise.code)")
+
+                Button {
+                    if !expandedExerciseNotes.insert(exercise.code).inserted {
+                        expandedExerciseNotes.remove(exercise.code)
+                    }
+                } label: {
+                    restNoteControlLabel("Note", icon: "note.text.badge.plus")
+                }
+                .accessibilityIdentifier("workout.parity.note.\(exercise.code)")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 11)
+            .padding(.bottom, 9)
+
+            if expandedExerciseNotes.contains(exercise.code),
+               let noteDraft = exerciseRows.first(where: { !$0.isWarmUp }) {
+                TextField("Add an exercise note", text: noteBinding(for: noteDraft), axis: .vertical)
+                    .font(FWBFont.sized(14))
+                    .padding(10)
+                    .frame(minHeight: 44, alignment: .topLeading)
+                    .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                    .padding(.horizontal, 11)
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("workout.parity.noteField.\(exercise.code)")
+            }
 
             if showsSets {
                 separator
@@ -437,8 +384,10 @@ struct WorkoutParityGroupView: View {
                         draft: binding(for: draft),
                         code: draft.isWarmUp ? "W\(warmUpNumber)" : "\(draft.setNumber)",
                         previous: draft.isWarmUp ? nil : guidance.previous,
-                        weightPlaceholder: guidance.weight,
-                        repsPlaceholder: guidance.reps,
+                        weightPlaceholder: showsSetSuggestions ? guidance.weight : "",
+                        repsPlaceholder: showsSetSuggestions ? guidance.reps : "",
+                        showsPersonalRecord: isClientLogger,
+                        recordWeight: recordWeights[exercise.code],
                         nextSetAdvice: draft.isWarmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
                         focus: $focusedField,
                         showsColumnHeadings: false,
@@ -508,10 +457,27 @@ struct WorkoutParityGroupView: View {
         .id("workout.parity.exercise.\(exercise.id)")
     }
 
+    private func restDurationLabel(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds)s" : seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s"
+    }
+
+    private func restNoteControlLabel(_ title: String, icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).frame(width: 16)
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(FWBFont.sized(12).weight(.semibold))
+        .foregroundStyle(WorkoutParityStyle.ink)
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .padding(.horizontal, 5)
+        .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
+        .overlay { RoundedRectangle(cornerRadius: 11).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+    }
+
     private var exerciseTableHeadings: some View {
         HStack(spacing: 7) {
             Text("SET").frame(width: 30)
-            Text("PREVIOUS").frame(width: 65)
+            Text(isClientLogger ? "PR" : "PREVIOUS").frame(width: isClientLogger ? 55 : 78)
             Text("WEIGHT").frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
             Text("LOG").frame(width: 38)
@@ -566,8 +532,8 @@ struct WorkoutParityGroupView: View {
                 Spacer(minLength: 0)
                 groupCompletion.fixedSize()
                 if canReorder { reorderHandle }
+                if !isClientLogger { groupOptionsMenu }
                 collapseButton
-                groupOptionsMenu
             }
             VStack(alignment: .leading, spacing: 6) {
                 groupTitle
@@ -575,8 +541,8 @@ struct WorkoutParityGroupView: View {
                     groupCompletion
                     Spacer()
                     if canReorder { reorderHandle }
+                    if !isClientLogger { groupOptionsMenu }
                     collapseButton
-                    groupOptionsMenu
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -606,7 +572,11 @@ struct WorkoutParityGroupView: View {
             }
             Spacer(minLength: 4)
             if canReorder { reorderHandle }
-            collapseButton
+            if isClientLogger, let exercise = group.exercises.first {
+                exerciseOptionsMenu(exercise)
+            } else {
+                collapseButton
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -616,9 +586,7 @@ struct WorkoutParityGroupView: View {
     }
 
     private var collapseButton: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.18)) { isCollapsed.toggle() }
-        } label: {
+        Button(action: toggleCollapse) {
             Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
                 .font(FWBFont.sized(14).weight(.bold))
                 .frame(width: 32, height: 36)
@@ -626,6 +594,10 @@ struct WorkoutParityGroupView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(isCollapsed ? "Expand" : "Collapse") \(group.title)")
         .accessibilityIdentifier("workout.parity.toggleCollapse.\(group.id)")
+    }
+
+    private func toggleCollapse() {
+        withAnimation(.easeOut(duration: 0.18)) { isCollapsed.toggle() }
     }
 
     private var reorderHandle: some View {
@@ -673,6 +645,129 @@ struct WorkoutParityGroupView: View {
                 .frame(width: 32, height: 36)
         }
         .accessibilityLabel("Workout group options")
+    }
+
+    private func exerciseTitleButton(_ exercise: Exercise) -> some View {
+        let chooseExercise = isCustom && exercise.name.isEmpty
+        return Button {
+            if chooseExercise { actions.browseLibrary(exercise, "") }
+            else { actions.showExercise(exercise) }
+        } label: {
+            Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
+                .font(WorkoutParityStyle.heading(15))
+                .foregroundStyle(WorkoutParityStyle.green)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(1)
+        .accessibilityLabel(chooseExercise ? "Choose exercise" : "Details for \(exercise.name)")
+        .accessibilityHint(chooseExercise ? "Opens the exercise picker" : "Opens exercise summary, history, and instructions")
+        .accessibilityIdentifier(chooseExercise
+            ? "workout.parity.chooseExercise.\(exercise.code)"
+            : "workout.parity.exerciseDetails.\(exercise.code)")
+    }
+
+    @ViewBuilder
+    private func exerciseFallbackArtwork(_ exercise: Exercise, media: ExerciseMedia?, size: CGFloat) -> some View {
+        if let asset = ExerciseMuscleHighlight.assetName(for: exercise.name, primaryMuscle: media?.primaryMuscle) {
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .accessibilityLabel("\(exercise.name) highlighted muscles")
+        } else {
+            ExerciseMuscleBadge(
+                target: WorkoutMuscleTarget(
+                    muscle: media?.primaryMuscle ?? ExerciseLibrary.category(for: exercise.name) ?? ""
+                ),
+                fallbackSymbol: "figure.strengthtraining.traditional"
+            )
+            .frame(width: size, height: size)
+            .accessibilityLabel("\(exercise.name) exercise icon")
+        }
+    }
+
+    private func coachExerciseActionRow(_ exercise: Exercise, media: ExerciseMedia?) -> some View {
+        HStack(spacing: 9) {
+            if media?.imageURL == nil {
+                exerciseFallbackArtwork(exercise, media: media, size: 54)
+            }
+            Spacer(minLength: 0)
+            if group.exercises.count == 1, canReorder { reorderHandle }
+            exerciseOptionsMenu(exercise)
+            if group.exercises.count == 1 { collapseButton }
+        }
+    }
+
+    private func exerciseOptionsMenu(_ exercise: Exercise) -> some View {
+        Menu {
+            if isClientLogger {
+                Button("Reorder exercises", systemImage: "arrow.up.arrow.down", action: actions.reorderExercises)
+                    .disabled(!canReorderExercises)
+                Button("Replace exercise", systemImage: "arrow.left.arrow.right") { actions.replaceExercise(exercise) }
+                if isCustom {
+                    ForEach(CustomWorkoutFormat.allCases.filter { $0 != workoutFormat }) { format in
+                        Button("Switch workout to \(format.title)", systemImage: format.systemImage) {
+                            actions.switchWorkoutFormat(format)
+                        }
+                    }
+                }
+                if group.exercises.count == 1 {
+                    Button(isCollapsed ? "Expand exercise" : "Minimize exercise",
+                           systemImage: isCollapsed ? "chevron.down" : "chevron.up", action: toggleCollapse)
+                }
+                Button("Remove exercise", systemImage: "trash", role: .destructive) { actions.deleteExercise(exercise) }
+            } else {
+                coachExerciseOptions(exercise)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(FWBFont.sized(18).weight(.bold))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("More options for \(exercise.name)")
+    }
+
+    @ViewBuilder
+    private func coachExerciseOptions(_ exercise: Exercise) -> some View {
+        Button("Exercise details") { actions.showExercise(exercise) }
+        Button("Exercise history") { actions.showHistory(exercise) }
+        if group.exercises.count == 1 {
+            if isCustom && showInlineGrouping {
+                Button("Make superset") { actions.changeFormat(.superset) }
+                Button("Make circuit") { actions.changeFormat(.circuit) }
+            } else if isCustom && workoutFormat != .single {
+                Button("Switch workout to Straight Sets") { actions.changeFormat(.single) }
+            }
+            Button("Personal records and history") { actions.showPR(highlightedRound ?? roundCount) }
+        }
+        if isCustom {
+            Button("Change exercise") { actions.browseLibrary(exercise, "") }
+            Button("Remove exercise", role: .destructive) { actions.deleteExercise(exercise) }
+        }
+        let warmUpCount = WorkoutParityModel.warmUpCount(group: group, drafts: drafts)
+        Button(group.format == .single ? "Add warm-up set" : "Add warm-up round") {
+            actions.setWarmUpCount(min(warmUpCount + 1, 3))
+        }
+        .disabled(warmUpCount >= 3)
+        Button(group.format == .single ? "Remove last warm-up set" : "Remove last warm-up round") {
+            actions.setWarmUpCount(max(warmUpCount - 1, 0))
+        }
+        .disabled(warmUpCount == 0)
+        Button(group.format == .single ? "Delete last set" : "Delete last round", action: actions.removeRound)
+            .disabled(roundCount <= 1)
+        if canEditProgression && !exercise.name.isEmpty {
+            Button("Progression settings") { editProgression(exercise) }
+        }
+        if let recommendation = progressionRecommendations[exercise.code], !recommendation.targets.isEmpty {
+            Button(expandedProgression.contains(exercise.code) ? "Hide suggested targets" : "Show suggested targets") {
+                if !expandedProgression.insert(exercise.code).inserted { expandedProgression.remove(exercise.code) }
+            }
+        }
     }
 
     private var groupingControls: some View {
@@ -1026,6 +1121,8 @@ private struct WorkoutParitySetRow: View {
     let previous: WorkoutHistoryRecord?
     let weightPlaceholder: String
     let repsPlaceholder: String
+    let showsPersonalRecord: Bool
+    let recordWeight: Double?
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
     @FocusState.Binding var focus: WorkoutParityField?
     var showsColumnHeadings = true
@@ -1035,24 +1132,31 @@ private struct WorkoutParitySetRow: View {
     let onReopen: () -> Void
     let onEdit: () -> Void
 
+    private var isTimedCardio: Bool { draft.exerciseCode == "CARDIO" && draft.setType == .timed }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if showsColumnHeadings { columnHeadings }
             HStack(spacing: 7) {
                 exerciseMarker
-                Text(previousText)
-                    .font(FWBFont.sized(10).weight(.semibold))
-                    .foregroundStyle(WorkoutParityStyle.muted)
+                Text(referenceText)
+                    .font(FWBFont.sized(11).weight(.semibold))
+                    .foregroundStyle(referenceText == "—" ? WorkoutParityStyle.muted : WorkoutParityStyle.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .frame(width: 65)
+                    .frame(width: showsPersonalRecord ? 55 : 78)
                     .frame(minHeight: 44)
-                    .accessibilityLabel("Previous set, \(previousText)")
-                numericField("Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
-                    placeholder: weightPlaceholder)
+                    .accessibilityLabel(showsPersonalRecord && !isTimedCardio ? "Personal record, \(referenceText)" : "Previous set, \(referenceText)")
+                if isTimedCardio {
+                    numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
+                } else {
+                    numericField("Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
+                        placeholder: weightPlaceholder)
+                }
                 if draft.setType == .timed {
                     numericField("Seconds", text: $draft.duration, field: .duration(draft.id), decimal: false,
-                        placeholder: previous?.durationSeconds.map(WorkoutParityModel.numberStringForDisplay) ?? "0")
+                        placeholder: isTimedCardio || weightPlaceholder.isEmpty ? "" :
+                            previous?.durationSeconds.map(WorkoutParityModel.numberStringForDisplay) ?? "0")
                 } else {
                     numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
                         placeholder: repsPlaceholder)
@@ -1114,8 +1218,9 @@ private struct WorkoutParitySetRow: View {
     private var columnHeadings: some View {
         return HStack(spacing: 7) {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
-            Text("PREVIOUS").frame(width: 65).frame(minHeight: 28)
-            Text("WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
+            Text(showsPersonalRecord && !isTimedCardio ? "PR" : "PREVIOUS")
+                .frame(width: showsPersonalRecord ? 55 : 78, height: 28)
+            Text(isTimedCardio ? "MI" : "WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
             Text("LOG").frame(width: 38)
         }
@@ -1126,20 +1231,45 @@ private struct WorkoutParitySetRow: View {
     private var exerciseMarker: some View {
         Button(action: onEdit) {
             VStack(spacing: 0) {
-                Text(code).font(WorkoutParityStyle.heading(11))
+                Text(markerText).font(WorkoutParityStyle.heading(11))
                 Image(systemName: "ellipsis")
                     .font(FWBFont.sized(7).weight(.bold))
             }
-            .foregroundStyle(WorkoutParityStyle.green)
+            .foregroundStyle(markerColor)
             .frame(width: 30, height: 44)
             .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(WorkoutParityStyle.line, lineWidth: 1) }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Set \(code) options for \(draft.exerciseName)")
+        .accessibilityLabel("\(draft.setType.title) set \(code) options for \(draft.exerciseName)")
     }
 
-    private var previousText: String {
+    private var markerText: String {
+        switch draft.setType {
+        case .drop: "D"
+        case .failure: "F"
+        case .timed: "T"
+        case .working, .warmUp: code
+        }
+    }
+
+    private var markerColor: Color {
+        switch draft.setType {
+        case .failure: .red
+        case .timed: .orange
+        case .drop, .working, .warmUp: WorkoutParityStyle.green
+        }
+    }
+
+    private var referenceText: String {
+        if isTimedCardio {
+            guard let seconds = previous?.durationSeconds else { return "—" }
+            return "\(WorkoutParityModel.numberStringForDisplay(seconds)) sec"
+        }
+        if showsPersonalRecord {
+            guard let recordWeight else { return "—" }
+            return "\(WorkoutParityModel.numberStringForDisplay(recordWeight)) lb"
+        }
         guard let previous else { return "—" }
         let weight = WorkoutParityModel.numberStringForDisplay(previous.weightUsed)
         let reps = previous.reps.map(WorkoutParityModel.numberStringForDisplay) ?? "—"
@@ -1159,6 +1289,7 @@ private struct WorkoutParitySetRow: View {
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
             .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" :
                 label == "Seconds" ? "Enter the duration completed." :
+                placeholder.isEmpty ? "Enter the \(label.lowercased()) for this set." :
                 "An exact grey suggestion is used when this field is blank and you log the set. Enter an exact rep count for a range.")
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }

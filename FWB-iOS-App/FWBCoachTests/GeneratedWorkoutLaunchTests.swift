@@ -2,6 +2,38 @@ import XCTest
 @testable import FWBCoach
 
 final class GeneratedWorkoutLaunchTests: XCTestCase {
+    func testProgramPlacesCardioOutsideTheStrengthGroup() throws {
+        let plan = try fixturePlan()
+        let before = GeneratedWorkoutLaunch(plan: plan, format: .circuit, cardioPlacement: .before)
+        let after = GeneratedWorkoutLaunch(plan: plan, format: .circuit, cardioPlacement: .after)
+        let cardio = try XCTUnwrap(before.workout.exercises.first)
+        XCTAssertEqual(cardio.code, "CARDIO")
+        XCTAssertEqual(after.workout.exercises.last?.code, "CARDIO")
+        XCTAssertEqual(before.estimatedMinutes, plan.estimatedMinutes + 5)
+        XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: cardio), .timed)
+        XCTAssertNil(WorkoutSequencePlanner.inferredAssignments(for: before.workout)[cardio.id])
+    }
+
+    func testCopiedMixedWorkoutKeepsCardioWithEmptyTimeAndDistance() throws {
+        let cardio = WorkoutHistoryRecord(
+            entryDate: "2026-10-08", workoutTitle: "Lift and run", exerciseCode: "CARDIO",
+            exerciseName: "Run", setNumber: 1, weightUsed: 5, reps: 0.4, notes: nil,
+            setType: .timed, durationSeconds: 300
+        )
+        let lift = WorkoutHistoryRecord(
+            entryDate: "2026-10-08", workoutTitle: "Lift and run", exerciseCode: "A",
+            exerciseName: "Bench Press", setNumber: 1, weightUsed: 85, reps: 10, notes: nil
+        )
+        let session = WorkoutHistorySession(entryDate: "2026-10-08", workoutTitle: "Lift and run", records: [lift, cardio])
+        let copy = WorkoutHistoryCopyPlan(session: session)
+        let rows = WorkoutHistoryCopyPlan.seedDrafts(session: session, exercises: copy.workout.exercises)
+        let row = try XCTUnwrap(rows.first(where: { $0.exerciseCode == "CARDIO" }))
+        XCTAssertEqual(row.setType, .timed)
+        XCTAssertTrue(row.duration.isEmpty)
+        XCTAssertTrue(row.reps.isEmpty)
+        XCTAssertFalse(row.isCompleted)
+    }
+
     func testGeneratedSetChoicesSurviveSavedLaunchAndCalendar() throws {
         let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), format: .single,
                                             warmUpCount: 0, workingSetCount: 5)
@@ -49,8 +81,9 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         let draft = try XCTUnwrap(WorkoutHistoryCopyPlan.seedDrafts(
             session: seedSession, exercises: restored.workout.exercises
         ).first)
-        XCTAssertEqual(draft.weight, "135")
-        XCTAssertEqual(draft.reps, "8")
+        XCTAssertTrue(draft.weight.isEmpty)
+        XCTAssertTrue(draft.reps.isEmpty)
+        XCTAssertTrue(draft.notes.isEmpty)
         XCTAssertFalse(draft.isCompleted)
 
         let custom = CalendarWorkoutPlan.custom()

@@ -3,9 +3,10 @@ import XCTest
 
 final class WorkoutLayoutTests: XCTestCase {
     func testClientDockKeepsGymSearchInsideWorkouts() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .logs, .progress, .notifications])
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .community, .profile])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
+        XCTAssertEqual(ClientRootTab.workouts.title, "Workout")
     }
 
     func testSecondaryDestinationsStayOutOfPrimaryDock() {
@@ -13,22 +14,24 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.sessions))
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.stats))
         XCTAssertFalse(ClientRootTab.dockTabs.contains(.nutrition))
-        XCTAssertFalse(ClientRootTab.dockTabs.contains(.community))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.logs))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.progress))
+        XCTAssertFalse(ClientRootTab.dockTabs.contains(.notifications))
         XCTAssertTrue(ClientRootTab.allCases.contains(.stats))
         XCTAssertTrue(ClientRootTab.allCases.contains(.nutrition))
     }
 
-    func testClientDockCanHideShowReorderAndAlwaysKeepsSettings() {
+    func testClientDockCanHideShowReorderAndAlwaysKeepsProfile() {
         var layout = ClientDockLayout.default
-        layout.hide(.progress)
-        layout.hide(.notifications)
-        XCTAssertEqual(layout.visible, [.today, .workouts, .logs, .notifications])
-        XCTAssertEqual(layout.hidden, [.progress])
+        layout.hide(.community)
+        layout.hide(.profile)
+        XCTAssertEqual(layout.visible, [.today, .workouts, .profile])
+        XCTAssertEqual(layout.hidden, [.community])
 
         layout.moveVisible(from: IndexSet(integer: 1), to: 0)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .logs, .notifications])
-        layout.show(.progress)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .logs, .progress, .notifications])
+        XCTAssertEqual(layout.visible, [.workouts, .today, .profile])
+        layout.show(.community)
+        XCTAssertEqual(layout.visible, [.workouts, .today, .community, .profile])
         XCTAssertTrue(layout.hidden.isEmpty)
     }
 
@@ -40,19 +43,19 @@ final class WorkoutLayoutTests: XCTestCase {
         let firstAccount = UUID()
         let secondAccount = UUID()
         let first = ClientDockPreferences(accountID: firstAccount, defaults: defaults)
-        first.hide(.progress)
-        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.progress])
+        first.hide(.community)
+        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.community])
         XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, .default)
 
-        let repaired = ClientDockLayout(visible: [.workouts, .workouts], hidden: [.notifications, .today])
-        XCTAssertEqual(repaired.visible, [.workouts, .logs, .progress, .notifications])
+        let repaired = ClientDockLayout(visible: [.workouts, .workouts, .logs, .progress], hidden: [.notifications, .today, .profile])
+        XCTAssertEqual(repaired.visible, [.workouts, .community, .profile])
         XCTAssertEqual(repaired.hidden, [.today])
         first.reset()
         XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout, .default)
     }
 
     func testCanonicalClientBrandCopy() {
-        XCTAssertEqual(FWBBrand.productName, "FWB Training")
+        XCTAssertEqual(FWBBrand.productName, "LIFTHARDR")
         XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")
     }
 

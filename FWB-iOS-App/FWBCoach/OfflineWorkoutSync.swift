@@ -1035,6 +1035,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 let value = Double((set.effort ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 return value.flatMap { scale.range.contains($0) ? $0 : nil }
             }
+            let isTimedCardio = set.exerciseCode == "CARDIO" && set.setType == .timed
             var payload = WorkoutLogPayload(
                 sessionID: session.stableSessionID,
                 setID: setID,
@@ -1046,8 +1047,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 exerciseName: set.exerciseName,
                 exerciseOrder: exerciseOrder[set.exerciseCode] ?? 0,
                 setNumber: set.setNumber,
-                weightUsed: Double(set.weight) ?? 0,
-                reps: set.setType == .timed ? nil : Double(set.reps),
+                weightUsed: isTimedCardio ? (Double(set.duration) ?? 0) / 60 : Double(set.weight) ?? 0,
+                reps: set.setType == .timed && !isTimedCardio ? nil : Double(set.reps),
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 source: ContinuitySync.source,
                 sourceVersion: ContinuitySync.sourceVersion,

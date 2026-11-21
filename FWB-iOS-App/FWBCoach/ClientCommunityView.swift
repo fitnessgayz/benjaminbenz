@@ -5,6 +5,36 @@ private extension Notification.Name {
     static let fwbCommunitySettingsChanged = Notification.Name("fwb.community.settingsChanged")
 }
 
+private let communityAvatarBucket = "community-avatars"
+
+struct CommunityMemberAvatar: View {
+    let emojiID: String
+    let photoPath: String?
+    let size: CGFloat
+    @State private var loadedPhoto: (path: String, data: Data)?
+
+    var body: some View {
+        Group {
+            if let loadedPhoto, loadedPhoto.path == photoPath {
+                ProfilePhotoAvatar(data: loadedPhoto.data, size: size)
+            } else {
+                Text(CommunityAvatar.emoji(for: emojiID))
+                    .font(.system(size: size * 0.62))
+                    .frame(width: size, height: size)
+                    .background(Color.fwbSurfaceSoft, in: Circle())
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: photoPath) {
+            loadedPhoto = nil
+            guard let path = photoPath,
+                  let data = try? await AppConfiguration.supabase.storage.from(communityAvatarBucket).download(path: path),
+                  !Task.isCancelled else { return }
+            loadedPhoto = (path, data)
+        }
+    }
+}
+
 struct CommunityAvatar: Identifiable {
     let id: String
     let emoji: String
@@ -57,50 +87,30 @@ struct CommunityAvatar: Identifiable {
 /// Opt-in Community summaries and private connections. Raw records remain private.
 struct ClientCommunityView: View {
     private enum Section: String, CaseIterable, Identifiable {
-        case wall = "FWB Wall"
+        case wall = "Feed"
         case leaderboard = "Leaderboard"
         case connections = "Connections"
         case challenges = "Challenges"
 
         var id: String { rawValue }
-        var icon: String {
-            switch self {
-            case .wall: "hands.clap"
-            case .leaderboard: "trophy"
-            case .connections: "person.2"
-            case .challenges: "flag.checkered"
-            }
-        }
-        var headline: String {
-            switch self {
-            case .wall: "Celebrate Every Win"
-            case .leaderboard: "Celebrate Your Consistency"
-            case .connections: "Connect With Your Training Friends"
-            case .challenges: "A Little Friendly Competition"
-            }
-        }
-        var detail: String {
-            switch self {
-            case .wall: "Give props to the workouts, gym visits, and challenge wins clients choose to share."
-            case .leaderboard: "Compare XP, levels, and badges with other clients who choose to join. Weekly rankings give everyone a fresh start."
-            case .connections: "Exchange invite codes and accept connections. Choose which milestones your friends can see."
-            case .challenges: "Set a weekly workout or gym visit goal with a connection. Both people can compare their counts."
-            }
-        }
     }
 
     let account: SignedInAccount
+    private let isSocialRoot: Bool
+    private let publishesAchievementsOnOpen: Bool
     @State private var section: Section = .wall
     @StateObject private var community: ClientCommunityStore
     @StateObject private var history = WorkoutHistoryStore()
     @State private var enteredCode = ""
     @State private var challengeConnection: CommunityConnection?
-    @State private var challengeMetric = "workouts"
-    @State private var challengeTarget = 3
+    @State private var selectedWallAuthor: CommunityWallEvent?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(account: SignedInAccount, opensChallenges: Bool = false) {
+    init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
+         publishesAchievementsOnOpen: Bool = true) {
         self.account = account
+        self.isSocialRoot = isSocialRoot
+        self.publishesAchievementsOnOpen = publishesAchievementsOnOpen
         _section = State(initialValue: opensChallenges ? .challenges : .wall)
         _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
     }
@@ -122,74 +132,26 @@ struct ClientCommunityView: View {
                         Text("Better Together")
                             .font(FWBFont.title2.weight(.bold))
                             .foregroundStyle(Color.fwbHeading)
-                        Text("Your community. Your connections. Your wins.")
+                        Text("Your community. Your circles. Your wins.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                     }
                 }
 
-                NavigationLink {
-                    ClientBadgesView(clientEmail: account.email)
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "medal")
-                            .font(.system(size: 26, weight: .semibold))
-                            .foregroundStyle(Color.fwbLime)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Your XP & Badges")
-                                .font(FWBFont.headline)
-                                .foregroundStyle(Color.fwbWarmWhite)
-                            Text("View your level and earned achievements.")
-                                .font(FWBFont.footnote)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(Color.fwbLime)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("community.achievements")
+                if !isSocialRoot { achievementsLink }
 
                 sectionPicker
 
-                if section == .wall {
+                switch section {
+                case .wall:
                     wallContent
                     publicProgressContent
-                } else if section == .connections {
+                case .leaderboard:
+                    CommunityLeaderboardView(account: account)
+                case .connections:
                     connectionsContent
-                } else if section == .challenges {
+                case .challenges:
                     challengesContent
-                } else {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Image(systemName: section.icon)
-                            .font(.system(size: 30, weight: .medium))
-                            .foregroundStyle(Color.fwbLime)
-                            .accessibilityHidden(true)
-                        Spacer()
-                        Text("Coming Soon")
-                            .font(FWBFont.caption.weight(.semibold))
-                            .foregroundStyle(Color.fwbMuted)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.fwbSurfaceSoft, in: Capsule())
-                    }
-                    Text(section.headline)
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbHeading)
-                    Text(section.detail)
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
-                .accessibilityIdentifier("community.sectionContent")
                 }
 
                 Label("Public progress shows only your nickname, avatar, and selected milestones. Workout logs and health records remain private.", systemImage: "lock.shield")
@@ -201,53 +163,70 @@ struct ClientCommunityView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Community")
+        .navigationTitle(isSocialRoot ? "Social" : "Community")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
-            if community.preferences?.badgesOptIn == true || community.preferences?.xpOptIn == true ||
-                community.preferences?.workoutCountOptIn == true { await publishAchievements() }
+            if publishesAchievementsOnOpen,
+               community.preferences?.badgesOptIn == true || community.preferences?.xpOptIn == true ||
+                community.preferences?.workoutCountOptIn == true {
+                await publishAchievements()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await community.load() }
         }
-        .sheet(item: $challengeConnection) { connection in
-            NavigationStack {
-                Form {
-                    Picker("Goal", selection: $challengeMetric) {
-                        Text("Workouts").tag("workouts")
-                        Text("Gym visits").tag("gym_visits")
-                    }
-                    Picker("Each person's seven-day target", selection: $challengeTarget) {
-                        ForEach(1...7, id: \.self) { count in
-                            Text("\(count)").tag(count)
-                        }
-                    }
-                    Text("Your friend must accept before the seven-day challenge starts. Only the two of you can compare these counts.")
-                        .font(FWBFont.footnote)
-                }
-                .navigationTitle("New challenge")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { challengeConnection = nil }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Send") {
-                            let selected = connection
-                            challengeConnection = nil
-                            Task { await community.createChallenge(connection: selected, metric: challengeMetric, target: challengeTarget) }
-                        }
-                    }
-                }
+        .sheet(item: $selectedWallAuthor) { post in
+            if let authorID = post.avatarOwnerID {
+                CommunityWorkoutAuthorProfile(
+                    profilePost: post,
+                    workouts: community.wallEvents.filter { $0.workoutAuthorID == authorID },
+                    photoPath: community.avatarPhotoPaths[authorID],
+                    viewer: account
+                )
             }
         }
+        .sheet(item: $challengeConnection) { connection in
+            CommunityCircleChallengeComposer { metric, target in
+                await community.createChallenge(connection: connection, metric: metric, target: target)
+            }
+        }
+    }
+
+    private var achievementsLink: some View {
+        NavigationLink {
+            ClientBadgesView(clientEmail: account.email)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "medal")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your XP & Badges")
+                        .font(FWBFont.headline)
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Text("View your level and earned achievements.")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fwbCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("community.achievements")
     }
 
     private var wallContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("FWB Wall")
+                Text("Feed")
                     .font(FWBFont.title3.weight(.bold))
                     .foregroundStyle(Color.fwbHeading)
                 Spacer(minLength: 4)
@@ -270,44 +249,51 @@ struct ClientCommunityView: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             ForEach(community.wallEvents) { event in
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(CommunityAvatar.emoji(for: event.avatarID))
-                            .accessibilityHidden(true)
-                        Text(event.nickname)
-                            .font(FWBFont.subheadline.weight(.semibold))
+                let isWorkout = event.eventType == "workout"
+                VStack(alignment: .leading, spacing: isWorkout ? 12 : 7) {
+                    HStack(spacing: 6) {
+                        wallAuthor(event)
                         Spacer(minLength: 0)
-                        Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
-                            ?? String(event.occurredAt.prefix(10)))
-                            .font(FWBFont.caption)
-                            .foregroundStyle(Color.fwbMuted)
+                        if !isWorkout {
+                            Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
+                                ?? String(event.occurredAt.prefix(10)))
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
                     }
-                    Text(event.headline).font(FWBFont.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !event.isOwn {
+                    if isWorkout {
+                        CommunityWorkoutPostBody(event: event)
+                    } else {
+                        Text(event.headline).font(FWBFont.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !event.isOwn || isSocialRoot {
                         HStack(spacing: 8) {
-                            if event.gaveProps {
-                                Label("Props given", systemImage: "checkmark.circle.fill")
-                                    .font(FWBFont.caption.weight(.semibold))
-                                    .foregroundStyle(Color.fwbHeading)
-                            } else {
-                                Button("Give props 👏") {
+                            if !event.isOwn {
+                                CommunityWallPropsControl(
+                                    gaveProps: event.gaveProps,
+                                    canGiveProps: event.canGiveProps && !community.wallBusy,
+                                    actionID: "community.wall.props.\(event.eventID)"
+                                ) {
                                     Task { await community.giveWallProps(to: event) }
                                 }
-                                .font(FWBFont.caption.weight(.bold))
-                                .foregroundStyle(Color.black)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
-                                .background(Color.fwbAccentFill, in: Capsule())
-                                .buttonStyle(.plain)
-                                .disabled(!event.canGiveProps || community.wallBusy)
-                                .accessibilityIdentifier("community.wall.props.\(event.eventID)")
+                            }
+                            if isSocialRoot {
+                                CommunityWallCommentsButton(
+                                    thread: CommunityWallCommentThread(
+                                        id: event.id, authorName: event.nickname, headline: event.displayHeadline
+                                    ),
+                                    accountID: account.id,
+                                    canPost: community.profile != nil || event.canGiveProps
+                                )
                             }
                             Spacer(minLength: 0)
-                            Text("\(event.propsCount) props")
-                                .font(FWBFont.footnote)
-                                .foregroundStyle(Color.fwbMuted)
-                                .fixedSize()
+                            if !event.isOwn {
+                                Text("\(event.propsCount) props")
+                                    .font(FWBFont.footnote)
+                                    .foregroundStyle(Color.fwbMuted)
+                                    .fixedSize()
+                            }
                         }
                     }
                 }
@@ -322,10 +308,60 @@ struct ClientCommunityView: View {
                     .foregroundStyle(Color.fwbMuted)
                     .accessibilityIdentifier("community.wall.status")
             }
+            if isSocialRoot {
+                NavigationLink {
+                    ScrollView {
+                        ClientSharedWorkoutFeed(account: account).padding(FWBLayout.pagePadding)
+                    }
+                    .navigationTitle("Shared workouts")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .background(Color.fwbBackground.ignoresSafeArea())
+                } label: {
+                    Label("Browse shared workouts", systemImage: "dumbbell")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("community.wall.sharedWorkouts")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
         .accessibilityIdentifier("community.wall")
+    }
+
+    @ViewBuilder
+    private func wallAuthor(_ event: CommunityWallEvent) -> some View {
+        if isSocialRoot, !event.isOwn, event.avatarOwnerID != nil {
+            Button { selectedWallAuthor = event } label: {
+                wallAuthorLabel(event)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("View \(event.nickname)’s profile")
+        } else {
+            wallAuthorLabel(event)
+        }
+    }
+
+    private func wallAuthorLabel(_ event: CommunityWallEvent) -> some View {
+        let isWorkout = event.eventType == "workout"
+        return HStack(spacing: isWorkout ? 10 : 6) {
+            CommunityMemberAvatar(
+                emojiID: event.avatarID,
+                photoPath: event.avatarOwnerID.flatMap { community.avatarPhotoPaths[$0] },
+                size: isWorkout ? 42 : 24
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.nickname)
+                    .font(isWorkout ? FWBFont.headline : FWBFont.subheadline.weight(.semibold))
+                if isWorkout, let date = event.occurredDate {
+                    Text("\(date, style: .relative) ago")
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
     }
 
     private var publicProgressContent: some View {
@@ -340,8 +376,10 @@ struct ClientCommunityView: View {
             }
             ForEach(Array(community.publicProgress.enumerated()), id: \.offset) { item in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("\(CommunityAvatar.emoji(for: item.element.avatarID))  \(item.element.nickname)")
-                        .font(FWBFont.headline)
+                    HStack(spacing: 8) {
+                        CommunityMemberAvatar(emojiID: item.element.avatarID, photoPath: nil, size: 28)
+                        Text(item.element.nickname).font(FWBFont.headline)
+                    }
                     Text(item.element.summary)
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     if let badgeIDs = item.element.badgeIDs, !badgeIDs.isEmpty {
@@ -413,22 +451,41 @@ struct ClientCommunityView: View {
                 Text("No daily wins shared yet.").font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
             ForEach(Array(community.dailyWins.enumerated()), id: \.offset) { item in
-                Text("\(CommunityAvatar.emoji(for: item.element.avatarID)) \(item.element.nickname) · \(item.element.title)")
-                    .font(FWBFont.subheadline)
+                HStack(spacing: 8) {
+                    CommunityMemberAvatar(emojiID: item.element.avatarID, photoPath: nil, size: 28)
+                    Text("\(item.element.nickname) · \(item.element.title)").font(FWBFont.subheadline)
+                }
             }
             Divider()
             Text("Private challenges")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-            Text("Challenge an accepted connection to complete weekly workouts or gym visits. Your friend must accept before the seven-day goal starts.")
+            Text("Challenge someone in your Circles to a seven-day workout or gym check-in goal.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             if community.challenges.isEmpty {
-                Text("No challenges yet. Start one from the Connections tab.")
+                Text(isSocialRoot ? "No challenges yet." : "No challenges yet. Start one from the Connections tab.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            if isSocialRoot {
+                NavigationLink {
+                    ScrollView {
+                        connectionsContent.padding(16)
+                    }
+                    .background(Color.fwbBackground.ignoresSafeArea())
+                    .navigationTitle("Circles")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label("Manage Circles", systemImage: "person.2")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("community.challenges.connections")
             }
             ForEach(community.challenges) { challenge in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(CommunityAvatar.emoji(for: challenge.peerAvatarID))  \(challenge.peerNickname)")
-                        .font(FWBFont.headline)
+                    HStack(spacing: 8) {
+                        CommunityMemberAvatar(emojiID: challenge.peerAvatarID, photoPath: nil, size: 28)
+                        Text(challenge.peerNickname).font(FWBFont.headline)
+                    }
                     Text("\(challenge.targetCount) \(challenge.metric == "workouts" ? "workouts" : "gym visits") each in seven days")
                         .font(FWBFont.footnote)
                     if challenge.status == "pending" {
@@ -459,10 +516,10 @@ struct ClientCommunityView: View {
 
     private var connectionsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your connections")
+            Text("Your Circles")
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-            Text("Connect by invitation to share private milestones and weekly challenges. Public Wall posts follow your separate sharing choices.")
+            Text("Circle requests need approval. Once you’re connected, you can send each other challenges.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
             NavigationLink {
@@ -532,15 +589,15 @@ struct ClientCommunityView: View {
         let props = community.props[peer]
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Text(CommunityAvatar.emoji(for: community.peers[peer]?.avatarID ?? "strength"))
-                    .font(.system(size: 30))
-                    .frame(width: 44, height: 44)
-                    .background(Color.fwbSurfaceSoft, in: Circle())
-                    .accessibilityHidden(true)
+                CommunityMemberAvatar(
+                    emojiID: community.peers[peer]?.avatarID ?? "strength",
+                    photoPath: community.avatarPhotoPaths[peer],
+                    size: 44
+                )
                 Text(community.peers[peer]?.displayName ?? "Community member")
                     .font(FWBFont.headline)
             }
-            Text(connection.status == "accepted" ? "Connected" : connection.requestedBy == account.id ? "Invitation sent" : "Invitation received")
+            Text(connection.status == "accepted" ? "In your Circles" : connection.requestedBy == account.id ? "Request sent" : "Request received")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             if let achievement, achievement.hasSharedMilestones {
@@ -571,7 +628,7 @@ struct ClientCommunityView: View {
             }
             HStack {
                 if connection.status == "pending" && connection.requestedBy != account.id {
-                    Button("Accept") { Task { await community.accept(connection) } }
+                    Button("Approve") { Task { await community.accept(connection) } }
                         .buttonStyle(FWBPrimaryButtonStyle())
                 }
                 if connection.status == "accepted" {
@@ -608,8 +665,9 @@ struct ClientCommunityView: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 6))
             : AnyLayout(HStackLayout(spacing: 4))
+        let sections = Section.allCases.filter { !isSocialRoot || $0 != .connections }
         return layout {
-            ForEach(Section.allCases) { item in
+            ForEach(sections) { item in
                 Button { section = item } label: {
                     Text(item.rawValue)
                         .font(FWBFont.footnote.weight(.semibold))
@@ -632,10 +690,14 @@ struct ClientCommunityView: View {
 }
 
 struct CommunitySettingsView: View {
+    private enum AvatarChoice: Hashable { case emoji, photo }
+
     let account: SignedInAccount
     @StateObject private var community: ClientCommunityStore
+    @StateObject private var profilePhoto: ProfilePhotoStore
     @StateObject private var history = WorkoutHistoryStore()
     @State private var displayName = ""
+    @State private var avatarChoice: AvatarChoice = .emoji
     @State private var avatarID = "strength"
     @State private var customEmoji = ""
     @State private var showMoreAvatars = false
@@ -652,6 +714,7 @@ struct CommunitySettingsView: View {
     init(account: SignedInAccount) {
         self.account = account
         _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
+        _profilePhoto = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
     }
 
     var body: some View {
@@ -675,6 +738,9 @@ struct CommunitySettingsView: View {
         .task {
             await community.load()
             syncFromStore()
+        }
+        .task(id: avatarChoice) {
+            if avatarChoice == .photo { await profilePhoto.load() }
         }
         .confirmationDialog("Leave Community?", isPresented: $confirmLeave) {
             Button("Leave and remove connections", role: .destructive) {
@@ -704,6 +770,54 @@ struct CommunitySettingsView: View {
                 .accessibilityIdentifier("community.nickname")
             Text("Choose an avatar")
                 .font(FWBFont.footnote.weight(.semibold))
+            Picker("Community avatar", selection: $avatarChoice) {
+                Text("Emoji").tag(AvatarChoice.emoji)
+                Text("Profile Photo").tag(AvatarChoice.photo)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("community.avatar.source")
+
+            if avatarChoice == .emoji {
+                emojiAvatarPicker
+            } else {
+                photoAvatarPicker
+            }
+            Button(community.profile == nil ? "Join Community" : "Save nickname and avatar") {
+                Task {
+                    let saved = await community.saveProfile(
+                        name: displayName,
+                        avatarID: CommunityAvatar.isValidID(avatarID) ? avatarID : "strength",
+                        useProfilePhoto: avatarChoice == .photo
+                    )
+                    if saved {
+                        syncFromStore()
+                        NotificationCenter.default.post(name: .fwbCommunitySettingsChanged, object: nil)
+                    }
+                }
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
+                      (avatarChoice == .emoji && !CommunityAvatar.isValidID(avatarID)) ||
+                      (avatarChoice == .photo && (!community.avatarPhotosAvailable || profilePhoto.imageData == nil)) ||
+                      community.busy)
+            if community.profile != nil {
+                Button("Leave Community", role: .destructive) { confirmLeave = true }
+                    .font(FWBFont.footnote)
+            }
+            if !community.message.isEmpty {
+                Text(community.message)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityIdentifier("community.status")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityIdentifier("community.profileSettings")
+    }
+
+    private var emojiAvatarPicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(showMoreAvatars ? CommunityAvatar.options : Array(CommunityAvatar.options.prefix(8))) { avatar in
                     Button { avatarID = avatar.id } label: {
@@ -727,7 +841,7 @@ struct CommunitySettingsView: View {
                 showMoreAvatars.toggle()
             }
             .buttonStyle(FWBSecondaryButtonStyle())
-            Text("Or use your own emoji")
+            Text("Or choose your own emoji")
                 .font(FWBFont.footnote.weight(.semibold))
             HStack(spacing: 8) {
                 TextField("Type or paste one emoji", text: $customEmoji)
@@ -753,33 +867,31 @@ struct CommunitySettingsView: View {
             Text(avatarID.hasPrefix("emoji:") ? "\(CommunityAvatar.emoji(for: avatarID)) selected. Save your profile to use it." : "Choose one emoji, then save your Community profile.")
                 .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbMuted)
-            Button(community.profile == nil ? "Join Community" : "Save nickname and avatar") {
-                Task {
-                    if community.profile == nil {
-                        await community.join(name: displayName, avatarID: avatarID)
-                    } else {
-                        await community.saveProfile(name: displayName, avatarID: avatarID)
-                    }
-                    NotificationCenter.default.post(name: .fwbCommunitySettingsChanged, object: nil)
-                }
-            }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
-                      !CommunityAvatar.isValidID(avatarID) || community.busy)
-            if community.profile != nil {
-                Button("Leave Community", role: .destructive) { confirmLeave = true }
-                    .font(FWBFont.footnote)
-            }
-            if !community.message.isEmpty {
-                Text(community.message)
+        }
+    }
+
+    private var photoAvatarPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ProfilePhotoAvatar(data: profilePhoto.imageData, size: 54)
+                Text("Use a copy of your current profile photo in Community. You can switch back to an emoji anytime.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                    .accessibilityIdentifier("community.status")
+            }
+            if profilePhoto.isLoading {
+                ProgressView("Loading your profile photo")
+                    .font(FWBFont.caption)
+            } else if profilePhoto.imageData == nil {
+                Text("Add a profile photo in Settings before choosing it here.")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+            } else if !community.avatarPhotosAvailable {
+                Text("Photo sharing is not available in this environment yet.")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
-        .accessibilityIdentifier("community.profileSettings")
+        .accessibilityIdentifier("community.avatar.photoPreview")
     }
 
     private var sharingCard: some View {
@@ -817,7 +929,10 @@ struct CommunitySettingsView: View {
                 Text("To post workouts or gym check-ins, also turn on public progress and the matching workout or gym visit choice above.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                Text("Wall posts show your nickname, avatar, and date from the past 3 days. Exercise details and gym locations stay private.")
+                Text("Posts from the past 3 days show your nickname, avatar, and the date. Gym check-in posts show that you checked in.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                Text("Workout posts can show the title, duration, sets, volume, and up to three exercise names with set counts. Individual weights, reps, gym locations, and notes stay private.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
                 Button("Save sharing choices") {
@@ -845,6 +960,7 @@ struct CommunitySettingsView: View {
 
     private func syncFromStore() {
         displayName = community.profile?.displayName ?? ""
+        avatarChoice = community.avatarPhotoPaths[account.id] == nil ? .emoji : .photo
         avatarID = community.profile?.avatarID ?? "strength"
         customEmoji = avatarID.hasPrefix("emoji:") ? CommunityAvatar.emoji(for: avatarID) : ""
         showMoreAvatars = CommunityAvatar.options.dropFirst(8).contains { $0.id == avatarID }
@@ -911,11 +1027,12 @@ struct ClientHomeCommunityPreview: View {
                 }
                 ForEach(recentWallEvents) { event in
                     HStack(alignment: .top, spacing: 10) {
-                        Text(CommunityAvatar.emoji(for: event.avatarID))
-                            .font(FWBFont.title3)
-                            .frame(width: 38, height: 38)
+                        CommunityMemberAvatar(
+                            emojiID: event.avatarID,
+                            photoPath: event.avatarOwnerID.flatMap { community.avatarPhotoPaths[$0] },
+                            size: 38
+                        )
                             .background(Color.fwbSurfaceSoft, in: Circle())
-                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(event.nickname) shared a win")
                                 .font(FWBFont.subheadline.weight(.semibold))
@@ -923,14 +1040,14 @@ struct ClientHomeCommunityPreview: View {
                                 .font(FWBFont.footnote)
                                 .foregroundStyle(Color.fwbMuted)
                             HStack(spacing: 12) {
-                                if event.canGiveProps && !event.gaveProps && !event.isOwn {
-                                    Button("👏 Give props") {
+                                if event.gaveProps || (event.canGiveProps && !event.isOwn) {
+                                    CommunityWallPropsControl(
+                                        gaveProps: event.gaveProps,
+                                        canGiveProps: event.canGiveProps && !community.wallBusy,
+                                        actionID: "home.community.props"
+                                    ) {
                                         Task { await community.giveWallProps(to: event) }
                                     }
-                                    .disabled(community.wallBusy)
-                                    .accessibilityIdentifier("home.community.props")
-                                } else if event.gaveProps {
-                                    Text("👏 Props given")
                                 }
                                 if let date = event.occurredDate {
                                     Text(date, style: .relative)
@@ -958,6 +1075,417 @@ struct ClientHomeCommunityPreview: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             if !previewMode { Task { await community.loadHomePreview() } }
+        }
+    }
+}
+
+struct ClientSharedWorkoutFeed: View {
+    @StateObject private var community: ClientCommunityStore
+    @State private var isLoading = true
+    @State private var selectedProfilePost: CommunityWallEvent?
+    private let viewer: SignedInAccount
+
+    init(account: SignedInAccount) {
+        viewer = account
+        _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
+    }
+
+    private var workouts: [CommunityWallEvent] {
+        community.wallEvents.filter { $0.eventType == "workout" && !$0.isOwn }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if isLoading {
+                ProgressView("Loading shared workouts")
+            } else if workouts.isEmpty {
+                if community.wallMessage.isEmpty {
+                    Text("No workouts have been shared in the past 3 days.")
+                        .foregroundStyle(Color.fwbMuted)
+                } else {
+                    Button("Couldn’t load workouts. Try again.") {
+                        Task { await loadWorkouts() }
+                    }
+                    .foregroundStyle(Color.fwbLime)
+                }
+            } else {
+                ForEach(workouts) { event in
+                    workoutPost(event)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("home.sharedWorkouts")
+        .task { await loadWorkouts() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
+            Task { await loadWorkouts() }
+        }
+        .sheet(item: $selectedProfilePost) { post in
+            if let authorID = post.workoutAuthorID {
+                CommunityWorkoutAuthorProfile(
+                    profilePost: post,
+                    workouts: workouts.filter { $0.workoutAuthorID == authorID },
+                    photoPath: community.avatarPhotoPaths[authorID],
+                    viewer: viewer
+                )
+            }
+        }
+    }
+
+    private func workoutPost(_ event: CommunityWallEvent) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if event.workoutAuthorID != nil {
+                Button { selectedProfilePost = event } label: {
+                    HStack(spacing: 12) {
+                        authorLabel(event)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View \(event.nickname)’s profile")
+            } else {
+                authorLabel(event)
+            }
+            CommunityWorkoutPostBody(event: event)
+            HStack(spacing: 8) {
+                if event.gaveProps || event.canGiveProps {
+                    CommunityWallPropsControl(
+                        gaveProps: event.gaveProps,
+                        canGiveProps: event.canGiveProps && !community.wallBusy
+                    ) {
+                        Task { await community.giveWallProps(to: event) }
+                    }
+                }
+                CommunityWallCommentsButton(
+                    thread: CommunityWallCommentThread(
+                        id: event.id, authorName: event.nickname, headline: event.displayHeadline
+                    ),
+                    accountID: viewer.id,
+                    canPost: event.canGiveProps
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+    }
+
+    private func authorLabel(_ event: CommunityWallEvent) -> some View {
+        HStack(spacing: 12) {
+            CommunityMemberAvatar(
+                emojiID: event.avatarID,
+                photoPath: event.avatarOwnerID.flatMap { community.avatarPhotoPaths[$0] },
+                size: 42
+            )
+                .background(Color.fwbSurfaceSoft, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.nickname).font(.headline)
+                if let date = event.occurredDate {
+                    Text("\(date, style: .relative) ago")
+                        .font(.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
+    }
+
+    private func loadWorkouts() async {
+        isLoading = true
+        await community.loadHomePreview()
+        isLoading = false
+    }
+}
+
+private struct CommunityWorkoutPostBody: View {
+    let event: CommunityWallEvent
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if let summary = event.workoutSummary {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(event.displayHeadline)
+                    .font(.title3.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                let metricLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                metricLayout {
+                    if let minutes = summary.minutes, minutes > 0 {
+                        metric("Duration", "\(minutes.formatted()) min")
+                    }
+                    if let sets = summary.sets, sets > 0 {
+                        metric("Sets", sets.formatted())
+                    }
+                    if let volumeLb = summary.volumeLb, volumeLb > 0 {
+                        metric("Volume", "\(volumeLb.formatted(.number.precision(.fractionLength(0...1)))) lb")
+                    }
+                }
+                if let exercises = summary.exercises, !exercises.isEmpty {
+                    Divider()
+                    ForEach(Array(exercises.prefix(3).enumerated()), id: \.offset) { _, exercise in
+                        let sets = exercise.sets == 1 ? "1 set" : "\(exercise.sets) sets"
+                        Label("\(sets) · \(exercise.name)", systemImage: "dumbbell")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        } else {
+            Text(event.headline).font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(Color.fwbMuted)
+            Text(value).font(.subheadline.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CommunityWorkoutAuthorProfile: View {
+    @Environment(\.dismiss) private var dismiss
+    let profilePost: CommunityWallEvent
+    let workouts: [CommunityWallEvent]
+    let photoPath: String?
+    let viewer: SignedInAccount
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 14) {
+                            CommunityMemberAvatar(emojiID: profilePost.avatarID, photoPath: photoPath, size: 64)
+                                .background(Color.fwbSurfaceSoft, in: Circle())
+                            Text(profilePost.nickname).font(.title2.bold())
+                        }
+                        if let author = profilePost.avatarOwnerID, author != viewer.id {
+                            CommunityCircleProfileAction(memberID: author, viewer: viewer)
+                        }
+                    }
+                    Text("Shared workouts")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(workouts) { event in
+                        VStack(alignment: .leading, spacing: 6) {
+                            CommunityWorkoutPostBody(event: event)
+                            if let date = event.occurredDate {
+                                Text(date.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption)
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fwbCard()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+            }
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+private struct CommunityCircleProfileAction: View {
+    let memberID: UUID
+    let viewer: SignedInAccount
+    @State private var connection: CommunityConnection?
+    @State private var hasProfile = false
+    @State private var isLoaded = false
+    @State private var isBusy = false
+    @State private var showingChallenge = false
+    @State private var message: String?
+
+    private var client: SupabaseClient { AppConfiguration.supabase }
+    private var isInCircles: Bool { connection?.status == "accepted" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isInCircles {
+                Label("In your Circles", systemImage: "checkmark.circle.fill")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbHeading)
+                Button("Send a Challenge", systemImage: "flag.checkered") { showingChallenge = true }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+            } else if connection?.requestedBy == viewer.id {
+                Label("Circle request sent", systemImage: "clock")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+            } else if let connection, connection.status == "pending" {
+                Button("Approve Circle Request", systemImage: "person.badge.plus") {
+                    Task { await approve(connection) }
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(isBusy)
+            } else if hasProfile {
+                Button {
+                    Task { await request() }
+                } label: {
+                    Label("Add to Circles", systemImage: "person.badge.plus")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(Color.fwbSurfaceSoft, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.fwbLine) }
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+            } else if isLoaded {
+                NavigationLink("Join Community to add to Circles") {
+                    CommunitySettingsView(account: viewer)
+                }
+            }
+            if let message {
+                Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .accessibilityIdentifier("community.profile.circles")
+        .task(id: memberID) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
+            Task { await load() }
+        }
+        .sheet(isPresented: $showingChallenge) {
+            CommunityCircleChallengeComposer { metric, target in
+                await sendChallenge(metric: metric, target: target)
+            }
+        }
+    }
+
+    private func load() async {
+        guard isAuthorized(viewer) else { return }
+        do {
+            let profile: CommunityPeer? = try await client.from("client_community_profiles")
+                .select("user_id,display_name,avatar_id")
+                .eq("user_id", value: viewer.id.uuidString.lowercased()).maybeSingle().execute().value
+            let match = try await findConnection(viewer)
+            guard isAuthorized(viewer), !Task.isCancelled else { return }
+            hasProfile = profile != nil
+            connection = match
+            isLoaded = true
+        } catch {
+            if isAuthorized(viewer), !Task.isCancelled { message = "Couldn’t load Circles." }
+        }
+    }
+
+    private func isAuthorized(_ account: SignedInAccount) -> Bool {
+        !account.isCoach && client.auth.currentUser?.id == account.id
+    }
+
+    private func findConnection(_ account: SignedInAccount) async throws -> CommunityConnection? {
+        let members = [account.id, memberID].map { $0.uuidString.lowercased() }.sorted()
+        return try await client.from("client_community_connections")
+            .select("id,user_a,user_b,requested_by,status")
+            .eq("user_a", value: members[0]).eq("user_b", value: members[1]).maybeSingle().execute().value
+    }
+
+    private func request() async {
+        guard isAuthorized(viewer), hasProfile, connection == nil, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        message = nil
+        do {
+            try await client.rpc("community_request_circle", params: [
+                "p_member_id": memberID.uuidString.lowercased()
+            ]).execute()
+            let updated = try await findConnection(viewer)
+            if isAuthorized(viewer) { connection = updated }
+        } catch {
+            guard isAuthorized(viewer) else { return }
+            message = (error as? PostgrestError)?.code == "PGRST202"
+                ? "Circle requests aren’t available right now."
+                : "Couldn’t send the Circle request."
+        }
+    }
+
+    private func approve(_ pending: CommunityConnection) async {
+        guard isAuthorized(viewer), pending.requestedBy != viewer.id, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        message = nil
+        do {
+            try await client.rpc("community_accept_connection", params: [
+                "p_connection_id": pending.id.uuidString.lowercased()
+            ]).execute()
+            let updated = try await findConnection(viewer)
+            if isAuthorized(viewer) { connection = updated }
+        } catch {
+            if isAuthorized(viewer) { message = "Couldn’t approve the Circle request." }
+        }
+    }
+
+    private func sendChallenge(metric: String, target: Int) async -> Bool {
+        guard isAuthorized(viewer), let connection, connection.status == "accepted" else { return false }
+        do {
+            try await client.rpc("community_create_challenge", params: CommunityChallengeCreate(
+                connectionID: connection.id, metric: metric, targetCount: target
+            )).execute()
+            guard isAuthorized(viewer) else { return false }
+            message = "Challenge sent."
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+private struct CommunityCircleChallengeComposer: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var metric = "workouts"
+    @State private var target = 3
+    @State private var isSending = false
+    @State private var hasError = false
+    let submit: (String, Int) async -> Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Goal", selection: $metric) {
+                    Text("Workouts").tag("workouts")
+                    Text("Gym check-ins").tag("gym_visits")
+                }
+                Picker("Each person’s seven-day target", selection: $target) {
+                    ForEach(1...7, id: \.self) { count in Text("\(count)").tag(count) }
+                }
+                Text("The challenge starts when the other person accepts. Only the two of you can see your counts.")
+                    .font(FWBFont.footnote)
+                if hasError {
+                    Text("Couldn’t send the challenge. Check whether you already have an active challenge for this goal.")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbRed)
+                }
+            }
+            .navigationTitle("Send a Challenge")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(isSending)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        isSending = true
+                        Task {
+                            if await submit(metric, target) { dismiss() }
+                            else { hasError = true }
+                            isSending = false
+                        }
+                    }
+                    .disabled(isSending)
+                }
+            }
         }
     }
 }
@@ -1014,8 +1542,37 @@ private struct CommunityPreferences: Codable {
     }
 }
 
+private struct CommunityWorkoutExerciseSummary: Decodable {
+    let name: String
+    let sets: Int
+}
+
+private struct CommunityWorkoutSummary: Decodable {
+    var eventID: String? = nil
+    let title: String?
+    let minutes: Int?
+    let sets: Int?
+    let volumeLb: Double?
+    var exercises: [CommunityWorkoutExerciseSummary]? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case eventID = "event_id"
+        case title, minutes, sets, exercises
+        case volumeLb = "volume_lb"
+    }
+}
+
+private struct CommunityWallWorkoutSummaryRequest: Encodable {
+    let eventIDs: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case eventIDs = "p_event_ids"
+    }
+}
+
 private struct CommunityWallEvent: Decodable, Identifiable {
     let eventID: String
+    let eventType: String?
     let nickname: String
     let avatarID: String
     let headline: String
@@ -1024,8 +1581,29 @@ private struct CommunityWallEvent: Decodable, Identifiable {
     let gaveProps: Bool
     let canGiveProps: Bool
     let isOwn: Bool
+    var workoutSummary: CommunityWorkoutSummary? = nil
 
     var id: String { eventID }
+
+    var displayHeadline: String {
+        guard let title = workoutSummary?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else { return headline }
+        return title
+    }
+
+    var workoutAuthorID: UUID? {
+        eventType == "workout" ? avatarOwnerID : nil
+    }
+
+    var avatarOwnerID: UUID? {
+        let parts = eventID.split(separator: ":", maxSplits: 2)
+        guard parts.count == 3 else { return nil }
+        switch parts[0] {
+        case "workout", "gym", "daily": return UUID(uuidString: String(parts[1]))
+        case "weekly": return UUID(uuidString: String(parts[2]))
+        default: return nil
+        }
+    }
 
     var occurredDate: Date? {
         let formatter = ISO8601DateFormatter()
@@ -1037,7 +1615,7 @@ private struct CommunityWallEvent: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case nickname, headline
-        case eventID = "event_id", avatarID = "avatar_id", occurredAt = "occurred_at"
+        case eventID = "event_id", eventType = "event_type", avatarID = "avatar_id", occurredAt = "occurred_at"
         case propsCount = "props_count", gaveProps = "gave_props"
         case canGiveProps = "can_give_props", isOwn = "is_own"
     }
@@ -1162,6 +1740,36 @@ private struct CommunityProfileCreate: Encodable {
     }
 }
 
+private struct CommunityAvatarPhoto: Decodable {
+    let userID: UUID
+    let path: String
+
+    enum CodingKeys: String, CodingKey {
+        case userID = "user_id", path = "avatar_photo_path"
+    }
+}
+
+private struct CommunityAvatarProfileSave: Encodable {
+    let nickname: String
+    let avatarID: String
+    let photoPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case nickname = "p_display_name", avatarID = "p_avatar_id", photoPath = "p_avatar_photo_path"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(nickname, forKey: .nickname)
+        try container.encode(avatarID, forKey: .avatarID)
+        try container.encode(photoPath, forKey: .photoPath)
+    }
+}
+
+private enum CommunityAvatarSaveError: Error {
+    case missingAccountPhoto, unconfirmedSave
+}
+
 private struct CommunityAchievementWrite: Encodable {
     let userID: UUID
     let xp: Int
@@ -1195,6 +1803,8 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var wallEvents: [CommunityWallEvent] = []
     @Published private(set) var wallMessage = ""
     @Published private(set) var wallBusy = false
+    @Published private(set) var avatarPhotoPaths: [UUID: String] = [:]
+    @Published private(set) var avatarPhotosAvailable = false
     @Published private(set) var challenges: [CommunityChallenge] = []
     @Published private(set) var dailyChallenge: CommunityDailyChallenge?
     @Published private(set) var dailyWins: [CommunityDailyWin] = []
@@ -1204,6 +1814,7 @@ private final class ClientCommunityStore: ObservableObject {
 
     private let account: SignedInAccount
     private let client: SupabaseClient
+    private var usesLegacyAvatarBackend = false
 
     init(account: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
         self.account = account
@@ -1270,22 +1881,67 @@ private final class ClientCommunityStore: ObservableObject {
     private func loadWall() async {
         do {
             let rows: [CommunityWallEvent] = try await client.rpc("community_wall_feed").execute().value
-            if authorized {
-                let cutoff = Date().addingTimeInterval(-3 * 24 * 60 * 60)
-                wallEvents = rows.filter { ($0.occurredDate ?? .distantPast) >= cutoff }
-                wallMessage = ""
+            guard authorized, !Task.isCancelled else { return }
+            let cutoff = Date().addingTimeInterval(-3 * 24 * 60 * 60)
+            let visibleRows = rows.filter { ($0.occurredDate ?? .distantPast) >= cutoff }
+            let summaries = (try? await loadWallWorkoutSummaries(for: visibleRows)) ?? [:]
+            guard authorized, !Task.isCancelled else { return }
+            wallEvents = visibleRows.map { event in
+                var updated = event
+                updated.workoutSummary = summaries[event.id]
+                return updated
             }
+            wallMessage = ""
+            await loadAvatarPhotos(for: Set(wallEvents.compactMap(\.avatarOwnerID)).union([account.id]))
         } catch {
-            if authorized {
+            if authorized, !Task.isCancelled {
                 wallEvents = []
-                wallMessage = "The FWB Wall could not load. Try opening Community again."
+                wallMessage = "Couldn’t load the Feed. Open Social again to retry."
             }
         }
+    }
+
+    private func loadWallWorkoutSummaries(for events: [CommunityWallEvent]) async throws -> [String: CommunityWorkoutSummary] {
+        let workoutIDs = events.filter { $0.eventType == "workout" }.map(\.id)
+        guard !workoutIDs.isEmpty else { return [:] }
+        let request = CommunityWallWorkoutSummaryRequest(eventIDs: workoutIDs)
+        let summaries: [CommunityWorkoutSummary] = try await client.rpc(
+            "community_wall_workout_summaries", params: request
+        ).execute().value
+
+        let requestedIDs = Set(workoutIDs)
+        let entries = summaries.compactMap { summary -> (String, CommunityWorkoutSummary)? in
+            guard let eventID = summary.eventID, requestedIDs.contains(eventID) else { return nil }
+            return (eventID, summary)
+        }
+        return Dictionary(entries, uniquingKeysWith: { first, _ in first })
     }
 
     func loadHomePreview() async {
         guard authorized else { return }
         await loadWall()
+    }
+
+    private func avatarPhotos(for userIDs: Set<UUID>) async throws -> [CommunityAvatarPhoto] {
+        try await client.rpc(
+            "community_avatar_paths",
+            params: ["p_user_ids": userIDs.map { $0.uuidString.lowercased() }.sorted()]
+        ).execute().value
+    }
+
+    private func loadAvatarPhotos(for userIDs: Set<UUID>) async {
+        do {
+            let photos = try await avatarPhotos(for: userIDs)
+            guard authorized else { return }
+            avatarPhotoPaths = Dictionary(photos.map { ($0.userID, $0.path) }, uniquingKeysWith: { first, _ in first })
+            avatarPhotosAvailable = true
+            usesLegacyAvatarBackend = false
+        } catch {
+            guard authorized else { return }
+            avatarPhotoPaths = [:]
+            avatarPhotosAvailable = false
+            usesLegacyAvatarBackend = (error as? PostgrestError)?.code == "PGRST202"
+        }
     }
 
     func load() async {
@@ -1316,8 +1972,13 @@ private final class ClientCommunityStore: ObservableObject {
             let rows: [CommunityConnection] = try await client.from("client_community_connections")
                 .select("id,user_a,user_b,requested_by,status")
                 .or("user_a.eq.\(id),user_b.eq.\(id)").execute().value
-            let peerRows: [CommunityPeer] = try await client.from("client_community_profiles")
-                .select("user_id,display_name,avatar_id").execute().value
+            let peerRows: [CommunityPeer]
+            do {
+                peerRows = try await client.rpc("community_connection_peer_profiles").execute().value
+            } catch let error as PostgrestError where error.code == "PGRST202" {
+                peerRows = try await client.from("client_community_profiles")
+                    .select("user_id,display_name,avatar_id").execute().value
+            }
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
             let challengeRows: [CommunityChallenge] = try await client.rpc("community_challenge_summary").execute().value
@@ -1356,29 +2017,68 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
-    func join(name: String, avatarID: String) async {
+    func saveProfile(name: String, avatarID: String, useProfilePhoto: Bool) async -> Bool {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (2...40).contains(cleaned.count), CommunityAvatar.isValidID(avatarID) else {
             message = "Use a nickname between 2 and 40 characters and choose an avatar."
-            return
+            return false
         }
-        await mutate {
-            try await client.from("client_community_profiles")
-                .insert(CommunityProfileCreate(userID: account.id, displayName: cleaned, avatarID: avatarID)).execute()
+        if usesLegacyAvatarBackend && !useProfilePhoto {
+            return await mutate {
+                if profile == nil {
+                    try await client.from("client_community_profiles")
+                        .insert(CommunityProfileCreate(userID: account.id, displayName: cleaned, avatarID: avatarID)).execute()
+                } else {
+                    try await client.from("client_community_profiles")
+                        .update(["display_name": cleaned, "avatar_id": avatarID])
+                        .eq("user_id", value: account.id.uuidString.lowercased()).execute()
+                }
+            }
+        }
+        guard avatarPhotosAvailable else {
+            message = "Couldn’t confirm your avatar settings. Open Community settings again and retry."
+            return false
+        }
+        return await mutate {
+            try await saveAvatarProfile(nickname: cleaned, avatarID: avatarID, useProfilePhoto: useProfilePhoto)
         }
     }
 
-    func saveProfile(name: String, avatarID: String) async {
-        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (2...40).contains(cleaned.count), CommunityAvatar.isValidID(avatarID) else {
-            message = "Use a nickname between 2 and 40 characters and choose an avatar."
-            return
+    private func saveAvatarProfile(nickname: String, avatarID: String, useProfilePhoto: Bool) async throws {
+        let oldPath = avatarPhotoPaths[account.id]
+        let nextPath = useProfilePhoto ? try await uploadProfilePhotoCopy() : nil
+        let bucket = client.storage.from(communityAvatarBucket)
+        do {
+            let savedPath: String? = try await client.rpc(
+                "community_save_avatar_profile",
+                params: CommunityAvatarProfileSave(nickname: nickname, avatarID: avatarID, photoPath: nextPath)
+            ).execute().value
+            guard savedPath == nextPath else { throw CommunityAvatarSaveError.unconfirmedSave }
+        } catch {
+            // Confirm a failed response did not publish the image before removing the upload.
+            if let nextPath, let rows = try? await avatarPhotos(for: [account.id]),
+               rows.first?.path != nextPath {
+                _ = try? await bucket.remove(paths: [nextPath])
+            }
+            throw error
         }
-        await mutate {
-            try await client.from("client_community_profiles")
-                .update(["display_name": cleaned, "avatar_id": avatarID])
-                .eq("user_id", value: account.id.uuidString.lowercased()).execute()
+        if let oldPath, oldPath != nextPath {
+            _ = try? await bucket.remove(paths: [oldPath])
         }
+    }
+
+    private func uploadProfilePhotoCopy() async throws -> String {
+        let photos = SupabaseProfilePhotoRepository(client: client)
+        let owner = try await photos.currentProfile()
+        guard owner.accountID == account.id, let originalPath = owner.path else {
+            throw CommunityAvatarSaveError.missingAccountPhoto
+        }
+        let source = try await photos.download(path: originalPath, accountID: account.id)
+        let jpeg = try await Task.detached { try ProfilePhotoProcessor.jpegData(from: source) }.value
+        let path = "\(account.id.uuidString.lowercased())/\(UUID().uuidString.lowercased()).jpg"
+        try await client.storage.from(communityAvatarBucket)
+            .upload(path, data: jpeg, options: FileOptions(cacheControl: "0", contentType: "image/jpeg", upsert: false))
+        return path
     }
 
     func giveProps(to peer: UUID) async {
@@ -1412,9 +2112,9 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
-    func createChallenge(connection: CommunityConnection, metric: String, target: Int) async {
-        guard connection.status == "accepted", ["workouts", "gym_visits"].contains(metric), (1...7).contains(target) else { return }
-        await mutate {
+    func createChallenge(connection: CommunityConnection, metric: String, target: Int) async -> Bool {
+        guard connection.status == "accepted", ["workouts", "gym_visits"].contains(metric), (1...7).contains(target) else { return false }
+        return await mutate {
             try await client.rpc("community_create_challenge", params: CommunityChallengeCreate(
                 connectionID: connection.id, metric: metric, targetCount: target)).execute()
         }
@@ -1485,6 +2185,7 @@ private final class ClientCommunityStore: ObservableObject {
     }
 
     func leave() async {
+        let photoPath = avatarPhotoPaths[account.id]
         await mutate {
             try await client.from("client_community_preferences")
                 .update(["badges_opt_in": false, "xp_opt_in": false,
@@ -1495,6 +2196,9 @@ private final class ClientCommunityStore: ObservableObject {
                 .eq("user_id", value: account.id.uuidString.lowercased()).execute()
             try await client.from("client_community_profiles")
                 .delete().eq("user_id", value: account.id.uuidString.lowercased()).execute()
+            if let photoPath {
+                _ = try? await client.storage.from(communityAvatarBucket).remove(paths: [photoPath])
+            }
         }
     }
 

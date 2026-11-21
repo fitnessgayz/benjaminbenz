@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 enum AchievementDisplay {
@@ -21,7 +22,12 @@ enum AchievementDisplay {
 
 struct ClientBadgesView: View {
     let clientEmail: String
-    @StateObject private var history = WorkoutHistoryStore()
+    @StateObject private var history: WorkoutHistoryStore
+
+    init(clientEmail: String, history: WorkoutHistoryStore? = nil) {
+        self.clientEmail = clientEmail
+        _history = StateObject(wrappedValue: history ?? WorkoutHistoryStore())
+    }
 
     var body: some View {
         ZStack {
@@ -75,6 +81,294 @@ struct ClientBadgesView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await history.reload(email: clientEmail) }
         }
+    }
+}
+
+struct ClientProfileBadgeSection: View {
+    private enum Sheet: Identifiable {
+        case all
+        case badge(ClientAchievementBadge)
+
+        var id: String {
+            switch self {
+            case .all: "all"
+            case .badge(let badge): "badge-\(badge.id)"
+            }
+        }
+    }
+
+    let clientEmail: String
+    @ObservedObject var history: WorkoutHistoryStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var sheet: Sheet?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Badges")
+                    .font(FWBFont.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button("View all") { sheet = .all }
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("View all badges")
+                    .accessibilityIdentifier("profile.badges.viewAll")
+            }
+            if history.hasCompleteHistory {
+                earnedGrid
+            } else {
+                switch history.state {
+                case .idle, .loading:
+                    ProgressView("Loading badges")
+                        .font(FWBFont.subheadline)
+                case .loaded, .failed:
+                    Text("Connect to refresh your earned badges.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Color.fwbWarmWhite)
+        .fwbCard()
+        .accessibilityIdentifier("profile.badges")
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .all:
+                NavigationStack {
+                    ClientBadgesView(clientEmail: clientEmail, history: history)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { sheet = nil }
+                            }
+                        }
+                }
+            case .badge(let badge):
+                ClientAchievementDetail(badge: badge)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var earnedGrid: some View {
+        let earned = ClientAchievementEngine.evaluate(
+            records: history.sessions.flatMap(\.records), today: AchievementDisplay.today
+        ).badges.filter(\.unlocked).sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
+        if earned.isEmpty {
+            Text("Your earned badges will appear here.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+        } else {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 8),
+                                count: dynamicTypeSize.isAccessibilitySize ? 1 : 3)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                ForEach(earned.prefix(6)) { badge in
+                    Button { sheet = .badge(badge) } label: {
+                        VStack(spacing: 3) {
+                            ClientAchievementArtwork(badgeID: badge.id, size: 38)
+                            Text(badge.title)
+                                .font(FWBFont.caption.weight(.semibold))
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("View badge details")
+                    .accessibilityIdentifier("profile.badges.\(badge.id)")
+                }
+            }
+        }
+    }
+}
+
+struct ClientProfileTrainingSnapshot: View {
+    private enum Metric: String, CaseIterable {
+        case duration = "Duration"
+        case volume = "Volume"
+        case reps = "Reps"
+
+        func amount(for workout: WorkoutHistorySession) -> Double {
+            let amount: Double
+            switch self {
+            case .duration:
+                amount = workout.workoutDurationSeconds.map { $0 / 60 } ?? workout.totalCardioMinutes
+            case .volume:
+                amount = workout.totalVolume
+            case .reps:
+                amount = workout.totalReps
+            }
+            return amount.isFinite && amount > 0 ? amount : 0
+        }
+
+        func display(_ amount: Double) -> String {
+            let count = amount.formatted(.number.precision(.fractionLength(0)))
+            switch self {
+            case .duration:
+                let hours = (amount / 60).rounded(.down)
+                guard hours >= 1 else { return "\(count) min" }
+                let minutes = amount.truncatingRemainder(dividingBy: 60).rounded(.down)
+                return "\(hours.formatted()) hr \(minutes.formatted()) min"
+            case .volume:
+                return "\(count) lb"
+            case .reps:
+                return "\(count) reps"
+            }
+        }
+    }
+
+    private enum HistoryRange: Int, CaseIterable {
+        case month = 1
+        case threeMonths = 3
+        case sixMonths = 6
+
+        var label: String { self == .month ? "Last month" : "Last \(rawValue) months" }
+    }
+
+    private struct Week: Identifiable {
+        let start: Date
+        let amount: Double
+        var id: Date { start }
+    }
+
+    @ObservedObject var history: WorkoutHistoryStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var metric: Metric = .duration
+    @State private var range: HistoryRange = .threeMonths
+
+    var body: some View {
+        let weeks = weeklyTotals()
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Training Snapshot")
+                .font(FWBFont.title3.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            let headerLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+            headerLayout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("This week")
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                    Text(metric.display(weeks.last?.amount ?? 0))
+                        .font(FWBFont.title2.weight(.bold))
+                        .foregroundStyle(Color.fwbGoldText)
+                        .monospacedDigit()
+                }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                rangeMenu
+            }
+            metricPicker
+            if weeks.contains(where: { $0.amount > 0 }) {
+                historyChart(weeks)
+            } else if history.state == .idle || history.state == .loading {
+                ProgressView("Loading training history")
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                Text(history.hasCompleteHistory ? "No \(metric.rawValue.lowercased()) logged in this range." :
+                    "Training history is unavailable.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Color.fwbWarmWhite)
+        .fwbCard()
+        .accessibilityIdentifier("profile.trainingSnapshot")
+    }
+
+    private var rangeMenu: some View {
+        Menu {
+            Picker("History range", selection: $range) {
+                ForEach(HistoryRange.allCases, id: \.self) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(range.label)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(FWBFont.footnote.weight(.semibold))
+            .foregroundStyle(Color.fwbLime)
+            .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("profile.trainingSnapshot.range")
+    }
+
+    private var metricPicker: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            ForEach(Metric.allCases, id: \.self) { option in
+                Button(option.rawValue) { metric = option }
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(metric == option ? Color.fwbLime : Color.fwbWarmWhite)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(metric == option ? Color.fwbLime.opacity(0.15) : Color.fwbSurfaceSoft, in: Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(metric == option ? .isSelected : [])
+                    .accessibilityIdentifier("profile.trainingSnapshot.metric.\(option.rawValue.lowercased())")
+            }
+        }
+    }
+
+    private func historyChart(_ weeks: [Week]) -> some View {
+        Chart(weeks) { week in
+            BarMark(x: .value("Week", week.start), y: .value(metric.rawValue, week.amount))
+                .cornerRadius(3)
+                .foregroundStyle(week.start == weeks.last?.start ? Color.fwbWorkoutAccent : Color.fwbLime)
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Color.fwbLine)
+                AxisValueLabel().foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .frame(height: 130)
+        .accessibilityLabel("Weekly \(metric.rawValue.lowercased()), \(range.label.lowercased())")
+    }
+
+    private func weeklyTotals() -> [Week] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        let today = calendar.startOfDay(for: Date())
+        guard let start = calendar.date(byAdding: .month, value: -range.rawValue, to: today),
+              let firstWeek = calendar.dateInterval(of: .weekOfYear, for: start)?.start,
+              let lastWeek = calendar.dateInterval(of: .weekOfYear, for: today)?.start else { return [] }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        var amounts: [Date: Double] = [:]
+        for session in history.sessions {
+            guard let date = formatter.date(from: session.entryDate), date >= start, date <= today,
+                  let week = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { continue }
+            amounts[week, default: 0] += metric.amount(for: session)
+        }
+
+        var weeks: [Week] = []
+        var date = firstWeek
+        while date <= lastWeek {
+            weeks.append(Week(start: date, amount: amounts[date, default: 0]))
+            guard let next = calendar.date(byAdding: .day, value: 7, to: date) else { break }
+            date = next
+        }
+        return weeks
     }
 }
 

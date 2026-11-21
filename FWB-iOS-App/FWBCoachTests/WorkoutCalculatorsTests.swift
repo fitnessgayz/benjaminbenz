@@ -599,7 +599,7 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         XCTAssertEqual(first.session, session)
     }
 
-    func testSeedPreservesSetValuesButNeverSourceSetIdentityOrCompletion() throws {
+    func testSeedPreservesSetTypeWithBlankValuesAndFreshIdentity() throws {
         let sourceID = UUID()
         let source = record(setID: sourceID, setType: .timed, duration: 45)
         let session = sourceSession(records: [source])
@@ -607,12 +607,12 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         let draft = try XCTUnwrap(WorkoutHistoryCopyPlan.seedDrafts(session: session, exercises: plan.workout.exercises).first)
         XCTAssertNotEqual(draft.id, sourceID)
         XCTAssertFalse(draft.isCompleted)
-        XCTAssertEqual(draft.weight, "25")
-        XCTAssertEqual(draft.reps, "8")
-        XCTAssertEqual(draft.duration, "45")
-        XCTAssertEqual(draft.notes, "Controlled tempo")
-        XCTAssertEqual(draft.effortScale, .rir)
-        XCTAssertEqual(draft.effort, "2")
+        XCTAssertTrue(draft.weight.isEmpty)
+        XCTAssertTrue(draft.reps.isEmpty)
+        XCTAssertTrue(draft.duration.isEmpty)
+        XCTAssertTrue(draft.notes.isEmpty)
+        XCTAssertNil(draft.effortScale)
+        XCTAssertTrue(draft.effort.isEmpty)
         XCTAssertEqual(draft.setType, .timed)
         XCTAssertEqual(draft.exerciseCode, plan.workout.exercises.first?.code)
     }
@@ -677,6 +677,35 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
 }
 
 final class ExerciseMediaTests: XCTestCase {
+    func testMotionURLAcceptsOnlyApprovedProjectArtwork() {
+        let approved = "\(AppConfiguration.supabaseURL.absoluteString)/storage/v1/object/public/exercise-images/approved/2026-11-12/"
+        XCTAssertNotNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-webp/hip-thrust-machine-benjamin.webp"))
+        XCTAssertNotNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-gif/fixture.gif"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved + "webp-768/hip-thrust-machine-benjamin.webp"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-webp/fixture.webp?redirect=example.com"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved.replacingOccurrences(of: AppConfiguration.supabaseURL.host!, with: "other.supabase.co") + "motion-webp/fixture.webp"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL("file:///tmp/fixture.webp"))
+    }
+
+    func testMotionDecodesTimedWebPAndGIFFrames() throws {
+        // Two different 2×2 frames, lasting 100 ms and 300 ms.
+        let fixtures = [
+            "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAAAsAQAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA",
+            "R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBHgABACwAAAAAAgACAIEAAP8AAAAAAAAAAAAIBgABCAQQEAA7"
+        ]
+        for fixture in fixtures {
+            let data = try XCTUnwrap(Data(base64Encoded: fixture))
+            let clip = try XCTUnwrap(ExerciseMotionClip.decode(data: data))
+            XCTAssertEqual(clip.frames.count, 2)
+            XCTAssertEqual(clip.duration, 0.4, accuracy: 0.002)
+            XCTAssertEqual(clip.frameIndex(at: 0.05), 0)
+            XCTAssertEqual(clip.frameIndex(at: 0.15), 1)
+            XCTAssertEqual(clip.frameIndex(at: 0.45), 0)
+        }
+        XCTAssertNil(ExerciseMotionClip.decode(data: Data(repeating: 0, count: ExerciseMotionClip.maximumBytes + 1)))
+        XCTAssertNil(ExerciseMotionClip.decode(data: Data("bad image".utf8)))
+    }
+
     func testPhotoBoundsKeepBothPosesAndRemovePaddedWhiteMatte() throws {
         let first = CGRect(x: 30, y: 54, width: 208, height: 292)
         let second = CGRect(x: 246, y: 54, width: 214, height: 292)

@@ -26,8 +26,8 @@ struct LoginView: View {
             ScrollView {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
-                        FWBMark(size: 60)
-                        Text("Fitness with Benjamin")
+                        FWBMark(size: 60).accessibilityHidden(true)
+                        Text(FWBBrand.productName)
                             .font(FWBFont.title2.weight(.black))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -40,7 +40,7 @@ struct LoginView: View {
 
                     VStack(spacing: 22) {
                         VStack(spacing: 7) {
-                            Text(rememberedProfile.profile == nil ? "Welcome to FWB" : "Welcome back")
+                            Text(rememberedProfile.profile == nil ? "Welcome to \(FWBBrand.productName)" : "Welcome back")
                                 .font(FWBFont.title2.weight(.bold))
                             Text(rememberedProfile.profile == nil ? "Sign in or request a new account." : "Tap your photo to sign in.")
                                 .font(FWBFont.subheadline)
@@ -233,7 +233,7 @@ private struct ClientSignupRequestView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     FWBMark(size: 64)
-                    Text(isSubmitted ? "Request received" : "Sign up for FWB Training")
+                    Text(isSubmitted ? "Request received" : "Sign up for \(FWBBrand.productName)")
                         .font(FWBFont.title2.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
                     Text(isSubmitted
@@ -464,10 +464,10 @@ private struct CredentialsLoginView: View {
 
     private var brandHeader: some View {
         VStack(spacing: 12) {
-            FWBMark(size: 76)
+            FWBMark(size: 76).accessibilityHidden(true)
 
             VStack(spacing: 7) {
-                Text("Fitness With Benjamin")
+                Text(FWBBrand.productName)
                     .font(FWBFont.largeTitle.weight(.black))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

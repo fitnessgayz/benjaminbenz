@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum FWBBrand {
-    static let productName = "FWB Training"
+    static let productName = "LIFTHARDR"
     static let promise = "Train with intention. Feel your progress."
 }
 
@@ -126,8 +126,8 @@ struct FWBMark: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-            .accessibilityLabel("FWB Training")
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+            .accessibilityLabel(FWBBrand.productName)
     }
 }
 

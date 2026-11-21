@@ -75,7 +75,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
             refreshAuthorizationStatus()
             message = connectionStatus == .connected
                 ? "Apple Health is connected."
-                : "FWB was not given permission to save workouts."
+                : "\(FWBBrand.productName) wasn’t given permission to save workouts."
         } catch {
             refreshAuthorizationStatus()
             message = "Couldn’t connect Apple Health. Please try again."
@@ -210,7 +210,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
             }
 
             try await builder.addMetadata([
-                HKMetadataKeyWorkoutBrandName: "FWB Training",
+                HKMetadataKeyWorkoutBrandName: FWBBrand.productName,
                 HKMetadataKeySyncIdentifier: syncIdentifier,
                 HKMetadataKeySyncVersion: 1,
                 "com.benjaminbenz.fwb.workoutTitle": title

@@ -66,7 +66,7 @@ struct AppearanceSettingsView: View {
                             .tracking(1)
                             .foregroundStyle(Color.fwbLime)
 
-                        Text("Choose how FWB looks")
+                        Text("Choose how \(FWBBrand.productName) looks")
                             .font(FWBFont.title3.weight(.black))
                             .foregroundStyle(Color.fwbHeading)
 

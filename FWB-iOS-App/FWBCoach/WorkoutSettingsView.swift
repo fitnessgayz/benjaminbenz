@@ -85,7 +85,7 @@ final class WorkoutReminderManager: ObservableObject {
 
                 let content = UNMutableNotificationContent()
                 content.title = "Time to train"
-                content.body = "Your FWB workout is ready when you are."
+                content.body = "Your \(FWBBrand.productName) workout is ready when you are."
                 content.sound = .default
 
                 var components = DateComponents()
@@ -114,6 +114,10 @@ private enum WorkoutReminderError: Error {
 }
 
 struct WorkoutSettingsView: View {
+    private let showsReminders: Bool
+
+    @AppStorage("workoutDefaultRestSeconds") private var workoutDefaultRestSeconds = 0
+    @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
@@ -129,6 +133,9 @@ struct WorkoutSettingsView: View {
     @State private var reminderTime = Calendar.current.date(from: DateComponents(hour: 9)) ?? Date()
     @State private var hasLoadedPreferences = false
     @State private var reminderUpdateTask: Task<Void, Never>?
+    @State private var showsPlateCalculator = false
+
+    private let restDurations = [30, 60, 90, 120, 180]
 
     private let days = [
         ReminderDay(symbol: "S", fullName: "Sunday", weekday: 1),
@@ -140,18 +147,21 @@ struct WorkoutSettingsView: View {
         ReminderDay(symbol: "S", fullName: "Saturday", weekday: 7)
     ]
 
+    init(showsReminders: Bool = true) {
+        self.showsReminders = showsReminders
+    }
+
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SectionHeading(kicker: "TRAIN YOUR WAY", title: "Workout Settings")
-
-                    restTimerCard
-                    celebrationsCard
-                    appleHealthCard
-                    remindersCard
+                VStack(alignment: .leading, spacing: 16) {
+                    restTimerSettings
+                    workoutTools
+                    feedbackSettings
+                    appleHealthSettings
+                    if showsReminders { reminderSettings }
                 }
                 .padding(FWBLayout.pagePadding)
             }
@@ -159,20 +169,30 @@ struct WorkoutSettingsView: View {
         .navigationTitle("Workout Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .sheet(isPresented: $showsPlateCalculator) {
+            WorkoutCalculatorSheet(
+                kind: .plates,
+                exerciseName: "barbell",
+                suggestedWorkingWeight: 0,
+                onInsertWarmUps: { _ in }
+            )
+        }
         .task {
-            loadPreferences()
             healthKitStore.refreshAuthorizationStatus()
-            await reminderManager.refreshAuthorizationStatus()
+            if showsReminders {
+                loadPreferences()
+                await reminderManager.refreshAuthorizationStatus()
+            }
             await restTimerNotifications.refreshAuthorizationStatus()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task {
-                await reminderManager.refreshAuthorizationStatus()
+                if showsReminders { await reminderManager.refreshAuthorizationStatus() }
                 await restTimerNotifications.refreshAuthorizationStatus()
             }
         }
         .onChange(of: workoutRemindersEnabled) { enabled in
-            guard hasLoadedPreferences else { return }
+            guard showsReminders, hasLoadedPreferences else { return }
             reminderUpdateTask?.cancel()
 
             if enabled {
@@ -189,33 +209,36 @@ struct WorkoutSettingsView: View {
         }
     }
 
-    private var restTimerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("REST TIMER", systemImage: "timer")
-                .font(FWBFont.footnote.bold())
-                .tracking(1)
-                .foregroundStyle(Color.fwbLime)
-
-            Text("Stay on pace between sets")
-                .font(FWBFont.title3.weight(.black))
-
-
-            Text("Completing a set starts the prescribed rest time for that exercise automatically.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
+    private var restTimerSettings: some View {
+        settingsGroup("Rest timer", icon: "timer") {
+            HStack {
+                Text("Default rest timer")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Picker("Default rest timer", selection: $workoutDefaultRestSeconds) {
+                    Text("Off").tag(0)
+                    ForEach(restDurations, id: \.self) { seconds in
+                        Text(Duration.seconds(seconds).formatted(.units(
+                            allowed: [.minutes, .seconds], width: .abbreviated
+                        )))
+                        .tag(seconds)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(Color.fwbHeading)
+                .accessibilityLabel("Default rest timer")
+                .accessibilityIdentifier("workout.settings.defaultRestTimer")
+            }
+            settingsDetail("Choose a duration to start rest timers automatically. Each exercise’s own setting, including Off, takes priority.")
 
             FWBRule()
 
             Toggle(isOn: $restTimerHapticsEnabled) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Completion haptic")
-                        .font(FWBFont.subheadline.weight(.bold))
-                    Text("Feel a tap when rest is finished")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                }
+                settingLabel("Completion haptic", detail: "Feel a tap when rest ends.")
             }
-            .tint(Color.fwbLime)
+            .tint(Color.fwbAccentFill)
 
             FWBRule()
 
@@ -223,209 +246,77 @@ struct WorkoutSettingsView: View {
                 get: { restTimerNotifications.isEnabled },
                 set: { enabled in Task { await restTimerNotifications.setEnabled(enabled) } }
             )) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Timer alerts")
-                        .font(FWBFont.subheadline.weight(.bold))
-                    Text("A notification when rest ends, including on the Lock Screen")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                }
+                settingLabel("Timer alerts", detail: "Get a notification when rest ends.")
             }
-            .tint(Color.fwbLime)
+            .tint(Color.fwbAccentFill)
             .disabled(restTimerNotifications.isWorking)
             .accessibilityIdentifier("rest-timer-alerts-toggle")
 
-            Text(restTimerNotifications.authorizationLabel)
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !restTimerNotifications.message.isEmpty {
-                Text(restTimerNotifications.message)
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
+            if restTimerNotifications.authorizationStatus == .denied
+                || !restTimerNotifications.message.isEmpty {
+                notificationStatus(restTimerNotifications.authorizationLabel, message: restTimerNotifications.message)
             }
-
-            if restTimerNotifications.authorizationStatus == .denied,
-               let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Link(destination: settingsURL) {
-                    Label("OPEN IPHONE SETTINGS", systemImage: "gear")
-                }
-                .buttonStyle(FWBSecondaryButtonStyle())
+            if restTimerNotifications.authorizationStatus == .denied {
+                openIPhoneSettingsLink
             }
         }
-        .fwbCard()
     }
 
-    private var remindersCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("WORKOUT REMINDERS", systemImage: "bell.fill")
-                        .font(FWBFont.footnote.bold())
-                        .tracking(1)
-                        .foregroundStyle(Color.fwbLime)
-                    Text("Build consistency")
-                        .font(FWBFont.title3.weight(.black))
-
-                }
-
-                Spacer()
-
-                Toggle("Workout reminders", isOn: $workoutRemindersEnabled)
-                    .labelsHidden()
-                    .tint(Color.fwbLime)
-                    .accessibilityLabel("Workout reminders")
+    private var workoutTools: some View {
+        settingsGroup("Workout tools", icon: "wrench.and.screwdriver") {
+            Toggle(isOn: $workoutKeepScreenAwake) {
+                settingLabel("Keep screen awake", detail: "Keep the display on while logging a workout.")
             }
-
-            Text("Choose the days and time you want a private reminder on this iPhone.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
+            .tint(Color.fwbAccentFill)
+            .accessibilityIdentifier("workout.settings.keepScreenAwake")
 
             FWBRule()
-
-            Text("TRAINING DAYS")
-                .font(FWBFont.footnote.bold())
-                .tracking(1)
-                .foregroundStyle(Color.fwbMuted)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 7), spacing: 7) {
-                ForEach(days) { day in
-                    Button {
-                        toggle(day.weekday)
-                    } label: {
-                        Text(day.symbol)
-                            .font(FWBFont.subheadline.weight(.black))
-                            .foregroundStyle(selectedWeekdays.contains(day.weekday) ? Color.black : Color.fwbWarmWhite)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .background(selectedWeekdays.contains(day.weekday) ? Color.fwbAccentFill : Color.fwbSurface)
-                            .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(day.fullName)
-                    .accessibilityValue(selectedWeekdays.contains(day.weekday) ? "Selected" : "Not selected")
-                    .accessibilityHint("Double tap to change this training day")
-                    .accessibilityAddTraits(selectedWeekdays.contains(day.weekday) ? .isSelected : [])
-                }
-            }
-
-            DatePicker("Reminder time", selection: $reminderTime, displayedComponents: .hourAndMinute)
-                .font(FWBFont.subheadline.weight(.bold))
-                .tint(Color.fwbLime)
-                .padding(.vertical, 4)
 
             Button {
-                Task {
-                    if workoutRemindersEnabled {
-                        _ = await saveReminderSchedule()
-                    } else {
-                        persistReminderPreferences()
-                        reminderManager.message = "Reminder schedule saved. Turn reminders on when you’re ready."
-                    }
-                }
+                showsPlateCalculator = true
             } label: {
-                if reminderManager.isWorking {
-                    ProgressView()
-                        .tint(.black)
-                } else {
-                    Text("SAVE REMINDER SCHEDULE")
+                HStack(spacing: 12) {
+                    settingLabel("Plate calculator", detail: "Find the plates to load on each side of the bar.")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHidden(true)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(selectedWeekdays.isEmpty || reminderManager.isWorking)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(reminderManager.authorizationLabel)
-                if !reminderManager.message.isEmpty {
-                    Text(reminderManager.message)
-                        .foregroundStyle(Color.fwbWarmWhite)
-                }
-            }
-            .font(FWBFont.footnote)
-            .foregroundStyle(Color.fwbMuted)
-            .accessibilityElement(children: .combine)
-
-            if reminderManager.authorizationStatus == .denied,
-               let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Link(destination: settingsURL) {
-                    Label("OPEN IPHONE SETTINGS", systemImage: "gear")
-                }
-                .buttonStyle(FWBSecondaryButtonStyle())
-            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.settings.plateCalculator")
         }
-        .fwbCard()
     }
 
-    private var celebrationsCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("WORKOUT CELEBRATIONS", systemImage: "hands.clap.fill")
-                .font(FWBFont.footnote.bold())
-                .tracking(1)
-                .foregroundStyle(Color.fwbLime)
-
-            Text("Praise the work")
-                .font(FWBFont.title3.weight(.black))
-
-
-            Text("Get encouraging feedback for completed exercises, personal bests, and consistency—without points, XP, or rankings.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            FWBRule()
-
+    private var feedbackSettings: some View {
+        settingsGroup("Workout feedback", icon: "hands.clap") {
             Toggle(isOn: $workoutPraiseHapticsEnabled) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Celebration haptics")
-                        .font(FWBFont.subheadline.weight(.bold))
-                    Text("Feel a tap for an exercise or workout completion")
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                }
+                settingLabel("Celebration haptics", detail: "Feel a tap when you complete an exercise or workout.")
             }
-            .tint(Color.fwbLime)
+            .tint(Color.fwbAccentFill)
 
             FWBRule()
 
             Stepper(value: $weeklyWorkoutGoal, in: 1...7) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Weekly workout goal")
-                            .font(FWBFont.subheadline.weight(.bold))
-                        Text("Used for weekly goal praise")
-                            .font(FWBFont.footnote)
-                            .foregroundStyle(Color.fwbMuted)
-                    }
+                HStack(spacing: 8) {
+                    settingLabel("Weekly workout goal", detail: "Used for weekly goal feedback.")
                     Spacer()
-                    Text("\(weeklyWorkoutGoal)")
-                        .font(FWBFont.title3.weight(.black))
-                        .foregroundStyle(Color.fwbLime)
+                    Text(weeklyWorkoutGoal.formatted())
+                        .font(FWBFont.headline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Color.fwbHeading)
                         .accessibilityHidden(true)
                 }
             }
             .accessibilityValue("\(weeklyWorkoutGoal) workouts")
         }
-        .fwbCard()
     }
 
-    private var appleHealthCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("APPLE HEALTH", systemImage: "heart.fill")
-                .font(FWBFont.footnote.bold())
-                .tracking(1)
-                .foregroundStyle(Color.fwbLime)
-
-            Text("Keep every workout together")
-                .font(FWBFont.title3.weight(.black))
-
-
-            Text("FWB can save completed strength and cardio workouts, plus any distance or calories you enter. It does not read your Health data.")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            FWBRule()
+    private var appleHealthSettings: some View {
+        settingsGroup("Apple Health", icon: "heart") {
+            settingLabel("Export workouts", detail: "Save strength and cardio workouts to Apple Health, including any distance or calories you enter.")
 
             Label(
                 healthKitStore.authorizationLabel,
@@ -456,22 +347,143 @@ struct WorkoutSettingsView: View {
                         ProgressView()
                             .tint(.black)
                     } else {
-                        Text("CONNECT APPLE HEALTH")
+                        Text("Connect Apple Health")
                     }
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(healthKitStore.isWorking)
             }
 
-            if healthKitStore.connectionStatus == .denied,
-               let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Link(destination: settingsURL) {
-                    Label("OPEN IPHONE SETTINGS", systemImage: "gear")
-                }
-                .buttonStyle(FWBSecondaryButtonStyle())
+            if healthKitStore.connectionStatus == .denied {
+                openIPhoneSettingsLink
             }
         }
-        .fwbCard()
+    }
+
+    private var reminderSettings: some View {
+        settingsGroup("Reminders", icon: "bell") {
+            Toggle(isOn: $workoutRemindersEnabled) {
+                settingLabel("Workout reminders", detail: "Get a private reminder on this iPhone.")
+            }
+            .tint(Color.fwbAccentFill)
+            .accessibilityLabel("Workout reminders")
+
+            FWBRule()
+
+            Text("Training days")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+
+            ViewThatFits(in: .horizontal) {
+                reminderDays(columns: 7)
+                    .frame(minWidth: 326)
+                reminderDays(columns: 4)
+            }
+
+            DatePicker("Reminder time", selection: $reminderTime, displayedComponents: .hourAndMinute)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .tint(Color.fwbAccentFill)
+
+            Button {
+                Task {
+                    if workoutRemindersEnabled {
+                        _ = await saveReminderSchedule()
+                    } else {
+                        persistReminderPreferences()
+                        reminderManager.message = "Reminder schedule saved. Turn reminders on when you’re ready."
+                    }
+                }
+            } label: {
+                if reminderManager.isWorking {
+                    ProgressView()
+                        .tint(.black)
+                } else {
+                    Text("Save reminder schedule")
+                }
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(selectedWeekdays.isEmpty || reminderManager.isWorking)
+
+            if reminderManager.authorizationStatus == .denied || !reminderManager.message.isEmpty {
+                notificationStatus(reminderManager.authorizationLabel, message: reminderManager.message)
+            }
+            if reminderManager.authorizationStatus == .denied {
+                openIPhoneSettingsLink
+            }
+        }
+    }
+
+    private func reminderDays(columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columns), spacing: 6) {
+            ForEach(days) { day in
+                let selected = selectedWeekdays.contains(day.weekday)
+                Button {
+                    toggle(day.weekday)
+                } label: {
+                    Text(day.symbol)
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(selected ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
+                                .strokeBorder(Color.fwbLine)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(day.fullName)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    private func settingsGroup<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: icon)
+                .font(FWBFont.footnote.weight(.bold))
+                .foregroundStyle(Color.fwbHeading)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 10, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fwbCard()
+        }
+    }
+
+    private func settingLabel(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(FWBFont.subheadline.weight(.semibold))
+            settingsDetail(detail)
+        }
+    }
+
+    private func settingsDetail(_ detail: String) -> some View {
+        Text(detail)
+            .font(FWBFont.footnote)
+            .foregroundStyle(Color.fwbMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func notificationStatus(_ authorizationLabel: String, message: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            settingsDetail(authorizationLabel)
+            if !message.isEmpty {
+                Text(message)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbWarmWhite)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var openIPhoneSettingsLink: some View {
+        if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+            Link(destination: settingsURL) {
+                Label("Open iPhone Settings", systemImage: "gear")
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+        }
     }
 
     private func loadPreferences() {

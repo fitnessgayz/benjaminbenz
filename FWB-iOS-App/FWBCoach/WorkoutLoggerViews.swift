@@ -3,9 +3,23 @@ import UIKit
 import ImageIO
 import AVFoundation
 import AVKit
+import UniformTypeIdentifiers
 import WebKit
 
 enum ExerciseMediaURL {
+    static func approvedMotionURL(_ value: String?) -> URL? {
+        guard let value, let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == AppConfiguration.supabaseURL.host?.lowercased(),
+              url.port == nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil,
+              url.path.range(
+                  of: #"^/storage/v1/object/public/exercise-images/approved/[0-9]{4}-[0-9]{2}-[0-9]{2}/(?:motion-webp/[a-z0-9][a-z0-9_-]*\.webp|motion-gif/[a-z0-9][a-z0-9_-]*\.gif)$"#,
+                  options: .regularExpression
+              ) != nil else { return nil }
+        return url
+    }
+
     static func thumbnail(for imageURL: URL?) -> URL? {
         guard let imageURL,
               var components = URLComponents(url: imageURL, resolvingAgainstBaseURL: false),
@@ -393,6 +407,7 @@ struct ExerciseMedia: Equatable {
     let primaryMuscle: String
     let equipment: String
     let fallbackDemoURL: URL?
+    var motionURL: URL? = nil
 
     static func preview(for exercise: Exercise, approvedExercises: [ApprovedExercise]) -> Self {
         let name = ExerciseNameIdentity.key(for: exercise.name)
@@ -407,11 +422,12 @@ struct ExerciseMedia: Equatable {
             instructions: instructions.isEmpty ? exercise.instructions.joined(separator: "\n") : instructions,
             primaryMuscle: approved?.primaryMuscle ?? "",
             equipment: approved?.equipment ?? "",
-            fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL)
+            fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL),
+            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL)
         )
     }
 
-    var hasVisual: Bool { imageURL != nil }
+    var hasVisual: Bool { imageURL != nil || motionURL != nil }
     var cropsThumbnailToPhotoPanels: Bool {
         ExerciseMediaURL.isBrandedCard(imageURL) || ExerciseMediaURL.isBrandedCard(thumbnailURL)
     }
@@ -750,26 +766,43 @@ private struct WorkoutStatusBarScrollGuard: UIViewRepresentable {
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) { uiView.restore() }
 }
 
+@MainActor
+private enum WorkoutScreenAwake {
+    private static var owners = Set<UUID>()
+    private static var previousIdleTimerValue = false
+
+    static func update(for owner: UUID, isActive: Bool) {
+        if isActive {
+            guard owners.insert(owner).inserted, owners.count == 1 else { return }
+            previousIdleTimerValue = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+        } else {
+            guard owners.remove(owner) != nil, owners.isEmpty else { return }
+            UIApplication.shared.isIdleTimerDisabled = previousIdleTimerValue
+        }
+    }
+}
+
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private enum CompactSetupSection: String, Identifiable {
-        case date, gym, format
+        case gym, format, settings
 
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .date: "Workout date"
             case .gym: "Gym location"
             case .format: "Workout format"
+            case .settings: "Workout Settings"
             }
         }
     }
 
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openClientWorkouts) private var openClientWorkouts
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
-    @Environment(\.openClientLogs) private var openClientLogs
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let workout: Workout
@@ -792,14 +825,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     // Only the compact rest action observes second-by-second ticks. Rebuilding
     // the entire workout logger for each timer tick makes set entry sluggish.
     @State private var restTimerStore = RestTimerStore()
+    // A missing entry inherits the workout default; zero is an explicit Off.
+    @State private var restSecondsOverridesByExerciseCode: [String: Int] = [:]
     @StateObject private var achievementHistoryStore = WorkoutHistoryStore()
     @StateObject private var commentStore = WorkoutCommentStore()
     @ObservedObject private var offlineSyncStore: WorkoutOfflineSyncStore
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
+    @AppStorage("workoutDefaultRestSeconds") private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
+    @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
     @State private var activeWorkoutOwner = UUID()
+    @State private var loggerIsVisible = false
     @State private var entryDate = Date()
     @State private var gymName = ""
     @State private var recentGymNames: [String] = []
@@ -828,6 +866,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var lastAutosavedPersistenceToken: String?
     @State private var exerciseEditorRequest: ExerciseEditorRequest?
     @State private var sequenceEditorRequest: SequenceEditorRequest?
+    @State private var isReorderingExercises = false
     @State private var reorderTargetGroupID: String?
     @State private var exerciseNavigationRequest: ExerciseNavigationRequest?
     @State private var pendingNavigationTarget: String?
@@ -860,14 +899,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var queuedParityLogIDs: [UUID] = []
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
+    @State private var clientRestExerciseCode: String?
     @State private var parityMessage: String?
     @State private var parityPRHistory: WorkoutPRHistoryRequest?
     @State private var parityExercise: Exercise?
+    @State private var selectedExerciseDetailTab = 0
     @State private var parityHistoryExercise: Exercise?
     @State private var parityMediaRequest: ExerciseMediaViewerRequest?
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityResetPrompt = false
+    @State private var parityDiscardPrompt = false
     @State private var parityFinishPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
@@ -952,8 +994,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
 #endif
         _groupAssignments = State(initialValue: WorkoutSequencePlanner.inferredAssignments(for: workout))
+        let followsWorkoutFormat = seedSession != nil || (isGeneratedWorkout && coachAccountID == nil)
         _customWorkoutFormat = State(
-            initialValue: previewFormat ?? (seedSession == nil ? Self.savedCustomWorkoutFormat(for: clientEmail) : .single)
+            initialValue: previewFormat ?? (followsWorkoutFormat ? .single : Self.savedCustomWorkoutFormat(for: clientEmail))
         )
         _customWorkoutTitle = State(initialValue: resumeSession?.snapshot.workoutTitle == workout.title
             ? nil : resumeSession?.snapshot.workoutTitle)
@@ -969,7 +1012,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 // viewport. LazyVStack can recycle a focused row during edits and
                 // reset the workout's scroll position to the top.
                 VStack(alignment: .leading, spacing: 16) {
-                    if !usesCompactCustomWorkoutSetup {
+                    if !isCustomWorkout || !usesCompactWorkoutSetup {
                         workoutSelector
                             .padding(.horizontal, -20)
                     }
@@ -982,27 +1025,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if commentsExpanded && coachAccountID == nil {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
-                    if usesCompactCustomWorkoutSetup {
-                        compactWorkoutSetupBar
-                        quickWorkoutTitleControl
-                    } else if usesCompactPrescribedWorkoutSetup {
+                    if usesCompactWorkoutSetup {
                         compactWorkoutSetupBar
                     } else {
                         workoutDateCard
-                        if coachAccountID == nil {
-                            workoutGymCard
-                                .id("workout.gym")
-                        }
                     }
 
                     if let seedSession {
                         VStack(alignment: .leading, spacing: 4) {
-                            Label("Copied workout · all sets are ready to edit", systemImage: "doc.on.doc")
+                            Label("Copied workout exercises", systemImage: "doc.on.doc")
                                 .font(FWBFont.sized(12).weight(.semibold))
-                            Text("Your original log stays unchanged. Edit a value or save when you’re ready.")
+                            Text("Enter your sets for this session.")
                                 .font(FWBFont.sized(11))
-                            if seedSession.records.contains(where: { $0.isCardio || $0.exerciseCode.caseInsensitiveCompare("WARMUP") == .orderedSame }) {
-                                Text("Cardio and session warm-up entries remain in the original log; exercise sets and their warm-up sets are copied here.")
+                            if seedSession.records.contains(where: {
+                                ($0.isCardio && $0.resolvedSetType != .timed)
+                                    || $0.exerciseCode.caseInsensitiveCompare("WARMUP") == .orderedSame
+                            }) {
+                                Text("Standalone cardio and session warm-up entries stay in the original log.")
                                     .font(FWBFont.sized(11))
                             }
                         }
@@ -1011,25 +1050,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.copiedSessionNotice")
                     }
 
-                    if isCustomWorkout && !usesCompactCustomWorkoutSetup {
+                    if isCustomWorkout && !usesCompactWorkoutSetup {
                         WorkoutParityFormatPicker(selection: customWorkoutFormatBinding)
                         quickWorkoutTitleControl
                     }
                     if coachAccountID != nil {
                         if !isCustomWorkout || !exercises.isEmpty { paritySessionControls }
-                    } else if paritySessionStarted {
-                        paritySessionTimer.frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        restTimerControl.frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    HStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        if !isCustomWorkout || !exercises.isEmpty {
-                            Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
-                                Label("Organize and Add Exercise", systemImage: "list.bullet")
-                            }
-                            .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
-                            .accessibilityIdentifier("workout.editSequence")
+                    if coachAccountID != nil && (!isCustomWorkout || !exercises.isEmpty) {
+                        Button { sequenceEditorRequest = SequenceEditorRequest() } label: {
+                            Label("Organize and Add Exercise", systemImage: "list.bullet")
                         }
+                        .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
+                        .accessibilityIdentifier("workout.editSequence")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     ForEach(parityGroups) { group in
                         parityGroupView(group)
@@ -1052,9 +1089,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     if isCustomWorkout {
                         if exercises.isEmpty {
                             firstExerciseCard
-                            if usesCompactCustomWorkoutSetup && !paritySessionStarted {
-                                emptyWorkoutSourceOptions
-                            }
                             if coachAccountID != nil { compactWorkoutStartControls }
                         } else {
                             Button { presentExercisePicker() } label: {
@@ -1063,40 +1097,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             }
                             .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
                             .accessibilityIdentifier("workout.addExercise")
-                            if usesCompactCustomWorkoutSetup && !paritySessionStarted {
-                                emptyWorkoutSourceOptions
-                            }
                         }
                     } else {
                         if exercises.isEmpty { LoggerEmptyState() }
                         customExerciseActions
                     }
-
-
-                    if !compactEmptyCustomWorkout {
-                        paritySessionSummary
-                            .id("workout.summary")
+                    VStack(spacing: 10) {
+                        if coachAccountID != nil { paritySessionSummary }
+                        statusMessage
                     }
+                    .id("workout.summary")
 
-                    statusMessage
                     if let parityMessage {
                         Text(parityMessage).font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                             .accessibilityIdentifier("workout.parity.message")
                     }
 
-                    if !compactEmptyCustomWorkout && coachAccountID == nil && !previewMode {
-                        Button {
-                            finishWorkoutLater()
-                        } label: {
-                            Label("Finish Later", systemImage: "tray.and.arrow.down")
-                        }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
-                        .accessibilityIdentifier("workout.finishLater")
-                    }
-
-                    if !compactEmptyCustomWorkout && !paritySessionStarted && coachAccountID != nil {
+                    if !paritySessionStarted && coachAccountID != nil {
                         finishWorkoutButton
                     }
                 }
@@ -1140,45 +1158,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 } else {
                     Image(systemName: "checkmark")
                 }
-                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Save & Finish Workout")
+                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Finish")
             }
         }
         .buttonStyle(FWBPrimaryButtonStyle())
-        .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+        .disabled(exercises.isEmpty || isSyncing || paritySavingGroup != nil || logStore.state == .loading)
         .accessibilityIdentifier("workout.finish")
     }
 
     private var floatingWorkoutActionBar: some View {
         HStack(spacing: 10) {
-            if paritySessionStarted {
-                Menu {
-                    Button("Reset Workout", role: .destructive) { parityResetPrompt = true }
-                        .accessibilityIdentifier("workout.parity.reset")
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .frame(width: 48, height: 54)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
-                        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
-                }
-                .accessibilityLabel("Workout Options")
-                .accessibilityHint("Opens reset options")
-                .accessibilityIdentifier("workout.more")
-                finishWorkoutButton
-            } else {
-                Button("Reset") { parityResetPrompt = true }
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(minWidth: 76, minHeight: 54)
-                    .padding(.horizontal, 8)
-                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
-                    .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLime.opacity(0.6)) }
-                    .accessibilityIdentifier("workout.parity.reset")
-                Button("Start Workout") { _ = parityStart() }
-                    .buttonStyle(FWBPrimaryButtonStyle())
-                    .accessibilityIdentifier("workout.start")
-            }
+            Button("Discard Workout", role: .destructive) { parityDiscardPrompt = true }
+                .font(FWBFont.sized(12).weight(.bold))
+                .foregroundStyle(Color.red)
+                .frame(minWidth: 110, minHeight: 54)
+                .padding(.horizontal, 7)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
+                .accessibilityIdentifier("workout.discard")
+            finishWorkoutButton
         }
         .disabled(isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
             .padding(.horizontal, FWBLayout.pagePadding)
@@ -1213,13 +1211,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var nextParityNumericField: WorkoutParityField? {
         guard let parityFocusedField else { return nil }
-        let isTimedSet: Bool
-        switch parityFocusedField {
-        case .weight(let id):
-            isTimedSet = drafts.first(where: { $0.id == id })?.setType == .timed
-        default:
-            isTimedSet = false
-        }
+        guard case .weight(let id) = parityFocusedField else { return nil }
+        let isTimedSet = drafts.first(where: { $0.id == id })?.setType == .timed
         return WorkoutParityField.next(after: parityFocusedField, isTimedSet: isTimedSet)
     }
 
@@ -1242,6 +1235,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .onAppear { refreshEntryReferenceData() }
         .onChange(of: progressionReferenceToken) { _ in refreshProgressionRecommendations() }
         .onChange(of: achievementHistoryStore.hasCompleteHistory) { _ in refreshProgressionRecommendations() }
+    }
+
+    private var keepsScreenAwake: Bool {
+        workoutKeepScreenAwake && coachAccountID == nil && loggerIsVisible
+            && clientNavigationTabIsSelected && scenePhase == .active
+            && paritySessionStarted && parityFinishedAt == nil
     }
 
     private var workoutWithLifecycle: some View {
@@ -1277,16 +1276,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             if coachAccountID == nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { commentsExpanded.toggle() } label: {
+                    Button { finishWorkoutLater() } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "bubble.left")
-                            Text("Comments")
+                            Image(systemName: "tray.and.arrow.down")
+                            Text("Finish Later")
                         }
                         .font(FWBFont.subheadline.weight(.semibold))
                         .foregroundStyle(Color.fwbLime)
                     }
-                    .disabled(previewMode)
-                    .accessibilityIdentifier("workout.commentsToggle")
+                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                    .accessibilityIdentifier("workout.finishLater")
                 }
             }
         }
@@ -1311,7 +1310,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onDone: dismissNumericKeyboard
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused {
-                floatingWorkoutActionBar
+                VStack(spacing: 0) {
+                    WorkoutLoggerRestTimerPanel(store: restTimerStore)
+                    floatingWorkoutActionBar
+                }
             }
         }
         .task(id: dateString) {
@@ -1406,14 +1408,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             await achievementHistoryStore.loadIfNeeded(email: clientEmail)
         }
         .onAppear {
+            loggerIsVisible = true
             if didLoadSession { _ = restoreActiveWorkout() }
             if !previewMode, didLoadSession { publishWatchWorkout() }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
         }
         .onDisappear {
+            loggerIsVisible = false
+            WorkoutScreenAwake.update(for: activeWorkoutOwner, isActive: false)
             persistActiveWorkout()
             if !previewMode { AppleCompanionCoordinator.shared.detachLogger(sessionID: sessionID.uuidString.lowercased()) }
             NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": false, "tab": clientNavigationTabID])
+        }
+        .onChange(of: keepsScreenAwake) { _, enabled in
+            WorkoutScreenAwake.update(for: activeWorkoutOwner, isActive: enabled)
         }
         .onChange(of: clientNavigationTabIsSelected) { selected in
             if !selected { persistActiveWorkout() }
@@ -1503,6 +1511,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 } ?? [],
                 minimumCount: pickerMinimumCount(for: request),
                 allowsFormatChange: isCustomWorkout,
+                onAddCardio: isCustomWorkout && coachAccountID == nil && !exercises.contains(where: { $0.code == "CARDIO" })
+                    ? addCardioExercise(named:) : nil,
                 onFormatChange: { format in
                     updateCustomWorkoutFormat(format)
                     pendingSlotAssignment = WorkoutSequencePlanner.firstIncompleteCustomGroup(
@@ -1563,6 +1573,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $isReorderingExercises) {
+            WorkoutExerciseReorderSheet(groups: parityGroups) { reordered in
+                exercises = reordered
+            }
         }
         .sheet(item: $sequenceEditorRequest, onDismiss: {
             if pendingAddExerciseFromSequence {
@@ -1652,15 +1667,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.confirmReset")
             Button("Cancel", role: .cancel) {}
         } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
+        .alert("Discard this workout?", isPresented: $parityDiscardPrompt) {
+            Button("Discard Workout", role: .destructive) { discardWorkout() }
+            Button("Keep Logging", role: .cancel) {}
+        } message: { Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.") }
         .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
-            Button("Save & Finish Workout") { parityRequestFinish(confirmed: true) }
+            Button("Finish Workout") { parityRequestFinish(confirmed: true) }
                 .accessibilityIdentifier("workout.confirmFinish")
             Button("Keep Logging", role: .cancel) {}
         } message: { Text("Save this workout to Logs and end the session?") }
         .confirmationDialog("Set options", isPresented: Binding(get: { parityEditingSet != nil }, set: { if !$0 { parityEditingSet = nil } }), titleVisibility: .visible) {
             if let id = parityEditingSet, let row = drafts.first(where: { $0.id == id }), let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
-                ForEach(WorkoutSetType.allCases, id: \.self) { type in
-                    Button(type.title) { updateSetType(type, for: id, in: exercise); parityEditingSet = nil }
+                if exercise.code != "CARDIO" {
+                    ForEach(WorkoutSetType.allCases, id: \.self) { type in
+                        Button(type.title) { updateSetType(type, for: id, in: exercise); parityEditingSet = nil }
+                    }
                 }
                 Button("Delete set", role: .destructive) { deleteSet(id, from: exercise); parityEditingSet = nil }
             }
@@ -1799,16 +1820,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
     }
 
-    private var compactEmptyCustomWorkout: Bool {
-        usesCompactCustomWorkoutSetup && exercises.isEmpty
+    private var usesCompactWorkoutSetup: Bool {
+        coachAccountID == nil
     }
 
-    private var usesCompactCustomWorkoutSetup: Bool {
-        isCustomWorkout && coachAccountID == nil && seedSession == nil && !isGeneratedWorkout
+    private var isHistoryCopy: Bool {
+        seedSession != nil || workout.focus.hasPrefix(WorkoutHistoryCopyPlan.focusPrefix)
     }
 
-    private var usesCompactPrescribedWorkoutSetup: Bool {
-        !isCustomWorkout && coachAccountID == nil && seedSession == nil
+    private var usesWorkoutRestDefault: Bool {
+        usesCompactWorkoutSetup
+    }
+
+    private func effectiveRestSeconds(for exerciseCode: String) -> Int? {
+        let fallback = usesWorkoutRestDefault ? workoutDefaultRestSeconds : 0
+        let seconds = restSecondsOverridesByExerciseCode[exerciseCode] ?? fallback
+        return seconds > 0 ? seconds : nil
     }
 
     private var compactWorkoutFormatTitle: String {
@@ -1823,17 +1850,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var compactWorkoutSetupBar: some View {
         HStack(spacing: 7) {
-            compactSetupButton(entryDate.formatted(.dateTime.month(.abbreviated).day()), icon: "calendar", section: .date)
-                .frame(width: 68)
             compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell", section: .gym)
+                .frame(maxWidth: .infinity)
             if isCustomWorkout {
                 compactSetupButton(compactWorkoutFormatTitle, icon: "square.stack.3d.up", section: .format)
-                    .frame(width: 104)
+                    .frame(maxWidth: .infinity)
             } else {
                 compactSetupChip(compactWorkoutFormatTitle, icon: "square.stack.3d.up")
-                    .frame(width: 104)
+                    .frame(maxWidth: .infinity)
                     .accessibilityLabel("Workout format: \(compactWorkoutFormatTitle), set by trainer")
             }
+            Button { compactSetupSection = .settings } label: {
+                Image(systemName: "gearshape")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(width: 44, height: 44)
+                    .background(Color.fwbSurfaceSoft, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Workout Settings")
+            .accessibilityIdentifier("workout.compactSetup.settings")
         }
         .frame(maxWidth: .infinity)
         .padding(9)
@@ -1842,43 +1879,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityIdentifier("workout.compactSetup")
         .sheet(item: $compactSetupSection) { section in
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        switch section {
-                        case .date:
-                            DatePicker("Workout date", selection: workoutDateBinding,
-                                       in: ...Date(), displayedComponents: .date)
-                                .datePickerStyle(.graphical)
-                                .tint(Color.fwbLime)
-                                .accessibilityIdentifier("workout.compactDatePicker")
-                        case .gym:
-                            workoutGymCard
-                        case .format:
-                            ForEach(CustomWorkoutFormat.allCases) { format in
-                                Button {
-                                    customWorkoutFormatBinding.wrappedValue = format
-                                    compactSetupSection = nil
-                                } label: {
-                                    HStack {
-                                        Text(format.title)
-                                        Spacer()
-                                        if customWorkoutFormat == format {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(Color.fwbLime)
-                                        }
-                                    }
-                                    .frame(minHeight: 44)
-                                    .padding(.horizontal, 14)
-                                    .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+                Group {
+                    if section == .settings {
+                        WorkoutSettingsView(showsReminders: false)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                if section == .gym {
+                                    workoutGymCard
+                                } else {
+                                    compactWorkoutFormatChoices
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("workout.compactFormat.\(format.rawValue)")
                             }
+                            .padding(20)
                         }
+                        .background(Color.fwbBackground)
                     }
-                    .padding(20)
                 }
-                .background(Color.fwbBackground)
                 .navigationTitle(section.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1887,7 +1904,30 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                 }
             }
-            .presentationDetents(section == .date || section == .gym ? [.large] : [.medium, .large])
+            .presentationDetents(section == .format ? [.medium, .large] : [.large])
+        }
+    }
+
+    private var compactWorkoutFormatChoices: some View {
+        ForEach(CustomWorkoutFormat.allCases) { format in
+            Button {
+                customWorkoutFormatBinding.wrappedValue = format
+                compactSetupSection = nil
+            } label: {
+                HStack {
+                    Text(format.title)
+                    Spacer()
+                    if customWorkoutFormat == format {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Color.fwbLime)
+                    }
+                }
+                .frame(minHeight: 44)
+                .padding(.horizontal, 14)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.compactFormat.\(format.rawValue)")
         }
     }
 
@@ -1959,51 +1999,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityIdentifier("workout.addFirstExercise")
     }
 
-    private var emptyWorkoutSourceOptions: some View {
-        HStack(spacing: 10) {
-            if let openClientLogs {
-                Button(action: openClientLogs) {
-                    workoutSourceLabel(
-                        "Past Workout", icon: "doc.on.doc",
-                        description: "Copy a completed workout from Logs."
-                    )
-                }
-                .accessibilityIdentifier("workout.copyPastWorkout")
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-                .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
-            }
-            NavigationLink {
-                SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                      previewMode: previewMode)
-            } label: {
-                workoutSourceLabel(
-                    "Saved Generated Program", icon: "bookmark",
-                    description: "Start a workout from a plan you generated and saved."
-                )
-            }
-            .accessibilityIdentifier("workout.program.viewAll")
-            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-            .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
-        }
-        .foregroundStyle(Color.fwbWarmWhite)
-        .buttonStyle(.plain)
-    }
-
-    private func workoutSourceLabel(_ title: String, icon: String, description: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon)
-                .font(FWBFont.footnote.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(description)
-                .font(FWBFont.caption)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .combine)
-    }
-
     private var parityHistory: [WorkoutHistorySession] {
 #if DEBUG
         if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-progression-audit") {
@@ -2054,6 +2049,31 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityLabel("Workout time \(elapsed / 60) minutes \(elapsed % 60) seconds")
         }
         .foregroundStyle(Color.fwbWarmWhite)
+    }
+
+    private var restTimerControl: some View {
+        Menu {
+            if restTimerStore.isVisible {
+                Button(restTimerStore.phase == .paused ? "Resume rest timer" : "Pause rest timer") {
+                    restTimerStore.togglePause()
+                }
+                Button("Stop rest timer", role: .destructive) { restTimerStore.dismiss() }
+            }
+            ForEach([30, 60, 90, 120, 180], id: \.self) { seconds in
+                Button("Start \(seconds.isMultiple(of: 60) ? "\(seconds / 60) minute\(seconds == 60 ? "" : "s")" : "\(seconds) seconds")") {
+                    clientRestExerciseCode = nil
+                    restTimerStore.start(seconds: seconds, exerciseName: "Manual rest", hapticsEnabled: restTimerHapticsEnabled)
+                }
+            }
+        } label: {
+            Text("🕒 Rest timer")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Rest timer")
+        .accessibilityHint("Off until you choose a rest duration")
+        .accessibilityIdentifier("workout.restTimer")
     }
 
     private var workoutGymCard: some View {
@@ -2175,7 +2195,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             queuedLogIDs: Set(queuedParityLogIDs),
             requestedOpenExerciseCode: requestedOpenExerciseCode,
             restTimer: restTimerStore,
-            restingRound: parityRestGroup == group.id ? parityRestRound : nil,
+            restingRound: coachAccountID != nil && parityRestGroup == group.id ? parityRestRound : nil,
             actions: WorkoutParityActions(
                 deleteExercise: { pendingExerciseRemoval = $0 },
                 changeFormat: { parityChangeGroup(group, to: $0) },
@@ -2200,10 +2220,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         drafts[index].isCompleted = false
                         parityFinishedAt = nil
                         parityValidation[group.id] = nil
-                        if parityRestGroup == group.id { restTimerStore.dismiss() }
+                        if clientRestExerciseCode == drafts[index].exerciseCode || parityRestGroup == group.id {
+                            restTimerStore.dismiss()
+                        }
                     }
                 },
-                showExercise: { parityExercise = $0 },
+                showExercise: { selectedExerciseDetailTab = 0; parityExercise = $0 },
                 showHistory: { parityHistoryExercise = $0 },
                 showMedia: { exercise in
                     let exerciseMedia = media(for: exercise)
@@ -2212,7 +2234,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         return
                     }
                     parityMediaRequest = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: exerciseMedia)
-                }
+                },
+                setRestSeconds: { exercise, seconds in
+                    restSecondsOverridesByExerciseCode[exercise.code] = seconds
+                    if effectiveRestSeconds(for: exercise.code) == nil,
+                       clientRestExerciseCode == exercise.code || parityRestGroup == group.id {
+                        restTimerStore.dismiss()
+                    }
+                },
+                reorderExercises: {
+                    parityFocusedField = nil
+                    isReorderingExercises = true
+                },
+                replaceExercise: { exercise in
+                    let mode: ExerciseEditorRequest.Mode = isCustomWorkout
+                        ? .chooseName(exercise, search: "") : .substitute(exercise)
+                    exerciseEditorRequest = ExerciseEditorRequest(mode: mode)
+                },
+                switchWorkoutFormat: updateCustomWorkoutFormat
             ),
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
             showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
@@ -2231,7 +2270,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             previousRecords: Dictionary(group.exercises.map { exercise in
                 (exercise.code, entryReferenceData.previousRecords(for: exercise))
             }, uniquingKeysWith: { first, _ in first }),
-            canReorder: exercises.count > group.exercises.count && !isWorkoutEntryLocked
+            restSecondsByCode: group.exercises.reduce(into: [String: Int]()) { values, exercise in
+                values[exercise.code] = effectiveRestSeconds(for: exercise.code)
+            },
+            restOverrideCodes: usesWorkoutRestDefault ? Set(restSecondsOverridesByExerciseCode.keys) : [],
+            canReorder: coachAccountID != nil && exercises.count > group.exercises.count && !isWorkoutEntryLocked,
+            isClientLogger: coachAccountID == nil,
+            canReorderExercises: exercises.count > 1 && !isWorkoutEntryLocked,
+            showsSetSuggestions: !isHistoryCopy,
+            recordWeights: Dictionary(group.exercises.compactMap { exercise in
+                entryReferenceData.heaviestWeight(for: exercise).map { (exercise.code, $0) }
+            }, uniquingKeysWith: { first, _ in first })
         )
     }
 
@@ -2274,6 +2323,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
+        clientRestExerciseCode = nil
     }
 
     private func presentExercisePickerAfterSheetDismissal() {
@@ -2468,7 +2518,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         let rows = incomingRows.map { row -> WorkoutSetDraft in
-            guard let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return row }
+            guard !isHistoryCopy,
+                  let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) })
+            else { return row }
             let guidance = WorkoutSetFieldGuidance.make(
                 for: exercise, draft: row, drafts: drafts,
                 previousRecords: entryReferenceData.previousRecords(for: exercise)
@@ -2571,6 +2623,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(nextExercise.id)")
                 }
             }
+            if coachAccountID == nil {
+                if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }),
+                   let seconds = effectiveRestSeconds(for: row.exerciseCode) {
+                    clientRestExerciseCode = row.exerciseCode
+                    restTimerStore.start(seconds: seconds, exerciseName: row.exerciseName, hapticsEnabled: restTimerHapticsEnabled)
+                }
+                return
+            }
             guard roundComplete else { return }
             parityRestGroup = group.id
             parityRestRound = round
@@ -2581,15 +2641,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     assignment, exercises: exercises, assignments: groupAssignments
                 )
             }
-            if remaining && round == 0 {
-                restTimerStore.start(
-                    seconds: 30,
-                    exerciseName: "\(group.title) · warm-up",
-                    hapticsEnabled: restTimerHapticsEnabled
-                )
-            } else if remaining && groupIsReady {
-                restTimerStore.start(seconds: group.exercises.map { RestDurationParser.seconds(from: $0.rest) }.max() ?? 60, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
-            } else { restTimerStore.dismiss() }
+            let selectedRest = group.exercises.compactMap { effectiveRestSeconds(for: $0.code) }.max()
+            if remaining && groupIsReady, let selectedRest {
+                restTimerStore.start(seconds: selectedRest, exerciseName: group.title, hapticsEnabled: restTimerHapticsEnabled)
+            } else if restTimerStore.exerciseName != "Manual rest" {
+                restTimerStore.dismiss()
+            }
             if restTimerStore.isVisible && nextExercise == nil {
                 scrollRequest = WorkoutScrollRequest(target: "workout.rest.\(group.id)")
             }
@@ -2679,29 +2736,55 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func finishWorkoutLater() {
-        focusedField = nil
+        if exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            closeWorkout(returnToWorkouts: true)
+            return
+        }
         guard parityStart() else { return }
-        leaveWorkout()
+        leaveWorkout(returnToWorkouts: true)
     }
 
-    private func leaveWorkout() {
+    private func discardWorkout() {
+        focusedField = nil
+        parityFocusedField = nil
+        restTimerStore.dismiss()
+        activeWorkoutStore?.clear(sessionID: sessionID)
+        guard !previewMode else { dismiss(); return }
+        isLeavingWorkout = true
+        Task {
+            await offlineSyncStore.discardDraft(
+                email: clientEmail,
+                workoutTitle: workout.title,
+                entryDate: dateString
+            )
+            isLeavingWorkout = false
+            dismiss()
+        }
+    }
+
+    private func closeWorkout(returnToWorkouts: Bool) {
+        dismiss()
+        if returnToWorkouts { openClientWorkouts?() }
+    }
+
+    private func leaveWorkout(returnToWorkouts: Bool = false) {
         guard !isLeavingWorkout else { return }
         focusedField = nil
         parityFocusedField = nil
         gymNameFocused = false
 
-        if paritySessionStarted {
+        if paritySessionStarted, let activeWorkoutStore {
             persistActiveWorkout()
-            if let error = activeWorkoutStore?.storageError {
+            if let error = activeWorkoutStore.storageError {
                 parityMessage = error
                 return
             }
-            dismiss()
+            closeWorkout(returnToWorkouts: returnToWorkouts)
             return
         }
 
         guard !previewMode, coachAccountID == nil, shouldPersistDraft else {
-            dismiss()
+            closeWorkout(returnToWorkouts: returnToWorkouts)
             return
         }
         isLeavingWorkout = true
@@ -2723,7 +2806,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityMessage = error
                 return
             }
-            dismiss()
+            closeWorkout(returnToWorkouts: returnToWorkouts)
         }
     }
 
@@ -2758,6 +2841,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityReset() {
         activeWorkoutStore?.clear(sessionID: sessionID)
         restTimerStore.dismiss()
+        if usesWorkoutRestDefault { restSecondsOverridesByExerciseCode.removeAll() }
         sessionID = UUID()
         baseRemoteUpdatedAt = nil
         paritySessionStarted = false
@@ -2772,62 +2856,74 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func parityExerciseDetails(_ exercise: Exercise) -> some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(exercise.name.isEmpty ? "Exercise" : exercise.name)
-                        .font(FWBFont.title2.weight(.heavy))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !exercise.prescription.isEmpty {
-                        Text(exercise.prescription)
-                            .font(FWBFont.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ExerciseDemoLink(
-                        exercise: exercise,
-                        demoURL: media(for: exercise).fallbackDemoURL
-                    )
-                    ForEach(Array(exercise.instructionSteps.enumerated()), id: \.offset) { index, step in
-                        Text("\(index + 1). \(step)")
-                            .font(FWBFont.body)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button("Substitute exercise") {
-                        parityExercise = nil
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                            exerciseEditorRequest = ExerciseEditorRequest(mode: .substitute(exercise))
-                        }
-                    }.buttonStyle(FWBSecondaryButtonStyle())
-                    if substitutionOriginals[exercise.code] != nil {
-                        Button("Restore original exercise") {
-                            revertSubstitution(for: exercise)
-                            parityExercise = nil
-                        }.buttonStyle(FWBSecondaryButtonStyle())
-                    }
-                    if coachAccountID == nil {
-                    Button("Send form check") {
-                        parityExercise = nil
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                            formCheckContext = FormCheckContext(exerciseCode: exercise.code, exerciseName: exercise.name, workoutTitle: workoutLogTitle)
-                        }
-                    }.buttonStyle(FWBSecondaryButtonStyle()).disabled(previewMode)
-                    }
-                    ForEach([WorkoutCalculatorKind.plates, .warmUp, .oneRepMax]) { kind in
-                        Button(kind == .plates ? "Plate calculator" : kind == .warmUp ? "Warm-up calculator" : "1RM calculator") {
-                            parityCalculatorExercise = exercise
-                            parityCalculatorSources = []
-                            parityExercise = nil
-                            Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 300_000_000)
-                                parityCalculator = kind
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(Array(["Summary", "History", "How to"].enumerated()), id: \.offset) { index, title in
+                        Button {
+                            selectedExerciseDetailTab = index
+                        } label: {
+                            VStack(spacing: 8) {
+                                Text(title)
+                                    .font(FWBFont.sized(12).weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .frame(maxWidth: .infinity)
+                                Rectangle()
+                                    .fill(selectedExerciseDetailTab == index ? Color.fwbLime : .clear)
+                                    .frame(height: 3)
                             }
-                        }.buttonStyle(FWBSecondaryButtonStyle())
+                            .foregroundStyle(selectedExerciseDetailTab == index ? Color.fwbLime : Color.fwbMuted)
+                        }
+                        .buttonStyle(.plain)
                     }
-                }.padding(20)
+                }
+                .padding(.horizontal, 8)
+                .accessibilityIdentifier("workout.exerciseDetails.tabs")
+
+                if selectedExerciseDetailTab == 0 {
+                    WorkoutExerciseHistoryScreen(
+                        exerciseName: exercise.name, sessions: parityHistory,
+                        showsProgress: true, showsSessions: false, heroMedia: media(for: exercise)
+                    )
+                } else if selectedExerciseDetailTab == 1 {
+                    WorkoutExerciseHistoryScreen(
+                        exerciseName: exercise.name, sessions: parityHistory,
+                        showsProgress: false, showsSessions: true
+                    )
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            let exerciseMedia = media(for: exercise)
+                            if exerciseMedia.hasVisual {
+                                ExerciseGuideArtwork(media: exerciseMedia)
+                            }
+                            Text(exercise.name.fwbTitleCased)
+                                .font(FWBFont.title2.weight(.bold))
+                                .foregroundStyle(Color.fwbWarmWhite)
+                            ExerciseDemoLink(exercise: exercise, demoURL: exerciseMedia.fallbackDemoURL)
+                            if exercise.instructionSteps.isEmpty {
+                                Text("Instructions are not available for this exercise yet.")
+                                    .foregroundStyle(Color.fwbMuted)
+                            } else {
+                                ForEach(Array(exercise.instructionSteps.enumerated()), id: \.offset) { index, step in
+                                    HStack(alignment: .top, spacing: 12) {
+                                        Text("\(index + 1).")
+                                            .font(FWBFont.body.weight(.bold))
+                                        Text(step).font(FWBFont.body)
+                                    }
+                                    .foregroundStyle(Color.fwbWarmWhite)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                    }
+                }
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Exercise details")
+            .navigationTitle(exercise.name.fwbTitleCased)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { parityExercise = nil } } }
         }
     }
@@ -3132,7 +3228,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(
                 for: exercise,
                 approvedDemoURL: approved?.demoURL
-            )
+            ),
+            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL)
         )
     }
 
@@ -4023,7 +4120,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .map(\.setNumber)
             .max()
             .map { $0 + 1 } ?? 1
-        let setType: WorkoutSetType = isGeneratedWorkout
+        let setType: WorkoutSetType = exercise.code == "CARDIO" ? .timed : isGeneratedWorkout
             ? drafts.last(where: { matches($0, exercise) && !$0.isWarmUp })?.setType
                 ?? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise)
             : .working
@@ -4032,6 +4129,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             drafts.append(draft)
         }
         focusedField = setType == .timed ? .duration(draft.id) : .weight(draft.id)
+    }
+
+    private func addCardioExercise(named activity: String) {
+        guard isCustomWorkout, coachAccountID == nil, !exercises.contains(where: { $0.code == "CARDIO" }) else { return }
+        let exercise = Exercise(code: "CARDIO", name: activity)
+        exercises.append(exercise)
+        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: 1, setType: .timed))
+        _ = parityStart()
     }
 
     private func saveExerciseProgress(for exercise: Exercise) {
@@ -4242,6 +4347,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func deleteExercise(_ exercise: Exercise) {
         focusedField = nil
+        if usesWorkoutRestDefault {
+            restSecondsOverridesByExerciseCode.removeValue(forKey: exercise.code)
+            if clientRestExerciseCode == exercise.code {
+                restTimerStore.dismiss()
+                clientRestExerciseCode = nil
+            }
+        }
         withAnimation(.easeOut(duration: 0.18)) {
             exercises.removeAll { $0.id == exercise.id }
             copiedDraftIDs.subtract(drafts.filter { matches($0, exercise) }.map(\.id))
@@ -4270,6 +4382,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func applyExerciseEdits(_ request: ExerciseEditorRequest, exerciseNames: [String]) {
         guard !exerciseNames.isEmpty else { return }
+        let hadNoNamedExercises = exercises.allSatisfy {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         switch request.mode {
         case .add(let placement):
             let requestedAssignment = pendingSlotAssignment
@@ -4312,6 +4427,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if let renamed = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: renamed)
             }
+        }
+        if isCustomWorkout && hadNoNamedExercises && exercises.contains(where: {
+            !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            _ = parityStart()
         }
         if !previewMode {
             Task {
@@ -4824,16 +4944,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         workingSetCount: Int? = nil
     ) -> [WorkoutSetDraft] {
         let drafts = exercises.flatMap { exercise in
-            let count = isGeneratedWorkout ? (workingSetCount ?? setCount(from: exercise.prescription))
+            let isCardio = exercise.code.caseInsensitiveCompare("CARDIO") == .orderedSame
+            let count = isGeneratedWorkout && !isCardio ? (workingSetCount ?? setCount(from: exercise.prescription))
                 : setCount(from: exercise.prescription)
             let working = (1...max(count, 1)).map {
                 WorkoutSetDraft(
                     exercise: exercise,
                     setNumber: $0,
-                    setType: isGeneratedWorkout ? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise) : .working
+                    setType: isCardio || isGeneratedWorkout ? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise) : .working
                 )
             }
-            let warmUps = isGeneratedWorkout && warmUpCount != nil
+            let warmUps = isGeneratedWorkout && !isCardio && warmUpCount != nil
                 ? (0..<max(warmUpCount ?? 0, 0)).map {
                     WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp($0 + 1), setType: .warmUp)
                 }
@@ -5651,6 +5772,72 @@ private struct WorkoutExerciseNavigationSheet: View {
     }
 }
 
+private struct WorkoutLoggerRestTimerPanel: View {
+    @ObservedObject var store: RestTimerStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if store.isVisible {
+                RestTimerBanner(store: store)
+                    .padding(.horizontal, FWBLayout.pagePadding)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("workout.restTimerPanel")
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: store.isVisible)
+    }
+}
+
+private struct WorkoutExerciseReorderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var order: [WorkoutParityGroup.ID]
+    @State private var members: [WorkoutParityGroup.ID: [Exercise]]
+    let groups: [WorkoutParityGroup]
+    let onDone: ([Exercise]) -> Void
+
+    init(groups: [WorkoutParityGroup], onDone: @escaping ([Exercise]) -> Void) {
+        self.groups = groups
+        self.onDone = onDone
+        _order = State(initialValue: groups.map(\.id))
+        _members = State(initialValue: Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.exercises) }))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Workout order") {
+                    ForEach(order, id: \.self) { id in
+                        Text(groups.first { $0.id == id }?.title ?? "Exercise")
+                    }
+                    .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+                }
+                ForEach(groups.filter { $0.exercises.count > 1 }) { group in
+                    Section(group.title) {
+                        ForEach(members[group.id, default: []]) { exercise in
+                            Text(exercise.name.isEmpty ? exercise.code : exercise.name)
+                        }
+                        .onMove { members[group.id, default: []].move(fromOffsets: $0, toOffset: $1) }
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Reorder Exercises")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onDone(order.flatMap { members[$0, default: []] })
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct WorkoutSequenceEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -6058,11 +6245,11 @@ final class ExerciseRemoteImageLoader: ObservableObject {
         return UIImage.animatedImage(with: images, duration: max(duration, Double(images.count) * 0.08))
     }
 
-    private static func thumbnail(from source: CGImageSource, at index: Int) -> UIImage? {
+    fileprivate nonisolated static func thumbnail(from source: CGImageSource, at index: Int, maxPixels: Int = 1_200) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1_200,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return nil }
@@ -6086,6 +6273,89 @@ final class ExerciseRemoteImageLoader: ObservableObject {
             }
         }
         return 0
+    }
+}
+
+struct ExerciseMotionClip: Sendable {
+    let frames: [UIImage]
+    private let frameEnds: [TimeInterval]
+    var duration: TimeInterval { frameEnds[frameEnds.count - 1] }
+
+    func frameIndex(at elapsed: TimeInterval) -> Int {
+        let position = max(0, elapsed).truncatingRemainder(dividingBy: duration)
+        return frameEnds.firstIndex { position < $0 } ?? 0
+    }
+
+    static let maximumBytes = 4 * 1_024 * 1_024
+
+    static func load(from url: URL) async -> Self? {
+        guard ExerciseMediaURL.approvedMotionURL(url.absoluteString) == url else { return nil }
+        do {
+            let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
+            let (bytes, response) = try await URLSession.shared.bytes(for: request, delegate: ExerciseMotionRedirectPolicy())
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url,
+                  http.expectedContentLength <= Int64(maximumBytes) else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < maximumBytes else { return nil }
+                data.append(byte)
+            }
+            try Task.checkCancellation()
+            return decode(data: data)
+        } catch {
+            return nil
+        }
+    }
+
+    static func decode(data: Data) -> Self? {
+        guard data.count <= maximumBytes,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let identifier = CGImageSourceGetType(source) as String?,
+              [UTType.webP.identifier, UTType.gif.identifier].contains(identifier) else { return nil }
+
+        let count = CGImageSourceGetCount(source)
+        guard (2...48).contains(count) else { return nil }
+        let isWebP = identifier == UTType.webP.identifier
+        let dictionaryKey = isWebP ? kCGImagePropertyWebPDictionary : kCGImagePropertyGIFDictionary
+        let frameInfoKey = isWebP ? kCGImagePropertyWebPFrameInfoArray : kCGImagePropertyGIFFrameInfoArray
+        let unclampedKey = isWebP ? kCGImagePropertyWebPUnclampedDelayTime : kCGImagePropertyGIFUnclampedDelayTime
+        let delayKey = isWebP ? kCGImagePropertyWebPDelayTime : kCGImagePropertyGIFDelayTime
+        let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let timing = (properties?[dictionaryKey] as? [CFString: Any])?[frameInfoKey] as? [[CFString: Any]] ?? []
+
+        var frames: [UIImage] = []
+        var frameEnds: [TimeInterval] = []
+        var totalPixels = 0
+        var elapsed: TimeInterval = 0
+        for index in 0..<count {
+            guard !Task.isCancelled,
+                  let frameProperties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+                  let width = frameProperties[kCGImagePropertyPixelWidth] as? Int, (1...2_048).contains(width),
+                  let height = frameProperties[kCGImagePropertyPixelHeight] as? Int, (1...2_048).contains(height),
+                  let frame = ExerciseRemoteImageLoader.thumbnail(from: source, at: index, maxPixels: 720) else { return nil }
+            totalPixels += Int(frame.size.width) * Int(frame.size.height)
+            guard totalPixels <= 8_000_000 else { return nil }
+            let frameTiming = timing.indices.contains(index) ? timing[index] : frameProperties[dictionaryKey] as? [CFString: Any]
+            let delay = (frameTiming?[unclampedKey] as? NSNumber)?.doubleValue
+                ?? (frameTiming?[delayKey] as? NSNumber)?.doubleValue ?? 0.1
+            elapsed += delay.isFinite ? min(max(delay, 0.02), 5) : 0.1
+            frames.append(frame)
+            frameEnds.append(elapsed)
+        }
+        return Self(frames: frames, frameEnds: frameEnds)
+    }
+}
+
+private final class ExerciseMotionRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 
@@ -6301,11 +6571,7 @@ struct ExerciseMediaViewer: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    mediaContent
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-                    .accessibilityLabel("Static start and end form reference for \(request.exerciseName)")
+                    ExerciseGuideArtwork(media: request.media)
 
                     Text(request.exerciseName.fwbTitleCased)
                         .font(FWBFont.title3.weight(.bold))
@@ -6354,27 +6620,6 @@ struct ExerciseMediaViewer: View {
         }
     }
 
-    @ViewBuilder
-    private var mediaContent: some View {
-        if request.media.cropsThumbnailToPhotoPanels {
-            ExerciseBrandedArtwork(urls: preferredURLs, isBranded: true, preservesPhotoAspectRatio: true)
-        } else {
-            GeometryReader { proxy in
-                ExerciseRemoteImage(urls: preferredURLs, animated: false)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-            }
-            .aspectRatio(preferredAspectRatio, contentMode: .fit)
-        }
-    }
-
-    private var preferredURLs: [URL] {
-        [request.media.imageURL].compactMap { $0 }
-    }
-
-    private var preferredAspectRatio: CGFloat {
-        request.media.photoOnlyAspectRatio
-    }
-
     private var metadata: String {
         [request.media.primaryMuscle, request.media.equipment]
             .filter { !$0.isEmpty }
@@ -6386,6 +6631,106 @@ struct ExerciseMediaViewer: View {
         return instructions.isEmpty
             ? "Use the start and end positions shown above as your form reference. Move with control and stop if you feel pain."
             : instructions
+    }
+}
+
+struct ExerciseGuideArtwork: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var clip: ExerciseMotionClip?
+    @State private var startedAt: Date?
+    @State private var elapsed: TimeInterval = 0
+    @State private var isLoading = false
+    @State private var loadFailed = false
+
+    let media: ExerciseMedia
+
+    var body: some View {
+        VStack(spacing: 8) {
+            artwork
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.fwbLine) }
+                .accessibilityHidden(true)
+
+            if media.motionURL != nil {
+                Button(action: togglePlayback) {
+                    if isLoading {
+                        ProgressView()
+                            .accessibilityLabel("Loading exercise motion")
+                    } else {
+                        Label(startedAt == nil ? "Play motion" : "Pause motion",
+                              systemImage: startedAt == nil ? "play.fill" : "pause.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .disabled(isLoading)
+                .accessibilityIdentifier("exercise.motion.toggle")
+
+                if loadFailed {
+                    Text("Motion couldn’t load. The still guide is available above.")
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
+        .task(id: isLoading) {
+            guard isLoading, let url = media.motionURL else { return }
+            let loaded = await ExerciseMotionClip.load(from: url)
+            guard !Task.isCancelled else { return }
+            clip = loaded
+            isLoading = false
+            loadFailed = loaded == nil
+            if loaded != nil && scenePhase == .active { startedAt = Date() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { pause() }
+        }
+        .onChange(of: reduceMotion) { _, enabled in
+            if enabled {
+                pause()
+                isLoading = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        if let clip {
+            TimelineView(.animation(minimumInterval: 0.05, paused: startedAt == nil)) { context in
+                let playbackTime = elapsed + (startedAt.map { context.date.timeIntervalSince($0) } ?? 0)
+                let image = clip.frames[clip.frameIndex(at: playbackTime)]
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 340)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.fwbSurface)
+            }
+        } else {
+            let stills = [media.imageURL].compactMap { $0 }
+            ExerciseBrandedArtwork(urls: stills, isBranded: media.cropsThumbnailToPhotoPanels,
+                                   preservesPhotoAspectRatio: true)
+        }
+    }
+
+    private func togglePlayback() {
+        if startedAt != nil {
+            pause()
+        } else if clip != nil {
+            startedAt = Date()
+        } else {
+            loadFailed = false
+            isLoading = true
+        }
+    }
+
+    private func pause() {
+        if let startedAt {
+            elapsed += max(0, Date().timeIntervalSince(startedAt))
+            self.startedAt = nil
+        }
     }
 }
 
@@ -7957,6 +8302,7 @@ private struct ExercisePickerSheet: View {
     let approvedExercises: [ApprovedExercise]
     let recentNames: [String]
     let allowsFormatChange: Bool
+    let onAddCardio: ((String) -> Void)?
     let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
     private let catalog: WorkoutExerciseBrowseCatalog
@@ -7977,7 +8323,8 @@ private struct ExercisePickerSheet: View {
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
-         allowsFormatChange: Bool, onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
+         allowsFormatChange: Bool, onAddCardio: ((String) -> Void)? = nil,
+         onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
         self.suggestions = suggestions
@@ -7985,6 +8332,7 @@ private struct ExercisePickerSheet: View {
         self.approvedExercises = approvedExercises
         self.recentNames = recentNames
         self.allowsFormatChange = allowsFormatChange
+        self.onAddCardio = onAddCardio
         self.onFormatChange = onFormatChange
         self.onSave = onSave
         _groupFormat = State(initialValue: groupFormat)
@@ -8132,6 +8480,24 @@ private struct ExercisePickerSheet: View {
                 Color.fwbBackground.ignoresSafeArea()
                 VStack(spacing: 0) {
                     pickerHeader
+                    if let onAddCardio, case .add = request.mode, selectedExercises.isEmpty {
+                        Menu {
+                            ForEach(["Walk", "Run", "Bike", "Elliptical", "Rowing", "Cardio"], id: \.self) { activity in
+                                Button(activity) {
+                                    onAddCardio(activity)
+                                    dismiss()
+                                }
+                            }
+                        } label: {
+                            Label("Add cardio", systemImage: "figure.run")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, FWBLayout.pagePadding)
+                        }
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityIdentifier("workout.addCardio")
+                    }
                     if isGroupedAdd {
                         groupedSelectionHeader
                             .padding(.horizontal, FWBLayout.pagePadding)
@@ -9191,7 +9557,8 @@ enum WorkoutRoundLayout {
     }
 
     static func circuitAssignments(exercises: [Exercise]) -> [String: WorkoutGroupAssignment] {
-        Dictionary(uniqueKeysWithValues: exercises.enumerated().map { index, exercise in
+        let strengthExercises = exercises.filter { $0.code != "CARDIO" }
+        return Dictionary(uniqueKeysWithValues: strengthExercises.enumerated().map { index, exercise in
             let number = index / 3 + 1
             return (exercise.id, WorkoutGroupAssignment(id: "CUSTOM_CIRCUIT_\(number)", kind: .circuit, label: "Circuit \(number)"))
         })
@@ -9207,6 +9574,7 @@ enum WorkoutRoundLayout {
 // A new plan is created once when Copy Workout is tapped. Its distinct title is
 // also required for legacy date/title storage, independent of the fresh UUID.
 struct WorkoutHistoryCopyPlan: Identifiable {
+    static let focusPrefix = "Copied from "
     let id: UUID
     let workout: Workout
     let session: WorkoutHistorySession
@@ -9218,17 +9586,16 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         let sourceExercises = Self.copyableExercises(session)
         let exercises = sourceExercises.enumerated().map { index, source in
             Exercise(
-                code: String(format: "CW%02d", index + 1),
+                code: source.isCardio ? "CARDIO" : String(format: "CW%02d", index + 1),
                 name: source.name,
                 prescription: "\(source.records.filter { !$0.isWarmUp }.count) sets",
-                rest: "",
-                progression: source.records.compactMap(\.progressionTarget).first
+                rest: ""
             )
         }
         workout = Workout(
             id: id,
             title: "Copy of \(session.workoutTitle.fwbWorkoutDisplayTitle) · \(id.uuidString.prefix(8).lowercased())",
-            focus: "Copied from \(session.entryDate)",
+            focus: "\(Self.focusPrefix)\(session.entryDate)",
             format: "custom",
             exercises: exercises
         )
@@ -9250,13 +9617,6 @@ struct WorkoutHistoryCopyPlan: Identifiable {
                 return WorkoutSetDraft(
                     exercise: exercise,
                     setNumber: setNumber,
-                    weight: number(record.weightUsed),
-                    reps: record.reps.map(number) ?? "",
-                    duration: record.durationSeconds.map(number) ?? "",
-                    notes: record.notes ?? "",
-                    effortScale: record.effortScale,
-                    effort: record.effortValue.map(number) ?? "",
-                    isCompleted: false,
                     setType: record.resolvedSetType
                 )
             }
@@ -9284,12 +9644,10 @@ struct WorkoutHistoryCopyPlan: Identifiable {
 
     private static func copyableExercises(_ session: WorkoutHistorySession) -> [WorkoutHistoryExercise] {
         let records = session.records.filter {
-            !$0.isCardio && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
+            (!$0.isCardio || $0.resolvedSetType == .timed)
+                && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
         }
         return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: session.workoutTitle, records: records).exercises
     }
 
-    private static func number(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%g", value)
-    }
 }

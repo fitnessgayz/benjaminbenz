@@ -62,7 +62,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "Achievement"
         case .weeklyCheckIn: "Weekly check-in"
         case .monthlyReport: "Monthly report"
-        case .general: "FWB Training update"
+        case .general: "\(FWBBrand.productName) update"
         }
     }
 
@@ -342,7 +342,7 @@ final class NotificationPreferenceStore: ObservableObject {
             if let row = rows.first {
                 preferences = row.preferences
                 persistLocally()
-                syncMessage = "Preferences are synced with your FWB Training account."
+                syncMessage = "Preferences are synced with your \(FWBBrand.productName) account."
             } else {
                 await sync()
             }
@@ -375,7 +375,7 @@ final class NotificationPreferenceStore: ObservableObject {
                     onConflict: "user_id"
                 )
                 .execute()
-            syncMessage = "Preferences are synced with your FWB Training account."
+            syncMessage = "Preferences are synced with your \(FWBBrand.productName) account."
         } catch is CancellationError {
             return
         } catch {
@@ -413,11 +413,11 @@ final class SystemNotificationPermissionStore: ObservableObject {
     var authorizationDetail: String {
         switch authorizationStatus {
         case .authorized, .provisional, .ephemeral:
-            "FWB Training can show local alerts and is ready to register this device when remote push is activated."
+            "\(FWBBrand.productName) can show local alerts and is ready to register this device when remote push is activated."
         case .denied:
-            "FWB Training cannot show local or future coaching alerts unless you allow notifications in iPhone Settings."
+            "\(FWBBrand.productName) cannot show local or future coaching alerts unless you allow notifications in iPhone Settings."
         case .notDetermined:
-            "Choose Allow Notifications when you’re ready. FWB Training asks only after you tap the button below."
+            "Choose Allow Notifications when you’re ready. \(FWBBrand.productName) asks only after you tap the button below."
         @unknown default:
             "Your current notification permission could not be confirmed."
         }

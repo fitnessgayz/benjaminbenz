@@ -1289,7 +1289,6 @@ enum ExerciseLibrary {
     ]
 
     static var names: [String] { items.map(\.exercise.name) }
-    static var mobilityExercises: [Exercise] { mobilityItems.map(\.exercise) }
     static var categories: [String] {
         Array(Set(items.map(\.category))).sorted()
     }

@@ -36,7 +36,7 @@ private struct ActiveWorkoutResumeCard: View {
                                 .foregroundStyle(Color.fwbLime)
                                 .frame(width: 36, height: 36)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Resume workout")
+                                Text("Resume Workout")
                                     .font(FWBFont.subheadline.weight(.bold))
                                     .foregroundStyle(Color.fwbWarmWhite)
                                 Text(session.workout.title.fwbWorkoutDisplayTitle)
@@ -73,7 +73,7 @@ private struct ActiveWorkoutResumeCard: View {
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                         resumeAction(session: session) {
-                            Label("Resume workout", systemImage: "play.fill")
+                            Label("Resume Workout", systemImage: "play.fill")
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .accessibilityIdentifier("workout.resume")

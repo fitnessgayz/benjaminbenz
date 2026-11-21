@@ -27,7 +27,7 @@ struct WorkoutDetectionNotificationPlan: Equatable {
         "fwb.apple-health-workout.\(payload.accountID.uuidString.lowercased()).\(payload.healthkitID.uuidString.lowercased())"
     }
     var title: String { "Workout detected" }
-    var body: String { "New activity is available in your FWB Training logs. Tap to view." }
+    var body: String { "New activity is available in your \(FWBBrand.productName) logs. Tap to view." }
 }
 
 @MainActor
@@ -195,7 +195,7 @@ final class WorkoutDetectionNotificationStore: ObservableObject {
             preferences.requestIdentifiers.remove(plan.identifier)
             persist()
             if !Task.isCancelled {
-            message = "The workout alert could not be delivered. FWB Training will try again on the next sync."
+                message = "The workout alert could not be delivered. \(FWBBrand.productName) will try again on the next sync."
             }
         }
     }

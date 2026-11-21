@@ -1154,9 +1154,11 @@ struct WorkoutHistorySetCorrection: Encodable {
     let notes: String?
     let source: String
     let updatedAt: String
+    var durationSeconds: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case weightUsed = "weight_used", reps, notes, source, updatedAt = "updated_at"
+        case durationSeconds = "duration_seconds"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1166,6 +1168,7 @@ struct WorkoutHistorySetCorrection: Encodable {
         try values.encode(notes, forKey: .notes)
         try values.encode(source, forKey: .source)
         try values.encode(updatedAt, forKey: .updatedAt)
+        try values.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
     }
 }
 
@@ -1204,8 +1207,9 @@ final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionSer
     init(client: SupabaseClient = AppConfiguration.supabase) { self.client = client }
 
     func correct(_ record: WorkoutHistoryRecord, email: String, weightUsed: Double, reps: Double?, notes: String?) async throws -> WorkoutHistoryRecord {
+        let isTimedCardio = record.isCardio && record.resolvedSetType == .timed
         guard let rowID = record.rowID, let originalUpdatedAt = record.updatedAt,
-              weightUsed.isFinite, weightUsed >= 0,
+              weightUsed.isFinite, isTimedCardio ? weightUsed > 0 : weightUsed >= 0,
               reps == nil || (reps!.isFinite && reps! >= 0) else {
             throw WorkoutHistoryCorrectionError.unavailable
         }
@@ -1236,7 +1240,8 @@ final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionSer
         let nextUpdatedAt = max(Date(), serverUpdatedAt.addingTimeInterval(0.001))
         let correction = WorkoutHistorySetCorrection(
             weightUsed: weightUsed, reps: reps, notes: notes, source: "client_log_correction",
-            updatedAt: ContinuityDateCoding.string(from: nextUpdatedAt)
+            updatedAt: ContinuityDateCoding.string(from: nextUpdatedAt),
+            durationSeconds: isTimedCardio ? weightUsed * 60 : nil
         )
         let changed: [WorkoutHistoryRecord] = try await client.from("client_workout_logs")
             .update(correction)

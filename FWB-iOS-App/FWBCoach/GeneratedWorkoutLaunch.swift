@@ -22,13 +22,14 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         circuitSize: Int = 3,
         warmUpCount: Int? = nil,
         workingSetCount: Int? = nil,
+        cardioPlacement: WorkoutProgramCardioPlacement = .off,
         createdAt: Date = Date(),
         id: UUID = UUID()
     ) {
         self.id = id
         title = plan.title
         self.createdAt = createdAt
-        estimatedMinutes = plan.estimatedMinutes
+        estimatedMinutes = plan.estimatedMinutes + cardioPlacement.minutes
         formatRaw = format.rawValue
         self.circuitSize = format == .circuit ? min(max(circuitSize, 3), 6) : nil
         let selectedWorkingSetCount = workingSetCount.map { min(max($0, 1), 10) }
@@ -37,7 +38,7 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         let selectedExercises = format == .circuit
             ? Array(plan.exercises.prefix(min(max(circuitSize, 3), 6)))
             : plan.exercises
-        exercises = selectedExercises.enumerated().map { index, exercise in
+        let strengthExercises = selectedExercises.enumerated().map { index, exercise in
             let assignment: WorkoutGroupAssignment?
             switch format {
             case .single:
@@ -56,6 +57,15 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
                 (selectedWorkingSetCount.map { exercise.withSets($0) } ?? exercise)
                     .exercise(code: Self.exerciseCode(index: index, format: format)), assignment: assignment
             )
+        }
+        if cardioPlacement == .off {
+            exercises = strengthExercises
+        } else {
+            let cardio = OfflineWorkoutSession.ExerciseSnapshot(
+                Exercise(code: "CARDIO", name: "Cardio", prescription: "\(cardioPlacement.minutes) min x 1 set"),
+                assignment: nil
+            )
+            exercises = cardioPlacement == .before ? [cardio] + strengthExercises : strengthExercises + [cardio]
         }
     }
 

@@ -10,9 +10,11 @@ struct WorkoutHistoryView: View {
     private enum Section: String, CaseIterable {
         case workouts = "Workouts", exercises = "Exercises", health = "Health"
     }
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openClientWorkout) private var openClientWorkout
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     let clientEmail: String
+    let showsCloseButton: Bool
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
@@ -43,9 +45,11 @@ struct WorkoutHistoryView: View {
     @MainActor init(
         clientEmail: String,
         healthStore: AppleHealthImportStore? = nil,
-        dailyReadiness: DailyReadinessStore? = nil
+        dailyReadiness: DailyReadinessStore? = nil,
+        showsCloseButton: Bool = false
     ) {
         self.clientEmail = clientEmail
+        self.showsCloseButton = showsCloseButton
         _healthStore = ObservedObject(wrappedValue: healthStore ?? .shared)
         _dailyReadiness = ObservedObject(
             wrappedValue: dailyReadiness ?? DailyReadinessStore(clientEmail: clientEmail)
@@ -90,8 +94,24 @@ struct WorkoutHistoryView: View {
         }
         .font(FWBFont.body)
         .navigationTitle("Logs")
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(showsCloseButton ? .visible : .hidden, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .navigationBarBackButtonHidden(showsCloseButton)
+        .toolbar {
+            if showsCloseButton {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "xmark")
+                            Text("Close")
+                        }
+                    }
+                    .accessibilityIdentifier("workout.logs.close")
+                }
+            }
+        }
         .task {
             guard !isAudit else { return }
             async let historyLoad: Void = store.loadIfNeeded(email: clientEmail)
@@ -161,7 +181,7 @@ struct WorkoutHistoryView: View {
                     seedSession: copyPlan.session
                 )
                 .id(copyPlan.workout.id)
-                .navigationTitle("Custom workout")
+                .navigationTitle("Log Workout")
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
@@ -1011,6 +1031,9 @@ private struct WorkoutExerciseSearchResultCard: View {
 struct WorkoutExerciseHistoryScreen: View {
     let exerciseName: String
     let sessions: [WorkoutHistorySession]
+    var showsProgress = true
+    var showsSessions = true
+    var heroMedia: ExerciseMedia? = nil
 
     var body: some View {
         let key = ExerciseNameIdentity.key(for: exerciseName)
@@ -1026,7 +1049,7 @@ struct WorkoutExerciseHistoryScreen: View {
             name: exerciseName,
             code: occurrences.first?.exercise.code ?? "",
             occurrences: occurrences
-        ))
+        ), showsProgress: showsProgress, showsSessions: showsSessions, heroMedia: heroMedia)
     }
 }
 
@@ -1034,6 +1057,9 @@ private struct WorkoutExerciseHistoryDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let result: WorkoutExerciseSearchResult
+    var showsProgress = true
+    var showsSessions = true
+    var heroMedia: ExerciseMedia? = nil
     @State private var selectedGym = "All gyms"
 
     private var gymNames: [String] {
@@ -1068,13 +1094,26 @@ private struct WorkoutExerciseHistoryDetailView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    if let heroMedia, heroMedia.hasVisual {
+                        ExerciseGuideArtwork(media: heroMedia)
+                    }
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("Exercise history")
+                        Text(showsProgress && !showsSessions ? "Exercise progress" : "Exercise history")
                             .font(FWBFont.footnote.bold())
                             .foregroundStyle(Color.fwbLime)
                         Text(result.name.fwbTitleCased)
                             .font(FWBFont.title.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)
+                        if let heroMedia, !heroMedia.primaryMuscle.isEmpty {
+                            Text("Primary: \(heroMedia.primaryMuscle)")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        if let heroMedia, !heroMedia.equipment.isEmpty {
+                            Text("Equipment: \(heroMedia.equipment)")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
                     }
 
                     if gymNames.count > 1 {
@@ -1087,6 +1126,7 @@ private struct WorkoutExerciseHistoryDetailView: View {
                         .accessibilityIdentifier("workoutHistory.exerciseGymFilter")
                     }
 
+                    if showsProgress {
                     LazyVGrid(columns: workoutHistoryMetricColumns(for: dynamicTypeSize), spacing: 12) {
                         WorkoutHistoryMetric(title: "Workouts", value: "\(filteredOccurrences.count)")
                         WorkoutHistoryMetric(title: "Working sets", value: "\(workingRecords.count)")
@@ -1105,7 +1145,9 @@ private struct WorkoutExerciseHistoryDetailView: View {
                     if selectedGym == "All gyms", gymNames.count > 1 {
                         gymComparison
                     }
+                    }
 
+                    if showsSessions {
                     HStack {
                         Text("Session history")
                             .font(FWBFont.title3.weight(.bold))
@@ -1122,6 +1164,7 @@ private struct WorkoutExerciseHistoryDetailView: View {
                     }
                     ForEach(Array(filteredOccurrences.enumerated()), id: \.element.id) { index, occurrence in
                         WorkoutExerciseOccurrenceCard(occurrence: occurrence, initiallyExpanded: index == 0)
+                    }
                     }
                 }
                 .padding(16)
@@ -2284,6 +2327,7 @@ private struct WorkoutHistorySetEditor: View {
     }
     private var isValid: Bool {
         guard let weightValue, weightValue.isFinite, weightValue >= 0, weightValue <= 99_999 else { return false }
+        if record.isCardio && record.resolvedSetType == .timed && weightValue == 0 { return false }
         let repsInput = repsText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !repsInput.isEmpty && (repsValue == nil || !repsValue!.isFinite || repsValue! < 0 || repsValue! > 1_000) { return false }
         if !record.isCardio, let repsValue, repsValue.rounded() != repsValue { return false }

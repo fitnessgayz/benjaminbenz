@@ -111,6 +111,7 @@ struct WorkoutGenerationPreferences: Equatable {
     var trainingGoal: WorkoutProgramGoal? = nil
     // Empty preserves existing presets and single-focus callers.
     var selectedMuscles: Set<WorkoutGenerationFocus> = []
+    var reservedMinutes = 0
 
     var isRecovery: Bool { focus.isRecovery }
 
@@ -232,6 +233,7 @@ enum WorkoutGenerator {
     ) throws -> GeneratedWorkoutPlan {
         let preferences = preferences.normalized
         guard durations.contains(preferences.minutes) else { throw WorkoutGenerationError.invalidDuration }
+        let trainingBudget = max(1, preferences.minutes - preferences.reservedMinutes) * 60
         let pool = candidates(library, preferences: preferences)
         guard !pool.isEmpty, missingGroups(preferences, sources: pool).isEmpty else {
             throw unavailableError(preferences)
@@ -260,13 +262,13 @@ enum WorkoutGenerator {
                 let reserve = stillMissing.reduce(0) { sum, group in
                     let minimum = remaining.filter { $0.id != entry.id && group.contains($0.primaryMuscle) }
                         .map { exerciseSeconds(makeExercise($0, preferences: preferences).withSets(1)) }
-                        .min() ?? preferences.minutes * 60
+                        .min() ?? trainingBudget
                     return sum + minimum
                 }
-                while exercise.sets > 1, totalSeconds(chosen + [exercise]) + reserve > preferences.minutes * 60 {
+                while exercise.sets > 1, totalSeconds(chosen + [exercise]) + reserve > trainingBudget {
                     exercise = exercise.withSets(exercise.sets - 1)
                 }
-                if totalSeconds(chosen + [exercise]) + reserve <= preferences.minutes * 60 {
+                if totalSeconds(chosen + [exercise]) + reserve <= trainingBudget {
                     next = exercise
                     break
                 }

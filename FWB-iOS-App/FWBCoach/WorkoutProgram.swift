@@ -63,6 +63,20 @@ enum WorkoutProgramExperience: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum WorkoutProgramCardioPlacement: String, CaseIterable, Codable, Identifiable {
+    case off, before, after
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "No cardio"
+        case .before: "Before workout"
+        case .after: "After workout"
+        }
+    }
+    var minutes: Int { self == .off ? 0 : 5 }
+}
+
 struct WorkoutProgramAnswers: Codable, Equatable {
     var daysPerWeek = 3
     var goal: WorkoutProgramGoal = .muscle
@@ -75,6 +89,12 @@ struct WorkoutProgramAnswers: Codable, Equatable {
     var warmUpCount: Int? = nil
     var workingSetCount: Int? = nil
     var trainingStyleRaw: String? = nil
+    var cardioPlacementRaw: String? = nil
+
+    var cardioPlacement: WorkoutProgramCardioPlacement {
+        get { WorkoutProgramCardioPlacement(rawValue: cardioPlacementRaw ?? "") ?? .off }
+        set { cardioPlacementRaw = newValue.rawValue }
+    }
 
     var trainingStyle: WorkoutTrainingStyle {
         get { WorkoutTrainingStyle(rawValue: trainingStyleRaw ?? "") ?? .strength }
@@ -154,6 +174,7 @@ enum WorkoutProgramGenerator {
                 focus: focus, equipment: answers.equipment, minutes: answers.minutes,
                 intensity: answers.experience.intensity, style: answers.trainingStyle, trainingGoal: answers.goal
             )
+            preferences.reservedMinutes = answers.cardioPlacement.minutes
             // An emphasis adds required coverage without dropping the balanced
             // push/pull/leg coverage of a full-body session.
             if answers.focus == .glutes, focus != .upperBody {
@@ -188,6 +209,7 @@ enum WorkoutProgramGenerator {
                     warmUpCount: answers.trainingStyle == .hyrox ? 0 : answers.selectedWarmUpCount,
                     workingSetCount: answers.trainingStyle == .hyrox ? 1
                         : answers.trainingStyle == .crossfit ? namedPlan.exercises.first?.sets : answers.selectedWorkingSetCount,
+                    cardioPlacement: answers.cardioPlacement,
                     createdAt: now
                 ))
             } catch {
