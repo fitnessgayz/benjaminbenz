@@ -2,6 +2,22 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testWorkoutPreviewDisplaysOnlyConfiguredRest() {
+        XCTAssertNil(ExercisePreviewPrescriptionBadge.restLabel(""))
+        XCTAssertNil(ExercisePreviewPrescriptionBadge.restLabel("  "))
+        XCTAssertEqual(ExercisePreviewPrescriptionBadge.restLabel(" 75 sec "), "Rest 75 sec")
+        XCTAssertEqual(ExercisePreviewPrescriptionBadge.restLabel("1:30"), "Rest 1:30")
+        XCTAssertEqual(ExercisePreviewPrescriptionBadge.restLabel("0 sec"), "Rest off")
+        XCTAssertEqual(ExercisePreviewPrescriptionBadge.restLabel("OFF"), "Rest off")
+    }
+
+    func testReadOnlyExerciseGuideUsesProgramInstructionsWithoutArtwork() {
+        let exercise = Exercise(code: "a", name: "Arm Blaster", instructions: ["First cue", "Second cue"])
+        let media = ExerciseMedia.preview(for: exercise, approvedExercises: [])
+        XCTAssertFalse(media.hasVisual)
+        XCTAssertEqual(media.instructions, "First cue\nSecond cue")
+    }
+
     func testClientDockKeepsGymSearchInsideWorkouts() {
         XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .community, .profile])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)

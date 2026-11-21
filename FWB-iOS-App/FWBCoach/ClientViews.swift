@@ -1808,12 +1808,8 @@ private struct WorkoutRoutineCard: View {
                                 return NSItemProvider(object: "\(workout.id):\(exerciseIndex)" as NSString)
                             }
                             .accessibilityLabel("Reorder \(exercise.name)")
-                        ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises)
-                        Text(exercise.name.fwbTitleCased)
-                            .font(FWBFont.footnote.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ExercisePreviewPrescriptionBadge(prescription: exercise.prescription)
+                        ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
+                        ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
                         Menu {
                             Button("Edit exercise") { editor = WorkoutPreviewEditRequest(index: exerciseIndex, exercise: exercise, substitution: false) }
                             Button("Substitute exercise") { editor = WorkoutPreviewEditRequest(index: exerciseIndex, exercise: exercise, substitution: true) }

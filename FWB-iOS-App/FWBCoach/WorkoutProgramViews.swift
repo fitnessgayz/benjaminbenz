@@ -654,6 +654,7 @@ struct SavedWorkoutPlansView: View {
 struct ExerciseBrandedPreview: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
+    var showsName = false
     @State private var guide: ExerciseMediaViewerRequest?
     private var media: ExerciseMedia { .preview(for: exercise, approvedExercises: approvedExercises) }
 
@@ -661,18 +662,28 @@ struct ExerciseBrandedPreview: View {
         Button {
             guide = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: media)
         } label: {
-            ZStack(alignment: .bottomTrailing) {
-                ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
-                    .frame(width: 76, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Image(systemName: "info")
-                    .font(FWBFont.sized(7).weight(.heavy))
-                    .foregroundStyle(Color.fwbBrandPrimary)
-                    .frame(width: 15, height: 15)
-                    .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
-                    .padding(2)
+            HStack(spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
+                    ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
+                        .frame(width: 76, height: 50)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Image(systemName: "info")
+                        .font(FWBFont.sized(7).weight(.heavy))
+                        .foregroundStyle(Color.fwbBrandPrimary)
+                        .frame(width: 15, height: 15)
+                        .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
+                        .padding(2)
+                }
+                if showsName {
+                    Text(exercise.name.fwbTitleCased)
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("View exercise card and instructions for \(exercise.name)")
@@ -683,6 +694,7 @@ struct ExerciseBrandedPreview: View {
 
 struct ExercisePreviewPrescriptionBadge: View {
     let prescription: String
+    var rest: String = ""
 
     private var label: String {
         let parts = prescription.components(separatedBy: " x ")
@@ -692,9 +704,28 @@ struct ExercisePreviewPrescriptionBadge: View {
         return prescription.isEmpty ? "—" : prescription.replacingOccurrences(of: " x ", with: " × ")
     }
 
+    static func restLabel(_ configuredRest: String) -> String? {
+        let rest = configuredRest.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rest.isEmpty else { return nil }
+        switch rest.lowercased() {
+        case "off", "0", "0 sec", "0 secs", "0 seconds", "0:00":
+            return "Rest off"
+        default:
+            return "Rest \(rest)"
+        }
+    }
+
     var body: some View {
-        Text(label)
-            .font(FWBFont.footnote.weight(.bold))
+        VStack(spacing: 3) {
+            Text(label)
+                .font(FWBFont.footnote.weight(.bold))
+            if let restLabel = Self.restLabel(rest) {
+                Text(restLabel)
+                    .font(FWBFont.caption2.weight(.semibold))
+                    .accessibilityIdentifier("workout.preview.rest")
+            }
+        }
+            .accessibilityElement(children: .combine)
             .multilineTextAlignment(.center)
             .foregroundStyle(Color.fwbBrandPrimaryInk)
             .padding(.horizontal, 8).padding(.vertical, 9)
@@ -709,13 +740,8 @@ struct WorkoutExercisePreviewCard: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises)
-            Text(exercise.name.fwbTitleCased)
-                .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(Color.fwbWarmWhite)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            ExercisePreviewPrescriptionBadge(prescription: exercise.prescription)
+            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
+            ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
         }
         .padding(.horizontal, 6).padding(.vertical, 6)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 10))

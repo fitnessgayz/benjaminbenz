@@ -626,8 +626,6 @@ struct WorkoutGeneratorView: View {
             WorkoutExercisePreviewCard(
                 exercise: exercise, approvedExercises: [generated.source]
             )
-            Text("Rest \(generated.rest) Between Sets")
-                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
             HStack(spacing: 16) {
                 if let url = demoURL {
                     ExerciseVideoButton(exerciseName: generated.source.name, url: url) {

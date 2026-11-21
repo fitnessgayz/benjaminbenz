@@ -2229,10 +2229,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 showHistory: { parityHistoryExercise = $0 },
                 showMedia: { exercise in
                     let exerciseMedia = media(for: exercise)
-                    guard exerciseMedia.hasVisual else {
-                        parityExercise = exercise
-                        return
-                    }
                     parityMediaRequest = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: exerciseMedia)
                 },
                 setRestSeconds: { exercise, seconds in
@@ -3222,7 +3218,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return ExerciseMedia(
             imageURL: imageURL,
             thumbnailURL: ExerciseMediaURL.thumbnail(for: imageURL),
-            instructions: approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            instructions: (approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+                $0.isEmpty ? nil : $0
+            } ?? exercise.instructionSteps.joined(separator: "\n"),
             primaryMuscle: approved?.primaryMuscle.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(
@@ -6571,15 +6569,19 @@ struct ExerciseMediaViewer: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ExerciseGuideArtwork(media: request.media)
+                    if request.media.hasVisual {
+                        ExerciseGuideArtwork(media: request.media)
+                    }
 
                     Text(request.exerciseName.fwbTitleCased)
                         .font(FWBFont.title3.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
-                    Text("START / END FORM REFERENCE")
-                        .font(FWBFont.caption.weight(.semibold))
-                        .tracking(0.5)
-                        .foregroundStyle(Color.fwbMuted)
+                    if request.media.hasVisual {
+                        Text("START / END FORM REFERENCE")
+                            .font(FWBFont.caption.weight(.semibold))
+                            .tracking(0.5)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
 
                     if !metadata.isEmpty {
                         Text(metadata)
@@ -6629,7 +6631,7 @@ struct ExerciseMediaViewer: View {
     private var displayInstructions: String {
         let instructions = request.media.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         return instructions.isEmpty
-            ? "Use the start and end positions shown above as your form reference. Move with control and stop if you feel pain."
+            ? (request.media.hasVisual ? "Use the start and end positions shown above as your form reference." : "Instructions are not available for this exercise yet.")
             : instructions
     }
 }
@@ -8387,6 +8389,7 @@ private struct ExercisePickerSheet: View {
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
     @State private var selectedExercises: [String] = []
+    @State private var expandedExerciseFamilies: Set<String> = []
     @State private var replacementIndex: Int?
     @State private var showAddExerciseCardPrompt = false
     @FocusState private var searchFocused: Bool
@@ -8440,7 +8443,7 @@ private struct ExercisePickerSheet: View {
 
     private var isGroupedAdd: Bool {
         guard case .add = request.mode else { return false }
-        return groupFormat != .single || !selectedExercises.isEmpty
+        return true
     }
 
     private var canChangeFormat: Bool {
@@ -8650,7 +8653,6 @@ private struct ExercisePickerSheet: View {
                         browseFilters
 
                         pickerResults(entries: displayedEntries, sections: displayedSections)
-                            .id(selectedExercises)
 
                         if case .substitute(let exercise) = request.mode {
                             Label(
@@ -8859,7 +8861,7 @@ private struct ExercisePickerSheet: View {
                                 libraryEntryButton(entry, showsUseCount: false)
                                 FWBRule()
                             } else {
-                                DisclosureGroup {
+                                DisclosureGroup(isExpanded: exerciseFamilyExpansion("\(section.id)|\(family.id)")) {
                                     ForEach(family.entries) { entry in
                                         libraryEntryButton(entry, showsUseCount: false)
                                         FWBRule()
@@ -8885,6 +8887,16 @@ private struct ExercisePickerSheet: View {
             }
         }
         .accessibilityIdentifier("workout.exercisePicker.results")
+    }
+
+    private func exerciseFamilyExpansion(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: { expandedExerciseFamilies.contains(key) },
+            set: { expanded in
+                if expanded { expandedExerciseFamilies.insert(key) }
+                else { expandedExerciseFamilies.remove(key) }
+            }
+        )
     }
 
     private func usageLabel(_ count: Int) -> String {
@@ -8924,10 +8936,12 @@ private struct ExercisePickerSheet: View {
         } else {
             selectedExercises.append(name)
         }
-        exerciseName = ""
-        if !wasReady && canSave {
-            searchFocused = false
-            showAddExerciseCardPrompt = true
+        if groupFormat != .single {
+            exerciseName = ""
+            if !wasReady && canSave {
+                searchFocused = false
+                showAddExerciseCardPrompt = true
+            }
         }
     }
 
@@ -9051,7 +9065,7 @@ private struct ExercisePickerSheet: View {
             Button {
                 saveSelectedExercises()
             } label: {
-                Text("Add")
+                Text(groupFormat == .single ? "Done" : "Add")
                     .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
                     .frame(width: 54, height: 52)
@@ -9059,7 +9073,7 @@ private struct ExercisePickerSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
-            .accessibilityLabel(groupFormat == .single ? "Add exercise card" : "Add exercise")
+            .accessibilityLabel(groupFormat == .single ? "Done adding exercises" : "Add exercise")
             .accessibilityIdentifier("workout.exercisePicker.save")
         }
         .accessibilityIdentifier("workout.exercisePicker.groupedSelection")

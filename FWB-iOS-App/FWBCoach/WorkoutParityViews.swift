@@ -242,8 +242,9 @@ struct WorkoutParityGroupView: View {
             withAnimation(.easeOut(duration: 0.18)) { isCollapsed = complete }
         }
         .onChange(of: requestedOpenExerciseCode) { _, code in
-            guard let code else { return }
+            guard let code, group.exercises.contains(where: { $0.code == code }) else { return }
             exerciseExpansionOverrides[code] = true
+            isCollapsed = false
         }
         .alert("Personal records", isPresented: $prHelpPresented) {
             Button("Got it", role: .cancel) { }
@@ -336,6 +337,13 @@ struct WorkoutParityGroupView: View {
             .padding(11)
 
             HStack(spacing: 8) {
+                if !exercise.name.isEmpty {
+                    Button { focusedField = nil; actions.showMedia(exercise) } label: {
+                        restNoteControlLabel("Guide", icon: "info.circle")
+                    }
+                    .accessibilityHint("View form photos and instructions without logging a set")
+                    .accessibilityIdentifier("workout.parity.guide.\(exercise.code)")
+                }
                 Menu {
                     if restOverrideCodes.contains(exercise.code) {
                         Button("Use workout default") { actions.setRestSeconds(exercise, nil) }
@@ -360,6 +368,25 @@ struct WorkoutParityGroupView: View {
                     restNoteControlLabel("Note", icon: "note.text.badge.plus")
                 }
                 .accessibilityIdentifier("workout.parity.note.\(exercise.code)")
+                Spacer(minLength: 0)
+                if showsSets {
+                    Button {
+                        focusedField = nil
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            if group.exercises.count == 1 { isCollapsed = true }
+                            else { exerciseExpansionOverrides[exercise.code] = false }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .foregroundStyle(WorkoutParityStyle.green)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(group.exercises.count == 1 ? "Collapse \(exercise.name)" : "Hide sets for \(exercise.name)")
+                    .accessibilityHint("Keeps unlogged sets and leaves this workout open")
+                    .accessibilityIdentifier("workout.parity.hideSets.\(exercise.code)")
+                }
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 11)
@@ -575,18 +602,21 @@ struct WorkoutParityGroupView: View {
     private var collapsedSingleCard: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(group.title)
-                    .font(WorkoutParityStyle.heading(17))
-                    .lineLimit(2)
+                if isClientLogger, let exercise = group.exercises.first {
+                    exerciseTitleButton(exercise)
+                } else {
+                    Text(group.title)
+                        .font(WorkoutParityStyle.heading(17))
+                        .lineLimit(2)
+                }
                 groupCompletion
             }
             Spacer(minLength: 4)
             if canReorder { reorderHandle }
             if isClientLogger, let exercise = group.exercises.first {
                 exerciseOptionsMenu(exercise)
-            } else {
-                collapseButton
             }
+            collapseButton
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
