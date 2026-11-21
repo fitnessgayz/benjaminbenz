@@ -664,9 +664,15 @@ struct ExerciseBrandedPreview: View {
         } label: {
             HStack(spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
-                    ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
-                        .frame(width: 76, height: 50)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Group {
+                        if media.thumbnailURLs.isEmpty, let asset = media.anatomyAssetName {
+                            Image(asset).resizable().scaledToFit()
+                        } else {
+                            ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
+                        }
+                    }
+                    .frame(width: 76, height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Image(systemName: "info")
                         .font(FWBFont.sized(7).weight(.heavy))
                         .foregroundStyle(Color.fwbBrandPrimary)

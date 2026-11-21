@@ -1068,7 +1068,8 @@ struct WorkoutLibraryView: View {
             workoutStartAction(suggestedExercises: suggestedExercises)
             layout {
                 NavigationLink {
-                    ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview)
+                    ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
+                                                approvedExercises: exerciseLibraryStore.exercises)
                 } label: {
                     routineTile("Explore Routines", icon: "square.grid.2x2")
                 }
@@ -1300,6 +1301,7 @@ struct WorkoutTrainingChoiceCard: View {
 private struct ExploreTrainingRoutinesView: View {
     let clientEmail: String
     let previewMode: Bool
+    let approvedExercises: [ApprovedExercise]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var dockClearance: CGFloat = 80
     @State private var level: String?
@@ -1471,9 +1473,7 @@ private struct ExploreTrainingRoutinesView: View {
                             .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
                     }
                     ForEach(workout.exercises) { exercise in
-                        WorkoutTrainingChoiceCard(
-                            title: exercise.name, description: exercise.prescription, icon: "dumbbell"
-                        )
+                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises)
                     }
                     NavigationLink {
                         WorkoutLoggingView(

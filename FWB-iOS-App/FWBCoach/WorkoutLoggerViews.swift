@@ -400,6 +400,52 @@ private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
     }
 }
 
+/// FWB Exercise Anatomy gallery (November 2026, card IDs 51–60).
+/// The gallery's selected stills are bundled independently of approved motion and demo media.
+enum BundledExerciseAnatomy {
+    private static let cards: [(catalogID: String, name: String, asset: String)] = [
+        ("14e0e888-5182-44e0-b73f-0e6ba65a49f4", "Close-Grip Lat Pulldown", "ExerciseAnatomy-51-close-grip-lat-pulldown"),
+        ("663a3366-ebe0-401f-a41c-2ce30ae8dbe1", "Incline Machine Chest Press", "ExerciseAnatomy-52-incline-machine-chest-press"),
+        ("7631a136-d172-48e5-8890-fd4f51aa2f14", "Incline Dumbbell Curl", "ExerciseAnatomy-53-incline-dumbbell-curl"),
+        ("67996958-5eac-475c-8a46-80b698c756c0", "Standing Dumbbell Shoulder Press", "ExerciseAnatomy-54-standing-dumbbell-shoulder-press"),
+        ("6560ad7d-7ddf-43fe-85ab-f7d7252d2963", "Standing Leg Curl", "ExerciseAnatomy-55-standing-leg-curl"),
+        ("f0a8695a-e046-4e64-9aa8-63b93dab0ca9", "Hip Thrust Machine", "ExerciseAnatomy-56-hip-thrust-machine"),
+        ("0b03ae4c-6bd4-48be-8158-a9b60ae7dbd9", "Seated Dip Machine", "ExerciseAnatomy-57-seated-dip-machine"),
+        ("a2d76602-228a-4cc4-a0a2-7fd245fb4b50", "Plank", "ExerciseAnatomy-58-plank"),
+        ("0a58cea6-9aff-42d0-b93f-771dfba61093", "Side Plank", "ExerciseAnatomy-59-side-plank"),
+        ("1e46a14e-a105-43cb-9e65-0e1c07551e7e", "Decline Cable Fly", "ExerciseAnatomy-60-decline-cable-fly"),
+    ]
+
+    static func assetName(for name: String, approvedID: UUID? = nil) -> String? {
+        if let approvedID {
+            return cards.first { $0.catalogID == approvedID.uuidString.lowercased() }?.asset
+        }
+        let identity = ExerciseNameIdentity.key(for: name)
+        let canonical = ["front plank": "plank", "seated dip": "seated dip machine"][identity] ?? identity
+        return cards.first { ExerciseNameIdentity.key(for: $0.name) == canonical }?.asset
+    }
+}
+
+struct ExerciseAnatomyPanel: View {
+    let assetName: String
+    let exerciseName: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Muscles worked", systemImage: "figure.strengthtraining.traditional")
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+            Image(assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("Start and end positions and muscle highlights for \(exerciseName)")
+        }
+        .accessibilityIdentifier("exercise.guide.anatomy")
+    }
+}
+
 struct ExerciseMedia: Equatable {
     let imageURL: URL?
     let thumbnailURL: URL?
@@ -408,6 +454,7 @@ struct ExerciseMedia: Equatable {
     let equipment: String
     let fallbackDemoURL: URL?
     var motionURL: URL? = nil
+    var anatomyAssetName: String? = nil
 
     static func preview(for exercise: Exercise, approvedExercises: [ApprovedExercise]) -> Self {
         let name = ExerciseNameIdentity.key(for: exercise.name)
@@ -423,7 +470,8 @@ struct ExerciseMedia: Equatable {
             primaryMuscle: approved?.primaryMuscle ?? "",
             equipment: approved?.equipment ?? "",
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL),
-            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL)
+            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
         )
     }
 
@@ -2911,6 +2959,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             if exerciseMedia.hasVisual {
                                 ExerciseGuideArtwork(media: exerciseMedia)
                             }
+                            if let asset = exerciseMedia.anatomyAssetName {
+                                ExerciseAnatomyPanel(assetName: asset, exerciseName: exercise.name)
+                            }
                             Text(exercise.name.fwbTitleCased)
                                 .font(FWBFont.title2.weight(.bold))
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -3245,7 +3296,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 for: exercise,
                 approvedDemoURL: approved?.demoURL
             ),
-            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL)
+            motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
         )
     }
 
@@ -6630,6 +6682,10 @@ struct ExerciseMediaViewer: View {
                     .padding(14)
                     .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
+
+                    if let asset = request.media.anatomyAssetName {
+                        ExerciseAnatomyPanel(assetName: asset, exerciseName: request.exerciseName)
+                    }
 
                     if let demoURL = request.media.fallbackDemoURL {
                         ExerciseVideoButton(exerciseName: request.exerciseName, url: demoURL) {

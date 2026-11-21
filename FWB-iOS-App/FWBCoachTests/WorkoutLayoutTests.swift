@@ -1,7 +1,33 @@
+import UIKit
 import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testNewExerciseAnatomyCardsArePackagedAndVariantSpecific() throws {
+        let names = [
+            "Close-Grip Lat Pulldown", "Incline Machine Chest Press", "Incline Dumbbell Curl",
+            "Standing Dumbbell Shoulder Press", "Standing Leg Curl", "Hip Thrust Machine",
+            "Seated Dip Machine", "Plank", "Side Plank", "Decline Cable Fly"
+        ]
+        let assets = try names.enumerated().map { index, name in
+            let media = ExerciseMedia.preview(for: Exercise(code: "probe", name: name), approvedExercises: [])
+            let asset = try XCTUnwrap(media.anatomyAssetName, name)
+            XCTAssertTrue(asset.hasPrefix("ExerciseAnatomy-\(index + 51)-"))
+            XCTAssertNotNil(UIImage(named: asset), "Missing bundled image for \(name)")
+            return asset
+        }
+        XCTAssertEqual(Set(assets).count, names.count)
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "INCLINE DB CURL"), assets[2])
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Front Plank"), assets[7])
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Seated Dip"), assets[6])
+        let catalogID = try XCTUnwrap(UUID(uuidString: "14e0e888-5182-44e0-b73f-0e6ba65a49f4"))
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Catalog rename", approvedID: catalogID), assets[0])
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Incline Dumbbell Curl", approvedID: UUID()))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Incline Barbell Curl"))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Seated Dumbbell Shoulder Press"))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Dumbbell Hip Thrust"))
+    }
+
     func testWorkoutPreviewDisplaysOnlyConfiguredRest() {
         XCTAssertNil(ExercisePreviewPrescriptionBadge.restLabel(""))
         XCTAssertNil(ExercisePreviewPrescriptionBadge.restLabel("  "))
