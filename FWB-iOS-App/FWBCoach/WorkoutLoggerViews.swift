@@ -8352,12 +8352,12 @@ private struct ExercisePickerSheet: View {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var exactSuggestion: WorkoutExerciseBrowseCatalog.Entry? {
+        catalog.exactMatch(for: trimmedExerciseName)
+    }
+
     private var resolvedExerciseName: String {
-        let key = ExerciseNameIdentity.key(for: trimmedExerciseName)
-        return catalog.entries.first { entry in
-            ExerciseNameIdentity.key(for: entry.name) == key ||
-            entry.aliases.contains { ExerciseNameIdentity.key(for: $0) == key }
-        }?.canonicalName ?? trimmedExerciseName
+        exactSuggestion?.canonicalName ?? trimmedExerciseName
     }
 
     private var currentExerciseName: String? {
@@ -8421,6 +8421,9 @@ private struct ExercisePickerSheet: View {
     }
 
     private func visibleSections(for entries: [WorkoutExerciseBrowseCatalog.Entry]) -> [WorkoutExerciseBrowseCatalog.Section] {
+        if !trimmedExerciseName.isEmpty {
+            return [.init(muscle: "Search results", entries: entries)]
+        }
         if recentOnly {
             return [.init(muscle: "Recent", entries: entries.sorted {
                 $0.useCount == $1.useCount
@@ -8428,7 +8431,7 @@ private struct ExercisePickerSheet: View {
                     : $0.useCount > $1.useCount
             })]
         }
-        guard trimmedExerciseName.isEmpty, selectedCategory == "All", selectedMuscle == nil,
+        guard selectedCategory == "All", selectedMuscle == nil,
               selectedEquipment == nil else { return catalog.sections(for: entries, selectedMuscle: selectedMuscle) }
         var preferred: [WorkoutExerciseBrowseCatalog.Section] = []
         var remaining = entries
@@ -8456,10 +8459,9 @@ private struct ExercisePickerSheet: View {
     }
 
     private var availableMuscles: [String] {
-        let names = Set(availableEntries.filter {
+        catalog.muscles(for: availableEntries.filter {
             selectedCategory == "All" || $0.category == selectedCategory
-        }.map(\.primaryMuscle))
-        return catalog.muscleGroups.filter { names.contains($0) }
+        })
     }
 
     private var canSave: Bool {
@@ -8509,12 +8511,21 @@ private struct ExercisePickerSheet: View {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(Color.fwbLime)
-                            TextField(isGroupedAdd ? "Search any exercise" : "Type or search any exercise name", text: $exerciseName)
+                            TextField("Search exercises", text: $exerciseName)
                                 .focused($searchFocused)
                                 .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
+                                .submitLabel(.search)
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .tint(Color.fwbLime)
+                                .onSubmit {
+                                    guard let entry = exactSuggestion,
+                                          displayedEntries.contains(where: { $0.id == entry.id }) else {
+                                        searchFocused = false
+                                        return
+                                    }
+                                    chooseEntry(entry)
+                                }
                                 .onChange(of: exerciseName) { value in
                                     if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                         recentOnly = false
@@ -8555,8 +8566,8 @@ private struct ExercisePickerSheet: View {
                                     .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Filter exercises")
-                            .accessibilityValue("\(selectedCategory), \(selectedEquipment ?? "All equipment")")
-                            .accessibilityHint("Choose a category or equipment for the exercise library")
+                            .accessibilityValue(selectedCategory)
+                            .accessibilityHint("Choose an exercise category")
                             .accessibilityIdentifier("workout.exercisePicker.filter")
                         }
                         .padding(.horizontal, 12)
@@ -8583,7 +8594,7 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if !trimmedExerciseName.isEmpty && !isExactSuggestion && (isGroupedAdd || canSave) {
+                        if !trimmedExerciseName.isEmpty && exactSuggestion == nil && (isGroupedAdd || canSave) {
                             manualExerciseRow
                                 .padding(.top, 8)
                         }
@@ -8610,14 +8621,14 @@ private struct ExercisePickerSheet: View {
                 if !trimmedExerciseName.isEmpty && !displayedEntries.isEmpty {
                     ToolbarItemGroup(placement: .keyboard) {
                         HStack(spacing: 6) {
-                            ForEach(Array(displayedSections.flatMap(\.entries).prefix(2))) { entry in
+                            ForEach(Array(displayedEntries.prefix(2))) { entry in
                                 let isSelected = isGroupedAdd && selectedExerciseIndex(for: entry) != nil
                                 Button {
                                     chooseEntry(entry)
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: isSelected ? "checkmark" : "plus")
-                                        Text(entry.name.fwbTitleCased).lineLimit(1)
+                                        Text(entry.displayName).lineLimit(1)
                                     }
                                     .font(FWBFont.sized(11).weight(.semibold))
                                     .foregroundStyle(isSelected ? Color.black : Color.fwbWarmWhite)
@@ -8627,7 +8638,7 @@ private struct ExercisePickerSheet: View {
                                                 in: RoundedRectangle(cornerRadius: 9))
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("\(isSelected ? "Remove" : "Select") \(entry.name)")
+                                .accessibilityLabel("\(isSelected ? "Remove" : "Select") \(entry.displayName)")
                             }
                         }
                     }
@@ -8657,7 +8668,7 @@ private struct ExercisePickerSheet: View {
     }
 
     private var addExerciseConfirmationMessage: String {
-        let names = selectedExercises.map(\.fwbTitleCased).joined(separator: ", ")
+        let names = selectedExercises.map(WorkoutExerciseBrowseCatalog.displayName(for:)).joined(separator: ", ")
         guard groupFormat != .single else { return names }
         let grouping = groupFormat == .circuit ? "circuit" : "superset"
         let action = existingGroupExercises.isEmpty ? "start a new" : "join the current"
@@ -8875,7 +8886,7 @@ private struct ExercisePickerSheet: View {
                 selected: isSelected)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(replacementIndex != nil ? "Replace with" : isSelected ? "Remove" : "Use") \(entry.name), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
+        .accessibilityLabel("\(replacementIndex != nil ? "Replace with" : isSelected ? "Remove" : "Use") \(entry.displayName), \(entry.muscleSummary)\(showsUseCount ? ", \(usageLabel(entry.useCount))" : "")")
     }
 
     private var groupedSlotCount: Int {
@@ -8892,9 +8903,10 @@ private struct ExercisePickerSheet: View {
                         let isSelected = selectedExercises.indices.contains(selectedIndex)
                         let isNext = replacementIndex == nil
                             && index == existingGroupExercises.count + selectedExercises.count
-                        let title = index < existingGroupExercises.count
+                        let name = index < existingGroupExercises.count
                             ? existingGroupExercises[index]
                             : isSelected ? selectedExercises[selectedIndex] : "Exercise \(index + 1)"
+                        let title = WorkoutExerciseBrowseCatalog.displayName(for: name)
                         HStack(spacing: 0) {
                             Button {
                                 if isSelected {
@@ -8916,7 +8928,7 @@ private struct ExercisePickerSheet: View {
                                             .font(FWBFont.sized(11).weight(.bold))
                                             .foregroundStyle(Color.fwbWorkoutAccent)
                                     }
-                                    Text(title.fwbTitleCased)
+                                    Text(title)
                                         .font(FWBFont.sized(12).weight(.semibold))
                                         .foregroundStyle(index < existingGroupExercises.count || isSelected
                                             ? Color.fwbWarmWhite : isNext
@@ -8995,54 +9007,74 @@ private struct ExercisePickerSheet: View {
         }
     }
 
-    private var isExactSuggestion: Bool {
-        availableEntries.contains {
-            $0.name.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame ||
-            $0.aliases.contains { $0.caseInsensitiveCompare(trimmedExerciseName) == .orderedSame }
+    private var browseFilters: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                browseScope
+                browseFilterMenus
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                browseScope
+                browseFilterMenus
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
     }
 
-    private var browseFilters: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                Menu {
-                    Button("All Equipment") { selectedEquipment = nil }
-                    ForEach(catalog.equipmentGroups, id: \.self) { equipment in
-                        Button(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased) {
-                            selectedEquipment = equipment
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedEquipment.map { $0.replacingOccurrences(of: "_", with: " ").fwbTitleCased } ?? "Equipment")
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down").font(FWBFont.sized(9).weight(.bold))
-                    }
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .padding(.horizontal, 11)
-                    .frame(minHeight: 34)
-                    .background(Color.fwbSurface, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.fwbLime.opacity(0.65)) }
-                }
-                .accessibilityIdentifier("workout.exercisePicker.equipment")
-                Rectangle().fill(Color.fwbLine).frame(width: 1, height: 24)
-                    browseButton("Recent", selected: recentOnly) {
-                        recentOnly = true
-                        selectedMuscle = nil
-                    }
-                    .disabled(!catalog.entries.contains { $0.recentRank != nil })
-                    browseButton("All", selected: !recentOnly && selectedMuscle == nil) {
-                        recentOnly = false
-                        selectedMuscle = nil
-                    }
-                    ForEach(availableMuscles, id: \.self) { muscle in
-                        muscleButton(muscle, value: muscle)
-                    }
-            }
-            .padding(.vertical, 2)
+    private var browseScope: some View {
+        HStack(spacing: 6) {
+            browseButton("Recent", selected: recentOnly) { recentOnly = true }
+                .disabled(!catalog.entries.contains { $0.recentRank != nil })
+            browseButton("All", selected: !recentOnly) { recentOnly = false }
         }
-        .scrollIndicators(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var browseFilterMenus: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Picker("Equipment", selection: $selectedEquipment) {
+                    Text("All equipment").tag(nil as String?)
+                    ForEach(catalog.equipmentGroups, id: \.self) { equipment in
+                        Text(equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased).tag(Optional(equipment))
+                    }
+                }
+            } label: {
+                filterLabel(selectedEquipment?.replacingOccurrences(of: "_", with: " ").fwbTitleCased ?? "Equipment")
+            }
+            .accessibilityLabel("Filter by equipment")
+            .accessibilityValue(selectedEquipment?.replacingOccurrences(of: "_", with: " ").fwbTitleCased ?? "All equipment")
+            .accessibilityIdentifier("workout.exercisePicker.equipment")
+
+            Menu {
+                Picker("Muscle", selection: $selectedMuscle) {
+                    Text("All muscles").tag(nil as String?)
+                    ForEach(availableMuscles, id: \.self) { muscle in
+                        Text(muscle).tag(Optional(muscle))
+                    }
+                }
+            } label: {
+                filterLabel(selectedMuscle ?? "Muscle")
+            }
+            .accessibilityLabel("Filter by muscle")
+            .accessibilityValue(selectedMuscle ?? "All muscles")
+            .accessibilityIdentifier("workout.exercisePicker.muscle")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func filterLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).lineLimit(1)
+            Image(systemName: "chevron.down").font(FWBFont.sized(9).weight(.bold))
+        }
+        .font(FWBFont.footnote.weight(.semibold))
+        .foregroundStyle(Color.fwbLime)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 34)
+        .background(Color.fwbSurface, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.fwbLime.opacity(0.65)) }
     }
 
     private func browseButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -9061,53 +9093,6 @@ private struct ExercisePickerSheet: View {
         .accessibilityIdentifier("workout.exercisePicker.browse.\(title)")
     }
 
-    private var customActionTitle: String {
-        guard !trimmedExerciseName.isEmpty else { return request.actionTitle }
-
-        if !isExactSuggestion {
-            switch request.mode {
-            case .add:
-                return "ADD MANUAL: \(trimmedExerciseName)"
-            case .substitute:
-                return "USE MANUAL: \(trimmedExerciseName)"
-            case .chooseName:
-                return "USE MANUAL: \(trimmedExerciseName)"
-            }
-        }
-
-        return "\(request.actionTitle): \(trimmedExerciseName)"
-    }
-
-    private var actionIcon: String {
-        switch request.mode {
-        case .add:
-            return "plus"
-        case .substitute:
-            return "arrow.left.arrow.right"
-        case .chooseName:
-            return "checkmark"
-        }
-    }
-
-    private func muscleButton(_ title: String, value: String?) -> some View {
-        let selected = !recentOnly && selectedMuscle == value
-        return Button {
-            recentOnly = false
-            selectedMuscle = value
-        } label: {
-            Text(title)
-                .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(selected ? Color.black : Color.fwbLime)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
-                .background(selected ? Color.fwbAccentFill : Color.fwbSurface, in: Capsule())
-                .overlay { Capsule().stroke(Color.fwbLime.opacity(0.65), lineWidth: 1) }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("workout.exercisePicker.muscle.\(value ?? "all")")
-    }
 }
 
 private struct WorkoutExerciseLibraryRow: View {
@@ -9118,15 +9103,17 @@ private struct WorkoutExerciseLibraryRow: View {
 
     var body: some View {
         let equipment = entry.equipment.replacingOccurrences(of: "_", with: " ").fwbTitleCased
-        let detail = [equipment, muscleLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+        let showsEquipmentInName = entry.displayName != entry.canonicalName.fwbTitleCased
+            || entry.displayName.hasSuffix(" (\(equipment))")
+        let detail = showsEquipmentInName ? muscleLabel : [equipment, muscleLabel].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 8) {
             ExerciseMuscleThumbnail(name: entry.name, approvedExercises: approvedExercises,
                 fallbackSystemName: entry.fallbackIconSymbol, width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name.fwbTitleCased)
+                Text(entry.displayName)
                     .font(FWBFont.sized(15, relativeTo: .subheadline).weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Text(detail)
                     .font(FWBFont.sized(11))
                     .foregroundStyle(Color.fwbMuted)

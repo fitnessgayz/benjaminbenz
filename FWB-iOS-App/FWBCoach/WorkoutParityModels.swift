@@ -23,6 +23,7 @@ struct WorkoutExerciseBrowseCatalog {
     struct Entry: Identifiable {
         let name: String
         let canonicalName: String
+        let displayName: String
         let category: String
         let primaryMuscle: String
         let muscles: [String]
@@ -48,6 +49,42 @@ struct WorkoutExerciseBrowseCatalog {
         let id: String
         let title: String
         let entries: [Entry]
+    }
+
+    private static let equipmentPattern = #"smith machine|trap[ -]?bar|ez[ -]?bar|bodyweight|dumbbells?|barbells?|kettlebells?|cables?|machines?|bands?|suspension"#
+    private static let equipmentInName = try! NSRegularExpression(
+        pattern: "^(\(equipmentPattern))[ -]+(.+)$|^(.+?)[ -]+(\(equipmentPattern))$|^(incline|decline|flat) (\(equipmentPattern)) (.+)$",
+        options: .caseInsensitive
+    )
+
+    static func displayName(for name: String) -> String {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.hasSuffix(")"),
+              let match = equipmentInName.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) else {
+            return title.fwbTitleCased
+        }
+
+        func capture(_ index: Int) -> String? {
+            Range(match.range(at: index), in: title).map { String(title[$0]) }
+        }
+
+        let equipment = capture(1) ?? capture(4) ?? capture(6) ?? ""
+        let equipmentName = switch ExerciseNameIdentity.displayKey(for: equipment) {
+        case "trapbar", "trap bar": "Trap Bar"
+        case "ezbar", "ez bar": "EZ Bar"
+        default: singularSearchWord(equipment.lowercased()).fwbTitleCased
+        }
+        var movement = capture(2) ?? capture(3) ?? capture(7) ?? title
+        if equipmentName == "Barbell", movement.caseInsensitiveCompare("Back Squat") == .orderedSame {
+            movement = "Squat"
+        }
+        if let angle = capture(5) {
+            if ["Dumbbell", "Barbell"].contains(equipmentName), ["press", "chest press"].contains(movement.lowercased()) {
+                movement = "Bench Press"
+            }
+            movement = "\(angle) \(movement)"
+        }
+        return "\(movement.fwbTitleCased) (\(equipmentName))"
     }
 
     private static func searchWords(_ value: String) -> [String] {
@@ -212,6 +249,8 @@ struct WorkoutExerciseBrowseCatalog {
     let muscleGroups: [String]
     let equipmentGroups: [String]
     private let searchTextByName: [String: String]
+    private let displayKeyByName: [String: String]
+    private let exactEntriesByKey: [String: Entry]
     private let browseMuscleByName: [String: String]
 
     private static let muscleOrder = [
@@ -259,6 +298,7 @@ struct WorkoutExerciseBrowseCatalog {
             let fallback = ExerciseLibrary.category(for: name) ?? "Other"
             return Entry(name: name,
                 canonicalName: canonicalName,
+                displayName: Self.displayName(for: canonicalName),
                 category: ExerciseLibrary.category(for: name) ?? "Program & history",
                 primaryMuscle: muscles.first ?? fallback,
                 muscles: muscles.isEmpty ? [fallback] : muscles,
@@ -270,9 +310,29 @@ struct WorkoutExerciseBrowseCatalog {
         }
         entries = builtEntries
         searchTextByName = builtEntries.reduce(into: [:]) { index, entry in
-            let labels = [entry.name, entry.canonicalName, entry.primaryMuscle, entry.equipment] + entry.aliases
+            let labels = [entry.name, entry.canonicalName, entry.displayName, entry.primaryMuscle, entry.equipment] + entry.aliases
             index[entry.name] = Self.searchWords(labels.joined(separator: " ")).joined(separator: " ")
         }
+        displayKeyByName = builtEntries.reduce(into: [:]) { index, entry in
+            index[entry.name] = ExerciseNameIdentity.displayKey(for: entry.displayName)
+        }
+        var exactEntries: [String: Entry] = [:]
+        func registerExactName(_ name: String, entry: Entry) {
+            let key = ExerciseNameIdentity.key(for: name)
+            if !key.isEmpty && exactEntries[key] == nil { exactEntries[key] = entry }
+        }
+        for entry in builtEntries {
+            registerExactName(entry.canonicalName, entry: entry)
+        }
+        for entry in builtEntries {
+            for name in [entry.name] + entry.aliases {
+                registerExactName(name, entry: entry)
+            }
+        }
+        for entry in builtEntries {
+            registerExactName(entry.displayName, entry: entry)
+        }
+        exactEntriesByKey = exactEntries
         let browseIndex = builtEntries.reduce(into: [String: String]()) { index, entry in
             index[entry.name] = Self.browseMuscle(for: entry)
         }
@@ -286,9 +346,19 @@ struct WorkoutExerciseBrowseCatalog {
         }
     }
 
+    func exactMatch(for query: String) -> Entry? {
+        exactEntriesByKey[ExerciseNameIdentity.key(for: query)]
+    }
+
+    func muscles(for entries: [Entry]) -> [String] {
+        let available = Set(entries.flatMap { [$0.primaryMuscle, browseMuscleByName[$0.name] ?? $0.primaryMuscle] })
+        return muscleGroups.filter(available.contains)
+    }
+
     func visible(query: String, category: String, muscle: String?, equipment: String? = nil, recentOnly: Bool = false) -> [Entry] {
-        let search = Self.searchWords(query)
-        return entries.filter { entry in
+        let queryKey = ExerciseNameIdentity.displayKey(for: query)
+        let search = Self.searchWords(queryKey)
+        let matching = entries.filter { entry in
             let matchesMuscle = muscle.map { target in
                 entry.primaryMuscle == target || browseMuscleByName[entry.name] == target
             } ?? true
@@ -297,6 +367,21 @@ struct WorkoutExerciseBrowseCatalog {
                 && matchesMuscle
                 && (equipment.map { entry.equipment == $0 } ?? true)
                 && (!recentOnly || entry.recentRank != nil)
+        }
+        guard !search.isEmpty else { return matching }
+
+        func rank(_ entry: Entry) -> Int {
+            guard let label = displayKeyByName[entry.name] else { return 3 }
+            if label == queryKey { return 0 }
+            if label.hasPrefix(queryKey) { return 1 }
+            return label.contains(queryKey) ? 2 : 3
+        }
+        return matching.sorted { left, right in
+            let leftRank = rank(left)
+            let rightRank = rank(right)
+            return leftRank == rightRank
+                ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
+                : leftRank < rightRank
         }
     }
 

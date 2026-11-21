@@ -1300,16 +1300,28 @@ struct WorkoutTrainingChoiceCard: View {
 private struct ExploreTrainingRoutinesView: View {
     let clientEmail: String
     let previewMode: Bool
+    @State private var level: String?
+    @State private var goal: String?
+    @State private var equipment: String?
+    @State private var showsAllPrograms = false
+
+    private var matchingPrograms: [ExploreRoutineProgram] {
+        ExploreRoutinePrograms.programs.filter { program in
+            (level == nil || program.level == level) && (goal == nil || program.goal == goal)
+                && (equipment == nil || program.equipment == equipment)
+        }
+    }
+
+    private var hasFilters: Bool { level != nil || goal != nil || equipment != nil }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 NavigationLink {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(ExploreTrainingCatalog.benjamin) { workout in
-                                routineLink(workout)
-                            }
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            workoutSection("Intermediate", workouts: ExploreTrainingCatalog.benjaminIntermediate)
+                            workoutSection("Advanced", workouts: ExploreTrainingCatalog.benjaminAdvanced)
                         }
                         .padding(FWBLayout.pagePadding)
                     }
@@ -1318,19 +1330,93 @@ private struct ExploreTrainingRoutinesView: View {
                     .navigationBarTitleDisplayMode(.inline)
                 } label: {
                     WorkoutTrainingChoiceCard(
-                        title: "Benjamin’s Routine", description: "Three workouts for push, supersets, and circuits.", icon: "star"
+                        title: "Benjamin’s Routine", description: "7 sessions at intermediate and advanced levels", icon: "star"
                     )
                 }
                 .buttonStyle(.plain)
-                ForEach(ExploreTrainingCatalog.routines) { workout in
-                    routineLink(workout)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Programs").font(FWBFont.headline).accessibilityAddTraits(.isHeader)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            filterMenu("Level", options: ["Beginner", "Intermediate", "Advanced"], selection: $level)
+                            filterMenu("Goal", options: Set(ExploreRoutinePrograms.programs.map(\.goal)).sorted(), selection: $goal)
+                            filterMenu("Equipment", options: Set(ExploreRoutinePrograms.programs.map(\.equipment)).sorted(), selection: $equipment)
+                        }
+                    }
+                    .scrollIndicators(.hidden)
                 }
+                if matchingPrograms.isEmpty {
+                    Text("No programs match these filters.").foregroundStyle(Color.fwbMuted)
+                    Button("Clear filters") {
+                        level = nil
+                        goal = nil
+                        equipment = nil
+                    }
+                } else {
+                    ForEach(showsAllPrograms || hasFilters ? matchingPrograms : Array(matchingPrograms.prefix(3))) { program in
+                        NavigationLink {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    Text(program.detail).foregroundStyle(Color.fwbMuted)
+                                    ForEach(program.routines) { workout in routineLink(workout) }
+                                }
+                                .padding(FWBLayout.pagePadding)
+                            }
+                            .background(Color.fwbBackground.ignoresSafeArea())
+                            .navigationTitle(program.title)
+                            .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            WorkoutTrainingChoiceCard(title: program.title, description: "\(program.routines.count) routines", icon: "list.bullet.rectangle")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if !hasFilters && matchingPrograms.count > 3 {
+                    Button(showsAllPrograms ? "Show fewer programs" : "Show all \(matchingPrograms.count) programs") {
+                        showsAllPrograms.toggle()
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                }
+                workoutSection("Quick routines", workouts: ExploreTrainingCatalog.routines)
             }
             .padding(FWBLayout.pagePadding)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Explore Routines")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func workoutSection(_ title: String, workouts: [Workout]) -> some View {
+        Section {
+            ForEach(workouts) { workout in routineLink(workout) }
+        } header: {
+            Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func filterMenu(_ title: String, options: [String], selection: Binding<String?>) -> some View {
+        Menu {
+            Button("Any \(title.lowercased())") { selection.wrappedValue = nil }
+            ForEach(options, id: \.self) { option in
+                Button {
+                    selection.wrappedValue = option
+                } label: {
+                    if selection.wrappedValue == option { Label(option, systemImage: "checkmark") }
+                    else { Text(option) }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(selection.wrappedValue ?? title)
+                Image(systemName: "chevron.down").font(FWBFont.caption2)
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .foregroundStyle(selection.wrappedValue == nil ? Color.fwbWarmWhite : Color.fwbLime)
+            .background(Color.fwbSurface, in: Capsule())
+        }
+        .accessibilityLabel("\(title), \(selection.wrappedValue ?? "any")")
     }
 
     private func routineLink(_ workout: Workout) -> some View {
@@ -1347,8 +1433,12 @@ private struct ExploreTrainingRoutinesView: View {
                             workout: workout,
                             clientEmail: clientEmail,
                             suggestedExercises: ExerciseLibrary.items.map(\.exercise),
-                            previewMode: previewMode
-                        )
+                            previewMode: previewMode,
+                            isGeneratedWorkout: workout.format != "mobility",
+                            generatedWarmUpCount: 0
+                        ) {
+                            EmptyView()
+                        }
                         .navigationTitle("Log Workout")
                         .navigationBarTitleDisplayMode(.inline)
                     } label: {
@@ -1369,25 +1459,55 @@ private struct ExploreTrainingRoutinesView: View {
 }
 
 private enum ExploreTrainingCatalog {
-    // Prewritten program seed. Only the reusable workout templates are included.
-    static let benjamin = [
-        routine("Workout 1", focus: "Push", exercises: [
-            Exercise(code: "A", name: "Dumbbell Bench Press", prescription: "15 reps x 4 sets", rest: "60-90s rest"),
-            Exercise(code: "B", name: "Incline Dumbbell Press", prescription: "10-12 reps x 3 sets", rest: "60-90s rest"),
-            Exercise(code: "C", name: "Overhead Shoulder Press", prescription: "8-10 reps x 3 sets", rest: "60-90s rest")
+    private typealias SetTarget = (name: String, sets: Int, reps: String)
+    private typealias Session = (id: String, title: String, focus: String, targets: [SetTarget])
+
+    // Reusable movement sequences inspired by Benjamin’s completed workouts.
+    private static let benjaminSessions: [Session] = [
+        ("full-body", "Full Body Day", "Legs, chest and back", [
+            ("Hip Thrust Machine", 3, "8-12"), ("Linear Hack Squat", 3, "8-12"),
+            ("One Dumbbell Bulgarian Split Squat", 3, "8-12"), ("Machine Chest Press", 3, "8-12"), ("Lat Pulldown", 3, "8-12")
         ]),
-        routine("Workout 2", focus: "Superset", format: "superset", exercises: [
-            Exercise(code: "A1", name: "Dumbbell Row", prescription: "12 reps x 3 sets"),
-            Exercise(code: "A2", name: "Push-Up", prescription: "12 reps x 3 sets", rest: "60-90s rest after pair"),
-            Exercise(code: "D", name: "Lateral Raise", prescription: "12-20 reps x 3 sets", rest: "45-60s rest"),
-            Exercise(code: "E", name: "Tricep Pushdown", prescription: "12-15 reps x 3 sets", rest: "45-60s rest")
+        ("chest-triceps", "Chest & Triceps", "Presses, flyes and triceps", [
+            ("Incline Dumbbell Press", 3, "8-12"), ("Machine Chest Press", 3, "8-12"),
+            ("Decline Cable Fly", 2, "12-15"), ("Overhead Dumbbell Triceps Extension", 2, "10-15"), ("Cable Triceps Pushdown", 2, "10-15")
         ]),
-        routine("Workout 3", focus: "Circuit", format: "circuit", exercises: [
-            Exercise(code: "A", name: "Goblet Squat", prescription: "12 reps x 3 rounds"),
-            Exercise(code: "B", name: "Dumbbell Romanian Deadlift", prescription: "12 reps x 3 rounds"),
-            Exercise(code: "C", name: "Plank", prescription: "30-45 seconds x 3 rounds", rest: "60-90s rest after round")
+        ("back-biceps", "Back & Biceps", "Pulldowns, rows and curls", [
+            ("Lat Pulldown", 3, "8-12"), ("Chest-Supported Dumbbell Row", 3, "8-12"),
+            ("T-Bar Row", 3, "8-12"), ("Preacher Curl", 2, "10-15"), ("Incline Dumbbell Curl", 2, "10-15")
+        ]),
+        ("push-day", "Push Day", "Chest, shoulders and triceps", [
+            ("Dumbbell Bench Press", 3, "8-12"), ("Seated Dumbbell Shoulder Press", 3, "8-12"),
+            ("Cable Lateral Raise", 3, "12-15"), ("Cable Chest Fly", 3, "12-15"), ("Rope Triceps Pressdown", 3, "10-15")
+        ]),
+        ("pull-day", "Pull Day", "Lats, upper back and rear delts", [
+            ("Neutral-Grip Lat Pulldown", 3, "8-12"), ("Seated Cable Row", 3, "8-12"),
+            ("Straight-Arm Cable Pulldown", 3, "10-15"), ("Cable Reverse Fly", 3, "12-15"), ("Face Pull", 2, "12-15")
+        ]),
+        ("glutes", "Glute Focus", "Thrusts, abduction and hip extension", [
+            ("Hip Thrust Machine", 4, "8-12"), ("Hip Abduction Machine", 3, "12-15"),
+            ("Cable Glute Kickback", 3, "12-15"), ("Back Extension (Glute Focus) Machine", 3, "10-15")
+        ]),
+        ("lower-body", "Lower Body", "Quads, hamstrings and glutes", [
+            ("Leg Extension", 3, "10-15"), ("Belt Squat", 3, "8-12"),
+            ("Dumbbell Reverse Lunge", 3, "8-12"), ("Single Leg Dumbbell RDL", 3, "8-12"), ("Seated Leg Curl", 3, "10-15")
         ])
     ]
+
+    static let benjaminIntermediate = benjaminSessions.map { benjaminWorkout($0, advanced: false) }
+    static let benjaminAdvanced = benjaminSessions.map { benjaminWorkout($0, advanced: true) }
+
+    private static func benjaminWorkout(_ session: Session, advanced: Bool) -> Workout {
+        let codes = ["A", "B", "C", "D", "E"]
+        let exercises = session.targets.enumerated().map { index, target in
+            let sets = advanced && index < 2 ? min(target.sets + 1, 4) : target.sets
+            let reps = advanced && index == 0 && session.id != "lower-body" ? "6-8" : target.reps
+            return Exercise(code: codes[index], name: target.name, prescription: "\(reps) reps x \(sets) sets")
+        }
+        let template = "benjamin-\(session.id)\(advanced ? "-advanced" : "")"
+        return Workout(id: ContinuitySync.stableUUID(namespace: "fwb-explore-routine-v1", name: template),
+                       title: session.title, focus: session.focus, format: "single", exercises: exercises)
+    }
 
     static let routines = [
         strengthRoutine("At Home", focus: "Bodyweight strength", names: ["Bodyweight Squat", "Push-Up", "Glute Bridge"]),

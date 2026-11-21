@@ -74,6 +74,7 @@
 		A10000000000000000000008 /* BrandStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* BrandStyle.swift */; };
 		A10000000000000000000009 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* LoginView.swift */; };
 		A1000000000000000000000A /* ClientViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ClientViews.swift */; };
+		FDC211210900000000000001 /* ExploreRoutinePrograms.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC211210900000000000002 /* ExploreRoutinePrograms.swift */; };
 		A1000000000000000000000C /* WorkoutLoggerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* WorkoutLoggerViews.swift */; };
 		A10000000000000000000010 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* PrivacyInfo.xcprivacy */; };
 		A444D48BC8E253E91E3AF671 /* CoachProgressSaveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0541EBCCFB53DA998C8F8880 /* CoachProgressSaveTests.swift */; };
@@ -282,6 +283,7 @@
 		A2000000000000000000000A /* BrandStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandStyle.swift; sourceTree = "<group>"; };
 		A2000000000000000000000B /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* ClientViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientViews.swift; sourceTree = "<group>"; };
+		FDC211210900000000000002 /* ExploreRoutinePrograms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreRoutinePrograms.swift; sourceTree = "<group>"; };
 		A2000000000000000000000E /* WorkoutLoggerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLoggerViews.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A81000000000000000000001 /* WorkoutDetectionNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetectionNotifications.swift; sourceTree = "<group>"; };
@@ -511,6 +513,7 @@
 				A2000000000000000000000A /* BrandStyle.swift */,
 				A2000000000000000000000B /* LoginView.swift */,
 				A2000000000000000000000C /* ClientViews.swift */,
+				FDC211210900000000000002 /* ExploreRoutinePrograms.swift */,
 				FA2000000000000000000004 /* Inter-OFL.txt */,
 				FA2000000000000000000003 /* Inter.ttf */,
 				FA2000000000000000000002 /* ClientWebDestinations.swift */,
@@ -871,6 +874,7 @@
 				A10000000000000000000008 /* BrandStyle.swift in Sources */,
 				A10000000000000000000009 /* LoginView.swift in Sources */,
 				A1000000000000000000000A /* ClientViews.swift in Sources */,
+				FDC211210900000000000001 /* ExploreRoutinePrograms.swift in Sources */,
 				FA1000000000000000000002 /* ClientWebDestinations.swift in Sources */,
 				FA1000000000000000000001 /* ClientNavigationView.swift in Sources */,
 				C01000000000000000000001 /* ClientCommunityView.swift in Sources */,

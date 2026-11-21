@@ -1336,6 +1336,42 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(catalog.entries.first?.substitutionGroup, "hip_hinge")
     }
 
+    func testExerciseLibrarySimplifiesDisplayNamesAcrossEquipmentPositions() {
+        let examples = [
+            "Machine Chest Press": "Chest Press (Machine)",
+            "Hip Thrust Smith Machine": "Hip Thrust (Smith Machine)",
+            "Incline Machine Chest Press": "Incline Chest Press (Machine)",
+            "Incline Dumbbell Press": "Incline Bench Press (Dumbbell)",
+            "Decline Dumbbell Chest Press": "Decline Bench Press (Dumbbell)",
+            "Barbell Back Squat": "Squat (Barbell)",
+            "Trap-Bar Deadlift": "Deadlift (Trap Bar)",
+            "EZ-Bar Skull Crusher": "Skull Crusher (EZ Bar)",
+            "Goblet Squat": "Goblet Squat",
+            "Bench Press (Dumbbell)": "Bench Press (Dumbbell)"
+        ]
+        for (name, label) in examples {
+            XCTAssertEqual(WorkoutExerciseBrowseCatalog.displayName(for: name), label)
+        }
+    }
+
+    func testReadableExerciseSearchAndExactSelectionKeepCatalogIdentity() {
+        let names = ["Incline Dumbbell Press", "Dumbbell Bench Press", "Bench Press", "Barbell Deadlift"]
+        let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: [
+            approvedExercise("Incline Dumbbell Press", aliases: ["Incline DB Press"], primaryMuscle: "chest", equipment: "dumbbell"),
+            approvedExercise("Barbell Deadlift", primaryMuscle: "quads", equipment: "barbell")
+        ])
+
+        let visible = catalog.visible(query: "Incline Bench Press (Dumbbell)", category: "All", muscle: "Chest", equipment: "dumbbell")
+        XCTAssertEqual(visible.map(\.displayName), ["Incline Bench Press (Dumbbell)"])
+        XCTAssertEqual(visible.map(\.canonicalName), ["Incline Dumbbell Press"])
+        XCTAssertEqual(catalog.exactMatch(for: "incline bench press (dumbbell)")?.canonicalName, "Incline Dumbbell Press")
+        XCTAssertEqual(catalog.exactMatch(for: "Incline DB Press")?.canonicalName, "Incline Dumbbell Press")
+        XCTAssertNil(catalog.exactMatch(for: "Incline Bench Press"))
+        XCTAssertEqual(catalog.visible(query: "Bench Press", category: "All", muscle: nil).map(\.name),
+            ["Bench Press", "Dumbbell Bench Press", "Incline Dumbbell Press"])
+        XCTAssertTrue(catalog.muscles(for: catalog.entries).contains("Full Body"))
+    }
+
     func testCardioIntervalsAndMetricsSurviveTheSharedWorkoutNotes() {
         XCTAssertEqual(CardioLogCodec.intervalTotalSeconds(work: "40", rest: "20", rounds: "6"), 340)
         XCTAssertEqual(CardioLogCodec.intervalTotalSeconds(work: "40", rest: "20", rounds: "1"), 40)
