@@ -6635,8 +6635,14 @@ struct ExerciseMediaViewer: View {
 }
 
 struct ExerciseGuideArtwork: View {
+    struct WorkoutCardPresentation {
+        let exerciseName: String
+        let openGuide: () -> Void
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.clientNavigationTabIsSelected) private var isClientTabSelected
     @State private var clip: ExerciseMotionClip?
     @State private var startedAt: Date?
     @State private var elapsed: TimeInterval = 0
@@ -6644,8 +6650,41 @@ struct ExerciseGuideArtwork: View {
     @State private var loadFailed = false
 
     let media: ExerciseMedia
+    var workoutCard: WorkoutCardPresentation? = nil
+
+    private var motionAction: String { startedAt == nil ? "Play motion" : "Pause motion" }
+    private var motionIcon: String { startedAt == nil ? "play.fill" : "pause.fill" }
 
     var body: some View {
+        Group {
+            if let workoutCard {
+                workoutCardArtwork(workoutCard)
+            } else {
+                guideArtwork
+            }
+        }
+        .task(id: isLoading) {
+            guard isLoading, let url = media.motionURL else { return }
+            let loaded = await ExerciseMotionClip.load(from: url)
+            guard !Task.isCancelled, isLoading else { return }
+            clip = loaded
+            isLoading = false
+            loadFailed = loaded == nil
+            if loaded != nil && scenePhase == .active { startedAt = Date() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stopPlayback() }
+        }
+        .onChange(of: reduceMotion) { _, enabled in
+            if enabled { stopPlayback() }
+        }
+        .onChange(of: isClientTabSelected) { _, selected in
+            if workoutCard != nil, !selected { stopPlayback() }
+        }
+        .onDisappear { stopPlayback() }
+    }
+
+    private var guideArtwork: some View {
         VStack(spacing: 8) {
             artwork
                 .frame(maxWidth: .infinity)
@@ -6659,8 +6698,7 @@ struct ExerciseGuideArtwork: View {
                         ProgressView()
                             .accessibilityLabel("Loading exercise motion")
                     } else {
-                        Label(startedAt == nil ? "Play motion" : "Pause motion",
-                              systemImage: startedAt == nil ? "play.fill" : "pause.fill")
+                        Label(motionAction, systemImage: motionIcon)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -6675,23 +6713,50 @@ struct ExerciseGuideArtwork: View {
                 }
             }
         }
-        .task(id: isLoading) {
-            guard isLoading, let url = media.motionURL else { return }
-            let loaded = await ExerciseMotionClip.load(from: url)
-            guard !Task.isCancelled else { return }
-            clip = loaded
-            isLoading = false
-            loadFailed = loaded == nil
-            if loaded != nil && scenePhase == .active { startedAt = Date() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { pause() }
-        }
-        .onChange(of: reduceMotion) { _, enabled in
-            if enabled {
-                pause()
-                isLoading = false
+    }
+
+    private func workoutCardArtwork(_ card: WorkoutCardPresentation) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Button {
+                stopPlayback()
+                card.openGuide()
+            } label: {
+                artwork
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .accessibilityHidden(true)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("View \(card.exerciseName) demonstration")
+
+            HStack(alignment: .bottom, spacing: 8) {
+                if loadFailed {
+                    Text("Motion couldn’t load")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(7)
+                        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                Button(action: togglePlayback) {
+                    Group {
+                        if isLoading {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: motionIcon)
+                                .font(FWBFont.body.weight(.semibold))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.85), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoading)
+                .accessibilityLabel(isLoading ? "Loading \(card.exerciseName) motion" : "\(motionAction) for \(card.exerciseName)")
+                .accessibilityIdentifier("workout.exercise.motion.toggle")
+            }
+            .padding(8)
         }
     }
 
@@ -6709,7 +6774,8 @@ struct ExerciseGuideArtwork: View {
                     .background(Color.fwbSurface)
             }
         } else {
-            let stills = [media.imageURL].compactMap { $0 }
+            let source = [media.imageURL].compactMap { $0 }
+            let stills = workoutCard == nil ? source : source + media.thumbnailURLs
             ExerciseBrandedArtwork(urls: stills, isBranded: media.cropsThumbnailToPhotoPanels,
                                    preservesPhotoAspectRatio: true)
         }
@@ -6724,6 +6790,11 @@ struct ExerciseGuideArtwork: View {
             loadFailed = false
             isLoading = true
         }
+    }
+
+    private func stopPlayback() {
+        pause()
+        isLoading = false
     }
 
     private func pause() {

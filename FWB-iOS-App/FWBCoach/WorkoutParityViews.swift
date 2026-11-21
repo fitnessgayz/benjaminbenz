@@ -264,20 +264,30 @@ struct WorkoutParityGroupView: View {
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
 
         return VStack(spacing: 0) {
-            if let media, media.imageURL != nil {
-                Button { actions.showMedia(exercise) } label: {
-                    ExerciseBrandedArtwork(
-                        urls: [media.imageURL].compactMap { $0 } + media.thumbnailURLs,
-                        isBranded: media.cropsThumbnailToPhotoPanels,
-                        preservesPhotoAspectRatio: true
-                    )
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 182)
-                    .background(WorkoutParityStyle.cream)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            if let media, media.imageURL != nil || (isClientLogger && media.motionURL != nil) {
+                Group {
+                    if isClientLogger, media.motionURL != nil {
+                        ExerciseGuideArtwork(
+                            media: media,
+                            workoutCard: .init(exerciseName: exercise.name) { actions.showMedia(exercise) }
+                        )
+                        .id(media.motionURL)
+                    } else {
+                        Button { actions.showMedia(exercise) } label: {
+                            ExerciseBrandedArtwork(
+                                urls: [media.imageURL].compactMap { $0 } + media.thumbnailURLs,
+                                isBranded: media.cropsThumbnailToPhotoPanels,
+                                preservesPhotoAspectRatio: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("View \(exercise.name) demonstration")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("View \(exercise.name) demonstration")
+                .frame(maxWidth: .infinity)
+                .frame(height: 182)
+                .background(WorkoutParityStyle.cream)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 11)
                 .padding(.top, 11)
             }
@@ -285,7 +295,7 @@ struct WorkoutParityGroupView: View {
                 if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        if isClientLogger, media?.imageURL == nil {
+                        if isClientLogger, media?.hasVisual != true {
                             exerciseFallbackArtwork(exercise, media: media, size: 38)
                         }
                         Text(labels[exercise.code] ?? "1")
