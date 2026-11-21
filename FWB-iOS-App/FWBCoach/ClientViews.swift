@@ -1569,12 +1569,18 @@ private struct ExploreRoutineCover: View {
         "abs-butt": "core--glutes"
     ]
 
+    private var artwork: UIImage? {
+        guard let slug else { return nil }
+        return UIImage(named: "RoutineDrawing-\(slug)")
+            ?? Self.muscleImages[slug].flatMap { UIImage(named: "Muscle-\($0)") }
+    }
+
     var body: some View {
         Color.fwbInkDeep
             .aspectRatio(3.0 / 2.0, contentMode: .fit)
             .overlay {
-                if let slug, let stem = Self.muscleImages[slug], let map = UIImage(named: "Muscle-\(stem)") {
-                    Image(uiImage: map).resizable().scaledToFit()
+                if let artwork {
+                    Image(uiImage: artwork).resizable().scaledToFit()
                 } else {
                     Image(systemName: "dumbbell.fill")
                         .font(FWBFont.title2.weight(.semibold))
