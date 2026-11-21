@@ -1303,7 +1303,6 @@ private struct ExploreTrainingRoutinesView: View {
     let previewMode: Bool
     let approvedExercises: [ApprovedExercise]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption2) private var dockClearance: CGFloat = 80
     @State private var level: String?
     @State private var goal: String?
     @State private var equipment: String?
@@ -1317,8 +1316,6 @@ private struct ExploreTrainingRoutinesView: View {
     }
 
     private var hasFilters: Bool { level != nil || goal != nil || equipment != nil }
-
-    private var scrollBottomPadding: CGFloat { max(80, dockClearance) }
 
     private var coverColumns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize
@@ -1336,7 +1333,6 @@ private struct ExploreTrainingRoutinesView: View {
                             coveredWorkoutSection("Advanced", routines: ExploreTrainingCatalog.benjaminAdvanced)
                         }
                         .padding(FWBLayout.pagePadding)
-                        .padding(.bottom, scrollBottomPadding)
                     }
                     .background(Color.fwbBackground.ignoresSafeArea())
                     .navigationTitle("Benjamin’s Routine")
@@ -1384,7 +1380,6 @@ private struct ExploreTrainingRoutinesView: View {
                 workoutSection("Quick routines", workouts: ExploreTrainingCatalog.routines)
             }
             .padding(FWBLayout.pagePadding)
-            .padding(.bottom, scrollBottomPadding)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Explore Routines")
@@ -1402,7 +1397,6 @@ private struct ExploreTrainingRoutinesView: View {
                     ForEach(program.routines) { workout in routineLink(workout) }
                 }
                 .padding(FWBLayout.pagePadding)
-                .padding(.bottom, scrollBottomPadding)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .navigationTitle(program.title)
@@ -1494,7 +1488,6 @@ private struct ExploreTrainingRoutinesView: View {
                     .buttonStyle(FWBPrimaryButtonStyle())
                 }
                 .padding(FWBLayout.pagePadding)
-                .padding(.bottom, scrollBottomPadding)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .navigationTitle(workout.title)

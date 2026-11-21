@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import XCTest
 @testable import FWBCoach
 
@@ -279,5 +280,80 @@ final class WorkoutLayoutTests: XCTestCase {
             "workouts": workouts, "client_workout_layout": layout
         ]
         return try JSONDecoder().decode(ClientProgram.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+}
+
+extension WorkoutLayoutTests {
+    @MainActor
+    func testClientDockReservesViewportForNavigationAndPinnedControls() async throws {
+        for (typeSize, dockHeight) in [(DynamicTypeSize.large, CGFloat(62)), (.accessibility3, 95)] {
+            for showsDock in [true, false] {
+                let viewport = DockFrameProbe()
+                let pinnedAction = DockFrameProbe()
+                let dock = DockFrameProbe()
+                let host = UIHostingController(rootView: ClientDockViewport {
+                    NavigationStack {
+                        ScrollView {
+                            VStack {
+                                ForEach(0..<18) { Text("Option \($0)") }
+                            }
+                        }
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            Button("Next") {}
+                                .frame(minHeight: 44)
+                                .background(pinnedAction)
+                        }
+                        .navigationTitle("Generate Workout Plan")
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                    .background(viewport)
+                } dock: {
+                    if showsDock {
+                        Color.clear.frame(height: dockHeight)
+                            .background(dock)
+                            .padding(.vertical, 8)
+                    }
+                }
+                .environment(\.dynamicTypeSize, typeSize))
+
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
+                window.rootViewController = host
+                window.isHidden = false
+                try await Task.sleep(for: .milliseconds(200))
+                window.layoutIfNeeded()
+                let container = try XCTUnwrap(host.view)
+                let viewportFrame = try XCTUnwrap(viewport.frame(in: container))
+                let pinnedFrame = try XCTUnwrap(pinnedAction.frame(in: container))
+                XCTAssertEqual(viewportFrame.maxY, pinnedFrame.maxY, accuracy: 2)
+                if showsDock {
+                    let dockFrame = try XCTUnwrap(dock.frame(in: container))
+                    XCTAssertEqual(dockFrame.minY - pinnedFrame.maxY, 8, accuracy: 2)
+                    XCTAssertEqual(dockFrame.height, dockHeight, accuracy: 1)
+                    XCTAssertEqual(container.safeAreaLayoutGuide.layoutFrame.maxY - dockFrame.maxY, 8, accuracy: 2)
+                } else {
+                    XCTAssertNil(dock.frame(in: container))
+                    XCTAssertEqual(viewportFrame.maxY, container.safeAreaLayoutGuide.layoutFrame.maxY, accuracy: 2)
+                }
+                window.isHidden = true
+            }
+        }
+    }
+}
+
+private struct DockFrameProbe: UIViewRepresentable {
+    private final class Storage { weak var nativeView: UIView? }
+    private let storage = Storage()
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        storage.nativeView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+
+    func frame(in container: UIView) -> CGRect? {
+        storage.nativeView.map { $0.convert($0.bounds, to: container) }
     }
 }

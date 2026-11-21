@@ -266,7 +266,7 @@ struct ClientRootView: View {
         )
     }
 
-    var body: some View {
+    private var navigationStacks: some View {
         ZStack {
             // Mount on first use, then retain each stack and its unsaved form state.
             // A system TabView would put the extra web destinations behind More.
@@ -330,8 +330,12 @@ struct ClientRootView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 8) {
+    }
+
+    var body: some View {
+        ClientDockViewport {
+            navigationStacks
+        } dock: {
             if !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true {
                 ClientNavigationDock(
                     tabs: dockPreferences.layout.visible,
@@ -340,7 +344,7 @@ struct ClientRootView: View {
                     select: selectTab
                 )
                 .padding(.horizontal, 20)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -756,6 +760,24 @@ private struct ClientDockButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.96 : 1)
             .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+/// The glass dock is a sibling of the retained NavigationStacks, not an inset
+/// their pushed screens must forward. The stacks are physically above the dock,
+/// including destinations with their own bottom controls and scroll views.
+struct ClientDockViewport<Content: View, Dock: View>: View {
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let dock: () -> Dock
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            dock()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
