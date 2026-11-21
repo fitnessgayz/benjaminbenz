@@ -35,7 +35,7 @@ final class WorkoutDetectionNotificationTests: XCTestCase {
         await store.process(workouts: [fresh], accountID: accountID, now: now.addingTimeInterval(61))
         let plan = try XCTUnwrap(client.plans.first)
         XCTAssertEqual(plan.title, "Workout detected")
-        XCTAssertEqual(plan.body, "New activity is available in your FWB Training logs. Tap to view.")
+        XCTAssertEqual(plan.body, "New activity is available in your LIFTHARDR logs. Tap to view.")
         XCTAssertEqual(plan.payload.accountID, accountID)
         XCTAssertEqual(plan.payload.healthkitID, fresh.healthkitID)
         XCTAssertEqual(Set(plan.payload.userInfo.keys.compactMap { $0 as? String }), ["kind", "account_id", "healthkit_id"])
