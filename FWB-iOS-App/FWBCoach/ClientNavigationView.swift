@@ -628,7 +628,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                             .font(FWBFont.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         if let circlesCount {
-                            Label("\(circlesCount.formatted()) in Circles", systemImage: "person.2")
+                            Label("\(circlesCount.formatted()) in your Squad", systemImage: "person.2")
                                 .font(FWBFont.footnote.weight(.semibold))
                                 .foregroundStyle(Color.fwbHeading)
                                 .accessibilityIdentifier("profile.circles.count")

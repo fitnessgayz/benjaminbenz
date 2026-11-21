@@ -89,7 +89,7 @@ struct ClientCommunityView: View {
     private enum Section: String, CaseIterable, Identifiable {
         case wall = "Feed"
         case leaderboard = "Leaderboard"
-        case connections = "Connections"
+        case connections = "Squad"
         case challenges = "Challenges"
 
         var id: String { rawValue }
@@ -132,7 +132,7 @@ struct ClientCommunityView: View {
                         Text("Better Together")
                             .font(FWBFont.title2.weight(.bold))
                             .foregroundStyle(Color.fwbHeading)
-                        Text("Your community. Your circles. Your wins.")
+                        Text("Your community. Your Squad. Your wins.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                     }
@@ -368,7 +368,7 @@ struct ClientCommunityView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Shared progress")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-            Text("Clients who opt in appear here by nickname and avatar. Invite codes are only for private connections.")
+            Text("Clients who opt in appear here by nickname and avatar. Invite codes are only for your Squad.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             if community.publicProgress.isEmpty {
                 Text("No clients have chosen to share progress yet.")
@@ -457,12 +457,12 @@ struct ClientCommunityView: View {
                 }
             }
             Divider()
-            Text("Private challenges")
+            Text("Squad challenges")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-            Text("Challenge someone in your Circles to a seven-day workout or gym check-in goal.")
+            Text("Challenge someone in your Squad to a seven-day workout or gym check-in goal.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             if community.challenges.isEmpty {
-                Text(isSocialRoot ? "No challenges yet." : "No challenges yet. Start one from the Connections tab.")
+                Text(isSocialRoot ? "No challenges yet." : "No challenges yet. Start one from the Squad tab.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
             if isSocialRoot {
@@ -471,10 +471,10 @@ struct ClientCommunityView: View {
                         connectionsContent.padding(16)
                     }
                     .background(Color.fwbBackground.ignoresSafeArea())
-                    .navigationTitle("Circles")
+                    .navigationTitle("Squad")
                     .navigationBarTitleDisplayMode(.inline)
                 } label: {
-                    Label("Manage Circles", systemImage: "person.2")
+                    Label("Manage Squad", systemImage: "person.2")
                         .font(FWBFont.footnote.weight(.semibold))
                         .frame(minHeight: 44)
                 }
@@ -516,10 +516,10 @@ struct ClientCommunityView: View {
 
     private var connectionsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your Circles")
+            Text("Your Squad")
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-            Text("Circle requests need approval. Once you’re connected, you can send each other challenges.")
+            Text("Squad requests need approval. Once you’re connected, you can send each other challenges.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
             NavigationLink {
@@ -533,7 +533,7 @@ struct ClientCommunityView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             } else {
-                Text("Props from connections: \(community.props[account.id]?.receivedCount ?? 0)")
+                Text("Props from your Squad: \(community.props[account.id]?.receivedCount ?? 0)")
                     .font(FWBFont.footnote.weight(.semibold))
                 Text("Your invite code")
                     .font(FWBFont.footnote.weight(.semibold))
@@ -597,7 +597,7 @@ struct ClientCommunityView: View {
                 Text(community.peers[peer]?.displayName ?? "Community member")
                     .font(FWBFont.headline)
             }
-            Text(connection.status == "accepted" ? "In your Circles" : connection.requestedBy == account.id ? "Request sent" : "Request received")
+            Text(connection.status == "accepted" ? "In your Squad" : connection.requestedBy == account.id ? "Squad request sent" : "Squad request received")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             if let achievement, achievement.hasSharedMilestones {
@@ -743,7 +743,7 @@ struct CommunitySettingsView: View {
             if avatarChoice == .photo { await profilePhoto.load() }
         }
         .confirmationDialog("Leave Community?", isPresented: $confirmLeave) {
-            Button("Leave and remove connections", role: .destructive) {
+            Button("Leave and remove Squad connections", role: .destructive) {
                 Task {
                     await community.leave()
                     syncFromStore()
@@ -751,7 +751,7 @@ struct CommunitySettingsView: View {
                 }
             }
         } message: {
-            Text("Your connections and shared achievement summary will be removed.")
+            Text("Your Squad connections and shared achievement summary will be removed.")
         }
     }
 
@@ -1315,17 +1315,17 @@ private struct CommunityCircleProfileAction: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if isInCircles {
-                Label("In your Circles", systemImage: "checkmark.circle.fill")
+                Label("In your Squad", systemImage: "checkmark.circle.fill")
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbHeading)
                 Button("Send a Challenge", systemImage: "flag.checkered") { showingChallenge = true }
                     .buttonStyle(FWBSecondaryButtonStyle())
             } else if connection?.requestedBy == viewer.id {
-                Label("Circle request sent", systemImage: "clock")
+                Label("Squad request sent", systemImage: "clock")
                     .font(FWBFont.subheadline.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
             } else if let connection, connection.status == "pending" {
-                Button("Approve Circle Request", systemImage: "person.badge.plus") {
+                Button("Approve Squad Request", systemImage: "person.badge.plus") {
                     Task { await approve(connection) }
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
@@ -1334,7 +1334,7 @@ private struct CommunityCircleProfileAction: View {
                 Button {
                     Task { await request() }
                 } label: {
-                    Label("Add to Circles", systemImage: "person.badge.plus")
+                    Label("Add to Squad", systemImage: "person.badge.plus")
                         .font(FWBFont.footnote.weight(.semibold))
                         .foregroundStyle(Color.fwbLime)
                         .padding(.horizontal, 12)
@@ -1345,7 +1345,7 @@ private struct CommunityCircleProfileAction: View {
                 .buttonStyle(.plain)
                 .disabled(isBusy)
             } else if isLoaded {
-                NavigationLink("Join Community to add to Circles") {
+                NavigationLink("Join Community to add members to your Squad") {
                     CommunitySettingsView(account: viewer)
                 }
             }
@@ -1377,7 +1377,7 @@ private struct CommunityCircleProfileAction: View {
             connection = match
             isLoaded = true
         } catch {
-            if isAuthorized(viewer), !Task.isCancelled { message = "Couldn’t load Circles." }
+            if isAuthorized(viewer), !Task.isCancelled { message = "Couldn’t load your Squad." }
         }
     }
 
@@ -1406,8 +1406,8 @@ private struct CommunityCircleProfileAction: View {
         } catch {
             guard isAuthorized(viewer) else { return }
             message = (error as? PostgrestError)?.code == "PGRST202"
-                ? "Circle requests aren’t available right now."
-                : "Couldn’t send the Circle request."
+                ? "Squad requests aren’t available right now."
+                : "Couldn’t send the Squad request."
         }
     }
 
@@ -1423,7 +1423,7 @@ private struct CommunityCircleProfileAction: View {
             let updated = try await findConnection(viewer)
             if isAuthorized(viewer) { connection = updated }
         } catch {
-            if isAuthorized(viewer) { message = "Couldn’t approve the Circle request." }
+            if isAuthorized(viewer) { message = "Couldn’t approve the Squad request." }
         }
     }
 
@@ -1946,7 +1946,7 @@ private final class ClientCommunityStore: ObservableObject {
 
     func load() async {
         guard authorized else {
-            message = "Connections are available only when you sign in as this client."
+            message = "Your Squad is available only when you sign in as this client."
             return
         }
         let id = account.id.uuidString.lowercased()
@@ -1988,7 +1988,7 @@ private final class ClientCommunityStore: ObservableObject {
             achievements = Dictionary(uniqueKeysWithValues: shared.map { ($0.userID, $0) })
             props = Dictionary(uniqueKeysWithValues: propRows.map { ($0.userID, $0) })
             challenges = challengeRows
-            message = "Wall posts follow your sharing choices. Private connections use invite codes."
+            message = "Feed posts follow your sharing choices. You can invite people to your Squad with your code."
         } catch {
             guard authorized else { return }
             message = "Community could not load. Please try again."

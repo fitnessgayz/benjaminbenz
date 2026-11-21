@@ -475,11 +475,11 @@ private struct ClientTutorialPage {
         Self(
             icon: "person.2.fill",
             title: "Explore Social",
-            message: "Open Social for the Feed, Leaderboard, and Challenges. Pick a daily challenge or invite someone in your Circles to a private challenge.",
+            message: "Open Social for the Feed, Leaderboard, and Challenges. Pick a daily challenge or invite someone in your Squad to a private challenge.",
             atariPose: .celebrating,
             demo: .community,
             destinations: [
-                .init(icon: "person.badge.plus", title: "Circles", detail: "Tap a member in the Feed to open their profile and send a Circle request."),
+                .init(icon: "person.badge.plus", title: "Squad", detail: "Tap a member in the Feed to open their profile and send a Squad request."),
                 .init(icon: "hand.raised.fill", title: "Sharing choices", detail: "Open Sharing Choices in the Feed to choose what you share.")
             ]
         ),
