@@ -163,6 +163,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let gymName: String?
     let exercises: [ExerciseSnapshot]
     let sets: [SetSnapshot]
+    // Missing in older snapshots. Zero is an explicit Off, not an unset timer.
+    let restTimerOverrides: [String: Int]?
     let updatedAt: Date
     let baseRemoteUpdatedAt: Date?
     var isFinished: Bool
@@ -183,6 +185,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        restTimerOverrides: [String: Int] = [:],
         updatedAt: Date = Date(),
         baseRemoteUpdatedAt: Date? = nil,
         isFinished: Bool = false,
@@ -202,6 +205,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
             ExerciseSnapshot($0, assignment: groupAssignments[$0.id])
         }
         sets = drafts.map(SetSnapshot.init)
+        self.restTimerOverrides = restTimerOverrides.isEmpty ? nil : restTimerOverrides
         self.updatedAt = updatedAt
         self.baseRemoteUpdatedAt = baseRemoteUpdatedAt
         self.isFinished = isFinished
@@ -251,6 +255,11 @@ struct OfflineWorkoutSession: Codable, Equatable {
                 WorkoutGroupAssignment(id: id, kind: kind, label: label)
             )
         })
+    }
+
+    var restoredRestTimerOverrides: [String: Int] {
+        let exerciseCodes = Set(restoredExercisesIncludingLoggedSets.map(\.code))
+        return (restTimerOverrides ?? [:]).filter { exerciseCodes.contains($0.key) && $0.value >= 0 }
     }
 
     var restoredDrafts: [WorkoutSetDraft] {
@@ -746,6 +755,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        restTimerOverrides: [String: Int] = [:],
         baseRemoteUpdatedAt: Date?
     ) async {
         let session = OfflineWorkoutSession(
@@ -758,6 +768,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
+            restTimerOverrides: restTimerOverrides,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt
         )
 

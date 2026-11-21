@@ -1176,9 +1176,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
                 .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
                 .accessibilityIdentifier("workout.discard")
+                .confirmationDialog("Discard this workout?", isPresented: $parityDiscardPrompt, titleVisibility: .visible) {
+                    Button("Discard Workout", role: .destructive) { discardWorkout() }
+                        .accessibilityIdentifier("workout.confirmDiscard")
+                    Button("Keep Logging", role: .cancel) {}
+                } message: {
+                    Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
+                }
             finishWorkoutButton
         }
-        .disabled(isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
+        .disabled(isLeavingWorkout || isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
             .padding(.horizontal, FWBLayout.pagePadding)
             .padding(.top, 14)
             .padding(.bottom, 8)
@@ -1320,6 +1327,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             didLoadSession = false
             collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
+            restSecondsOverridesByExerciseCode = [:]
             if !restoreActiveWorkout() {
                 if !previewMode { await loadSavedSets() }
             }
@@ -1353,9 +1361,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .task(id: draftPersistenceTaskID) {
             guard !previewMode, didLoadSession,
-                  draftPersistenceToken != restoredPersistenceToken else { return }
+                  draftRecoveryToken != restoredPersistenceToken else { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !isLeavingWorkout else { return }
 
             if shouldPersistDraft {
                 await offlineSyncStore.persistDraft(
@@ -1368,6 +1376,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     exercises: exercises,
                     drafts: drafts,
                     groupAssignments: groupAssignments,
+                    restTimerOverrides: restSecondsOverridesByExerciseCode,
                     baseRemoteUpdatedAt: baseRemoteUpdatedAt
                 )
             } else {
@@ -1667,10 +1676,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.confirmReset")
             Button("Cancel", role: .cancel) {}
         } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
-        .alert("Discard this workout?", isPresented: $parityDiscardPrompt) {
-            Button("Discard Workout", role: .destructive) { discardWorkout() }
-            Button("Keep Logging", role: .cancel) {}
-        } message: { Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.") }
         .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
             Button("Finish Workout") { parityRequestFinish(confirmed: true) }
                 .accessibilityIdentifier("workout.confirmFinish")
@@ -2233,6 +2238,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 },
                 setRestSeconds: { exercise, seconds in
                     restSecondsOverridesByExerciseCode[exercise.code] = seconds
+                    persistActiveWorkout()
                     if effectiveRestSeconds(for: exercise.code) == nil,
                        clientRestExerciseCode == exercise.code || parityRestGroup == group.id {
                         restTimerStore.dismiss()
@@ -2655,7 +2661,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 clientEmail: clientEmail, sessionID: sessionID, workoutTemplateID: workout.id,
                 entryDate: dateString, workoutTitle: workoutLogTitle, gymName: gymName,
                 exercises: exercises, drafts: drafts,
-                groupAssignments: groupAssignments, baseRemoteUpdatedAt: baseRemoteUpdatedAt
+                groupAssignments: groupAssignments,
+                restTimerOverrides: restSecondsOverridesByExerciseCode,
+                baseRemoteUpdatedAt: baseRemoteUpdatedAt
             ),
             startedAt: startedAt, entryDate: entryDate, workoutID: workout.id,
             workoutFocus: workout.focus, workoutFormat: workout.format,
@@ -2689,6 +2697,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         gymName = active.snapshot.gymName ?? ""
         drafts = active.snapshot.restoredDrafts
         groupAssignments = active.snapshot.restoredGroupAssignments
+        restSecondsOverridesByExerciseCode = active.snapshot.restoredRestTimerOverrides
         let restoredTitle = active.snapshot.workoutTitle
         customWorkoutTitle = restoredTitle == generatedQuickWorkoutTitle || restoredTitle == workout.title
             ? nil : restoredTitle
@@ -2700,7 +2709,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         baseRemoteUpdatedAt = active.snapshot.baseRemoteUpdatedAt
         parityEnergyBefore = active.energyBefore
         parityEnergyAfter = active.energyAfter
-        restoredPersistenceToken = draftPersistenceToken
+        restoredPersistenceToken = draftRecoveryToken
         store.claim(owner: activeWorkoutOwner)
         return true
     }
@@ -2741,20 +2750,28 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func discardWorkout() {
+        guard !isLeavingWorkout, !isWorkoutEntryLocked, !isSyncing else { return }
         focusedField = nil
         parityFocusedField = nil
+        gymNameFocused = false
         restTimerStore.dismiss()
-        activeWorkoutStore?.clear(sessionID: sessionID)
-        guard !previewMode else { dismiss(); return }
         isLeavingWorkout = true
         Task {
-            await offlineSyncStore.discardDraft(
-                email: clientEmail,
-                workoutTitle: workout.title,
-                entryDate: dateString
-            )
-            isLeavingWorkout = false
-            dismiss()
+            if !previewMode {
+                await offlineSyncStore.discardDraft(
+                    email: clientEmail,
+                    workoutTitle: workout.title,
+                    entryDate: dateString
+                )
+                if case .failed(let error) = offlineSyncStore.state {
+                    parityMessage = error
+                    isLeavingWorkout = false
+                    return
+                }
+            }
+            activeWorkoutStore?.clear(sessionID: sessionID)
+            paritySessionStarted = false
+            closeWorkout(returnToWorkouts: true)
         }
     }
 
@@ -2795,6 +2812,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 exercises: exercises,
                 drafts: drafts,
                 groupAssignments: groupAssignments,
+                restTimerOverrides: restSecondsOverridesByExerciseCode,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt
             )
             isLeavingWorkout = false
@@ -2837,7 +2855,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityReset() {
         activeWorkoutStore?.clear(sessionID: sessionID)
         restTimerStore.dismiss()
-        if usesWorkoutRestDefault { restSecondsOverridesByExerciseCode.removeAll() }
+        restSecondsOverridesByExerciseCode.removeAll()
         sessionID = UUID()
         baseRemoteUpdatedAt = nil
         paritySessionStarted = false
@@ -3915,7 +3933,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var draftPersistenceTaskID: String {
-        "\(didLoadSession)|\(dateString)|\(draftPersistenceToken)"
+        "\(didLoadSession)|\(dateString)|\(draftRecoveryToken)"
     }
 
     private var autosaveTaskID: String {
@@ -3964,9 +3982,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return (WorkoutGym.cleaned(gymName) ?? "") + "\u{1D}" + workoutLogTitle + "\u{1D}" + exercisePart + "\u{1D}" + setPart + "\u{1D}" + groupPart
     }
 
+    private var draftRecoveryToken: String {
+        let timerPart = restSecondsOverridesByExerciseCode
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: "\u{1E}")
+        return draftPersistenceToken + "\u{1D}" + timerPart
+    }
+
     private var shouldPersistDraft: Bool {
         let defaultDrafts = initialDrafts(for: exercises)
-        return WorkoutGym.cleaned(gymName) != nil ||
+        return !restSecondsOverridesByExerciseCode.isEmpty || WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
             groupAssignments != WorkoutSequencePlanner.inferredAssignments(for: workout) ||
@@ -4892,6 +4918,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     exercises: exercises,
                     assignments: validRecoveredAssignments
                 )
+            restSecondsOverridesByExerciseCode = recovered.restoredRestTimerOverrides
             groupAssignments = recoveredAssignments.isEmpty
                 ? WorkoutSequencePlanner.inferredAssignments(
                     for: Workout(
@@ -4920,7 +4947,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
 
-            restoredPersistenceToken = draftPersistenceToken
+            restoredPersistenceToken = draftRecoveryToken
         }
 
         if isCustomWorkout && groupAssignments.isEmpty {

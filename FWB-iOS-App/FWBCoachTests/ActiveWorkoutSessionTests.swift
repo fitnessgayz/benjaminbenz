@@ -82,6 +82,36 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertNil(store.storageError)
     }
 
+    func testLatestRestChoicesSurviveFinishLaterAndReopeningFromDisk() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", previewMode: true, directory: directory)
+        let sessionID = UUID()
+        let original = fixture(id: sessionID, restTimerOverrides: ["CW01": 60, "CW02": 30])
+        store.start(original)
+        let owner = UUID()
+        store.claim(owner: owner)
+        let updated = fixture(id: sessionID, restTimerOverrides: ["CW01": 120, "CW02": 0, "REMOVED": 180])
+        store.update(updated, owner: owner)
+        store.update(original, owner: UUID())
+        let reopened = ActiveWorkoutSessionStore(clientEmail: "client@example.com", previewMode: true, directory: directory)
+        let recovered = try XCTUnwrap(reopened.session)
+        XCTAssertEqual(recovered.snapshot.restoredRestTimerOverrides, ["CW01": 120, "CW02": 0])
+        XCTAssertEqual(recovered.groupAssignments["CW01"]?.kind, .superset)
+        XCTAssertEqual(recovered.workout.exercises.first?.rest, "90 sec", "Timer overrides must not rewrite the plan")
+        XCTAssertEqual(recovered.drafts.map(\.isCompleted), [true, false, false])
+    }
+
+    func testOldRecoverySnapshotAndClearedOverridesFallBackToDefaults() throws {
+        let original = fixture()
+        let data = try JSONEncoder().encode(original.snapshot)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(payload["restTimerOverrides"], "Omit an unset timer map as in legacy files")
+        let restored = try JSONDecoder().decode(OfflineWorkoutSession.self, from: data)
+        XCTAssertTrue(restored.restoredRestTimerOverrides.isEmpty)
+        XCTAssertEqual(restored.restoredExercises.first?.rest, "90 sec")
+    }
+
     func testResumeKeepsLoggedExerciseMissingFromSavedInventory() {
         let original = fixture()
         let snapshot = OfflineWorkoutSession(
@@ -218,7 +248,8 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         func cancel(sessionID: UUID) { cancelled.append(sessionID) }
     }
 
-    private func fixture(email: String = "client@example.com", id: UUID = UUID(), weight: String = "40") -> ActiveWorkoutSession {
+    private func fixture(email: String = "client@example.com", id: UUID = UUID(), weight: String = "40",
+                         restTimerOverrides: [String: Int] = [:]) -> ActiveWorkoutSession {
         let exercise = Exercise(code: "CW01", name: "Press", prescription: "3 x 8", rest: "90 sec",
                                 instructions: ["Move slowly."], video: "https://example.com/demo.mp4")
         let blank = Exercise(code: "CW02", name: "", prescription: "3 sets")
@@ -232,7 +263,8 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         let workoutID = UUID()
         let snapshot = OfflineWorkoutSession(clientEmail: email, sessionID: id, workoutTemplateID: workoutID,
             entryDate: "2026-09-25", workoutTitle: "Custom workout · Full body · generated-id",
-            gymName: "Downtown Gym", exercises: [exercise, blank], drafts: drafts, groupAssignments: assignments, updatedAt: date,
+            gymName: "Downtown Gym", exercises: [exercise, blank], drafts: drafts, groupAssignments: assignments,
+            restTimerOverrides: restTimerOverrides, updatedAt: date,
             baseRemoteUpdatedAt: date.addingTimeInterval(-60), energyBefore: 4, energyAfter: 3, loggedSetsOnly: true)
         return ActiveWorkoutSession(snapshot: snapshot, startedAt: date, entryDate: date,
             workoutID: workoutID, workoutFocus: "Full body", workoutFormat: "custom", isGeneratedWorkout: true,
