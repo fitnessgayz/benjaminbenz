@@ -357,3 +357,48 @@ private struct DockFrameProbe: UIViewRepresentable {
         storage.nativeView.map { $0.convert($0.bounds, to: container) }
     }
 }
+
+extension WorkoutLayoutTests {
+    func testExploreAtHomeRoutinesHaveOrderedLevelsEquipmentAndStableIDs() {
+        let routines = ExploreTrainingCatalog.atHomeRoutines
+        XCTAssertEqual(routines.map(\.focus), [
+            "Beginner · Bodyweight", "Intermediate · Bodyweight",
+            "Intermediate · Dumbbells", "Advanced · Dumbbells",
+        ])
+        let legacy = ExploreTrainingCatalog.routines
+        XCTAssertEqual(legacy.map(\.title), ["At Home", "Travel", "Dumbbells Only", "Gym", "Mobility"])
+        XCTAssertTrue(Set(routines.map(\.id)).isDisjoint(with: legacy.map(\.id)))
+        XCTAssertEqual(Set(routines.map(\.id)).count, 4)
+        XCTAssertEqual(routines.map(\.id), ["foundations", "lower-core", "upper-strength", "full-strength"].map {
+            ContinuitySync.stableUUID(namespace: "fwb-explore-at-home-v1", name: $0)
+        })
+        XCTAssertEqual(routines.map { $0.exercises.count }, [4, 5, 5, 6])
+        let timed = routines.flatMap(\.exercises).filter { GeneratedWorkoutLoggerPreparation.initialSetType(for: $0) == .timed }
+        XCTAssertEqual(timed.map(\.name), ["Side Plank", "Front Plank"])
+        for routine in routines {
+            XCTAssertEqual(Set(routine.exercises.map(\.id)).count, routine.exercises.count)
+            XCTAssertTrue(routine.exercises.allSatisfy {
+                !$0.name.isEmpty && $0.prescription.contains(" sets") && !$0.rest.isEmpty
+            })
+            XCTAssertTrue(routine.exercises.allSatisfy { !$0.name.contains("Bench Press") })
+        }
+    }
+
+    func testAtHomeRoutineIllustrationsArePackagedAndRejectDifferentVariants() throws {
+        let expected = [
+            "Push-Up", "Goblet Squat", "Dumbbell Romanian Deadlift", "One-Arm Dumbbell Row",
+            "Dumbbell Reverse Fly", "Hammer Curl", "Dead Bug", "Standing Dumbbell Shoulder Press",
+            "Front Plank", "Side Plank",
+        ]
+        let movements = Set(ExploreTrainingCatalog.atHomeRoutines.flatMap(\.exercises).map(\.name))
+        XCTAssertEqual(movements.filter { BundledExerciseAnatomy.assetName(for: $0) != nil }, Set(expected))
+        for name in expected {
+            let asset = try XCTUnwrap(BundledExerciseAnatomy.assetName(for: name))
+            XCTAssertNotNil(UIImage(named: asset), "Missing bundled illustration for \(name)")
+        }
+        let otherCatalogID = UUID()
+        XCTAssertNotNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: otherCatalogID, approvedName: "Push-Up"))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: otherCatalogID, approvedName: "Incline Push-Up"))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Dumbbell Floor Press"))
+    }
+}

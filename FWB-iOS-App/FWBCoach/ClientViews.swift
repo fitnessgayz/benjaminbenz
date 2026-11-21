@@ -1377,7 +1377,7 @@ private struct ExploreTrainingRoutinesView: View {
                     .buttonStyle(FWBSecondaryButtonStyle())
                 }
                 coveredWorkoutSection("Targeted Routines", routines: ExploreTrainingCatalog.targeted)
-                workoutSection("Quick routines", workouts: ExploreTrainingCatalog.routines)
+                workoutSection("At-home routines", workouts: ExploreTrainingCatalog.atHomeRoutines, prefersAnatomyArtwork: true)
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -1425,9 +1425,9 @@ private struct ExploreTrainingRoutinesView: View {
         }
     }
 
-    private func workoutSection(_ title: String, workouts: [Workout]) -> some View {
+    private func workoutSection(_ title: String, workouts: [Workout], prefersAnatomyArtwork: Bool = false) -> some View {
         Section {
-            ForEach(workouts) { workout in routineLink(workout) }
+            ForEach(workouts) { workout in routineLink(workout, prefersAnatomyArtwork: prefersAnatomyArtwork) }
         } header: {
             Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
         }
@@ -1458,7 +1458,7 @@ private struct ExploreTrainingRoutinesView: View {
         .accessibilityLabel("\(title), \(selection.wrappedValue ?? "any")")
     }
 
-    private func routineLink(_ workout: Workout, coverSlug: String? = nil) -> some View {
+    private func routineLink(_ workout: Workout, coverSlug: String? = nil, prefersAnatomyArtwork: Bool = false) -> some View {
         NavigationLink {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1467,7 +1467,7 @@ private struct ExploreTrainingRoutinesView: View {
                             .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
                     }
                     ForEach(workout.exercises) { exercise in
-                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises)
+                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises, prefersAnatomyArtwork: prefersAnatomyArtwork)
                     }
                     NavigationLink {
                         WorkoutLoggingView(
@@ -1585,7 +1585,7 @@ private struct ExploreRoutineCover: View {
     }
 }
 
-private enum ExploreTrainingCatalog {
+enum ExploreTrainingCatalog {
     private typealias SetTarget = (name: String, sets: Int, reps: String)
     private typealias Session = (id: String, title: String, focus: String, targets: [SetTarget])
 
@@ -1663,6 +1663,50 @@ private enum ExploreTrainingCatalog {
         return CoveredWorkout(workout: workout, coverSlug: coverSlug)
     }
 
+    static let atHomeRoutines: [Workout] = [
+        atHome("foundations", title: "Full Body Foundations", detail: "Beginner · Bodyweight", rest: 60, movements: [
+            ("Bodyweight Squat", 2, "8-12 reps"), ("Push-Up", 2, "5-8 reps"),
+            ("Glute Bridge", 2, "10-12 reps"), ("Dead Bug", 2, "6-8 reps each side")
+        ]),
+        atHome("lower-core", title: "Lower Body & Core", detail: "Intermediate · Bodyweight", rest: 60, movements: [
+            ("Reverse Lunge", 3, "8-10 reps each side"), ("Single-Leg Glute Bridge", 3, "8-12 reps each side"),
+            ("Bodyweight Squat", 3, "12-15 reps"), ("Dead Bug", 3, "8-10 reps each side"),
+            ("Side Plank", 2, "20-30 sec/side")
+        ]),
+        atHome("upper-strength", title: "Upper Body Strength", detail: "Intermediate · Dumbbells", rest: 75, movements: [
+            ("Dumbbell Floor Press", 3, "8-12 reps"), ("One-Arm Dumbbell Row", 3, "8-12 reps each side"),
+            ("Standing Dumbbell Shoulder Press", 3, "8-12 reps"), ("Dumbbell Reverse Fly", 2, "10-15 reps"),
+            ("Hammer Curl", 2, "10-15 reps")
+        ]),
+        atHome("full-strength", title: "Full Body Strength", detail: "Advanced · Dumbbells", rest: 90, movements: [
+            ("Goblet Squat", 4, "8-12 reps"), ("Dumbbell Romanian Deadlift", 4, "8-12 reps"),
+            ("Dumbbell Floor Press", 4, "6-10 reps"), ("One-Arm Dumbbell Row", 4, "8-12 reps each side"),
+            ("Dumbbell Reverse Lunge", 3, "8-10 reps each side"), ("Front Plank", 3, "30-45 sec")
+        ])
+    ]
+
+    private static func atHome(
+        _ slug: String, title: String, detail: String, rest: Int,
+        movements: [(name: String, sets: Int, target: String)]
+    ) -> Workout {
+        let exercises = movements.enumerated().map { index, movement in
+            let libraryExercise = ExerciseLibrary.items.first { $0.exercise.name == movement.name }?.exercise
+            return Exercise(
+                code: libraryExercise?.code ?? "HOME-\(slug)-\(index + 1)",
+                name: movement.name,
+                prescription: "\(movement.target) x \(movement.sets) sets",
+                rest: "\(rest)s rest",
+                instructions: libraryExercise?.instructions ?? [],
+                video: libraryExercise?.video ?? ""
+            )
+        }
+        return Workout(
+            id: ContinuitySync.stableUUID(namespace: "fwb-explore-at-home-v1", name: slug),
+            title: title, focus: detail, format: "single", exercises: exercises
+        )
+    }
+
+    // Do not put these legacy templates back in Explore, but keep their identities intact.
     static let routines = [
         strengthRoutine("At Home", focus: "Bodyweight strength", names: ["Bodyweight Squat", "Push-Up", "Glute Bridge"]),
         strengthRoutine("Travel", focus: "No-equipment strength", names: ["Reverse Lunge", "Push-Up", "Dead Bug"]),

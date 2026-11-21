@@ -400,7 +400,7 @@ private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
     }
 }
 
-/// FWB Exercise Anatomy gallery (November 2026, card IDs 51–60).
+/// Selected exact-movement cards from the FWB Exercise Anatomy gallery.
 /// The gallery's selected stills are bundled independently of approved motion and demo media.
 enum BundledExerciseAnatomy {
     private static let cards: [(catalogID: String, name: String, asset: String)] = [
@@ -416,13 +416,31 @@ enum BundledExerciseAnatomy {
         ("1e46a14e-a105-43cb-9e65-0e1c07551e7e", "Decline Cable Fly", "ExerciseAnatomy-60-decline-cable-fly"),
     ]
 
-    static func assetName(for name: String, approvedID: UUID? = nil) -> String? {
-        if let approvedID {
-            return cards.first { $0.catalogID == approvedID.uuidString.lowercased() }?.asset
-        }
+    private static let exactAtHomeCards = [
+        "Push-Up": "ExerciseAnatomy-11-push-up",
+        "Goblet Squat": "ExerciseAnatomy-13-goblet-squat",
+        "Dumbbell Romanian Deadlift": "ExerciseAnatomy-14-dumbbell-romanian-deadlift",
+        "One-Arm Dumbbell Row": "ExerciseAnatomy-23-one-arm-dumbbell-row",
+        "Dumbbell Reverse Fly": "ExerciseAnatomy-27-dumbbell-reverse-fly",
+        "Hammer Curl": "ExerciseAnatomy-28-hammer-curl",
+        "Dead Bug": "ExerciseAnatomy-40-dead-bug",
+    ].reduce(into: [String: String]()) { result, card in
+        result[ExerciseNameIdentity.key(for: card.key)] = card.value
+    }
+
+    static func assetName(for name: String, approvedID: UUID? = nil, approvedName: String? = nil) -> String? {
         let identity = ExerciseNameIdentity.key(for: name)
+        if let approvedID {
+            if let matched = cards.first(where: { $0.catalogID == approvedID.uuidString.lowercased() }) {
+                return matched.asset
+            }
+            // With no pinned UUID for these new cards, both exact canonical names
+            // must agree. An alias alone cannot attach art to a different variant.
+            guard let approvedName, ExerciseNameIdentity.key(for: approvedName) == identity else { return nil }
+            return exactAtHomeCards[identity]
+        }
         let canonical = ["front plank": "plank", "seated dip": "seated dip machine"][identity] ?? identity
-        return cards.first { ExerciseNameIdentity.key(for: $0.name) == canonical }?.asset
+        return cards.first { ExerciseNameIdentity.key(for: $0.name) == canonical }?.asset ?? exactAtHomeCards[identity]
     }
 }
 
@@ -471,7 +489,7 @@ struct ExerciseMedia: Equatable {
             equipment: approved?.equipment ?? "",
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
-            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id, approvedName: approved?.name)
         )
     }
 
@@ -3298,7 +3316,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 approvedDemoURL: approved?.demoURL
             ),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
-            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id, approvedName: approved?.name)
         )
     }
 

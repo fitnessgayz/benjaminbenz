@@ -655,6 +655,7 @@ struct ExerciseBrandedPreview: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
     var showsName = false
+    var prefersAnatomyArtwork = false
     @State private var guide: ExerciseMediaViewerRequest?
     private var media: ExerciseMedia { .preview(for: exercise, approvedExercises: approvedExercises) }
 
@@ -665,7 +666,7 @@ struct ExerciseBrandedPreview: View {
             HStack(spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
                     Group {
-                        if media.thumbnailURLs.isEmpty, let asset = media.anatomyAssetName {
+                        if prefersAnatomyArtwork || media.thumbnailURLs.isEmpty, let asset = media.anatomyAssetName {
                             Image(asset).resizable().scaledToFit()
                         } else {
                             ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
@@ -743,10 +744,11 @@ struct ExercisePreviewPrescriptionBadge: View {
 struct WorkoutExercisePreviewCard: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
+    var prefersAnatomyArtwork = false
 
     var body: some View {
         HStack(spacing: 6) {
-            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
+            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true, prefersAnatomyArtwork: prefersAnatomyArtwork)
             ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
         }
         .padding(.horizontal, 6).padding(.vertical, 6)
