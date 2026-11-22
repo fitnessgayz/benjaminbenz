@@ -227,7 +227,7 @@ private struct LaunchView: View {
         ZStack {
             Color.black
 
-            // Match the center and width of BrandMark in LaunchScreen.storyboard.
+            // Match the center and width of the system launch image in Info.plist.
             // The loading label is an overlay, so its appearance never shifts the logo.
             TimelineView(.animation(
                 minimumInterval: 1.0 / 30,

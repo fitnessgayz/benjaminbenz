@@ -163,12 +163,24 @@ module FWBRelease
     expected
   end
 
-  def self.require_expected_client_build!(expected:, computed:)
-    validate_expected_client_build!(expected)
-    unless expected == computed
-      raise "Client QA upload stopped before archive: expected #{expected}, computed #{computed}."
+  def self.require_first_client_qa_attempt!(attempt)
+    raise "Exact client QA upload only runs on the first attempt; do not rerun." unless attempt == "1"
+    true
+  end
+
+  def self.allocate_exact_client_build!(expected:, existing_builds:)
+    requested = validate_expected_client_build!(expected)
+    requested_ordinal = build_ordinal(requested)
+    raise "Client QA upload stopped: App Store Connect returned no known build numbers." if existing_builds.empty?
+    known_ordinals = existing_builds.map do |number|
+      ordinal = build_ordinal(number)
+      raise "Client QA upload stopped: App Store Connect returned a zero build number." if ordinal.zero?
+      ordinal
     end
-    computed
+    if known_ordinals.max >= requested_ordinal
+      raise "Client QA upload stopped: build #{requested} is not newer than all known App Store Connect builds."
+    end
+    requested
   end
 
   def self.decode_secret!(env, name, path)

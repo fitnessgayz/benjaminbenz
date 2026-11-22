@@ -67,7 +67,6 @@
 		9F31AC5DE9E5437EB548CE09 /* CoachWorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88C7F89AEC367EE70E533190 /* CoachWorkspaceStore.swift */; };
 		A10000000000000000000001 /* FWBCoachApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FWBCoachApp.swift */; };
 		A10000000000000000000002 /* CoachAppView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* CoachAppView.swift */; };
-		7A7DD5A1222A48D19A80C302 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 7A7DD5A1222A48D19A80C301 /* LaunchScreen.storyboard */; };
 		A10000000000000000000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* Assets.xcassets */; };
 		A10000000000000000000005 /* AppConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* AppConfiguration.swift */; };
 		A10000000000000000000006 /* AppModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* AppModels.swift */; };
@@ -279,7 +278,6 @@
 		A1EA8D4CFE899AF6BF8A0B79 /* CoachProgramEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachProgramEditorTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* FWBCoachApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWBCoachApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* CoachAppView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachAppView.swift; sourceTree = "<group>"; };
-		7A7DD5A1222A48D19A80C301 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		A20000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000006 /* FWBCoach.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FWBCoach.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -560,7 +558,6 @@
 				F2000000000000000000000F /* WeeklyCoachCheckIn.swift */,
 				F20000000000000000000010 /* NotificationsFeature.swift */,
 				F20000000000000000000011 /* NotificationAppDelegate.swift */,
-				7A7DD5A1222A48D19A80C301 /* LaunchScreen.storyboard */,
 				A20000000000000000000004 /* Assets.xcassets */,
 				A20000000000000000000005 /* Info.plist */,
 				A20000000000000000000010 /* PrivacyInfo.xcprivacy */,
@@ -776,7 +773,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				7A7DD5A1222A48D19A80C302 /* LaunchScreen.storyboard in Resources */,
 				A10000000000000000000004 /* Assets.xcassets in Resources */,
 				FA1000000000000000000004 /* Inter-OFL.txt in Resources */,
 				FA1000000000000000000003 /* Inter.ttf in Resources */,

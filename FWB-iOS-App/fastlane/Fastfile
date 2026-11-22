@@ -41,6 +41,7 @@ platform :ios do
   lane :client_qa do
     FWBRelease.require_private_client_qa!
     expected_build = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
+    FWBRelease.require_first_client_qa_attempt!(ENV["GITHUB_RUN_ATTEMPT"])
     archive_and_upload_client(upload_only: true, expected_build: expected_build)
   end
 
@@ -88,6 +89,19 @@ platform :ios do
     end
   end
 
+  private_lane :client_build_numbers do |options|
+    app = options.fetch(:app)
+    # The BuildUploads endpoint includes reserved/processing/failed uploads that
+    # may not be present in the Build list. Intentionally do not filter upload state.
+    uploads = Spaceship::ConnectAPI.get_build_uploads(
+      app_id: app.id, filter: { platform: "IOS" }
+    ).all_pages.flat_map(&:to_models)
+    builds = app.get_builds
+    # This is an existing shipping app; either empty inventory is ambiguous.
+    UI.user_error!("Could not verify client builds and upload reservations in App Store Connect.") if uploads.empty? || builds.empty?
+    uploads.map(&:cf_build_version) + builds.map(&:version)
+  end
+
   private_lane :archive_and_upload_client do |options|
     upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
@@ -114,18 +128,23 @@ platform :ios do
       UI.user_error!("The new client App Store Connect entry is missing.") unless app && app.id == "6818409888"
       group = app.get_beta_groups.find { |candidate| candidate.name == FWBRelease::TESTFLIGHT_GROUP }
       UI.user_error!("Create the external FWB Client Beta group on the new client app first.") unless group && !group.is_internal_group
-      latest = latest_testflight_build_number(
-        api_key: api_key,
-        app_identifier: FWBRelease::APP_ID,
-        initial_build_number: 0
-      )
-      build_number = FWBRelease.next_build_number(
-        latest: latest,
-        run_number: ENV.fetch("GITHUB_RUN_NUMBER"),
-        run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
-      )
-      if upload_only && ENV["GITHUB_REF"] == FWBRelease::CLIENT_QA_REF
-        FWBRelease.require_expected_client_build!(expected: options[:expected_build], computed: build_number)
+      exact_client_upload = upload_only && ENV["GITHUB_REF"] == FWBRelease::CLIENT_QA_REF
+      if exact_client_upload
+        # The compact-branch upload uses the reviewed number, never the run-number allocator.
+        build_number = FWBRelease.allocate_exact_client_build!(
+          expected: options[:expected_build], existing_builds: client_build_numbers(app: app)
+        )
+      else
+        latest = latest_testflight_build_number(
+          api_key: api_key,
+          app_identifier: FWBRelease::APP_ID,
+          initial_build_number: 0
+        )
+        build_number = FWBRelease.next_build_number(
+          latest: latest,
+          run_number: ENV.fetch("GITHUB_RUN_NUMBER"),
+          run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
+        )
       end
       UI.message("Building #{version} (#{build_number}) for TestFlight")
       signing.configure_project!(project)
@@ -169,6 +188,13 @@ platform :ios do
           FWBRelease.require_private_client_qa!
         else
           FWBRelease.require_private_voice_qa!
+        end
+        if exact_client_upload
+          # Catch an intervening delivery after archive. Transporter remains the final
+          # uniqueness check if another sender starts after this refreshed read.
+          FWBRelease.allocate_exact_client_build!(
+            expected: build_number, existing_builds: client_build_numbers(app: app)
+          )
         end
         upload_to_testflight(
           api_key: api_key,
