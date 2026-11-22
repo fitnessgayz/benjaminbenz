@@ -659,7 +659,29 @@ final class WorkoutParityTests: XCTestCase {
         let snapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
             approvedExercises: [], historyNames: [], history: [source], gymName: "Downtown Gym")
         XCTAssertEqual(snapshot.personalRecord(for: press, setType: .working), downtown)
-        XCTAssertEqual(snapshot.allGymWorkingRecord(for: press), legacy)
+        XCTAssertEqual(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: " downtown  gym "), downtown)
+        XCTAssertNil(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Uptown Gym"))
+        XCTAssertNil(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: nil))
+        XCTAssertEqual(snapshot.historyForDisplay(selectedGym: "Downtown Gym").flatMap(\.records), [downtown])
+        XCTAssertTrue(snapshot.historyForDisplay(selectedGym: "Uptown Gym").isEmpty)
+
+        func displayedSnapshot(_ gym: String?) -> WorkoutEntryReferenceData {
+            WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+                approvedExercises: [], historyNames: [], history: [source], gymName: gym)
+        }
+
+        let moved = displayedSnapshot("Uptown Gym")
+        XCTAssertEqual(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Uptown Gym"), uptown)
+        XCTAssertNil(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Downtown Gym"))
+        XCTAssertEqual(moved.historyForDisplay(selectedGym: "Uptown Gym").flatMap(\.records), [uptown])
+        let unknown = displayedSnapshot("Unknown Gym")
+        XCTAssertNil(unknown.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Unknown Gym"))
+        XCTAssertTrue(unknown.historyForDisplay(selectedGym: "Unknown Gym").isEmpty)
+        let unset = displayedSnapshot("  ")
+        XCTAssertEqual(unset.displayedPersonalRecord(for: press, setType: .working, selectedGym: nil), legacy)
+        XCTAssertEqual(unset.historyForDisplay(selectedGym: nil).flatMap(\.records), history)
+        let mismatchedMovement = Exercise(code: press.code, name: "Different movement")
+        XCTAssertNil(moved.displayedPersonalRecord(for: mismatchedMovement, setType: .working, selectedGym: "Uptown Gym"))
 
         let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
         let copy = WorkoutParityModel.copyPersonalRecords(group: group, round: 1,

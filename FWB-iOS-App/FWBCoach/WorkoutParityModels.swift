@@ -427,13 +427,14 @@ struct WorkoutEntryReferenceData {
     let suggestionNames: [String]
     let suggestionMuscleLabels: [String: String]
     private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
-    private let allGymWorkingRecords: [ExerciseKey: WorkoutHistoryRecord]
+    private let gymName: String?
+    private let scopedHistory: [WorkoutHistorySession]
     private let timedRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]]
 
     static let empty = WorkoutEntryReferenceData(
         suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:],
-        allGymWorkingRecords: [:], timedRecords: [:], previousRecords: [:]
+        gymName: nil, scopedHistory: [], timedRecords: [:], previousRecords: [:]
     )
 
     static func make(
@@ -482,17 +483,14 @@ struct WorkoutEntryReferenceData {
             return canonicalNames[key] ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
         }
 
-        let records = history.flatMap(\.records)
+        let scopedHistory = WorkoutParityModel.history(atGym: gymName, sessions: history)
+        let records = scopedHistory.flatMap(\.records)
         var workingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
-        var allGymWorkingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
             workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
-            allGymWorkingRecords[key] = gymName == nil
-                ? workingRecords[key]
-                : WorkoutParityModel.personalRecord(for: exercise, history: records)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
             let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
                 through: entryDate, excluding: sessionID, limit: 24, gymName: gymName)
@@ -508,7 +506,8 @@ struct WorkoutEntryReferenceData {
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
             suggestionMuscleLabels: muscleLabels,
             workingRecords: workingRecords,
-            allGymWorkingRecords: allGymWorkingRecords,
+            gymName: WorkoutGym.cleaned(gymName),
+            scopedHistory: scopedHistory,
             timedRecords: timedRecords,
             previousRecords: previousRecords
         )
@@ -519,8 +518,20 @@ struct WorkoutEntryReferenceData {
         return setType == .timed ? timedRecords[key] : workingRecords[key]
     }
 
-    func allGymWorkingRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
-        allGymWorkingRecords[ExerciseKey(exercise)]
+    // A gym edit is immediately visible to SwiftUI, while the heavier index
+    // rebuild is debounced. Never use the previous gym's snapshot meanwhile.
+    func displayedPersonalRecord(for exercise: Exercise, setType: WorkoutSetType, selectedGym: String?) -> WorkoutHistoryRecord? {
+        guard isCurrentGym(selectedGym) else { return nil }
+        return personalRecord(for: exercise, setType: setType)
+    }
+
+    func historyForDisplay(selectedGym: String?) -> [WorkoutHistorySession] {
+        isCurrentGym(selectedGym) ? scopedHistory : []
+    }
+
+    private func isCurrentGym(_ selectedGym: String?) -> Bool {
+        guard let selected = WorkoutGym.cleaned(selectedGym) else { return gymName == nil }
+        return WorkoutGym.matches(gymName, selectedGym: selected)
     }
 
     func previousRecord(for exercise: Exercise, setNumber: Int) -> WorkoutHistoryRecord? {
@@ -585,6 +596,15 @@ enum WorkoutParityModel {
             return "\(numberString(duration)) sec · \(record.entryDate)"
         }
         return "\(numberString(record.weightUsed)) lb × \(numberString(record.reps ?? 0)) reps · \(record.entryDate)"
+    }
+
+    static func history(atGym gymName: String?, sessions: [WorkoutHistorySession]) -> [WorkoutHistorySession] {
+        guard let gymName = WorkoutGym.cleaned(gymName) else { return sessions }
+        return sessions.compactMap { session in
+            let matchingRecords = session.records.filter { WorkoutGym.matches($0.gymName, selectedGym: gymName) }
+            guard !matchingRecords.isEmpty else { return nil }
+            return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: session.workoutTitle, records: matchingRecords)
+        }
     }
 
     static func recentHistory(
