@@ -427,31 +427,49 @@ private struct CredentialsLoginView: View {
     @State private var password = ""
     @FocusState private var focusedField: Field?
 
+    private var gold: Color { .fwbBrandPrimary }
+    private var cardColor: Color { Color(red: 0.09, green: 0.09, blue: 0.10) }
+    private var fieldColor: Color { Color(red: 0.045, green: 0.045, blue: 0.05) }
+    private var supportingText: Color { Color(white: 0.73) }
+    private var borderColor: Color { Color(white: 0.43) }
+
     init(sessionStore: SessionStore, initialEmail: String) {
         self.sessionStore = sessionStore
         _email = State(initialValue: initialEmail)
     }
 
     var body: some View {
-        ZStack {
-            FasciaBackground()
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            RadialGradient(
+                colors: [gold.opacity(0.17), gold.opacity(0.045), .clear],
+                center: .top, startRadius: 1, endRadius: 270
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
 
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: 22) {
                     brandHeader
                     loginForm
                     webAccess
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 34)
-                .padding(.bottom, 38)
-                .frame(maxWidth: 520)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .foregroundStyle(Color.white)
+        .tint(gold)
+        .environment(\.colorScheme, .dark)
         .navigationTitle("Sign in")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(Color.black, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { dismiss() }
@@ -463,89 +481,96 @@ private struct CredentialsLoginView: View {
     }
 
     private var brandHeader: some View {
-        VStack(spacing: 12) {
-            FWBMark(size: 76).accessibilityHidden(true)
+        VStack(spacing: 7) {
+            FWBMark(size: 72).accessibilityHidden(true)
 
-            VStack(spacing: 7) {
-                Text(FWBBrand.productName)
-                    .font(FWBFont.largeTitle.weight(.black))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .foregroundStyle(Color.fwbWarmWhite)
+            Text(FWBBrand.productName)
+                .font(.largeTitle.weight(.black))
+                .tracking(2)
+                .foregroundStyle(Color.white)
 
-                Text("Train with intention. Feel your progress.")
-                    .font(FWBFont.subheadline)
-                    .foregroundStyle(Color.fwbMuted)
-            }
+            Text("Train with intention.")
+                .font(.subheadline)
+                .foregroundStyle(supportingText)
         }
+        .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
     }
 
     private var loginForm: some View {
-        VStack(alignment: .leading, spacing: 20) {
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text("Welcome back")
-                    .font(FWBFont.title2.weight(.black))
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Sign in")
+                    .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
 
                 Text("Use the same email and password as the web app.")
-                    .font(FWBFont.subheadline)
-                    .foregroundStyle(Color.fwbMuted)
+                    .font(.subheadline)
+                    .foregroundStyle(supportingText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 12) {
-                TextField("Email", text: $email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .email)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .password }
-                    .accessibilityLabel("Email")
-                    .accessibilityIdentifier("login.email")
+            VStack(spacing: 13) {
+                labeledField("Email", field: .email) {
+                    TextField("Email", text: $email, prompt: Text("you@example.com").foregroundStyle(supportingText))
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focusedField, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .password }
+                        .accessibilityLabel("Email")
+                        .accessibilityIdentifier("login.email")
+                }
 
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                    .focused($focusedField, equals: .password)
-                    .submitLabel(.go)
-                    .onSubmit { signIn() }
-                    .accessibilityLabel("Password")
-                    .accessibilityIdentifier("login.password")
+                labeledField("Password", field: .password) {
+                    SecureField("Password", text: $password, prompt: Text("Enter your password").foregroundStyle(supportingText))
+                        .textContentType(.password)
+                        .focused($focusedField, equals: .password)
+                        .submitLabel(.go)
+                        .onSubmit { signIn() }
+                        .accessibilityLabel("Password")
+                        .accessibilityIdentifier("login.password")
+                }
             }
-            .textFieldStyle(FWBTextFieldStyle())
 
             Toggle(isOn: $keepSignedIn) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Keep me signed in")
-                        .font(FWBFont.subheadline.weight(.bold))
+                        .font(.subheadline.weight(.semibold))
                     Text("Recommended on your personal iPhone.")
-                        .font(FWBFont.caption2)
-                        .foregroundStyle(Color.fwbMuted)
+                        .font(.caption)
+                        .foregroundStyle(supportingText)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .tint(Color.fwbLime)
+            .tint(gold)
             .accessibilityIdentifier("login.keepSignedIn")
 
             if let message = sessionStore.message {
                 Text(message)
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(message.contains("sent") ? Color.fwbLime : Color.fwbRed)
+                    .font(.footnote)
+                    .foregroundStyle(message.contains("sent") ? gold : Color(red: 1, green: 0.56, blue: 0.56))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
                     .accessibilityIdentifier("login.message")
             }
 
             if sessionStore.canRetryAccess {
                 Button("Retry access") { Task { await sessionStore.retryAccess() } }
-                    .font(FWBFont.subheadline.weight(.bold))
+                    .font(.subheadline.weight(.bold))
+                    .frame(minHeight: 44)
                     .disabled(sessionStore.isSubmitting)
                     .accessibilityIdentifier("login.retry-access")
             }
 
             Button(action: signIn) {
-                HStack {
+                HStack(spacing: 8) {
                     if sessionStore.isSubmitting {
                         ProgressView()
                             .tint(.black)
+                            .accessibilityHidden(true)
                     }
                     Text(sessionStore.isSubmitting ? "Signing in…" : "Sign in")
                 }
@@ -558,22 +583,49 @@ private struct CredentialsLoginView: View {
                 focusedField = nil
                 Task { await sessionStore.sendPasswordReset(email: email) }
             }
-            .font(FWBFont.subheadline.weight(.bold))
-            .foregroundStyle(Color.fwbWarmWhite)
-            .underline()
+            .font(.subheadline.weight(.semibold))
             .disabled(sessionStore.isSubmitting)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityIdentifier("login.reset")
-
         }
-        .fwbCard()
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22).strokeBorder(borderColor, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func labeledField<Content: View>(
+        _ title: String, field: Field, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityHidden(true)
+            content()
+                .font(.body)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .frame(minHeight: 50)
+                .background(fieldColor, in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(focusedField == field ? gold : borderColor, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+        }
     }
 
     private var webAccess: some View {
         Link(destination: AppConfiguration.clientWebPortalURL) {
             Label("Use \(FWBBrand.productName) on the web", systemImage: "globe")
-                .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(Color.fwbWarmWhite)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(supportingText)
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 44)
         }
     }
 
