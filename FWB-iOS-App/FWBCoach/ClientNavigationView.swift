@@ -901,7 +901,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         NavigationLink {
             ClientWorkoutCalendarView(
                 clientEmail: account.email,
-                assignedWorkouts: programs.availablePrograms.flatMap(\.workouts),
+                assignedWorkouts: programs.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
                 suggestedExercises: ExerciseLibrary.items.map(\.exercise),
                 previewMode: programs.isPreview
             )

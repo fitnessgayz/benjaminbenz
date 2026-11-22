@@ -647,3 +647,23 @@ final class SquadWorkoutTemplateTests: XCTestCase {
         XCTAssertNil(SquadWorkoutTemplateExercise.validated([.init(id: UUID(), name: " ", order: 1)]))
     }
 }
+
+final class PersonalTrainingAccessTests: XCTestCase {
+    func testExplicitAppOnlyAndBetaTesterAreLocked() {
+        XCTAssertEqual(PersonalTrainingAccess.forMembership(accountType: "client", membership: "app_access_only"), .appOnly)
+        XCTAssertEqual(PersonalTrainingAccess.forMembership(accountType: "beta_tester", membership: "personal_training"), .appOnly)
+    }
+
+    func testExplicitTrainingMembershipWorksIndependentlyOfWorkoutCount() {
+        XCTAssertEqual(PersonalTrainingAccess.forMembership(accountType: "client", membership: "personal_training"), .available)
+        XCTAssertEqual(PersonalTrainingAccess.forMembership(accountType: "client", membership: "online_training"), .available)
+        XCTAssertEqual(PersonalTrainingAccess.overall([.appOnly, .available], isLoaded: true), .available)
+    }
+
+    func testUnknownOrLoadingNeverGrantsAccess() {
+        XCTAssertEqual(PersonalTrainingAccess.forMembership(accountType: "client", membership: "unknown"), .unverified)
+        XCTAssertEqual(PersonalTrainingAccess.overall([], isLoaded: true), .unverified)
+        XCTAssertEqual(PersonalTrainingAccess.overall([.available], isLoaded: false), .unverified)
+        XCTAssertEqual(PersonalTrainingAccess.overall([.appOnly], isLoaded: true), .appOnly)
+    }
+}
