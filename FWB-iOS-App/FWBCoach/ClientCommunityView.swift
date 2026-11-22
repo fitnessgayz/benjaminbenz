@@ -398,7 +398,7 @@ struct ClientCommunityView: View {
                 let isWorkout = event.eventType == "workout"
                 VStack(alignment: .leading, spacing: isWorkout ? 12 : 7) {
                     HStack(spacing: 6) {
-                        wallAuthor(event)
+                        wallAuthorWithSquadAction(event)
                         Spacer(minLength: 0)
                         if !isWorkout {
                             Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
@@ -478,6 +478,51 @@ struct ClientCommunityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
         .accessibilityIdentifier("community.wall")
+    }
+
+    @ViewBuilder
+    private func wallAuthorWithSquadAction(_ event: CommunityWallEvent) -> some View {
+        if isSocialRoot, let member = event.squadRequestAuthorID, let state = community.feedSquadAction(for: member) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    wallAuthor(event)
+                    feedSquadControl(event, member: member, state: state)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 5) {
+                    wallAuthor(event)
+                    feedSquadControl(event, member: member, state: state)
+                }
+            }
+        } else {
+            wallAuthor(event)
+        }
+    }
+
+    @ViewBuilder
+    private func feedSquadControl(_ event: CommunityWallEvent, member: UUID, state: FeedSquadAction) -> some View {
+        switch state {
+        case .available, .failed:
+            Button {
+                Task { await community.requestSquadFromFeed(member, eventID: event.id) }
+            } label: {
+                Label("Add to Squad", systemImage: "person.badge.plus")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .background(Color.fwbSurface, in: Capsule())
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add \(event.nickname) to Squad")
+            .accessibilityHint(state == .failed ? "The last request couldn’t be confirmed. Tap to retry." : "Sends a request for this member to approve.")
+        case .sending, .submitted:
+            Text(state == .sending ? "Sending request…" : "Squad request submitted")
+                .font(.footnote)
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
     }
 
     @ViewBuilder
@@ -1735,9 +1780,7 @@ private struct CommunityCircleProfileAction: View {
         defer { isBusy = false }
         message = nil
         do {
-            try await client.rpc("community_request_circle", params: [
-                "p_member_id": memberID.uuidString.lowercased()
-            ]).execute()
+            _ = try await requestCommunitySquadMember(memberID, as: viewer.id)
             let updated = try await findConnection(viewer)
             if isAuthorized(viewer) { connection = updated }
         } catch {
@@ -1958,6 +2001,32 @@ private struct CommunityWallWorkoutSummaryRequest: Encodable {
     }
 }
 
+enum FeedSquadAuthorIdentity {
+    static func memberID(eventID: String, eventType: String?, occurredAt: Date?, now: Date = .now) -> UUID? {
+        guard let occurredAt, occurredAt <= now, now.timeIntervalSince(occurredAt) <= 72 * 60 * 60 else { return nil }
+        let parts = eventID.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[2].isEmpty else { return nil }
+        switch (eventType, parts[0]) {
+        case ("workout", "workout"), ("gym_visit", "gym"), ("daily_challenge", "daily"):
+            return UUID(uuidString: String(parts[1]))
+        case ("weekly_challenge", "weekly"):
+            guard UUID(uuidString: String(parts[1])) != nil else { return nil }
+            return UUID(uuidString: String(parts[2]))
+        default: return nil
+        }
+    }
+}
+
+private enum FeedSquadAction: Equatable {
+    case available, sending, submitted, failed
+}
+
+@MainActor
+private func requestCommunitySquadMember(_ member: UUID, as owner: UUID) async throws -> UUID {
+    let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+    return try await transport.rpc("community_request_circle", params: ["p_member_id": member]).execute().value
+}
+
 private struct CommunityWallEvent: Decodable, Identifiable {
     let eventID: String
     let eventType: String?
@@ -1991,6 +2060,11 @@ private struct CommunityWallEvent: Decodable, Identifiable {
         case "weekly": return UUID(uuidString: String(parts[2]))
         default: return nil
         }
+    }
+
+    var squadRequestAuthorID: UUID? {
+        guard !isOwn else { return nil }
+        return FeedSquadAuthorIdentity.memberID(eventID: eventID, eventType: eventType, occurredAt: occurredDate)
     }
 
     var occurredDate: Date? {
@@ -2204,6 +2278,9 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var profile: CommunityProfile?
     @Published private(set) var preferences: CommunityPreferences?
     @Published private(set) var connections: [CommunityConnection] = []
+    @Published private var feedRelationshipsKnown = false
+    private var feedRelationshipRead = UUID()
+    @Published private var feedSquadRequests: [UUID: FeedSquadAction] = [:]
     @Published private(set) var peers: [UUID: CommunityPeer] = [:]
     @Published private(set) var achievements: [UUID: CommunityAchievement] = [:]
     @Published private(set) var props: [UUID: CommunityPropsSummary] = [:]
@@ -2418,7 +2495,42 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
+    func feedSquadAction(for member: UUID) -> FeedSquadAction? {
+        guard authorized, client.auth.currentUser?.isAnonymous == false, profile != nil,
+              member != account.id else { return nil }
+        guard feedRelationshipsKnown else {
+            // No Add affordance during a reload. Keep existing immediate request feedback visible.
+            let local = feedSquadRequests[member]
+            return local == .sending || local == .submitted ? local : nil
+        }
+        // A full participant-only read excludes any existing relationship, irrespective of status.
+        if let relationship = connections.first(where: { $0.peer(for: account.id) == member }) {
+            return relationship.status == "pending" && relationship.requestedBy == account.id
+                && feedSquadRequests[member] == .submitted ? .submitted : nil
+        }
+        return feedSquadRequests[member] ?? .available
+    }
+
+    func requestSquadFromFeed(_ member: UUID, eventID: String) async {
+        guard let action = feedSquadAction(for: member), action == .available || action == .failed,
+              wallEvents.contains(where: { $0.id == eventID && $0.squadRequestAuthorID == member }) else { return }
+        feedSquadRequests[member] = .sending
+        do {
+            _ = try await requestCommunitySquadMember(member, as: account.id)
+            guard authorized else { return }
+            // Shared per author so repeated Feed cards cannot submit twice.
+            feedSquadRequests[member] = .submitted
+            await load()
+        } catch {
+            guard authorized else { return }
+            feedSquadRequests[member] = .failed
+        }
+    }
+
     func load() async {
+        let relationshipRead = UUID()
+        feedRelationshipRead = relationshipRead
+        feedRelationshipsKnown = false
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
             return
@@ -2434,7 +2546,7 @@ private final class ClientCommunityStore: ObservableObject {
                 .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in,public_progress_opt_in,daily_challenge_opt_in,wall_activity_opt_in,weekly_challenge_opt_in")
                 .eq("user_id", value: id).maybeSingle().execute().value
             let (nextProfile, nextPreferences) = try await (loadedProfile, loadedPreferences)
-            guard authorized else { return }
+            guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
             profile = nextProfile
             preferences = nextPreferences
             publicProgress = publicRows
@@ -2446,17 +2558,19 @@ private final class ClientCommunityStore: ObservableObject {
             let rows: [CommunityConnection] = try await client.from("client_community_connections")
                 .select("id,user_a,user_b,requested_by,status")
                 .or("user_a.eq.\(id),user_b.eq.\(id)").execute().value
+            guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
+            connections = rows
+            feedRelationshipsKnown = true
             let peerRows = try await connectionPeerProfiles()
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
             let challengeRows: [CommunityChallenge] = try await client.rpc("community_challenge_summary").execute().value
             guard authorized else { return }
-            connections = rows
             peers = Dictionary(uniqueKeysWithValues: peerRows.map { ($0.userID, $0) })
             achievements = Dictionary(uniqueKeysWithValues: shared.map { ($0.userID, $0) })
             props = Dictionary(uniqueKeysWithValues: propRows.map { ($0.userID, $0) })
             challenges = challengeRows
-            message = "Feed posts follow your sharing choices. You can invite people to your Squad with your code."
+            message = "Feed posts follow your sharing choices. You can add someone to your Squad from their Feed post or profile."
         } catch {
             guard authorized else { return }
             message = "Community could not load. Please try again."
@@ -2608,7 +2722,10 @@ private final class ClientCommunityStore: ObservableObject {
     }
 
     func remove(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
-        await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
+        let removed = await mutate(requestsOnly: requestsOnly) {
+            try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute()
+        }
+        if removed { feedSquadRequests[connection.peer(for: account.id)] = nil }
     }
 
     func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool,

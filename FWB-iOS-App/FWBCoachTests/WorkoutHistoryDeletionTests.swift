@@ -703,3 +703,25 @@ final class SquadWeeklyChallengeGoalTests: XCTestCase {
         XCTAssertNil(SquadWeeklyChallengeGoal.draw(excluding: nil, from: []))
     }
 }
+
+final class FeedSquadAuthorIdentityTests: XCTestCase {
+    func testOnlyRecognizedLiveTypedAuthorIdentifiersAreEligible() {
+        let known = UUID(uuidString: "c4a39f4e-9919-475d-9244-ee3eb9bb36c0")!
+        let challenge = "80863981-404b-41ac-93d2-045bcfe382e5"
+        let now = Date(timeIntervalSince1970: 1_826_160_000)
+        func author(_ key: String, _ type: String?, time: Date? = nil) -> UUID? {
+            FeedSquadAuthorIdentity.memberID(eventID: key, eventType: type, occurredAt: time ?? now, now: now)
+        }
+        XCTAssertEqual(author("workout:\(known):\(challenge)", "workout"), known)
+        XCTAssertEqual(author("gym:\(known):2026-11-22", "gym_visit"), known)
+        XCTAssertEqual(author("daily:\(known):2026-11-22", "daily_challenge"), known)
+        XCTAssertEqual(author("weekly:\(challenge):\(known)", "weekly_challenge"), known)
+        XCTAssertNil(author("workout:\(known):\(challenge)", nil))
+        XCTAssertNil(author("workout:\(known):\(challenge)", "gym_visit"))
+        XCTAssertNil(author("anonymous:\(known):\(challenge)", "workout"))
+        XCTAssertNil(author("weekly:invalid:\(known)", "weekly_challenge"))
+        XCTAssertNil(author("workout:\(known):", "workout"))
+        XCTAssertNil(author("workout:\(known):\(challenge)", "workout", time: now.addingTimeInterval(1)))
+        XCTAssertNil(author("workout:\(known):\(challenge)", "workout", time: now.addingTimeInterval(-259_201)))
+    }
+}
