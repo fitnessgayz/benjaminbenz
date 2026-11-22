@@ -39,6 +39,7 @@ struct ClientDashboardView: View {
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if activeWorkout.session != nil { homeWorkoutAction }
+                            quickTutorial
                             ClientHomeWeekPlanner(
                                 account: account,
                                 clientEmail: account.email,
@@ -117,6 +118,7 @@ struct ClientDashboardView: View {
             VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
                 if activeWorkout.session != nil { homeWorkoutAction }
+                quickTutorial
                 ClientHomeWeekPlanner(
                     account: account,
                     clientEmail: account.email,
@@ -138,6 +140,13 @@ struct ClientDashboardView: View {
             WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder
+    private var quickTutorial: some View {
+        if !store.isPreview, !account.isCoach, activeWorkout.session == nil {
+            GRUNTRReleaseTutorialView(accountID: account.id, mode: .home)
         }
     }
 
@@ -2269,6 +2278,13 @@ struct AccountView: View {
                             settingsLink(.community, title: "Community & sharing", icon: "person.2.fill") {
                                 CommunitySettingsView(account: account)
                             }.accessibilityIdentifier("settings.communitySharing")
+                        }
+                        if GRUNTRReleaseTutorial.assetURL != nil,
+                           matches("Quick tutorial video how to use the app what's new") {
+                            settingsLink(.tutorial, title: "Watch the quick tutorial", icon: "play.rectangle") {
+                                GRUNTRReleaseTutorialView(accountID: account.id, mode: .replay)
+                            }
+                            .accessibilityIdentifier("settings.releaseVideoTutorial")
                         }
                         if matches("How to use the app") {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {

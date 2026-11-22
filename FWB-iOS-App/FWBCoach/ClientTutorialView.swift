@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 struct ClientTutorialView: View {
@@ -1032,5 +1033,145 @@ private struct ClientTutorialDestination: Identifiable {
 #Preview {
     NavigationStack {
         ClientTutorialView(onFinish: {})
+    }
+}
+
+
+enum GRUNTRReleaseTutorial {
+    static let version = "1356"
+    static let assetName = "GRUNTR-Quick-Tour-1356"
+    static var assetURL: URL? { Bundle.main.url(forResource: assetName, withExtension: "mp4") }
+
+    static func dismissalKey(accountID: UUID, version: String = version) -> String {
+        "gruntr.releaseTutorial.\(version).\(accountID.uuidString.lowercased()).dismissed"
+    }
+}
+
+struct GRUNTRReleaseTutorialView: View {
+    enum Mode { case home, replay }
+
+    let mode: Mode
+    @AppStorage private var dismissed: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.clientNavigationTabIsSelected) private var isTabSelected
+    @State private var player: AVPlayer?
+    @State private var videoAspectRatio: CGFloat = 16 / 9
+    @State private var loading = false
+    @State private var failed = false
+
+    init(accountID: UUID, mode: Mode) {
+        self.mode = mode
+        _dismissed = AppStorage(wrappedValue: false, GRUNTRReleaseTutorial.dismissalKey(accountID: accountID))
+    }
+
+    var body: some View {
+        Group {
+            switch mode {
+            case .home:
+                if !dismissed, GRUNTRReleaseTutorial.assetURL != nil {
+                    tutorialContent.fwbCard()
+                }
+            case .replay:
+                ScrollView {
+                    tutorialContent.padding(FWBLayout.pagePadding)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .navigationTitle("Quick Tutorial")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+                .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+            }
+        }
+        .onDisappear { player?.pause() }
+        .onChange(of: isTabSelected) { _, selected in
+            if !selected { player?.pause() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { player?.pause() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
+            guard let item = notification.object as? AVPlayerItem, item === player?.currentItem else { return }
+            if mode == .home { dismissHomeOffer() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
+            guard let item = notification.object as? AVPlayerItem, item === player?.currentItem else { return }
+            player?.pause()
+            player = nil
+            failed = true
+        }
+    }
+
+    private var tutorialContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("GRUNTR Quick Tutorial", systemImage: "play.rectangle")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityAddTraits(.isHeader)
+            if let player {
+                VideoPlayer(player: player)
+                    .aspectRatio(videoAspectRatio, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel("GRUNTR tutorial video")
+            } else {
+                Text(failed || GRUNTRReleaseTutorial.assetURL == nil
+                     ? "The tutorial video isn’t available. You can still use the app and open the App Tour in Settings."
+                     : "A short video with narration and captions. Replay anytime in Settings.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                if loading {
+                    ProgressView("Preparing tutorial")
+                } else if GRUNTRReleaseTutorial.assetURL != nil {
+                    Button(failed ? "Try again" : "Play tutorial", systemImage: "play.fill") {
+                        Task { await preparePlayer() }
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("releaseTutorial.play")
+                }
+            }
+            if mode == .home {
+                Button(player == nil ? "Skip" : "Done") { dismissHomeOffer() }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("releaseTutorial.dismiss")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("releaseTutorial.1356")
+    }
+
+    private func dismissHomeOffer() {
+        player?.pause()
+        player = nil
+        dismissed = true
+    }
+
+    private func preparePlayer() async {
+        guard !loading, let url = GRUNTRReleaseTutorial.assetURL else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        do {
+            let asset = AVURLAsset(url: url)
+            guard try await asset.load(.isPlayable), !Task.isCancelled else {
+                if !Task.isCancelled { failed = true }
+                return
+            }
+            if let track = try await asset.loadTracks(withMediaType: .video).first {
+                let size = try await track.load(.naturalSize)
+                let transform = try await track.load(.preferredTransform)
+                let oriented = size.applying(transform)
+                let ratio = abs(oriented.width / oriented.height)
+                if ratio.isFinite && ratio > 0 { videoAspectRatio = ratio }
+            }
+            guard !Task.isCancelled, isTabSelected, scenePhase == .active,
+                  mode == .replay || !dismissed else { return }
+            let nextPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            player = nextPlayer
+            nextPlayer.play()
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
     }
 }
