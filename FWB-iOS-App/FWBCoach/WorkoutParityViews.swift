@@ -26,6 +26,7 @@ struct WorkoutParityActions {
 }
 
 private enum WorkoutParityStyle {
+    static let personalRecordWidth: CGFloat = 72
     static let ink = Color.fwbInk
     static let cream = Color.fwbCanvas
     static let paper = Color.fwbSurfaceRaised
@@ -523,8 +524,12 @@ struct WorkoutParityGroupView: View {
     private var exerciseTableHeadings: some View {
         HStack(spacing: 7) {
             Text("SET").frame(width: 30)
-            Text(isClientLogger ? "PR" : "PREVIOUS").frame(width: isClientLogger ? 55 : 78)
-            Text("WEIGHT").frame(maxWidth: .infinity)
+            Text(isClientLogger ? "PR" : "PREVIOUS")
+                .frame(width: isClientLogger ? WorkoutParityStyle.personalRecordWidth : 78)
+            Text("WEIGHT")
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
             Text("LOG").frame(width: 38)
         }
@@ -1191,10 +1196,9 @@ private struct WorkoutParitySetRow: View {
                 Text(referenceText)
                     .font(FWBFont.sized(11).weight(.semibold))
                     .foregroundStyle(referenceText == "—" ? WorkoutParityStyle.muted : WorkoutParityStyle.ink)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(usesPersonalRecord ? 2 : 1)
+                    .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .frame(width: showsPersonalRecord ? 55 : 78)
+                    .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78)
                     .frame(minHeight: 44)
                     .accessibilityLabel(referenceAccessibilityLabel)
                 if isTimedCardio {
@@ -1268,9 +1272,12 @@ private struct WorkoutParitySetRow: View {
     private var columnHeadings: some View {
         return HStack(spacing: 7) {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
-            Text(showsPersonalRecord && !isTimedCardio ? "PR" : "PREVIOUS")
-                .frame(width: showsPersonalRecord ? 55 : 78, height: 28)
-            Text(isTimedCardio ? "MI" : "WEIGHT").frame(maxWidth: .infinity, minHeight: 28)
+            Text(usesPersonalRecord ? "PR" : "PREVIOUS")
+                .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78, height: 28)
+            Text(isTimedCardio ? "MI" : "WEIGHT")
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
             Text("LOG").frame(width: 38)
         }
@@ -1320,7 +1327,7 @@ private struct WorkoutParitySetRow: View {
             guard let workingRecord, let reps = workingRecord.reps else { return "—" }
             let weight = WorkoutParityModel.numberStringForDisplay(workingRecord.weightUsed)
             let repCount = WorkoutParityModel.numberStringForDisplay(reps)
-            return "\(weight) lb\n\(repCount) \(reps == 1 ? "rep" : "reps")"
+            return "\(weight) lb × \(repCount)"
         }
         guard let previous else { return "—" }
         let weight = WorkoutParityModel.numberStringForDisplay(previous.weightUsed)
@@ -1329,9 +1336,13 @@ private struct WorkoutParitySetRow: View {
     }
 
     private var referenceAccessibilityLabel: String {
-        let label = usesPersonalRecord ? "Personal record" : "Previous set"
-        guard referenceText != "—" else { return usesPersonalRecord ? "No personal record" : "No previous set" }
-        return "\(label), \(referenceText.replacingOccurrences(of: "\n", with: ", "))"
+        let value = referenceText
+        if usesPersonalRecord {
+            guard value != "—" else { return "No personal record" }
+            let unit = workingRecord?.reps == 1 ? "rep" : "reps"
+            return "Personal record, \(value) \(unit)"
+        }
+        return value == "—" ? "No previous set" : "Previous set, \(value)"
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
