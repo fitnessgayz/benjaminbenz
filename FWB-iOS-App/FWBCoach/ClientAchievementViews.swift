@@ -610,8 +610,11 @@ struct ClientBadgeGoalHomeCard: View {
                 NavigationLink {
                     if previewMode {
                         ScrollView { ClientAchievementsSection(snapshot: snapshot).padding(16) }
-                            .background(Color.fwbBackground).navigationTitle("Progress")
-                    } else { ProgressDashboardView(clientEmail: clientEmail) }
+                            .background(Color.fwbBackground)
+                            .navigationTitle("Progress")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .clientCloseNavigation(true, accessibilityID: "progress.close")
+                    } else { ProgressDashboardView(clientEmail: clientEmail, showsCloseButton: true) }
                 } label: {
                     if let badge = featuredBadge(in: snapshot) {
                         HStack(spacing: 14) {

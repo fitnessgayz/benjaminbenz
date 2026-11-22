@@ -914,7 +914,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             profileLink("Logs", icon: "list.bullet.rectangle").accessibilityLabel("Workout logs")
         }
         NavigationLink {
-            ProgressDashboardView(clientEmail: account.email, statsAccount: account)
+            ProgressDashboardView(clientEmail: account.email, statsAccount: account, showsCloseButton: true)
         } label: {
             profileLink("Progress", icon: "chart.xyaxis.line")
         }

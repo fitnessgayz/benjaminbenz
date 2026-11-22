@@ -88,6 +88,7 @@ final class MonthlyTrainingReportStore: ObservableObject {
 struct ProgressDashboardView: View {
     let clientEmail: String
     var statsAccount: SignedInAccount? = nil
+    var showsCloseButton = false
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var monthlyReports = MonthlyTrainingReportStore()
@@ -130,8 +131,7 @@ struct ProgressDashboardView: View {
         }
         .navigationTitle("Progress")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .clientCloseNavigation(showsCloseButton, accessibilityID: "progress.close")
         .refreshable {
             await store.reload(email: clientEmail)
             await monthlyReports.reload()

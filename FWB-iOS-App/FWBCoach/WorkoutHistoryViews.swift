@@ -3,6 +3,40 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Supabase
 
+extension View {
+    func clientCloseNavigation(_ showsClose: Bool, accessibilityID: String) -> some View {
+        modifier(ClientCloseNavigationModifier(showsClose: showsClose, accessibilityID: accessibilityID))
+    }
+}
+
+private struct ClientCloseNavigationModifier: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let showsClose: Bool
+    let accessibilityID: String
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(showsClose ? .visible : .hidden, for: .navigationBar)
+            .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+            .navigationBarBackButtonHidden(showsClose)
+            .toolbar {
+                if showsClose {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "xmark").accessibilityHidden(true)
+                                Text("Close")
+                            }
+                        }
+                        .accessibilityIdentifier(accessibilityID)
+                    }
+                }
+            }
+    }
+}
+
 private func workoutHistoryMetricColumns(for dynamicTypeSize: DynamicTypeSize) -> [GridItem] {
     Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
 }
@@ -95,24 +129,7 @@ struct WorkoutHistoryView: View {
         }
         .font(FWBFont.body)
         .navigationTitle("Logs")
-        .toolbar(showsCloseButton ? .visible : .hidden, for: .navigationBar)
-        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .navigationBarBackButtonHidden(showsCloseButton)
-        .toolbar {
-            if showsCloseButton {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "xmark")
-                            Text("Close")
-                        }
-                    }
-                    .accessibilityIdentifier("workout.logs.close")
-                }
-            }
-        }
+        .clientCloseNavigation(showsCloseButton, accessibilityID: "workout.logs.close")
         .task {
             guard !isAudit else { return }
             async let historyLoad: Void = store.loadIfNeeded(email: clientEmail)
