@@ -113,7 +113,6 @@ struct ClientCommunityView: View {
     @State private var section: Section = .wall
     @StateObject private var community: ClientCommunityStore
     @StateObject private var history = WorkoutHistoryStore()
-    @State private var enteredCode = ""
     @State private var challengeConnection: CommunityConnection?
     @State private var selectedWallAuthor: CommunityWallEvent?
     @State private var showsJoinSettings = false
@@ -520,7 +519,7 @@ struct ClientCommunityView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Shared progress")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-            Text("Clients who opt in appear here by nickname and avatar. Invite codes are only for your Squad.")
+            Text("Clients who opt in appear here by nickname and avatar.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             if community.publicProgress.isEmpty {
                 Text("No clients have chosen to share progress yet.")
@@ -679,7 +678,7 @@ struct ClientCommunityView: View {
             Text("Your Squad")
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-            Text("Squad requests need approval. Once you’re connected, you can send each other challenges.")
+            Text("Open someone’s profile from the Feed and tap Add to Squad. They’ll need to approve your request.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
             NavigationLink {
@@ -697,42 +696,14 @@ struct ClientCommunityView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
             if community.profile == nil {
-                Text("Join Community in Settings to exchange invitations and give props.")
+                Text("Set up your Social profile in Settings to send Squad requests and give props.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             } else {
                 Text("Props from your Squad: \(community.props[account.id]?.receivedCount ?? 0)")
                     .font(FWBFont.footnote.weight(.semibold))
-                Text("Your invite code")
-                    .font(FWBFont.footnote.weight(.semibold))
-                Text(community.profile?.inviteCode ?? "")
-                    .font(.system(.headline, design: .monospaced))
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("community.inviteCode")
-                HStack {
-                    ShareLink(item: community.profile?.inviteCode ?? "") {
-                        Label("Share code", systemImage: "square.and.arrow.up")
-                    }
-                    .buttonStyle(FWBSecondaryButtonStyle())
-                    Button("New code") { Task { await community.rotateCode() } }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                }
-                TextField("Friend's invite code", text: $enteredCode)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(FWBTextFieldStyle())
-                    .accessibilityIdentifier("community.enterCode")
-                Button("Send invite") {
-                    Task {
-                        await community.request(code: enteredCode)
-                        enteredCode = ""
-                    }
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(enteredCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 16 || community.busy)
-
                 if community.connections.isEmpty {
-                    Text("No invitations yet. Share your code or enter a friend's code.")
+                    Text("No Squad connections or requests yet.")
                         .foregroundStyle(Color.fwbMuted)
                 }
                 ForEach(community.connections) { connection in
@@ -1859,10 +1830,9 @@ private struct CommunityProfile: Decodable {
     let userID: UUID
     let displayName: String
     let avatarID: String
-    let inviteCode: String
 
     enum CodingKeys: String, CodingKey {
-        case userID = "user_id", displayName = "display_name", avatarID = "avatar_id", inviteCode = "invite_code"
+        case userID = "user_id", displayName = "display_name", avatarID = "avatar_id"
     }
 }
 
@@ -2385,7 +2355,7 @@ private final class ClientCommunityStore: ObservableObject {
         do {
             let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: account.id)
             let ownProfile: CommunityProfile? = try await transport.from("client_community_profiles")
-                .select("user_id,display_name,avatar_id,invite_code")
+                .select("user_id,display_name,avatar_id")
                 .eq("user_id", value: account.id.uuidString.lowercased())
                 .maybeSingle().execute().value
             guard authorized, !Task.isCancelled else { return nil }
@@ -2406,7 +2376,7 @@ private final class ClientCommunityStore: ObservableObject {
             await loadDailyWins()
             await loadWall()
             async let loadedProfile: CommunityProfile? = client.from("client_community_profiles")
-                .select("user_id,display_name,avatar_id,invite_code").eq("user_id", value: id).maybeSingle().execute().value
+                .select("user_id,display_name,avatar_id").eq("user_id", value: id).maybeSingle().execute().value
             async let loadedPreferences: CommunityPreferences? = client.from("client_community_preferences")
                 .select("user_id,badges_opt_in,xp_opt_in,workout_count_opt_in,gym_visits_opt_in,public_progress_opt_in,daily_challenge_opt_in,wall_activity_opt_in,weekly_challenge_opt_in")
                 .eq("user_id", value: id).maybeSingle().execute().value
@@ -2453,8 +2423,7 @@ private final class ClientCommunityStore: ObservableObject {
         } catch {
             if authorized {
                 let detail = error.localizedDescription
-                message = detail.contains("Invite code not found") ? "Invite code not found."
-                    : detail.contains("A connection or invitation already exists") ? "An invitation already exists."
+                message = detail.contains("A connection or invitation already exists") ? "An invitation already exists."
                     : detail.contains("An active challenge already exists") ? "A challenge for this goal is already active."
                     : "Could not save. Please try again."
             }
@@ -2581,25 +2550,12 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
-    func request(code: String) async {
-        let cleaned = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard cleaned.count == 16, cleaned.allSatisfy({ $0.isHexDigit }) else {
-            message = "Enter the 16-character invite code."
-            return
-        }
-        await mutate { try await client.rpc("community_request_connection", params: ["p_invite_code": cleaned]).execute() }
-    }
-
     func accept(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
         await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
     }
 
     func remove(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
         await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
-    }
-
-    func rotateCode() async {
-        await mutate { try await client.rpc("community_rotate_invite_code").execute() }
     }
 
     func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool,
