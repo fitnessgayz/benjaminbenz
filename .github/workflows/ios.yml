@@ -22,6 +22,9 @@ on:
           - resend_pending
           - add_jim
           - notify_build
+          - deliver_squad
+          - audit_squad
+          - notify_squad
 
 permissions:
   contents: read
@@ -201,3 +204,49 @@ jobs:
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
           TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
         run: bundle exec ruby ../scripts/ios/audit-client-testflight.rb
+
+  deliver_squad_testflight:
+    name: Verify or deliver the Squad build to its individual tester
+    if: >-
+      github.repository == 'fitnessgayz/fwb-ios' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
+      github.event_name == 'workflow_dispatch' &&
+      contains(fromJSON('["deliver_squad","audit_squad","notify_squad"]'), inputs.qa_action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: ios-testflight-fwb-client
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Check the private repository and exact upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = true
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/44994061775" --jq '
+            .head_sha == "be0a6aeb1de483002970b9280fa8c12cf4b4761c" and
+            .head_branch == "codex/compact-workout-log-fix" and
+            .run_number == 354 and .run_attempt == 1 and .conclusion == "success"
+          ' | grep -qx true
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: '3.3.11'
+          bundler: '2.5.22'
+          bundler-cache: true
+          working-directory: FWB-iOS-App
+      - name: Check or assign build 1354.1.0
+        working-directory: FWB-iOS-App
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
+          TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
+          TESTFLIGHT_TESTER_SHA256: '7c5788f3adfdc409bca295091e737c4ebe75a24e99324b1ada62f39d3cf7c90f'
+        run: bundle exec ruby ../scripts/ios/deliver-squad-testflight.rb
