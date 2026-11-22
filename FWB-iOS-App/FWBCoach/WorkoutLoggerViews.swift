@@ -3088,6 +3088,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityReset() {
+        if !previewMode, coachAccountID == nil {
+            WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: sessionID)
+        }
         activeWorkoutStore?.clear(sessionID: sessionID)
         restTimerStore.dismiss()
         restSecondsOverridesByExerciseCode.removeAll()
@@ -3421,6 +3424,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let features = WorkoutSystemFeatures.shared
         guard loggerIsVisible, paritySessionStarted, parityFinishedAt == nil,
               AppleCompanionCoordinator.shared.account?.email.lowercased() == clientEmail.lowercased(),
+              activeWorkoutStore?.storageError == nil,
               activeWorkoutStore?.session?.id == sessionID else {
             features.endWorkoutActivity(sessionID: sessionID)
             return
