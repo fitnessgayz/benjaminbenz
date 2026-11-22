@@ -2084,7 +2084,7 @@ struct WorkoutHistoryDetailView: View {
             Color.fwbBackground.ignoresSafeArea()
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     if browsingSessions.count > 1 {
                         HStack {
                             Text("Workout \(currentIndex + 1) of \(browsingSessions.count)")
@@ -2114,7 +2114,7 @@ struct WorkoutHistoryDetailView: View {
                             .font(FWBFont.footnote.bold())
                             .foregroundStyle(Color.fwbLime)
                         HStack(alignment: .top, spacing: 8) {
-                            Text(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased + (currentSession.gymName.map { " · \($0)" } ?? ""))
+                            Text(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
                                 .font(FWBFont.title.weight(.bold))
                                 .foregroundStyle(Color.fwbWarmWhite)
                             if canRenameSavedSession {
@@ -2133,6 +2133,11 @@ struct WorkoutHistoryDetailView: View {
                                 .accessibilityIdentifier("workoutHistory.editTitle")
                             }
                         }
+                        if let sharedGymName {
+                            Label(sharedGymName, systemImage: "mappin.and.ellipse")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                        }
                     }
 
                     WorkoutHistorySummary(session: currentSession)
@@ -2144,7 +2149,7 @@ struct WorkoutHistoryDetailView: View {
                     }
 
                     ForEach(currentSession.exercises) { exercise in
-                        WorkoutHistoryExerciseCard(exercise: exercise, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
+                        WorkoutHistoryExerciseCard(exercise: exercise, showsGym: sharedGymName == nil, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
                             selectedSet = WorkoutHistoryEditSelection(record: record)
                         })
                     }
@@ -2234,6 +2239,13 @@ struct WorkoutHistoryDetailView: View {
                 }
             }
         }
+    }
+
+    private var sharedGymName: String? {
+        guard let gym = currentSession.records.compactMap(\.gymName).first,
+              currentSession.records.allSatisfy({ $0.gymName == gym })
+        else { return nil }
+        return gym
     }
 
     private var shareText: String {
@@ -2432,7 +2444,11 @@ private struct WorkoutHistorySummary: View {
     let session: WorkoutHistorySession
 
     var body: some View {
-        LazyVGrid(columns: workoutHistoryMetricColumns(for: dynamicTypeSize), spacing: 12) {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                           count: dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : session.isCardioOnly ? 3 : 4),
+            spacing: 8
+        ) {
             if session.isCardioOnly {
                 WorkoutHistoryMetric(
                     title: "Duration",
@@ -2470,51 +2486,36 @@ private struct WorkoutHistorySummary: View {
 
 private struct WorkoutHistoryExerciseCard: View {
     let exercise: WorkoutHistoryExercise
+    let showsGym: Bool
     let onEdit: ((WorkoutHistoryRecord) -> Void)?
 
+    private var gyms: Set<String> { Set(exercise.records.compactMap(\.gymName)) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 4) {
-                if !exercise.code.isEmpty {
-                    Text(exercise.code.uppercased())
-                        .font(FWBFont.footnote.bold())
-                        .foregroundStyle(Color.fwbLime)
-                }
-                Text(exercise.name.isEmpty ? "Exercise" : exercise.name.fwbTitleCased)
-                    .font(FWBFont.title3.weight(.bold))
+                Text(exercise.name.isEmpty ? exercise.code.isEmpty ? "Exercise" : exercise.code.uppercased() : exercise.name.fwbTitleCased)
+                    .font(.headline.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
-                if let gymName = exercise.gymName {
+                    .accessibilityAddTraits(.isHeader)
+                if showsGym, gyms.count == 1, let gymName = gyms.first {
                     Label(gymName, systemImage: "mappin.and.ellipse")
-                        .font(FWBFont.footnote.weight(.semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(Color.fwbLime)
                         .accessibilityIdentifier("workoutHistory.exerciseGym")
                 }
                 Text(exerciseSummary)
-                    .font(FWBFont.footnote)
+                    .font(.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
 
-            FWBRule()
-
-            ForEach(Array(exercise.records.enumerated()), id: \.offset) { index, record in
-                WorkoutHistorySetRow(record: record)
-                if let onEdit, record.rowID != nil, record.updatedAt != nil {
-                    Button {
-                        onEdit(record)
-                    } label: {
-                        Label(record.isCardio ? "Edit entry" : record.isWarmUp
-                              ? "Edit warm-up \(record.warmUpOrdinal ?? 1)" : "Edit set \(record.setNumber)", systemImage: "pencil")
-                            .font(FWBFont.footnote.weight(.semibold))
-                            .foregroundStyle(Color.fwbLime)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workoutHistory.editSet")
-                }
-
-                if index < exercise.records.count - 1 {
-                    FWBRule(color: Color.fwbLine.opacity(0.6))
-                }
+            ForEach(Array(exercise.records.enumerated()), id: \.offset) { _, record in
+                FWBRule(color: Color.fwbLine.opacity(0.6))
+                WorkoutHistoryDetailSetRow(
+                    record: record,
+                    gymName: showsGym && gyms.count > 1 ? record.gymName : nil,
+                    onEdit: record.rowID != nil && record.updatedAt != nil ? onEdit : nil
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2544,6 +2545,108 @@ private struct WorkoutHistoryExerciseCard: View {
         return distance > 0
             ? "\(durationText) · \(WorkoutHistoryFormat.number(distance)) mi"
             : durationText
+    }
+}
+
+private struct WorkoutHistoryDetailSetRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let record: WorkoutHistoryRecord
+    let gymName: String?
+    let onEdit: ((WorkoutHistoryRecord) -> Void)?
+
+    var body: some View {
+        if record.isCardio {
+            // Keep the detailed duration, pace, intervals and notes for cardio.
+            VStack(alignment: .leading, spacing: 4) {
+                WorkoutHistorySetRow(record: record)
+                gymLabel
+                if let onEdit {
+                    HStack {
+                        Spacer(minLength: 0)
+                        editButton(onEdit)
+                    }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    ViewThatFits(in: .horizontal) {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                setTitle
+                                result
+                                if record.resolvedSetType != .working {
+                                    WorkoutHistorySetTypeBadge(setType: record.resolvedSetType)
+                                }
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            setTitle
+                            result
+                            if record.resolvedSetType != .working {
+                                WorkoutHistorySetTypeBadge(setType: record.resolvedSetType)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if let onEdit { editButton(onEdit) }
+                }
+                .frame(minHeight: onEdit == nil ? 32 : 44)
+                gymLabel
+                if let notes = record.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                    Text(notes)
+                        .font(.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var gymLabel: some View {
+        if let gymName {
+            Label(gymName, systemImage: "mappin.and.ellipse")
+                .font(.footnote)
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("workoutHistory.exerciseGym")
+        }
+    }
+
+    private var setName: String {
+        record.isWarmUp ? "Warm-up \(record.warmUpOrdinal ?? 1)" : "Set \(record.setNumber)"
+    }
+
+    private var setTitle: some View {
+        Text(setName).font(.footnote.weight(.semibold)).foregroundStyle(Color.fwbMuted)
+    }
+
+    private var result: some View {
+        let load = record.weightUsed > 0 ? "\(WorkoutHistoryFormat.number(record.weightUsed)) lb" : nil
+        let timed = record.resolvedSetType == .timed
+        let value = timed ? record.durationSeconds : record.reps
+        let measurement = (value ?? 0) > 0
+            ? "\(WorkoutHistoryFormat.number(value ?? 0)) \(timed ? "sec" : "reps")" : nil
+        let display = timed
+            ? [measurement, load].compactMap { $0 }.joined(separator: " · ")
+            : [load, measurement].compactMap { $0 }.joined(separator: " × ")
+        return Text(display.isEmpty ? "—" : display)
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Color.fwbWarmWhite)
+    }
+
+    private func editButton(_ action: @escaping (WorkoutHistoryRecord) -> Void) -> some View {
+        Button { action(record) } label: {
+            Image(systemName: "pencil")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(record.isCardio ? "Edit entry" : "Edit \(setName)")
+        .accessibilityIdentifier("workoutHistory.editSet")
     }
 }
 
