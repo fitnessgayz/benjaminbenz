@@ -3154,13 +3154,13 @@ struct SquadWorkoutTemplateRepository {
     func isOwner(_ owner: UUID) -> Bool { AppConfiguration.supabase.auth.currentSession?.user.id == owner }
 }
 
-private struct SquadWorkoutShareSelection: Identifiable {
+struct SquadWorkoutShareSelection: Identifiable {
     let session: UUID
     let owner: UUID
     var id: UUID { session }
 }
 
-private struct SquadWorkoutShareSheet: View {
+struct SquadWorkoutShareSheet: View {
     @Environment(\.dismiss) private var dismiss
     let selection: SquadWorkoutShareSelection
     private let repository = SquadWorkoutTemplateRepository()

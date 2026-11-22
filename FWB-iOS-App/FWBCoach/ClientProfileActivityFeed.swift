@@ -11,9 +11,12 @@ struct ClientProfileActivityFeed: View {
     let retry: () async -> Void
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @State private var visibleCount = 12
     @State private var sharedActivity = ClientProfileSharedActivity()
     @State private var sharedRequest = UUID()
+    @State private var squadCapabilityOwner: UUID?
+    @State private var squadShareSelection: SquadWorkoutShareSelection?
 
     var body: some View {
         let entries = Activity.entries(sessions: sessions, achievements: achievements, gymVisits: gymVisits)
@@ -37,8 +40,10 @@ struct ClientProfileActivityFeed: View {
             ForEach(entries.prefix(visibleCount)) { entry in
                 switch entry.content {
                 case .workout(let session):
-                    ProfileWorkoutActivityCard(session: session,
-                        shared: session.sessionID.flatMap { sharedActivity.workouts[$0] }, account: account)
+                    ProfileWorkoutActivityCard(
+                        session: session, shared: session.sessionID.flatMap { sharedActivity.workouts[$0] },
+                        account: account, onShareToSquad: shareAction(for: session)
+                    )
                 case .checkIn(let visit):
                     VStack(alignment: .leading, spacing: 5) {
                         ProfileActivityRow(title: "Gym Check-In", subtitle: visit.gymName, date: entry.day,
@@ -68,6 +73,7 @@ struct ClientProfileActivityFeed: View {
         .foregroundStyle(Color.fwbWarmWhite)
         .accessibilityIdentifier("profile.activity")
         .task(id: isSelected) { await refreshSharedActivity() }
+        .sheet(item: $squadShareSelection) { SquadWorkoutShareSheet(selection: $0) }
         .onChange(of: refreshID) { _, _ in
             Task { await refreshSharedActivity() }
         }
@@ -86,10 +92,34 @@ struct ClientProfileActivityFeed: View {
         let revision = UUID()
         sharedRequest = revision
         sharedActivity = .init()
-        guard isSelected, !isPreview else { return }
-        let updated = await ClientProfileSharedActivity.load(for: account)
-        guard !Task.isCancelled, sharedRequest == revision else { return }
+        squadCapabilityOwner = nil
+        guard isSelected, !isPreview, !account.isCoach else { return }
+        async let capability = SquadWorkoutTemplateRepository().available(owner: account.id)
+        async let activity = ClientProfileSharedActivity.load(for: account)
+        let (canShare, updated) = await (capability, activity)
+        guard !Task.isCancelled, sharedRequest == revision,
+              SquadWorkoutTemplateRepository().isOwner(account.id) else { return }
+        squadCapabilityOwner = canShare ? account.id : nil
         sharedActivity = updated
+    }
+
+    private func shareAction(for session: WorkoutHistorySession) -> (() -> Void)? {
+        guard shareSelection(for: session) != nil else { return nil }
+        return { squadShareSelection = shareSelection(for: session) }
+    }
+
+    private func shareSelection(for session: WorkoutHistorySession) -> SquadWorkoutShareSelection? {
+        guard let id = session.sessionID,
+              ProfileWorkoutShareEligibility.allows(
+                  capabilityConfirmed: squadCapabilityOwner == account.id,
+                  isCurrentOwnProfile: !isPreview && !account.isCoach && isSelected
+                      && SquadWorkoutTemplateRepository().isOwner(account.id),
+                  isActiveWorkout: activeWorkoutStore?.session?.id == id,
+                  hasPersistedCompletion: session.records.contains {
+                      $0.hasSessionIdentity && $0.sessionID == id && $0.rowID != nil && $0.updatedAt != nil && $0.completedAt != nil
+                  }
+              ) else { return nil }
+        return SquadWorkoutShareSelection(session: id, owner: account.id)
     }
 
     private struct Activity: Identifiable {
@@ -141,10 +171,18 @@ struct ClientProfileActivityFeed: View {
     }
 }
 
+enum ProfileWorkoutShareEligibility {
+    static func allows(capabilityConfirmed: Bool, isCurrentOwnProfile: Bool,
+                       isActiveWorkout: Bool, hasPersistedCompletion: Bool) -> Bool {
+        capabilityConfirmed && isCurrentOwnProfile && !isActiveWorkout && hasPersistedCompletion
+    }
+}
+
 private struct ProfileWorkoutActivityCard: View {
     let session: WorkoutHistorySession
     let shared: ClientProfileSharedPost?
     let account: SignedInAccount
+    let onShareToSquad: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsAllExercises = false
@@ -238,9 +276,27 @@ private struct ProfileWorkoutActivityCard: View {
                 }
             }
 
-            if let shared {
+            if shared != nil || onShareToSquad != nil {
                 FWBRule()
-                ProfileSharedPostActions(shared: shared, account: account, headline: title)
+                HStack(alignment: .bottom, spacing: 8) {
+                    if let shared {
+                        ProfileSharedPostActions(shared: shared, account: account, headline: title)
+                    }
+                    Spacer(minLength: 0)
+                    if let onShareToSquad {
+                        Button(action: onShareToSquad) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.headline)
+                                .foregroundStyle(Color.fwbLime)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Share workout to Squad")
+                        .accessibilityHint("Review the exercise list and choose a Squad member")
+                        .accessibilityIdentifier("profile.activity.workout.shareToSquad")
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -756,3 +756,17 @@ final class SquadChallengeProposalTests: XCTestCase {
         XCTAssertTrue((1...2).contains(weekly.goal.target))
     }
 }
+
+final class ProfileWorkoutShareEligibilityTests: XCTestCase {
+    func testOnlyAnOwnFinishedPersistedWorkoutCanExposeShareWhenEnabled() {
+        func canShare(_ enabled: Bool, _ own: Bool, _ active: Bool, _ persisted: Bool) -> Bool {
+            ProfileWorkoutShareEligibility.allows(capabilityConfirmed: enabled, isCurrentOwnProfile: own,
+                                                  isActiveWorkout: active, hasPersistedCompletion: persisted)
+        }
+        XCTAssertTrue(canShare(true, true, false, true))
+        XCTAssertFalse(canShare(false, true, false, true))
+        XCTAssertFalse(canShare(true, false, false, true))
+        XCTAssertFalse(canShare(true, true, true, true))
+        XCTAssertFalse(canShare(true, true, false, false))
+    }
+}
