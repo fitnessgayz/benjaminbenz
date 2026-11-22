@@ -39,7 +39,6 @@ struct ClientDashboardView: View {
                                 .foregroundStyle(Color.fwbWarmWhite)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if activeWorkout.session != nil { homeWorkoutAction }
-                            quickTutorial
                             ClientHomeWeekPlanner(
                                 account: account,
                                 clientEmail: account.email,
@@ -118,7 +117,6 @@ struct ClientDashboardView: View {
             VStack(alignment: .leading, spacing: 16) {
                 ClientGreeting(program: program)
                 if activeWorkout.session != nil { homeWorkoutAction }
-                quickTutorial
                 ClientHomeWeekPlanner(
                     account: account,
                     clientEmail: account.email,
@@ -140,13 +138,6 @@ struct ClientDashboardView: View {
             WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
                 .navigationTitle("Workout Log")
                 .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    @ViewBuilder
-    private var quickTutorial: some View {
-        if !store.isPreview, !account.isCoach, activeWorkout.session == nil {
-            GRUNTRReleaseTutorialView(accountID: account.id, mode: .home)
         }
     }
 
@@ -2311,12 +2302,11 @@ struct AccountView: View {
                                 CommunitySettingsView(account: account)
                             }.accessibilityIdentifier("settings.communitySharing")
                         }
-                        if !GRUNTRReleaseTutorial.availableEpisodes.isEmpty,
-                           matches("Video tutorials Workout Logs GRUNTR Trainer Social how to use the app") {
-                            settingsLink(.tutorial, title: "Video Tutorials", icon: "play.rectangle") {
-                                GRUNTRReleaseTutorialView(accountID: account.id, mode: .replay)
+                        if matches("How to Log a Workout workout logs guide tutorial") {
+                            settingsLink(.tutorial, title: "How to Log a Workout", icon: "checklist") {
+                                HowToLogWorkoutView()
                             }
-                            .accessibilityIdentifier("settings.releaseVideoTutorial")
+                            .accessibilityIdentifier("settings.workoutLoggingGuide")
                         }
                         if matches("How to use the app") {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
