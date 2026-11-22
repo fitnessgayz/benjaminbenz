@@ -20,6 +20,19 @@ enum ExerciseMediaURL {
         return url
     }
 
+    static func approvedCatalogAnatomyURL(_ url: URL?) -> URL? {
+        guard let url,
+              url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == AppConfiguration.supabaseURL.host?.lowercased(),
+              url.port == nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil,
+              url.path.range(
+                of: #"^/storage/v1/object/public/exercise-images/anatomy/[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-z0-9][a-z0-9-]*\.webp$"#,
+                options: .regularExpression
+              ) != nil else { return nil }
+        return url
+    }
+
     static func thumbnail(for imageURL: URL?) -> URL? {
         guard let imageURL,
               var components = URLComponents(url: imageURL, resolvingAgainstBaseURL: false),
@@ -36,12 +49,24 @@ enum ExerciseMediaURL {
         return ["webp", "png", "jpg", "jpeg"].contains(imageURL?.pathExtension.lowercased() ?? "")
     }
 
-    static func preferredDemoURL(for exercise: Exercise, approvedDemoURL: String?) -> URL? {
+    static func preferredDemoURL(
+        for exercise: Exercise, approvedDemoURL: String?, approvedMotionURL: String? = nil
+    ) -> URL? {
         let approvedValue = WorkoutGenerator.safeDemoURL(approvedDemoURL)
         let approvedURL = approvedValue.isEmpty ? nil : URL(string: approvedValue)
 
         if isUploadedExerciseVideo(approvedURL) {
             return approvedURL
+        }
+        // Some reviewed entries keep the original MP4 in the motion column.
+        // Keep that playable through the video player; the inline frame player
+        // intentionally continues to accept only validated WebP/GIF assets.
+        if let motion = approvedMotionURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let video = URL(string: motion),
+           video.host?.lowercased() == AppConfiguration.supabaseURL.host?.lowercased(),
+           video.port == nil,
+           isUploadedExerciseVideo(video) {
+            return video
         }
         if !exercise.video.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return exercise.demoURL
@@ -494,7 +519,9 @@ struct ExerciseMedia: Equatable {
             instructions: instructions.isEmpty ? exercise.instructions.joined(separator: "\n") : instructions,
             primaryMuscle: approved?.primaryMuscle ?? "",
             equipment: approved?.equipment ?? "",
-            fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL),
+            fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(
+                for: exercise, approvedDemoURL: approved?.demoURL, approvedMotionURL: approved?.motionURL
+            ),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
             anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
         )
@@ -508,16 +535,26 @@ struct ExerciseMedia: Equatable {
 
     enum StaticArtwork: Equatable {
         case illustration(String)
+        case catalogIllustration(URL)
         case photo
         case none
     }
 
     var primaryStaticArtwork: StaticArtwork {
+        if let catalogAnatomyURL = ExerciseMediaURL.approvedCatalogAnatomyURL(imageURL) {
+            return .catalogIllustration(catalogAnatomyURL)
+        }
         if let anatomyAssetName { return .illustration(anatomyAssetName) }
         return thumbnailURLs.isEmpty ? .none : .photo
     }
 
     var hasStaticArtwork: Bool { primaryStaticArtwork != .none }
+    var hasAnatomyArtwork: Bool {
+        switch primaryStaticArtwork {
+        case .illustration, .catalogIllustration: true
+        case .photo, .none: false
+        }
+    }
     var hasVisual: Bool { hasStaticArtwork || motionURL != nil }
     var cropsThumbnailToPhotoPanels: Bool {
         ExerciseMediaURL.isBrandedCard(imageURL) || ExerciseMediaURL.isBrandedCard(thumbnailURL)
@@ -542,12 +579,18 @@ struct ExercisePrimaryArtwork: View {
     var prefersFullSizePhoto = false
 
     var body: some View {
-        if case .illustration(let asset) = media.primaryStaticArtwork {
+        switch media.primaryStaticArtwork {
+        case .illustration(let asset):
             Image(asset)
                 .resizable()
                 .scaledToFit()
                 .accessibilityIdentifier("exercise.illustration.\(asset)")
-        } else {
+        case .catalogIllustration(let url):
+            ExerciseBrandedArtwork(urls: [url], isBranded: false,
+                                   preservesPhotoAspectRatio: prefersFullSizePhoto,
+                                   illustrationFallbackAsset: media.anatomyAssetName)
+                .id(url)
+        case .photo, .none:
             let urls = prefersFullSizePhoto ? [media.imageURL].compactMap { $0 } + media.thumbnailURLs : media.thumbnailURLs
             ExerciseBrandedArtwork(urls: urls,
                                    isBranded: media.cropsThumbnailToPhotoPanels,
@@ -3372,7 +3415,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             equipment: approved?.equipment.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(
                 for: exercise,
-                approvedDemoURL: approved?.demoURL
+                approvedDemoURL: approved?.demoURL,
+                approvedMotionURL: approved?.motionURL
             ),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
             anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
@@ -6596,6 +6640,7 @@ struct ExerciseBrandedArtwork: View {
     let urls: [URL]
     let isBranded: Bool
     var preservesPhotoAspectRatio = false
+    var illustrationFallbackAsset: String? = nil
 
     private static func photoPanelCrop(for image: UIImage?, isBranded: Bool) -> CGRect? {
         guard isBranded, let cgImage = image?.cgImage else { return nil }
@@ -6608,6 +6653,10 @@ struct ExerciseBrandedArtwork: View {
                 Color.fwbSurface
                 if let image = loader.image {
                     ExerciseUIImageView(image: image, normalizedCropRect: cropRect, contentMode: .scaleAspectFit)
+                } else if let illustrationFallbackAsset {
+                    Image(illustrationFallbackAsset)
+                        .resizable()
+                        .scaledToFit()
                 } else if loader.isLoading {
                     ProgressView().tint(Color.fwbLime)
                 } else {
@@ -6734,7 +6783,7 @@ struct ExerciseMediaViewer: View {
                         .font(FWBFont.title3.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                     if request.media.hasVisual {
-                        Text(request.media.anatomyAssetName == nil ? "START / END FORM REFERENCE" : "START / END · MUSCLES WORKED")
+                        Text(request.media.hasAnatomyArtwork ? "START / END · MUSCLES WORKED" : "START / END FORM REFERENCE")
                             .font(FWBFont.caption.weight(.semibold))
                             .tracking(0.5)
                             .foregroundStyle(Color.fwbMuted)

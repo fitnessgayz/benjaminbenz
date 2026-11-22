@@ -474,3 +474,50 @@ extension WorkoutLayoutTests {
         XCTAssertEqual(unmatched.motionURL?.absoluteString, ambiguous.motionURL)
     }
 }
+
+extension WorkoutLayoutTests {
+    func testLatestCatalogAnatomyWinsWithoutReplacingMotionOrBundledFallback() throws {
+        let origin = AppConfiguration.supabaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let anatomyRoot = origin + "/storage/v1/object/public/exercise-images/anatomy/2026-11-21/"
+        let motionRoot = origin + "/storage/v1/object/public/exercise-videos/generated/"
+        func fixture(id: String, name: String, image: String, motion: String) -> ApprovedExercise {
+            ApprovedExercise(
+                id: UUID(uuidString: id)!, name: name, aliases: [], primaryMuscle: "glutes",
+                secondaryMuscles: [], equipment: "machine", difficulty: "beginner", movementPattern: "squat",
+                defaultSets: 3, defaultReps: "10", defaultRestSeconds: 60, substitutionGroup: "legs",
+                demoURL: nil, imageURL: image, motionURL: motion, instructions: "Form notes"
+            )
+        }
+        let exercises = [
+            fixture(id: "e1e6dcb3-407b-4e95-91c0-b79730a288f2", name: "Belt Squat",
+                    image: anatomyRoot + "belt-squat.webp", motion: motionRoot + "2026-10-04/belt-squat.mp4"),
+            fixture(id: "a8ea6382-5f23-4ce3-83e6-5e6e808f2a50", name: "45° Degree Glute Drive Machine",
+                    image: anatomyRoot + "45-degree-glute-drive-machine.webp", motion: motionRoot + "2026-10-05/45-degree-glute-hip-drive.mp4"),
+            fixture(id: "71ef23f3-1e66-43c2-854d-78ccddb72dd5", name: "Machine Chest Press",
+                    image: anatomyRoot + "machine-chest-press.webp",
+                    motion: origin + "/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/machine-chest-press.webp"),
+        ]
+        for entry in exercises {
+            let media = ExerciseMedia.preview(for: Exercise(code: "A", name: entry.name), approvedExercises: exercises)
+            let url = try XCTUnwrap(media.imageURL)
+            XCTAssertEqual(media.primaryStaticArtwork, .catalogIllustration(url))
+            XCTAssertTrue(media.hasAnatomyArtwork)
+            XCTAssertFalse(media.cropsThumbnailToPhotoPanels)
+            if entry.motionURL?.hasSuffix(".mp4") == true {
+                XCTAssertNil(media.motionURL)
+                XCTAssertEqual(media.fallbackDemoURL?.absoluteString, entry.motionURL)
+            } else {
+                XCTAssertEqual(media.motionURL?.absoluteString, entry.motionURL)
+                XCTAssertEqual(media.anatomyAssetName, "ExerciseAnatomy-37-machine-chest-press")
+            }
+        }
+
+        let untrusted = fixture(id: "71ef23f3-1e66-43c2-854d-78ccddb72dd5", name: "Machine Chest Press",
+                                image: "https://other.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/machine.webp",
+                                motion: "https://other.supabase.co/storage/v1/object/public/exercise-videos/generated/2026-11-21/machine.mp4")
+        let rejected = ExerciseMedia.preview(for: Exercise(code: "A", name: untrusted.name), approvedExercises: [untrusted])
+        XCTAssertEqual(rejected.primaryStaticArtwork, .illustration("ExerciseAnatomy-37-machine-chest-press"))
+        XCTAssertEqual(rejected.fallbackDemoURL?.host, "www.youtube.com")
+        XCTAssertNil(ExerciseMediaURL.approvedCatalogAnatomyURL(URL(string: anatomyRoot + "belt-squat.webp?token=unexpected")))
+    }
+}
