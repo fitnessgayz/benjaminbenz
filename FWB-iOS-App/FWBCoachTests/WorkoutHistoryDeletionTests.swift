@@ -737,3 +737,22 @@ final class SquadRequestCancellationTests: XCTestCase {
         XCTAssertFalse(CommunityConnection.isOutgoingPending(status: "blocked", requestedBy: sender, participants: participants, owner: sender))
     }
 }
+
+final class SquadChallengeProposalTests: XCTestCase {
+    func testDailyUsesOnlyOnePerMemberAndNewDrawGetsNewNonce() throws {
+        let daily = try XCTUnwrap(SquadChallengeProposal.draw(.daily, excluding: nil))
+        XCTAssertEqual(daily.period.duration, "24 hours")
+        XCTAssertEqual(daily.goal.target, 1)
+        let another = try XCTUnwrap(SquadChallengeProposal.draw(.daily, excluding: daily))
+        XCTAssertNotEqual(another.goal, daily.goal)
+        XCTAssertNotEqual(another.requestID, daily.requestID)
+        XCTAssertEqual(another.goal.target, 1)
+    }
+
+    func testWeeklyStaysSevenDaysAndRetainsOriginalSupportedMetrics() throws {
+        let weekly = try XCTUnwrap(SquadChallengeProposal.draw(.weekly, excluding: nil))
+        XCTAssertEqual(weekly.period.duration, "7 days")
+        XCTAssertTrue(["workouts", "gym_visits"].contains(weekly.goal.metric.rawValue))
+        XCTAssertTrue((1...2).contains(weekly.goal.target))
+    }
+}

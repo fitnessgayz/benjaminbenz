@@ -330,8 +330,10 @@ struct ClientCommunityView: View {
             Text("You’ll disconnect from \(member) and stop seeing each other’s Squad-only progress.")
         }
         .sheet(item: $challengeConnection) { connection in
-            CommunityCircleChallengeComposer(recipientName: community.peers[connection.peer(for: account.id)]?.displayName) { goal in
-                await community.createChallenge(connection: connection, metric: goal.metric.rawValue, target: goal.target)
+            CommunityCircleChallengeComposer(
+                recipientName: community.peers[connection.peer(for: account.id)]?.displayName, owner: account.id
+            ) { proposal in
+                await community.createChallenge(connection: connection, proposal: proposal)
             }
         }
     }
@@ -724,9 +726,11 @@ struct ClientCommunityView: View {
             Divider()
             Text("Squad challenges")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
-            Text("Challenge someone in your Squad to a seven-day workout or gym check-in goal.")
+            Text(community.dailySquadChallengesAvailable
+                ? "Challenge someone in your Squad to a daily or weekly workout or gym check-in goal."
+                : "Challenge someone in your Squad to a seven-day workout or gym check-in goal.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-            if community.challenges.isEmpty {
+            if community.challenges.isEmpty && community.dailySquadChallenges.isEmpty {
                 Text(isSocialRoot ? "No challenges yet." : "No challenges yet. Start one from the Squad tab.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
@@ -745,38 +749,55 @@ struct ClientCommunityView: View {
                 }
                 .accessibilityIdentifier("community.challenges.connections")
             }
+            ForEach(community.dailySquadChallenges) { challenge in
+                squadChallengeCard(challenge, period: .daily)
+            }
             ForEach(community.challenges) { challenge in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        CommunityMemberAvatar(emojiID: challenge.peerAvatarID, photoPath: nil, size: 28)
-                        Text(challenge.peerNickname).font(FWBFont.headline)
-                    }
-                    Text("\(challenge.targetCount) \(challenge.metric == "workouts" ? "workouts" : "gym visits") each in seven days")
-                        .font(FWBFont.footnote)
-                    if challenge.status == "pending" {
-                        Text(challenge.incoming ? "Waiting for you to accept" : "Waiting for your friend to accept")
-                            .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                        if challenge.incoming {
-                            Button("Accept challenge") { Task { await community.acceptChallenge(challenge) } }
-                                .buttonStyle(FWBPrimaryButtonStyle())
-                        }
-                    } else {
-                        Text("You: \(challenge.myCount ?? 0)/\(challenge.targetCount) · \(challenge.peerNickname): \(challenge.peerCount ?? 0)/\(challenge.targetCount)")
-                            .font(FWBFont.subheadline.weight(.semibold))
-                        if let endsAt = challenge.endsAt {
-                            Text("Ends \(String(endsAt.prefix(10)))")
-                                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                        }
-                    }
-                    Button("Cancel challenge", role: .destructive) { Task { await community.cancelChallenge(challenge) } }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                }
-                .padding(.vertical, 8)
+                squadChallengeCard(challenge, period: .weekly)
+            }
+            if let message = community.dailySquadMessage {
+                Text(message).font(.footnote).foregroundStyle(Color.fwbMuted)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
         .accessibilityIdentifier("community.challengesContent")
+    }
+
+    private func squadChallengeCard(_ challenge: CommunityChallenge, period: SquadChallengePeriod) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                CommunityMemberAvatar(emojiID: challenge.peerAvatarID, photoPath: nil, size: 28)
+                Text(challenge.peerNickname).font(FWBFont.headline)
+                Text(period.rawValue).font(.caption.weight(.semibold)).foregroundStyle(Color.fwbMuted)
+            }
+            let goal = challenge.metric == "workouts" ? "workout" : "gym check-in"
+            Text("\(challenge.targetCount) \(goal)\(challenge.targetCount == 1 ? "" : "s") each in \(period.duration)")
+                .font(FWBFont.footnote)
+            if challenge.status == "pending" {
+                Text(challenge.incoming ? "Waiting for you to accept" : "Waiting for your friend to accept")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                if challenge.incoming {
+                    Button("Accept challenge") { Task { await community.acceptChallenge(challenge, period: period) } }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(community.busy)
+                }
+            } else {
+                Text("You: \(challenge.myCount ?? 0)/\(challenge.targetCount) · \(challenge.peerNickname): \(challenge.peerCount ?? 0)/\(challenge.targetCount)")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                if let endsAt = challenge.localizedEnd {
+                    Text("Ends \(endsAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                }
+            }
+            if ["pending", "accepted"].contains(challenge.status) {
+                Button("Cancel challenge", role: .destructive) { Task { await community.cancelChallenge(challenge, period: period) } }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(community.busy)
+            }
+        }
+        .padding(.vertical, 8)
     }
 
     private var connectionsContent: some View {
@@ -1854,8 +1875,8 @@ private struct CommunityCircleProfileAction: View {
             Text("You’ll disconnect from \(memberName) and stop seeing each other’s Squad-only progress.")
         }
         .sheet(isPresented: $showingChallenge) {
-            CommunityCircleChallengeComposer(recipientName: memberName) { goal in
-                await sendChallenge(metric: goal.metric.rawValue, target: goal.target)
+            CommunityCircleChallengeComposer(recipientName: memberName, owner: viewer.id) { proposal in
+                await sendChallenge(proposal)
             }
         }
     }
@@ -1960,14 +1981,13 @@ private struct CommunityCircleProfileAction: View {
         }
     }
 
-    private func sendChallenge(metric: String, target: Int) async -> Bool {
-        guard isAuthorized(viewer), let connection, connection.status == "accepted" else { return false }
+    private func sendChallenge(_ proposal: SquadChallengeProposal) async -> Bool {
+        guard isAuthorized(viewer), let connection, connection.isAccepted(for: viewer.id) else { return false }
         do {
-            try await client.rpc("community_create_challenge", params: CommunityChallengeCreate(
-                connectionID: connection.id, metric: metric, targetCount: target
-            )).execute()
+            try await sendCommunityChallenge(proposal, connection: connection.id, owner: viewer.id)
             guard isAuthorized(viewer) else { return false }
             message = "Challenge sent."
+            announceSquadRelationshipChange(owner: viewer.id, member: memberID)
             return true
         } catch {
             return false
@@ -2003,37 +2023,107 @@ struct SquadWeeklyChallengeGoal: Equatable {
     }
 }
 
+enum SquadChallengePeriod: String, Equatable {
+    case daily = "Daily", weekly = "Weekly"
+
+    var duration: String { self == .daily ? "24 hours" : "7 days" }
+}
+
+struct SquadChallengeProposal: Equatable {
+    let period: SquadChallengePeriod
+    let goal: SquadWeeklyChallengeGoal
+    let requestID: UUID
+
+    static func draw(_ period: SquadChallengePeriod, excluding previous: Self?) -> Self? {
+        let eligible = SquadWeeklyChallengeGoal.suggestions.filter { period == .weekly || $0.target == 1 }
+        guard let goal = SquadWeeklyChallengeGoal.draw(excluding: previous?.period == period ? previous?.goal : nil, from: eligible)
+        else { return nil }
+        return .init(period: period, goal: goal, requestID: UUID())
+    }
+}
+
+@MainActor
+private struct SquadDailyChallengeRepository {
+    func available(owner: UUID) async -> Bool {
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+            let enabled: Bool = try await transport.rpc("community_squad_daily_challenge_capability").execute().value
+            return enabled && !Task.isCancelled && AppConfiguration.supabase.auth.currentUser?.id == owner
+        } catch { return false }
+    }
+
+    func create(_ proposal: SquadChallengeProposal, connection: UUID, owner: UUID) async throws {
+        struct Parameters: Encodable {
+            let p_connection_id: UUID
+            let p_metric: String
+            let p_request_id: UUID
+        }
+        guard proposal.period == .daily, proposal.goal.target == 1, await available(owner: owner) else {
+            throw CancellationError()
+        }
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        let _: UUID = try await transport.rpc("community_create_squad_daily_challenge", params:
+            Parameters(p_connection_id: connection, p_metric: proposal.goal.metric.rawValue, p_request_id: proposal.requestID)
+        ).execute().value
+    }
+
+    func summary(owner: UUID) async throws -> [CommunityChallenge] {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        let rows: [CommunityChallenge] = try await transport.rpc("community_squad_daily_challenge_summary").execute().value
+        return rows.filter { $0.targetCount == 1 && ["workouts", "gym_visits"].contains($0.metric) }
+    }
+
+    func respond(_ challenge: UUID, accept: Bool, owner: UUID) async throws -> Bool {
+        guard await available(owner: owner) else { throw CancellationError() }
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        let function = accept ? "community_accept_squad_daily_challenge" : "community_cancel_squad_daily_challenge"
+        return try await transport.rpc(function, params: ["p_challenge_id": challenge]).execute().value
+    }
+}
+
+@MainActor
+private func sendCommunityChallenge(_ proposal: SquadChallengeProposal, connection: UUID, owner: UUID) async throws {
+    if proposal.period == .daily {
+        try await SquadDailyChallengeRepository().create(proposal, connection: connection, owner: owner)
+    } else {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        _ = try await transport.rpc("community_create_challenge", params: CommunityChallengeCreate(
+            connectionID: connection, metric: proposal.goal.metric.rawValue, targetCount: proposal.goal.target
+        )).execute()
+    }
+}
+
 private struct CommunityCircleChallengeComposer: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var goal: SquadWeeklyChallengeGoal?
+    @State private var proposal: SquadChallengeProposal?
+    @State private var dailyAvailable = false
     @State private var isSending = false
     @State private var message: String?
     let recipientName: String?
-    let submit: (SquadWeeklyChallengeGoal) async -> Bool
+    let owner: UUID
+    let submit: (SquadChallengeProposal) async -> Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Challenge type") {
-                    Label("Daily", systemImage: "calendar.day.timeline.left")
-                        .foregroundStyle(Color.fwbMuted)
-                        .accessibilityHint("Daily challenges are solo and can’t be sent to Squad.")
-                    Text("Daily challenges are solo for now.")
-                        .font(.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                    Button(goal == nil ? "Draw a random weekly challenge" : "Draw another weekly challenge",
-                           systemImage: "shuffle") {
-                        goal = SquadWeeklyChallengeGoal.draw(excluding: goal)
-                        message = goal == nil ? "No weekly challenges are available right now." : nil
+                    if dailyAvailable {
+                        Button("Draw a random daily challenge", systemImage: "calendar.day.timeline.left") { draw(.daily) }
+                            .disabled(isSending)
+                    } else {
+                        Text("Daily Squad challenges are currently unavailable.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.fwbMuted)
                     }
-                    .disabled(isSending)
+                    Button("Draw a random weekly challenge", systemImage: "shuffle") { draw(.weekly) }
+                        .disabled(isSending)
                 }
-                if let goal {
+                if let proposal {
                     Section("Preview") {
-                        Label(goal.title, systemImage: "flag.checkered")
+                        Label("\(proposal.period.rawValue): \(proposal.goal.title)", systemImage: "flag.checkered")
                             .font(.headline)
                         if let recipientName { Text("To: \(recipientName)") }
-                        Text("The 7-day challenge starts when your Squad member accepts. Only the two of you can see your counts.")
+                        Text("You’ll each have \(proposal.period.duration) after your Squad member accepts. Only the two of you can see your counts.")
                             .font(.footnote)
                     }
                 }
@@ -2047,30 +2137,41 @@ private struct CommunityCircleChallengeComposer: View {
             .navigationTitle("Send a Challenge")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isSending)
+            .task(id: owner) {
+                let available = await SquadDailyChallengeRepository().available(owner: owner)
+                if !Task.isCancelled { dailyAvailable = available }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(isSending)
                 }
-                if let goal {
+                if let proposal {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(isSending ? "Sending…" : "Send") { Task { await send(goal) } }
+                        Button(isSending ? "Sending…" : "Send") { Task { await send(proposal) } }
                             .disabled(isSending)
-                            .accessibilityLabel("Send weekly challenge")
+                            .accessibilityLabel("Send \(proposal.period.rawValue.lowercased()) challenge")
                     }
                 }
             }
         }
     }
 
-    private func send(_ reviewedGoal: SquadWeeklyChallengeGoal) async {
-        guard !isSending, reviewedGoal == goal else { return }
+    private func draw(_ period: SquadChallengePeriod) {
+        guard !isSending, period == .weekly || dailyAvailable else { return }
+        proposal = SquadChallengeProposal.draw(period, excluding: proposal)
+        message = proposal == nil ? "No \(period.rawValue.lowercased()) challenges are available right now." : nil
+    }
+
+    private func send(_ reviewed: SquadChallengeProposal) async {
+        guard !isSending, reviewed == proposal, reviewed.period == .weekly || dailyAvailable else { return }
         isSending = true
         message = nil
         defer { isSending = false }
-        if await submit(reviewedGoal) {
+        if await submit(reviewed) {
             dismiss()
         } else {
-            message = "Couldn’t send the challenge. Your Squad connection must still be active, and you can’t have another active challenge for the same goal."
+            // Retry the same reviewed Daily proposal with the same nonce, never a hidden draw/send.
+            message = "Couldn’t confirm sending. Check that your Squad connection is active and you don’t already have a challenge of this type."
         }
     }
 }
@@ -2305,6 +2406,15 @@ private struct CommunityChallenge: Decodable, Identifiable {
     let myCount: Int?
     let peerCount: Int?
 
+    var localizedEnd: Date? {
+        guard let endsAt else { return nil }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = parser.date(from: endsAt) { return date }
+        parser.formatOptions = [.withInternetDateTime]
+        return parser.date(from: endsAt)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, metric, status, incoming
         case targetCount = "target_count", peerNickname = "peer_nickname"
@@ -2491,6 +2601,9 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var avatarPhotoPaths: [UUID: String] = [:]
     @Published private(set) var avatarPhotosAvailable = false
     @Published private(set) var challenges: [CommunityChallenge] = []
+    @Published private(set) var dailySquadChallenges: [CommunityChallenge] = []
+    @Published private(set) var dailySquadChallengesAvailable = false
+    @Published private(set) var dailySquadMessage: String?
     @Published private(set) var dailyChallenge: CommunityDailyChallenge?
     @Published private(set) var dailyWins: [CommunityDailyWin] = []
     @Published private(set) var dailyMessage = ""
@@ -2770,6 +2883,8 @@ private final class ClientCommunityStore: ObservableObject {
         feedRelationshipRead = relationshipRead
         feedRelationshipsKnown = false
         canCancelSquadRequests = false
+        dailySquadChallengesAvailable = false
+        dailySquadChallenges = []
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
             return
@@ -2807,11 +2922,16 @@ private final class ClientCommunityStore: ObservableObject {
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
             let challengeRows: [CommunityChallenge] = try await client.rpc("community_challenge_summary").execute().value
-            guard authorized else { return }
+            let dailyRepository = SquadDailyChallengeRepository()
+            let dailyEnabled = await dailyRepository.available(owner: account.id)
+            let dailyRows = dailyEnabled ? (try? await dailyRepository.summary(owner: account.id)) : nil
+            guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
             peers = Dictionary(uniqueKeysWithValues: peerRows.map { ($0.userID, $0) })
             achievements = Dictionary(uniqueKeysWithValues: shared.map { ($0.userID, $0) })
             props = Dictionary(uniqueKeysWithValues: propRows.map { ($0.userID, $0) })
             challenges = challengeRows
+            dailySquadChallengesAvailable = dailyRows != nil
+            dailySquadChallenges = dailyRows ?? []
             message = "Feed posts follow your sharing choices. You can add someone to your Squad from their Feed post or profile."
         } catch {
             guard authorized else { return }
@@ -2935,27 +3055,52 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
-    func createChallenge(connection: CommunityConnection, metric: String, target: Int) async -> Bool {
-        guard connection.status == "accepted", ["workouts", "gym_visits"].contains(metric), (1...7).contains(target) else { return false }
+    func createChallenge(connection: CommunityConnection, proposal: SquadChallengeProposal) async -> Bool {
+        guard connection.isAccepted(for: account.id) else { return false }
         return await mutate {
-            try await client.rpc("community_create_challenge", params: CommunityChallengeCreate(
-                connectionID: connection.id, metric: metric, targetCount: target)).execute()
+            try await sendCommunityChallenge(proposal, connection: connection.id, owner: account.id)
         }
     }
 
-    func acceptChallenge(_ challenge: CommunityChallenge) async {
-        await mutate {
-            try await client.rpc("community_accept_challenge", params: [
-                "p_challenge_id": challenge.id.uuidString.lowercased()
-            ]).execute()
+    func acceptChallenge(_ challenge: CommunityChallenge, period: SquadChallengePeriod) async {
+        guard challenge.incoming, challenge.status == "pending" else { return }
+        if period == .daily {
+            await respondToDailyChallenge(challenge, accept: true)
+        } else {
+            await mutate {
+                try await client.rpc("community_accept_challenge", params: [
+                    "p_challenge_id": challenge.id.uuidString.lowercased()
+                ]).execute()
+            }
         }
     }
 
-    func cancelChallenge(_ challenge: CommunityChallenge) async {
-        await mutate {
-            try await client.rpc("community_cancel_challenge", params: [
-                "p_challenge_id": challenge.id.uuidString.lowercased()
-            ]).execute()
+    func cancelChallenge(_ challenge: CommunityChallenge, period: SquadChallengePeriod) async {
+        guard ["pending", "accepted"].contains(challenge.status) else { return }
+        if period == .daily {
+            await respondToDailyChallenge(challenge, accept: false)
+        } else {
+            await mutate {
+                try await client.rpc("community_cancel_challenge", params: [
+                    "p_challenge_id": challenge.id.uuidString.lowercased()
+                ]).execute()
+            }
+        }
+    }
+
+    private func respondToDailyChallenge(_ challenge: CommunityChallenge, accept: Bool) async {
+        guard authorized, !busy, dailySquadChallengesAvailable,
+              dailySquadChallenges.contains(where: { $0.id == challenge.id && $0.status == challenge.status }) else { return }
+        busy = true
+        dailySquadMessage = nil
+        defer { busy = false }
+        do {
+            let changed = try await SquadDailyChallengeRepository().respond(challenge.id, accept: accept, owner: account.id)
+            guard authorized else { return }
+            await load()
+            if !changed { dailySquadMessage = "This Daily Squad challenge is no longer available." }
+        } catch {
+            if authorized { dailySquadMessage = "Couldn’t update the Daily Squad challenge. Try again." }
         }
     }
 
