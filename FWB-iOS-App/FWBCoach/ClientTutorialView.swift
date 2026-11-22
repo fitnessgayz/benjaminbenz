@@ -351,7 +351,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workout",
-            message: "Open Workout in the bottom navigation. Choose a routine, open Personal Training, or create a workout with FWB Trainer.",
+            message: "Open Workout in the bottom navigation. Choose a routine, open Personal Training, or create a workout with GRUNTR Trainer.",
             atariPose: .smallDumbbell,
             demo: .workoutsTab,
             destinations: [
@@ -362,7 +362,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "Open Routines to start your own workout or repeat a past session. FWB Trainer can build a weekly plan or a workout for today.",
+            message: "Open Routines to start your own workout or repeat a past session. GRUNTR Trainer can build a weekly plan or a workout for today.",
             atariPose: .encouraging,
             demo: .workoutChoices
         ),
@@ -442,13 +442,13 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Open FWB Trainer in Workout and tap Start with FWB Trainer, then Generate Workout Plan. Choose your preferences and review the schedule. Your plan appears under Saved FWB Workout after you save it.",
+            message: "Open GRUNTR Trainer in Workout and tap Start with GRUNTR Trainer, then Generate Workout Plan. Choose your preferences and review the schedule. Your plan appears under Saved FWB Workout after you save it.",
             demo: .generatePlan
         ),
         Self(
             icon: "sparkles",
             title: "Generate today’s workout",
-            message: "Open FWB Trainer in Workout and tap Start with FWB Trainer, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review the workout before starting.",
+            message: "Open GRUNTR Trainer in Workout and tap Start with GRUNTR Trainer, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review the workout before starting.",
             demo: .generateWorkout
         ),
         Self(
@@ -583,7 +583,7 @@ private struct ClientTutorialDemoView: View {
                 demoHeading("WORKOUTS")
                 demoAction("Routines", icon: "list.bullet.rectangle", highlighted: false)
                 demoAction("Personal Training", icon: "person.fill", highlighted: false)
-                demoAction("FWB Trainer", icon: "sparkles", highlighted: true)
+                demoAction("GRUNTR Trainer", icon: "sparkles", highlighted: true)
             }
 
         case .gymLocation:
@@ -823,7 +823,7 @@ private struct ClientTutorialDemoView: View {
     private var accessibilityLabel: String {
         switch demo {
         case .workoutsTab: "Workout highlighted in the bottom navigation"
-        case .workoutChoices: "FWB Trainer highlighted in the Workout tabs"
+        case .workoutChoices: "GRUNTR Trainer highlighted in the Workout tabs"
         case .gymLocation: "Gym, workout format, and Settings controls"
         case .addExercise: "First exercise card opens the exercise library"
         case .workoutFormats: "Straight sets, superset, and circuit formats compared"
@@ -834,7 +834,7 @@ private struct ClientTutorialDemoView: View {
         case .finishWorkout: "Finish Later, Discard Workout, and Finish controls"
         case .cardio: "Add cardio and a mobility exercise in the exercise picker"
         case .generatePlan: "Weekly plan preferences and save button shown"
-        case .generateWorkout: "Generate Today's Workout highlighted in FWB Trainer"
+        case .generateWorkout: "Generate Today's Workout highlighted in GRUNTR Trainer"
         case .community: "Social Feed, Leaderboard, and Challenges tabs"
         }
     }
@@ -1039,12 +1039,43 @@ private struct ClientTutorialDestination: Identifiable {
 
 enum GRUNTRReleaseTutorial {
     static let version = "1356"
-    static let assetName = "GRUNTR-Quick-Tour-1356"
-    static var assetURL: URL? { Bundle.main.url(forResource: assetName, withExtension: "mp4") }
 
     static func dismissalKey(accountID: UUID, version: String = version) -> String {
         "gruntr.releaseTutorial.\(version).\(accountID.uuidString.lowercased()).dismissed"
     }
+
+    enum Episode: String, CaseIterable, Identifiable {
+        case logs, trainer, social
+
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .logs: "Workout Logs"
+            case .trainer: "GRUNTR Trainer"
+            case .social: "Social"
+            }
+        }
+
+        var assetName: String {
+            switch self {
+            case .logs: "GRUNTR-Workout-Logs"
+            case .trainer: "GRUNTR-Trainer"
+            case .social: "GRUNTR-Social"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .logs: "list.bullet.rectangle"
+            case .trainer: "sparkles"
+            case .social: "person.2"
+            }
+        }
+
+        var assetURL: URL? { Bundle.main.url(forResource: assetName, withExtension: "mp4") }
+    }
+
+    static var availableEpisodes: [Episode] { Episode.allCases.filter { $0.assetURL != nil } }
 }
 
 struct GRUNTRReleaseTutorialView: View {
@@ -1054,9 +1085,9 @@ struct GRUNTRReleaseTutorialView: View {
     @AppStorage private var dismissed: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabIsSelected) private var isTabSelected
+    @State private var selectedEpisode: GRUNTRReleaseTutorial.Episode?
     @State private var player: AVPlayer?
     @State private var videoAspectRatio: CGFloat = 16 / 9
-    @State private var loading = false
     @State private var failed = false
 
     init(accountID: UUID, mode: Mode) {
@@ -1068,7 +1099,7 @@ struct GRUNTRReleaseTutorialView: View {
         Group {
             switch mode {
             case .home:
-                if !dismissed, GRUNTRReleaseTutorial.assetURL != nil {
+                if !dismissed, !GRUNTRReleaseTutorial.availableEpisodes.isEmpty {
                     tutorialContent.fwbCard()
                 }
             case .replay:
@@ -1077,11 +1108,14 @@ struct GRUNTRReleaseTutorialView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.fwbBackground.ignoresSafeArea())
-                .navigationTitle("Quick Tutorial")
+                .navigationTitle("Video Tutorials")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             }
+        }
+        .task(id: selectedEpisode) {
+            if let selectedEpisode { await preparePlayer(for: selectedEpisode) }
         }
         .onDisappear { player?.pause() }
         .onChange(of: isTabSelected) { _, selected in
@@ -1089,10 +1123,6 @@ struct GRUNTRReleaseTutorialView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { player?.pause() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
-            guard let item = notification.object as? AVPlayerItem, item === player?.currentItem else { return }
-            if mode == .home { dismissHomeOffer() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
             guard let item = notification.object as? AVPlayerItem, item === player?.currentItem else { return }
@@ -1104,58 +1134,79 @@ struct GRUNTRReleaseTutorialView: View {
 
     private var tutorialContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("GRUNTR Quick Tutorial", systemImage: "play.rectangle")
+            Label("GRUNTR Video Tutorials", systemImage: "play.rectangle")
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(Color.fwbHeading)
                 .accessibilityAddTraits(.isHeader)
-            if let player {
-                VideoPlayer(player: player)
-                    .aspectRatio(videoAspectRatio, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel("GRUNTR tutorial video")
-            } else {
-                Text(failed || GRUNTRReleaseTutorial.assetURL == nil
-                     ? "The tutorial video isn’t available. You can still use the app and open the App Tour in Settings."
-                     : "A short video with narration and captions. Replay anytime in Settings.")
+
+            if let episode = selectedEpisode {
+                Text(episode.title)
+                    .font(.headline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if let player {
+                    VideoPlayer(player: player)
+                        .aspectRatio(videoAspectRatio, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel("\(episode.title) tutorial video")
+                } else if failed {
+                    Text("This tutorial couldn’t play. Choose it again to retry.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                } else {
+                    ProgressView("Preparing \(episode.title) tutorial")
+                }
+                Button("Back to tutorials", systemImage: "chevron.left") { stopPlayback() }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+            } else if GRUNTRReleaseTutorial.availableEpisodes.isEmpty {
+                Text("The videos aren’t available. You can still open the App Tour in Settings.")
                     .font(.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                if loading {
-                    ProgressView("Preparing tutorial")
-                } else if GRUNTRReleaseTutorial.assetURL != nil {
-                    Button(failed ? "Try again" : "Play tutorial", systemImage: "play.fill") {
-                        Task { await preparePlayer() }
+            } else {
+                Text("Short narrated videos with captions. Pick one to play.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                ForEach(GRUNTRReleaseTutorial.availableEpisodes) { episode in
+                    Button {
+                        failed = false
+                        selectedEpisode = episode
+                    } label: {
+                        Label(episode.title, systemImage: episode.icon)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .buttonStyle(FWBPrimaryButtonStyle())
-                    .accessibilityIdentifier("releaseTutorial.play")
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .accessibilityLabel("Play \(episode.title) tutorial")
+                    .accessibilityIdentifier("releaseTutorial.play.\(episode.rawValue)")
                 }
             }
+
             if mode == .home {
-                Button(player == nil ? "Skip" : "Done") { dismissHomeOffer() }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("releaseTutorial.dismiss")
+                Button(selectedEpisode == nil ? "Skip" : "Dismiss videos") {
+                    stopPlayback()
+                    dismissed = true
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("releaseTutorial.dismiss")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("releaseTutorial.1356")
     }
 
-    private func dismissHomeOffer() {
+    private func stopPlayback() {
         player?.pause()
         player = nil
-        dismissed = true
+        selectedEpisode = nil
+        failed = false
     }
 
-    private func preparePlayer() async {
-        guard !loading, let url = GRUNTRReleaseTutorial.assetURL else { return }
-        loading = true
-        failed = false
-        defer { loading = false }
+    private func preparePlayer(for episode: GRUNTRReleaseTutorial.Episode) async {
+        guard let url = episode.assetURL else { failed = true; return }
         do {
             let asset = AVURLAsset(url: url)
-            guard try await asset.load(.isPlayable), !Task.isCancelled else {
-                if !Task.isCancelled { failed = true }
+            guard try await asset.load(.isPlayable) else {
+                if !Task.isCancelled, selectedEpisode == episode { failed = true }
                 return
             }
             if let track = try await asset.loadTracks(withMediaType: .video).first {
@@ -1163,15 +1214,16 @@ struct GRUNTRReleaseTutorialView: View {
                 let transform = try await track.load(.preferredTransform)
                 let oriented = size.applying(transform)
                 let ratio = abs(oriented.width / oriented.height)
-                if ratio.isFinite && ratio > 0 { videoAspectRatio = ratio }
+                if ratio.isFinite && ratio > 0, !Task.isCancelled, selectedEpisode == episode {
+                    videoAspectRatio = ratio
+                }
             }
-            guard !Task.isCancelled, isTabSelected, scenePhase == .active,
-                  mode == .replay || !dismissed else { return }
+            guard !Task.isCancelled, selectedEpisode == episode, mode == .replay || !dismissed else { return }
             let nextPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             player = nextPlayer
-            nextPlayer.play()
+            if isTabSelected, scenePhase == .active { nextPlayer.play() }
         } catch {
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled, selectedEpisode == episode { failed = true }
         }
     }
 }

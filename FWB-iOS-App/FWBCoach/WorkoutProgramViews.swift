@@ -492,7 +492,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Find your saved plan under Workout → FWB Trainer → Saved FWB Workout. You can also schedule sessions in the Workout calendar.")
+                    Text("Find your saved plan under Workout → GRUNTR Trainer → Saved FWB Workout. You can also schedule sessions in the Workout calendar.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)

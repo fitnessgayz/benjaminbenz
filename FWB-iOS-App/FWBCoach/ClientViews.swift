@@ -841,6 +841,7 @@ struct WorkoutLibraryView: View {
         case personalTraining = "Personal Training"
         case trainer = "FWB Trainer"
         var id: String { rawValue }
+        var displayTitle: String { self == .trainer ? "GRUNTR Trainer" : rawValue }
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1010,8 +1011,8 @@ struct WorkoutLibraryView: View {
                 let isTrainingLocked = item == .personalTraining && trainingAccess != .available
                 Button { section = item } label: {
                     Group {
-                        if isTrainingLocked { Label(item.rawValue, systemImage: "lock") }
-                        else { Text(item.rawValue) }
+                        if isTrainingLocked { Label(item.displayTitle, systemImage: "lock") }
+                        else { Text(item.displayTitle) }
                     }
                         .font(FWBFont.footnote.weight(.semibold))
                         .multilineTextAlignment(.center)
@@ -1022,7 +1023,7 @@ struct WorkoutLibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isTrainingLocked)
-                .accessibilityLabel(item.rawValue)
+                .accessibilityLabel(item.displayTitle)
                 .accessibilityHint(isTrainingLocked ? (trainingAccess == .appOnly
                     ? "Not included with app-only access." : "Training access is not verified.") : "")
                 .accessibilityAddTraits(effectiveSection == item ? .isSelected : [])
@@ -1233,7 +1234,7 @@ struct WorkoutLibraryView: View {
                 isChoosingGenerator = true
             } label: {
                 WorkoutTrainingChoiceCard(
-                    title: "Start with FWB Trainer",
+                    title: "Start with GRUNTR Trainer",
                     description: "Build a weekly plan or create a workout for today.",
                     icon: "sparkles"
                 )
@@ -1301,7 +1302,7 @@ struct WorkoutLibraryView: View {
             .padding(FWBLayout.pagePadding)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("FWB Trainer")
+        .navigationTitle("GRUNTR Trainer")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -2279,9 +2280,9 @@ struct AccountView: View {
                                 CommunitySettingsView(account: account)
                             }.accessibilityIdentifier("settings.communitySharing")
                         }
-                        if GRUNTRReleaseTutorial.assetURL != nil,
-                           matches("Quick tutorial video how to use the app what's new") {
-                            settingsLink(.tutorial, title: "Watch the quick tutorial", icon: "play.rectangle") {
+                        if !GRUNTRReleaseTutorial.availableEpisodes.isEmpty,
+                           matches("Video tutorials Workout Logs GRUNTR Trainer Social how to use the app") {
+                            settingsLink(.tutorial, title: "Video Tutorials", icon: "play.rectangle") {
                                 GRUNTRReleaseTutorialView(accountID: account.id, mode: .replay)
                             }
                             .accessibilityIdentifier("settings.releaseVideoTutorial")
