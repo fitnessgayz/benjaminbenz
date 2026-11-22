@@ -1954,7 +1954,7 @@ private struct WorkoutHistorySessionCard: View {
             Divider().overlay(Color.fwbLine)
             Button(role: .destructive) { deleteWorkout(session) } label: {
                 HStack(spacing: 8) {
-                    if deletingSessionID == session.id { ProgressView().tint(.red) }
+                    if deletingSessionID == session.id { ProgressView().tint(Color.fwbRed) }
                     else { Image(systemName: "trash") }
                     Text(deletingSessionID == session.id ? "Deleting workout…" : "Delete workout")
                 }
@@ -1962,7 +1962,7 @@ private struct WorkoutHistorySessionCard: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.red)
+            .foregroundStyle(Color.fwbRed)
             .disabled(!allowsDeletion || deletingSessionID != nil || WorkoutHistoryDeletionTarget(session) == nil)
             .accessibilityLabel("Delete \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) from your workout logs")
             .accessibilityHint("Asks for confirmation before deleting this workout and its logged sets.")
@@ -2440,7 +2440,7 @@ private struct WorkoutHistorySetEditor: View {
                 }
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.fwbRed)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
@@ -2853,10 +2853,10 @@ private struct WorkoutHistorySetTypeBadge: View {
     private var typeColor: Color {
         switch setType {
         case .working: return .fwbMuted
-        case .warmUp: return .orange
-        case .drop: return .cyan
-        case .failure: return .red
-        case .timed: return .purple
+        case .warmUp: return .fwbSetWarmUpText
+        case .drop: return .fwbSetDropText
+        case .failure: return .fwbRed
+        case .timed: return .fwbSetTimedText
         }
     }
 }

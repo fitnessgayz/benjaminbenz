@@ -767,9 +767,7 @@ private struct NotificationDetailView: View {
                                 .font(FWBFont.headline.weight(.bold))
                                 .frame(maxWidth: .infinity, minHeight: 48)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.fwbAccentFill)
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                        .buttonStyle(FWBPrimaryButtonStyle())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

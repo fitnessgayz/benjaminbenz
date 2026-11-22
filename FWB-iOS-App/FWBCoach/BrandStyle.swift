@@ -60,6 +60,34 @@ extension String {
     }
 }
 
+/// Foregrounds and control outlines, not fills. In light mode a gold fill
+/// still uses black ink; gold, cyan and orange text use readable deeper shades.
+enum FWBContrastPalette {
+    struct Adaptive {
+        let light: UInt32
+        let dark: UInt32
+    }
+
+    static let attention = Adaptive(light: 0x743900, dark: 0x5AA9E8)
+    static let warmUp = Adaptive(light: 0x743900, dark: 0xFFAD59)
+    static let drop = Adaptive(light: 0x006171, dark: 0x66DBEF)
+    static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
+    static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
+    static let success = Adaptive(light: 0x05623E, dark: 0x75DEAA)
+    static let inputBorder = Adaptive(light: 0x777E72, dark: 0x8D8588)
+}
+
+private extension Color {
+    static func fwbAdaptive(_ palette: FWBContrastPalette.Adaptive) -> Color {
+        Color(UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? palette.dark : palette.light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+}
+
 extension Color {
     // Canonical cross-platform brand roles. Values live in Assets.xcassets so
     // launch, SwiftUI, UIKit, widgets, and future extensions share one source.
@@ -105,11 +133,13 @@ extension Color {
             ? UIColor(red: 69 / 255, green: 180 / 255, blue: 1, alpha: 1)
             : UIColor(red: 7 / 255, green: 81 / 255, blue: 199 / 255, alpha: 1)
     })
-    static let fwbRed = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1)
-            : UIColor(red: 0.72, green: 0.08, blue: 0.06, alpha: 1)
-    })
+    static let fwbRed = fwbAdaptive(FWBContrastPalette.danger)
+    static let fwbAttentionText = fwbAdaptive(FWBContrastPalette.attention)
+    static let fwbSetWarmUpText = fwbAdaptive(FWBContrastPalette.warmUp)
+    static let fwbSetDropText = fwbAdaptive(FWBContrastPalette.drop)
+    static let fwbSetTimedText = fwbAdaptive(FWBContrastPalette.timed)
+    static let fwbSuccessText = fwbAdaptive(FWBContrastPalette.success)
+    static let fwbInputBorder = fwbAdaptive(FWBContrastPalette.inputBorder)
     static let fwbBackground = fwbCanvas
     static let fwbCard = fwbSurfaceRaised
     static let fwbSurface = fwbSurfaceSoft
@@ -228,7 +258,8 @@ struct FWBCardModifier: ViewModifier {
 
 struct FWBPrimaryButtonStyle: ButtonStyle {
     var fill: Color = .fwbAccentFill
-    var ink: Color = .black
+    var ink: Color = .fwbBrandPrimaryInk
+    var expands = true
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
@@ -237,8 +268,8 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
             .foregroundStyle(ink)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(maxWidth: expands ? .infinity : nil)
+            .frame(minHeight: expands ? 52 : 44)
             .padding(.horizontal, 16)
             .background(fill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
@@ -307,7 +338,7 @@ struct FWBTextFieldStyle: TextFieldStyle {
             .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-                    .stroke(Color.fwbLine, lineWidth: 1)
+                    .stroke(Color.fwbInputBorder, lineWidth: 1)
             }
     }
 }

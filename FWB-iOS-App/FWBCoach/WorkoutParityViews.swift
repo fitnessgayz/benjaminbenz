@@ -33,7 +33,7 @@ private enum WorkoutParityStyle {
     static let line = Color.fwbBorder
     static let muted = Color.fwbTextMuted
     static let lime = Color.fwbBrandPrimary
-    static let green = Color.fwbFocus
+    static let emphasis = Color.fwbAttentionText
     static let buttonInk = Color.fwbBrandPrimaryInk
     static let gold = Color(red: 199 / 255, green: 147 / 255, blue: 43 / 255)
     static let warmUp = Color(UIColor { traits in
@@ -301,11 +301,11 @@ struct WorkoutParityGroupView: View {
                     HStack(spacing: 6) {
                         Text(labels[exercise.code] ?? "1")
                             .font(WorkoutParityStyle.heading(12))
-                            .foregroundStyle(WorkoutParityStyle.green)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
                             .fixedSize(horizontal: isClientLogger, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
+                            .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.emphasis) }
                         exerciseTitleButton(exercise)
                         if isClientLogger {
                             exerciseOptionsMenu(exercise)
@@ -328,7 +328,7 @@ struct WorkoutParityGroupView: View {
                     } else {
                         Text("\(workingRows.filter(\.isCompleted).count) / \(workingRows.count) complete")
                             .font(FWBFont.sized(11))
-                            .foregroundStyle(WorkoutParityStyle.green)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -378,7 +378,7 @@ struct WorkoutParityGroupView: View {
                         }
                     } label: {
                         Image(systemName: "chevron.up")
-                            .foregroundStyle(WorkoutParityStyle.green)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -440,7 +440,7 @@ struct WorkoutParityGroupView: View {
                     if validationDraftID == draft.id, let validationMessage, !validationMessage.isEmpty {
                         Text(validationMessage)
                             .font(FWBFont.sized(12).weight(.semibold))
-                            .foregroundStyle(Color.red)
+                            .foregroundStyle(Color.fwbRed)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .accessibilityIdentifier("workout.parity.validation.\(draft.id)")
@@ -469,7 +469,7 @@ struct WorkoutParityGroupView: View {
                     .accessibilityIdentifier("workout.parity.exerciseHistory.\(exercise.code)")
                 }
                 .font(FWBFont.sized(13).weight(.bold))
-                .foregroundStyle(WorkoutParityStyle.green)
+                .foregroundStyle(WorkoutParityStyle.emphasis)
                 .padding(12)
             } else {
                 Button {
@@ -479,7 +479,7 @@ struct WorkoutParityGroupView: View {
                 } label: {
                     Text("Show sets")
                         .font(FWBFont.sized(13).weight(.bold))
-                        .foregroundStyle(WorkoutParityStyle.green)
+                        .foregroundStyle(WorkoutParityStyle.emphasis)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                 }
@@ -544,7 +544,7 @@ struct WorkoutParityGroupView: View {
             if validationDraftID == nil, let validationMessage, !validationMessage.isEmpty {
                 Text(validationMessage)
                     .font(FWBFont.sized(12).weight(.semibold))
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color.fwbRed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .accessibilityIdentifier("workout.parity.validation.\(group.id)")
@@ -657,7 +657,7 @@ struct WorkoutParityGroupView: View {
     private var reorderHandle: some View {
         Image(systemName: "line.3.horizontal")
             .font(FWBFont.sized(17).weight(.semibold))
-            .foregroundStyle(WorkoutParityStyle.green)
+            .foregroundStyle(WorkoutParityStyle.emphasis)
             .frame(width: 32, height: 36)
             .contentShape(Rectangle())
             .draggable(group.id)
@@ -677,7 +677,7 @@ struct WorkoutParityGroupView: View {
         Text("\(workingDrafts.filter(\.isCompleted).count) / \(workingDrafts.count) COMPLETE")
             .font(WorkoutParityStyle.heading(11))
             .tracking(0.3)
-            .foregroundStyle(WorkoutParityStyle.green)
+            .foregroundStyle(WorkoutParityStyle.emphasis)
             .padding(.top, 3)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -709,7 +709,7 @@ struct WorkoutParityGroupView: View {
         } label: {
             Text(exercise.name.isEmpty ? "CHOOSE EXERCISE" : exercise.name.uppercased())
                 .font(WorkoutParityStyle.heading(15))
-                .foregroundStyle(WorkoutParityStyle.green)
+                .foregroundStyle(WorkoutParityStyle.emphasis)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: isClientLogger ? .infinity : nil, minHeight: 44, alignment: .leading)
@@ -843,7 +843,7 @@ struct WorkoutParityGroupView: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: group.format == format ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(group.format == format ? WorkoutParityStyle.green : WorkoutParityStyle.muted)
+                    .foregroundStyle(group.format == format ? WorkoutParityStyle.emphasis : WorkoutParityStyle.muted)
                     .font(FWBFont.sized(19))
                 Text(format.title).font(WorkoutParityStyle.heading(15))
             }
@@ -893,7 +893,7 @@ struct WorkoutParityGroupView: View {
                             if let previous = previousRecords[exercise.code]?.values.sorted(by: { $0.setNumber < $1.setNumber }).first {
                                 Text("Last logged: \(WorkoutParityModel.historySummary(previous))")
                                     .font(FWBFont.sized(12).weight(.semibold))
-                                    .foregroundStyle(WorkoutParityStyle.green)
+                                    .foregroundStyle(WorkoutParityStyle.emphasis)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             if !isCustom && !exercise.prescription.isEmpty {
@@ -935,7 +935,7 @@ struct WorkoutParityGroupView: View {
                                 Text("History")
                                     .font(FWBFont.sized(9).weight(.bold))
                             }
-                            .foregroundStyle(WorkoutParityStyle.green)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
                             .frame(width: 54, height: 44)
                         }
                         .buttonStyle(.plain)
@@ -1218,7 +1218,7 @@ private struct WorkoutParitySetRow: View {
                 Button(action: draft.isCompleted ? onReopen : onLog) {
                     Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
                         .font(FWBFont.sized(25))
-                        .foregroundStyle(draft.isCompleted || isQueued ? WorkoutParityStyle.green : WorkoutParityStyle.muted)
+                        .foregroundStyle(draft.isCompleted ? Color.fwbSuccessText : isQueued ? WorkoutParityStyle.emphasis : WorkoutParityStyle.muted)
                         .frame(width: 38, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -1234,7 +1234,7 @@ private struct WorkoutParitySetRow: View {
                     } label: {
                         Text(nextSetAdvice.message)
                             .font(FWBFont.sized(11).weight(.semibold))
-                            .foregroundStyle(WorkoutParityStyle.green)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1312,9 +1312,11 @@ private struct WorkoutParitySetRow: View {
 
     private var markerColor: Color {
         switch draft.setType {
-        case .failure: .red
-        case .timed: .orange
-        case .drop, .working, .warmUp: WorkoutParityStyle.green
+        case .failure: .fwbRed
+        case .timed: .fwbSetTimedText
+        case .drop: .fwbSetDropText
+        case .warmUp: .fwbSetWarmUpText
+        case .working: WorkoutParityStyle.emphasis
         }
     }
 
@@ -1346,7 +1348,7 @@ private struct WorkoutParitySetRow: View {
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
-        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(WorkoutParityStyle.muted.opacity(0.52)))
+        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(WorkoutParityStyle.muted))
             .font(WorkoutParityStyle.heading(16))
             .keyboardType(decimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.center)
@@ -1354,7 +1356,7 @@ private struct WorkoutParitySetRow: View {
             .padding(.horizontal, 3)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(draft.isCompleted ? WorkoutParityStyle.complete.opacity(0.55) : WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
-            .overlay { RoundedRectangle(cornerRadius: 11).stroke(focus == field ? WorkoutParityStyle.ink : WorkoutParityStyle.line, lineWidth: 1) }
+            .overlay { RoundedRectangle(cornerRadius: 11).stroke(focus == field ? WorkoutParityStyle.ink : Color.fwbInputBorder, lineWidth: 1) }
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
             .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" :
                 label == "Seconds" ? "Enter the duration completed." :

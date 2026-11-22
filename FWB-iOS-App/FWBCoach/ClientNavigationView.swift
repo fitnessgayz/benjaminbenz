@@ -1324,9 +1324,7 @@ struct ClientDockCustomizationView: View {
                                 .foregroundStyle(Color.fwbWarmWhite)
                             Spacer()
                             Button("Show") { preferences.show(tab) }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Color.fwbAccentFill)
-                                .foregroundStyle(Color.fwbBrandPrimaryInk)
+                                .buttonStyle(FWBPrimaryButtonStyle(expands: false))
                                 .accessibilityIdentifier("settings.tabs.show.\(tab.rawValue)")
                         }
                         .frame(minHeight: 50)

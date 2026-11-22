@@ -809,8 +809,7 @@ private struct WorkoutPRHistorySheet: View {
                                         if request.editableExerciseCodes.contains(item.exercise.code) {
                                             Button("Use") { onUse(item.exercise, record) }
                                                 .font(FWBFont.sized(13).weight(.bold))
-                                                .buttonStyle(.borderedProminent)
-                                                .tint(Color.fwbBrandPrimary)
+                                                .buttonStyle(FWBPrimaryButtonStyle(expands: false))
                                         }
                                     }
                                     .padding(10)
@@ -1338,7 +1337,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         HStack(spacing: 10) {
             Button("Discard Workout", role: .destructive) { parityDiscardPrompt = true }
                 .font(FWBFont.sized(12).weight(.bold))
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Color.fwbRed)
                 .frame(minWidth: 110, minHeight: 54)
                 .padding(.horizontal, 7)
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
@@ -5770,7 +5769,7 @@ private struct WorkoutGroupHeader: View {
         let isDone = completedRounds[exercise.id, default: 0] >= min(displayRound, target)
         let isNext = guidedStep?.exerciseID == exercise.id && roundRestStatus == nil
         let status = groupIsComplete || isDone ? "DONE" : isNext ? "NEXT" : "WAIT"
-        let color = groupIsComplete || isDone ? Color.green : isNext ? Color.fwbLime : Color.fwbMuted
+        let color = groupIsComplete || isDone ? Color.fwbSuccessText : isNext ? Color.fwbLime : Color.fwbMuted
 
         return VStack(alignment: .leading, spacing: 5) {
             Rectangle()
@@ -8506,10 +8505,10 @@ private struct SetTypeMenu: View {
     private var typeColor: Color {
         switch selection {
         case .working: return .fwbMuted
-        case .warmUp: return .orange
-        case .drop: return .cyan
-        case .failure: return .red
-        case .timed: return .purple
+        case .warmUp: return .fwbSetWarmUpText
+        case .drop: return .fwbSetDropText
+        case .failure: return .fwbRed
+        case .timed: return .fwbSetTimedText
         }
     }
 
@@ -9343,7 +9342,7 @@ private struct ExercisePickerSheet: View {
                                     if groupFormat == .circuit && index >= 3 && isNext {
                                         Image(systemName: "plus.circle.fill")
                                             .font(FWBFont.sized(15).weight(.semibold))
-                                            .foregroundStyle(Color.fwbAccentFill)
+                                            .foregroundStyle(Color.fwbGoldText)
                                     }
                                     if index < existingGroupExercises.count || isSelected {
                                         Text("\(index + 1)")
@@ -9392,7 +9391,7 @@ private struct ExercisePickerSheet: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: 9)
                                 .strokeBorder(replacementIndex == selectedIndex && isSelected
-                                    ? Color.fwbAccentFill : isNext ? Color.fwbAccentFill
+                                    ? Color.fwbGoldText : isNext ? Color.fwbGoldText
                                         : isSelected ? Color.fwbLime : Color.fwbLine,
                                     lineWidth: isNext ? 2 : 1)
                         }
@@ -9864,7 +9863,7 @@ private struct EmptyWorkoutSetGrid: View {
     private func cell(_ label: String) -> some View {
         Text(label)
             .font(FWBFont.sized(13).weight(.medium))
-            .foregroundStyle(Color.fwbMuted.opacity(0.6))
+            .foregroundStyle(Color.fwbMuted)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Color.fwbSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }

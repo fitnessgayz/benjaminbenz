@@ -392,7 +392,7 @@ struct WorkoutSettingsView: View {
 
             DatePicker("Reminder time", selection: $reminderTime, displayedComponents: .hourAndMinute)
                 .font(FWBFont.subheadline.weight(.semibold))
-                .tint(Color.fwbAccentFill)
+                .tint(Color.fwbLime)
 
             Button {
                 Task {
