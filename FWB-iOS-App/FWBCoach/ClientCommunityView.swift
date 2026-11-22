@@ -201,10 +201,13 @@ struct ClientCommunityView: View {
             get: { autoSharingPromptFor == account.id },
             set: { if !$0 { autoSharingPromptFor = nil } }
         )) {
-            AutoWorkoutSharingPrompt { enabled in
+            AutoActivitySharingPrompt(
+                choices: autoSharing.promptChoices(for: account.id),
+                unavailable: autoSharing.unavailableChoices(for: account.id)
+            ) { selected in
                 autoSharingPromptFor = nil
                 let accountID = account.id
-                Task { await autoSharing.choose(enabled, for: accountID) }
+                Task { await autoSharing.chooseFromPrompt(selected, for: accountID) }
             }
             .presentationDetents([.medium, .large])
             .presentationBackground(Color.fwbBackground)
@@ -254,16 +257,16 @@ struct ClientCommunityView: View {
                         .foregroundStyle(Color.fwbLime)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("A client completed a workout")
+                        Text(post.category.genericHeadline)
                             .font(FWBFont.subheadline.weight(.semibold))
-                        Text(post.workoutDay)
+                        Text(post.activityDay)
                             .font(FWBFont.caption)
                             .foregroundStyle(Color.fwbMuted)
                     }
                     Spacer(minLength: 0)
                 }
                 .fwbCard()
-                .accessibilityIdentifier("community.anonymousWorkoutSummary")
+                .accessibilityIdentifier("community.anonymousActivitySummary")
             }
         }
     }
@@ -863,33 +866,39 @@ struct CommunitySettingsView: View {
 
     @ViewBuilder
     private var autoSharingSettings: some View {
-        if let preference = autoSharing.record(for: account.id) {
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle(isOn: Binding(
-                    get: { preference.enabled },
-                    set: { desired in
-                        let accountID = account.id
-                        Task {
-                            if await autoSharing.choose(desired, for: accountID) {
-                                NotificationCenter.default.post(name: .fwbAutoWorkoutSharingChanged, object: accountID)
-                            }
-                        }
-                    }
-                )) {
-                    Text("Automatically share workout summaries")
-                        .font(FWBFont.headline)
-                }
-                .disabled(autoSharing.isSaving(for: account.id))
-                .accessibilityIdentifier("community.autoWorkoutSharing")
-                Text(AutoWorkoutSharingPrompt.disclosure)
+        if let choices = autoSharing.choices(for: account.id) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Auto-sharing")
+                    .font(FWBFont.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text(AutoActivitySharingPrompt.disclosure)
                     .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbInk)
+                ForEach(AutoShareCategory.allCases) { category in
+                    if let preference = choices.record(category), preference.available {
+                        Toggle(isOn: Binding(
+                            get: { preference.enabled },
+                            set: { desired in
+                                let accountID = account.id
+                                Task {
+                                    if await autoSharing.choose(desired, category: category, for: accountID) {
+                                        NotificationCenter.default.post(name: .fwbAutoWorkoutSharingChanged, object: accountID)
+                                    }
+                                }
+                            }
+                        )) { Text(category.title) }
+                        .disabled(autoSharing.isSaving(for: account.id))
+                        .accessibilityIdentifier("community.autoShare.setting.\(category.rawValue)")
+                    } else {
+                        Label("\(category.title) · Not available", systemImage: "lock")
+                            .font(FWBFont.footnote)
+                    }
+                }
                 if let error = autoSharing.saveError(for: account.id) {
                     Text(error)
                         .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbInk)
                 }
             }
+            .foregroundStyle(Color.fwbInk)
             .fwbCard()
         }
     }
@@ -2355,23 +2364,83 @@ private final class ClientCommunityStore: ObservableObject {
     }
 }
 
+enum AutoShareCategory: String, CaseIterable, Identifiable, Decodable, Hashable {
+    case workouts
+    case checkIns = "check_ins"
+    case achievements
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .workouts: "Workouts"
+        case .checkIns: "Gym check-ins"
+        case .achievements: "Achievements"
+        }
+    }
+    var genericHeadline: String {
+        switch self {
+        case .workouts: "A client completed a workout"
+        case .checkIns: "A client checked in"
+        case .achievements: "A client earned an achievement"
+        }
+    }
+}
+
 struct AutoWorkoutSharingRecord: Decodable, Equatable {
     let enabled: Bool
     let decidedAt: String?
+    let capability: Bool?
+
+    var available: Bool { capability ?? true }
 
     private enum CodingKeys: String, CodingKey {
         case enabled
         case decidedAt = "decided_at"
+        case capability = "available"
+    }
+}
+
+struct AutoActivitySharingChoices: Decodable, Equatable {
+    let workouts: AutoWorkoutSharingRecord?
+    let checkIns: AutoWorkoutSharingRecord?
+    let achievements: AutoWorkoutSharingRecord?
+
+    private enum CodingKeys: String, CodingKey {
+        case workouts, achievements
+        case checkIns = "check_ins"
+    }
+
+    func record(_ category: AutoShareCategory) -> AutoWorkoutSharingRecord? {
+        switch category {
+        case .workouts: workouts
+        case .checkIns: checkIns?.capability == true ? checkIns : nil
+        case .achievements: achievements?.capability == true ? achievements : nil
+        }
     }
 }
 
 struct AnonymousWorkoutCompletion: Decodable, Equatable, Identifiable {
     let id: UUID
-    let workoutDay: String
+    let activityDay: String
+    let category: AutoShareCategory
 
     private enum CodingKeys: String, CodingKey {
         case id = "post_id"
+        case activityDay = "activity_day"
         case workoutDay = "workout_day"
+        case category = "kind"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        if fields.contains(.activityDay) {
+            activityDay = try fields.decode(String.self, forKey: .activityDay)
+            category = try fields.decode(AutoShareCategory.self, forKey: .category)
+        } else {
+            activityDay = try fields.decode(String.self, forKey: .workoutDay)
+            category = .workouts
+        }
     }
 }
 
@@ -2380,6 +2449,19 @@ protocol AutoWorkoutSharingRepository {
     func read(owner: UUID) async throws -> AutoWorkoutSharingRecord
     func write(_ enabled: Bool, owner: UUID) async throws -> AutoWorkoutSharingRecord
     func feed(owner: UUID) async throws -> [AnonymousWorkoutCompletion]
+    func readChoices(owner: UUID) async throws -> AutoActivitySharingChoices
+    func writeChoices(_ choices: [AutoShareCategory: Bool], owner: UUID, firstVisit: Bool) async throws -> AutoActivitySharingChoices
+}
+
+extension AutoWorkoutSharingRepository {
+    func readChoices(owner: UUID) async throws -> AutoActivitySharingChoices {
+        try await AutoActivitySharingChoices(workouts: read(owner: owner), checkIns: nil, achievements: nil)
+    }
+
+    func writeChoices(_ choices: [AutoShareCategory: Bool], owner: UUID, firstVisit: Bool) async throws -> AutoActivitySharingChoices {
+        guard choices.count == 1, let workouts = choices[.workouts] else { throw CancellationError() }
+        return try await AutoActivitySharingChoices(workouts: write(workouts, owner: owner), checkIns: nil, achievements: nil)
+    }
 }
 
 @MainActor
@@ -2395,9 +2477,39 @@ struct SupabaseAutoWorkoutSharing: AutoWorkoutSharingRepository {
             .execute().value
     }
 
+    func readChoices(owner: UUID) async throws -> AutoActivitySharingChoices {
+        let transport = try await authenticatedTransport(owner: owner)
+        do {
+            return try await transport.rpc("community_get_auto_activity_sharing").execute().value
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            return try await AutoActivitySharingChoices(workouts: read(owner: owner), checkIns: nil, achievements: nil)
+        }
+    }
+
+    func writeChoices(_ choices: [AutoShareCategory: Bool], owner: UUID, firstVisit: Bool) async throws -> AutoActivitySharingChoices {
+        let transport = try await authenticatedTransport(owner: owner)
+        do {
+            if !firstVisit, let decision = choices.first, choices.count == 1 {
+                struct Parameters: Encodable { let p_category: String; let p_enabled: Bool }
+                return try await transport.rpc("community_set_auto_activity_sharing",
+                    params: Parameters(p_category: decision.key.rawValue, p_enabled: decision.value)).execute().value
+            }
+            let parameters = Dictionary(uniqueKeysWithValues: choices.map { ("p_\($0.key.rawValue)", $0.value) })
+            return try await transport.rpc("community_set_auto_activity_sharing_choices", params: parameters).execute().value
+        } catch let error as PostgrestError where error.code == "PGRST202" && choices.count == 1 {
+            guard let workouts = choices[.workouts] else { throw error }
+            if firstVisit, let previous = try await read(owner: owner).decidedAt, !previous.isEmpty { throw error }
+            return try await AutoActivitySharingChoices(workouts: write(workouts, owner: owner), checkIns: nil, achievements: nil)
+        }
+    }
+
     func feed(owner: UUID) async throws -> [AnonymousWorkoutCompletion] {
         let transport = try await authenticatedTransport(owner: owner)
-        return try await transport.rpc("community_auto_workout_feed").execute().value
+        do {
+            return try await transport.rpc("community_auto_activity_feed").execute().value
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            return try await transport.rpc("community_auto_workout_feed").execute().value
+        }
     }
 
     func recordCompletion(sessionID: UUID, keepPrivate: Bool, owner: UUID, expectedDecisionAt: String) async throws {
@@ -2438,7 +2550,7 @@ struct SupabaseAutoWorkoutSharing: AutoWorkoutSharingRepository {
 @MainActor
 final class AutoWorkoutSharingStore: ObservableObject {
     @Published private var owner: UUID?
-    @Published private var preference: AutoWorkoutSharingRecord?
+    @Published private var preference: AutoActivitySharingChoices?
     @Published private var completions: [AnonymousWorkoutCompletion] = []
     @Published private var saving = false
     @Published private var errorMessage: String?
@@ -2450,10 +2562,23 @@ final class AutoWorkoutSharingStore: ObservableObject {
         self.repository = repository ?? SupabaseAutoWorkoutSharing()
     }
 
-    func record(for account: UUID) -> AutoWorkoutSharingRecord? { owner == account ? preference : nil }
-    func shouldPrompt(for account: UUID) -> Bool {
-        guard let value = record(for: account) else { return false }
-        return !value.enabled && value.decidedAt == nil
+    func choices(for account: UUID) -> AutoActivitySharingChoices? { owner == account ? preference : nil }
+
+    func record(for account: UUID, category: AutoShareCategory = .workouts) -> AutoWorkoutSharingRecord? {
+        choices(for: account)?.record(category)
+    }
+
+    func promptChoices(for account: UUID) -> [AutoShareCategory] {
+        AutoShareCategory.allCases.filter {
+            guard let record = record(for: account, category: $0) else { return false }
+            return record.available && !record.enabled && record.decidedAt == nil
+        }
+    }
+
+    func shouldPrompt(for account: UUID) -> Bool { !promptChoices(for: account).isEmpty }
+
+    func unavailableChoices(for account: UUID) -> [AutoShareCategory] {
+        AutoShareCategory.allCases.filter { record(for: account, category: $0)?.available != true }
     }
     func posts(for account: UUID) -> [AnonymousWorkoutCompletion] { owner == account ? completions : [] }
     func isSaving(for account: UUID) -> Bool { owner == account && saving }
@@ -2471,7 +2596,7 @@ final class AutoWorkoutSharingStore: ObservableObject {
         guard !saving else { return }
         generation = UUID()
         let request = generation
-        let value = try? await repository.read(owner: account)
+        let value = try? await repository.readChoices(owner: account)
         guard isCurrent(request, account) else { return }
         preference = value
         if includeFeed { await loadFeed(for: account) }
@@ -2483,12 +2608,27 @@ final class AutoWorkoutSharingStore: ObservableObject {
         feedGeneration = request
         let posts = (try? await repository.feed(owner: account)) ?? []
         guard !Task.isCancelled, owner == account, feedGeneration == request else { return }
-        completions = posts
+        completions = posts.filter {
+            $0.category != .achievements || record(for: account, category: .achievements)?.available == true
+        }
     }
 
     @discardableResult
-    func choose(_ enabled: Bool, for account: UUID) async -> Bool {
-        guard owner == account, preference != nil, !saving else { return false }
+    func choose(_ enabled: Bool, category: AutoShareCategory = .workouts, for account: UUID) async -> Bool {
+        await save([category: enabled], firstVisit: false, for: account)
+    }
+
+    @discardableResult
+    func chooseFromPrompt(_ selected: Set<AutoShareCategory>, for account: UUID) async -> Bool {
+        let offered = promptChoices(for: account)
+        guard selected.isSubset(of: Set(offered)) else { return false }
+        return await save(Dictionary(uniqueKeysWithValues: offered.map { ($0, selected.contains($0)) }),
+                          firstVisit: true, for: account)
+    }
+
+    private func save(_ decisions: [AutoShareCategory: Bool], firstVisit: Bool, for account: UUID) async -> Bool {
+        guard owner == account, !saving, !decisions.isEmpty,
+              decisions.keys.allSatisfy({ record(for: account, category: $0)?.available == true }) else { return false }
         generation = UUID()
         let request = generation
         saving = true
@@ -2497,11 +2637,11 @@ final class AutoWorkoutSharingStore: ObservableObject {
             if owner == account, generation == request { saving = false }
         }
         do {
-            let updated = try await repository.write(enabled, owner: account)
+            let updated = try await repository.writeChoices(decisions, owner: account, firstVisit: firstVisit)
             guard isCurrent(request, account) else { return false }
-            guard updated.enabled == enabled, updated.decidedAt != nil else {
-                throw SaveError.unconfirmed
-            }
+            guard decisions.allSatisfy({ category, enabled in
+                updated.record(category)?.enabled == enabled && updated.record(category)?.decidedAt != nil
+            }) else { throw SaveError.unconfirmed }
             preference = updated
             return true
         } catch {
@@ -2518,40 +2658,61 @@ final class AutoWorkoutSharingStore: ObservableObject {
     private enum SaveError: Error { case unconfirmed }
 }
 
-private struct AutoWorkoutSharingPrompt: View {
-    static let disclosure = "Other signed-in clients will see a generic workout completion, not your name, weights, or notes. Only future workouts are shared. You can turn it off anytime in Settings."
-    let choose: (Bool) -> Void
+private struct AutoActivitySharingPrompt: View {
+    static let disclosure = "Other signed-in clients will see only a generic activity, not your name, gym or location, weights, stats, or notes. Only future activities are shared. Change your choices anytime in Sharing options."
+    let choices: [AutoShareCategory]
+    let unavailable: [AutoShareCategory]
+    let choose: (Set<AutoShareCategory>) -> Void
+    @State private var selected: Set<AutoShareCategory> = []
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Automatically share workout summaries?")
+                Text("What would you like to share automatically?")
                     .font(FWBFont.title2.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
                 Text(Self.disclosure)
                     .font(FWBFont.body)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach([true, false], id: \.self) { enabled in
-                    Button {
-                        choose(enabled)
-                    } label: {
-                        Text(enabled ? "Turn on auto-sharing" : "Not now")
-                            .font(FWBFont.body.weight(.semibold))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(enabled ? "social.autoShare.enable" : "social.autoShare.notNow")
+                ForEach(choices) { category in
+                    Toggle(category.title, isOn: Binding(
+                        get: { selected.contains(category) },
+                        set: { if $0 { selected.insert(category) } else { selected.remove(category) } }
+                    ))
+                    .accessibilityIdentifier("social.autoShare.choice.\(category.rawValue)")
                 }
+                ForEach(unavailable) { category in
+                    Label("\(category.title) · Not available", systemImage: "lock")
+                        .font(FWBFont.footnote)
+                }
+                Button("Save selected") { choose(selected) }
+                    .buttonStyle(AutoActivityChoiceButtonStyle())
+                    .disabled(selected.isEmpty)
+                    .accessibilityIdentifier("social.autoShare.saveSelected")
+                Button("Not now") { choose([]) }
+                    .buttonStyle(AutoActivityChoiceButtonStyle())
+                    .accessibilityIdentifier("social.autoShare.notNow")
             }
             .foregroundStyle(Color.fwbInk)
             .padding(20)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .presentationDragIndicator(.visible)
+    }
+}
+
+private struct AutoActivityChoiceButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(FWBFont.body.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+            .opacity(isEnabled && !configuration.isPressed ? 1 : 0.55)
     }
 }
