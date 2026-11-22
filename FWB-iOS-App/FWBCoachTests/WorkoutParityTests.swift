@@ -647,7 +647,7 @@ final class WorkoutParityTests: XCTestCase {
     func testGymLocationKeepsMachineRecordsSeparate() {
         let downtown = record(press, weight: 80, reps: 8, gym: "Downtown Gym")
         let uptown = record(press, weight: 120, reps: 8, gym: "Uptown Gym")
-        let legacy = record(press, weight: 150, reps: 8)
+        let legacy = record(press, weight: 150, reps: 5)
         let history = [downtown, uptown, legacy]
 
         XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history, gymName: " downtown  gym "), downtown)
@@ -659,6 +659,7 @@ final class WorkoutParityTests: XCTestCase {
         let snapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
             approvedExercises: [], historyNames: [], history: [source], gymName: "Downtown Gym")
         XCTAssertEqual(snapshot.personalRecord(for: press, setType: .working), downtown)
+        XCTAssertEqual(snapshot.allGymWorkingRecord(for: press), legacy)
 
         let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
         let copy = WorkoutParityModel.copyPersonalRecords(group: group, round: 1,

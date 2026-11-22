@@ -2,6 +2,29 @@ import SwiftUI
 
 private enum FWBWatchTheme {
     static let primary = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
+    static let actionSurface = Color(white: 0.14)
+}
+
+private struct FWBWatchActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var prominent = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        let usesAccent = prominent && isEnabled
+        let fill = usesAccent ? FWBWatchTheme.primary : FWBWatchTheme.actionSurface
+        let ink = usesAccent ? Color.black : Color(white: isEnabled ? 1 : 0.72)
+
+        configuration.label
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(ink)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(fill.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .contentShape(Capsule())
+    }
 }
 
 @main
@@ -96,28 +119,31 @@ struct FWBWatchHomeView: View {
                 NavigationLink(value: WatchWorkoutDestination.workout) {
                     Label("Resume Workout", systemImage: "play.fill").watchWrappedText()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.resumeWorkout")
             } else {
                 Button { openSetup(for: nil) } label: {
                     Label("Start Workout", systemImage: "plus").watchWrappedText()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.startWorkout")
             }
 
             NavigationLink(value: WatchWorkoutDestination.explore) {
                 Label("Explore Routines", systemImage: "square.grid.2x2").watchWrappedText()
             }
+            .buttonStyle(FWBWatchActionStyle(prominent: false))
             .accessibilityIdentifier("watch.exploreRoutines")
 
             NavigationLink(value: WatchWorkoutDestination.trainer) {
                 Label("Trainer Program", systemImage: "calendar").watchWrappedText()
             }
+            .buttonStyle(FWBWatchActionStyle(prominent: false))
             .accessibilityIdentifier("watch.trainerProgram")
 
             if !store.recentLocalWorkouts.isEmpty {
                 NavigationLink("Saved Workouts", value: WatchWorkoutDestination.savedWorkouts)
+                    .buttonStyle(FWBWatchActionStyle(prominent: false))
                     .accessibilityIdentifier("watch.savedWorkouts")
             }
 
@@ -277,8 +303,9 @@ private struct WatchWorkoutSetup: View {
             Button("Continue") {
                 if store.startLocalWorkout(format: format, gym: gymName, routine: routine) { onStart() }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(FWBWatchActionStyle())
             .disabled(location == .custom && gymName.isEmpty)
+            .listRowBackground(Color.clear)
             .accessibilityIdentifier("watch.workoutSetupContinue")
 
             if let message = store.localWorkoutMessage {
@@ -365,8 +392,9 @@ private struct WatchLocalWorkoutView: View {
                 Button("Finish Workout") {
                     if store.finishLocalWorkout() { onClose() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(FWBWatchActionStyle())
                 .disabled(workout.loggedSetCount == 0)
+                .listRowBackground(Color.clear)
                 .accessibilityIdentifier("watch.finishWorkout")
 
                 if let message = store.localWorkoutMessage {
@@ -435,7 +463,8 @@ private struct WatchLocalExerciseView: View {
                 Text(exercise.name).font(.headline)
                 if let next = exercise.sets.first(where: { !$0.isLogged }) {
                     Button("Log Next Set") { openSet(next.id) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(FWBWatchActionStyle())
+                        .listRowBackground(Color.clear)
                         .accessibilityIdentifier("watch.logNextSet")
                 }
                 Button {
@@ -510,7 +539,7 @@ private struct WatchLocalSetEntryView: View {
                 } label: {
                     Label("Log Set", systemImage: "checkmark").watchWrappedText()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.logLocalSet")
 
                 if let message {
@@ -598,7 +627,7 @@ private struct WatchSetEntryView: View {
                 Label(store.pendingCurrentSet ? "Waiting to sync" : "Log set", systemImage: store.pendingCurrentSet ? "arrow.triangle.2.circlepath" : "checkmark")
                     .watchWrappedText()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(FWBWatchActionStyle())
             .disabled(store.pendingCurrentSet)
             .accessibilityIdentifier("watch.logSet")
             Text(store.message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()

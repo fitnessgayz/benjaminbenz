@@ -427,13 +427,13 @@ struct WorkoutEntryReferenceData {
     let suggestionNames: [String]
     let suggestionMuscleLabels: [String: String]
     private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
-    private let allGymRecordWeights: [ExerciseKey: Double]
+    private let allGymWorkingRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let timedRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]]
 
     static let empty = WorkoutEntryReferenceData(
         suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:],
-        allGymRecordWeights: [:], timedRecords: [:], previousRecords: [:]
+        allGymWorkingRecords: [:], timedRecords: [:], previousRecords: [:]
     )
 
     static func make(
@@ -484,15 +484,15 @@ struct WorkoutEntryReferenceData {
 
         let records = history.flatMap(\.records)
         var workingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
-        var allGymRecordWeights: [ExerciseKey: Double] = [:]
+        var allGymWorkingRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
             workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
-            allGymRecordWeights[key] = gymName == nil
-                ? workingRecords[key]?.weightUsed
-                : WorkoutParityModel.personalRecord(for: exercise, history: records)?.weightUsed
+            allGymWorkingRecords[key] = gymName == nil
+                ? workingRecords[key]
+                : WorkoutParityModel.personalRecord(for: exercise, history: records)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
             let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
                 through: entryDate, excluding: sessionID, limit: 24, gymName: gymName)
@@ -508,7 +508,7 @@ struct WorkoutEntryReferenceData {
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
             suggestionMuscleLabels: muscleLabels,
             workingRecords: workingRecords,
-            allGymRecordWeights: allGymRecordWeights,
+            allGymWorkingRecords: allGymWorkingRecords,
             timedRecords: timedRecords,
             previousRecords: previousRecords
         )
@@ -519,8 +519,8 @@ struct WorkoutEntryReferenceData {
         return setType == .timed ? timedRecords[key] : workingRecords[key]
     }
 
-    func heaviestWeight(for exercise: Exercise) -> Double? {
-        allGymRecordWeights[ExerciseKey(exercise)]
+    func allGymWorkingRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
+        allGymWorkingRecords[ExerciseKey(exercise)]
     }
 
     func previousRecord(for exercise: Exercise, setNumber: Int) -> WorkoutHistoryRecord? {

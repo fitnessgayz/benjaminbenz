@@ -2490,8 +2490,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             isClientLogger: coachAccountID == nil,
             canReorderExercises: exercises.count > 1 && !isWorkoutEntryLocked,
             showsSetSuggestions: !isHistoryCopy,
-            recordWeights: Dictionary(group.exercises.compactMap { exercise in
-                entryReferenceData.heaviestWeight(for: exercise).map { (exercise.code, $0) }
+            workingRecords: Dictionary(group.exercises.compactMap { exercise in
+                entryReferenceData.allGymWorkingRecord(for: exercise).map { (exercise.code, $0) }
             }, uniquingKeysWith: { first, _ in first })
         )
     }
