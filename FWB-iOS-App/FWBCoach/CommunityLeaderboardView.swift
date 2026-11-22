@@ -63,13 +63,6 @@ struct CommunityLeaderboardView: View {
                 .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
-        } else {
-            NavigationLink {
-                CommunitySettingsView(account: account)
-            } label: {
-                Text("Create a Community profile to appear here")
-                    .font(FWBFont.subheadline.weight(.semibold))
-            }
         }
     }
 

@@ -60,6 +60,7 @@ struct CommunityWallCommentsButton: View {
     let thread: CommunityWallCommentThread
     let accountID: UUID
     let canPost: Bool
+    var joinAccount: SignedInAccount?
     @State private var isShowingThread = false
 
     var body: some View {
@@ -72,7 +73,7 @@ struct CommunityWallCommentsButton: View {
         .accessibilityHint("Opens comments for this post")
         .accessibilityIdentifier("community.wall.comments")
         .sheet(isPresented: $isShowingThread) {
-            CommunityWallComments(thread: thread, accountID: accountID, canPost: canPost)
+            CommunityWallComments(thread: thread, accountID: accountID, canPost: canPost, joinAccount: joinAccount)
         }
     }
 }
@@ -84,10 +85,12 @@ struct CommunityWallComments: View {
     @State private var pendingDeletion: CommunityWallComment?
     let thread: CommunityWallCommentThread
     let canPost: Bool
+    let joinAccount: SignedInAccount?
 
-    init(thread: CommunityWallCommentThread, accountID: UUID, canPost: Bool) {
+    init(thread: CommunityWallCommentThread, accountID: UUID, canPost: Bool, joinAccount: SignedInAccount? = nil) {
         self.thread = thread
         self.canPost = canPost
+        self.joinAccount = joinAccount
         _store = StateObject(wrappedValue: CommunityWallCommentStore(eventID: thread.id, accountID: accountID))
     }
 
@@ -151,10 +154,14 @@ struct CommunityWallComments: View {
             ForEach(store.comments) { comment in
                 commentRow(comment)
             }
-            if !canPost {
-                Text("Create a Community profile in Sharing choices to join the conversation.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
+            if !canPost, let joinAccount {
+                NavigationLink {
+                    CommunitySettingsView(account: joinAccount)
+                } label: {
+                    Text("Set up a profile to comment")
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("community.comments.join")
             }
         }
         if let error = store.actionError {

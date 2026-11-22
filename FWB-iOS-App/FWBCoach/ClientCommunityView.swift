@@ -104,6 +104,7 @@ struct ClientCommunityView: View {
     @State private var enteredCode = ""
     @State private var challengeConnection: CommunityConnection?
     @State private var selectedWallAuthor: CommunityWallEvent?
+    @State private var showsJoinSettings = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
@@ -154,7 +155,10 @@ struct ClientCommunityView: View {
                     challengesContent
                 }
 
-                Label("Public progress shows only your nickname, avatar, and selected milestones. Workout logs and health records remain private.", systemImage: "lock.shield")
+                Label(community.profile == nil
+                      ? "Browse without joining. Your activity isn’t shared while you’re browsing without a profile."
+                      : "Shared posts may show workout summaries. Individual workout logs and health records stay private.",
+                      systemImage: "lock.shield")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -176,6 +180,9 @@ struct ClientCommunityView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await community.load() }
+        }
+        .navigationDestination(isPresented: $showsJoinSettings) {
+            CommunitySettingsView(account: account)
         }
         .sheet(item: $selectedWallAuthor) { post in
             if let authorID = post.avatarOwnerID {
@@ -238,11 +245,6 @@ struct ClientCommunityView: View {
                 }
                 .accessibilityIdentifier("community.wall.manageSharing")
             }
-            if community.profile == nil {
-                Text("Join Community in Settings to give props to another client's win.")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbMuted)
-            }
             if community.wallEvents.isEmpty && community.wallMessage.isEmpty {
                 Text("No shared wins in the past 3 days.")
                     .font(FWBFont.footnote)
@@ -272,10 +274,14 @@ struct ClientCommunityView: View {
                             if !event.isOwn {
                                 CommunityWallPropsControl(
                                     gaveProps: event.gaveProps,
-                                    canGiveProps: event.canGiveProps && !community.wallBusy,
+                                    canGiveProps: (event.canGiveProps || community.profile == nil) && !community.wallBusy,
                                     actionID: "community.wall.props.\(event.eventID)"
                                 ) {
-                                    Task { await community.giveWallProps(to: event) }
+                                    if community.profile == nil {
+                                        showsJoinSettings = true
+                                    } else {
+                                        Task { await community.giveWallProps(to: event) }
+                                    }
                                 }
                             }
                             if isSocialRoot {
@@ -284,7 +290,8 @@ struct ClientCommunityView: View {
                                         id: event.id, authorName: event.nickname, headline: event.displayHeadline
                                     ),
                                     accountID: account.id,
-                                    canPost: community.profile != nil || event.canGiveProps
+                                    canPost: community.profile != nil || event.canGiveProps,
+                                    joinAccount: account
                                 )
                             }
                             Spacer(minLength: 0)
@@ -431,6 +438,14 @@ struct ClientCommunityView: View {
                         .buttonStyle(FWBSecondaryButtonStyle())
                     }
                 }
+            } else if community.profile == nil {
+                NavigationLink {
+                    CommunitySettingsView(account: account)
+                } label: {
+                    Text("Set up a profile to start a challenge")
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("community.challenges.join")
             } else {
                 HStack {
                     Button("Easy day") { Task { await community.drawDailyChallenge(trainingDay: false) } }
@@ -763,6 +778,12 @@ struct CommunitySettingsView: View {
             Text("Only your nickname and avatar appear with the wins you choose to share.")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
+            if community.profile == nil {
+                Text("Joining can put your nickname, avatar, and weekly counts for workouts, gym check-ins, personal records, and earned badges on the leaderboard. You can turn this off under Leaderboard. Browsing doesn’t require joining.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityIdentifier("community.join.leaderboardDisclosure")
+            }
             TextField("Nickname", text: $displayName)
                 .textContentType(.nickname)
                 .textInputAutocapitalization(.words)
@@ -899,7 +920,7 @@ struct CommunitySettingsView: View {
             Text("Your sharing choices")
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-            Text("Choose what other signed-in clients can see. Sharing starts off, and workout and gym posts need their own Wall choice.")
+            Text("Choose what other signed-in clients can see. These choices start off. Workout and gym posts need their own Wall choice, and leaderboard sharing is managed under Leaderboard.")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             if community.profile == nil {
@@ -1166,7 +1187,8 @@ struct ClientSharedWorkoutFeed: View {
                         id: event.id, authorName: event.nickname, headline: event.displayHeadline
                     ),
                     accountID: viewer.id,
-                    canPost: event.canGiveProps
+                    canPost: event.canGiveProps || event.isOwn,
+                    joinAccount: viewer
                 )
             }
         }
