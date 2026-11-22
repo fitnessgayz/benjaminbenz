@@ -1101,12 +1101,22 @@ struct WorkoutKeyboardActionBar: View {
     let showsNext: Bool
     let onNext: () -> Void
     let onDone: () -> Void
+    let showsLog: Bool
+    let canLog: Bool
+    let onLog: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
             if showsNext {
                 actionButton("Next", action: onNext)
+            }
+            if showsLog {
+                actionButton("Log", minimumHeight: 44, action: onLog)
+                    .disabled(!canLog)
+                    .opacity(canLog ? 1 : 0.55)
+                    .accessibilityLabel("Log current set")
+                    .accessibilityIdentifier("workout.keyboard.log")
             }
             actionButton("Done", action: onDone)
         }
@@ -1125,12 +1135,12 @@ struct WorkoutKeyboardActionBar: View {
         .accessibilityIdentifier("workout.keyboard.actions")
     }
 
-    private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func actionButton(_ title: String, minimumHeight: CGFloat = 38, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(FWBFont.sized(14).weight(.bold))
             .foregroundStyle(WorkoutParityStyle.buttonInk)
             .padding(.horizontal, 18)
-            .frame(minHeight: 38)
+            .frame(minHeight: minimumHeight)
             .background(WorkoutParityStyle.lime.opacity(0.92), in: Capsule())
             .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
     }
@@ -1157,6 +1167,12 @@ struct WorkoutExerciseSuggestionLabel: View {
 
 enum WorkoutParityField: Hashable {
     case weight(UUID), reps(UUID), duration(UUID)
+
+    var draftID: UUID {
+        switch self {
+        case .weight(let id), .reps(let id), .duration(let id): id
+        }
+    }
 
     static func next(after focus: WorkoutParityField, isTimedSet: Bool = false) -> WorkoutParityField? {
         switch focus {

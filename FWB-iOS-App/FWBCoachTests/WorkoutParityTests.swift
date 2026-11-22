@@ -4,6 +4,20 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutParityTests: XCTestCase {
+
+    func testKeyboardLogUsesExactNumericDraftAndExcludesNoteOrSetName() {
+        let earlier = UUID()
+        let selected = UUID()
+        XCTAssertEqual(WorkoutLogFocus.weight(earlier).numericDraftID, earlier)
+        XCTAssertEqual(WorkoutLogFocus.reps(selected).numericDraftID, selected)
+        XCTAssertEqual(WorkoutLogFocus.duration(selected).numericDraftID, selected)
+        XCTAssertEqual(WorkoutLogFocus.effort(selected).numericDraftID, selected)
+        XCTAssertNil(WorkoutLogFocus.note(selected).numericDraftID)
+        XCTAssertNil(WorkoutLogFocus.set(selected).numericDraftID)
+        XCTAssertEqual(WorkoutParityField.weight(earlier).draftID, earlier)
+        XCTAssertEqual(WorkoutParityField.reps(selected).draftID, selected)
+        XCTAssertEqual(WorkoutParityField.duration(selected).draftID, selected)
+    }
     private let press = Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 × 8–10")
     private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
     private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")

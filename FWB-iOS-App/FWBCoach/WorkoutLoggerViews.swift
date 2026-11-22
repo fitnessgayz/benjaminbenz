@@ -623,6 +623,13 @@ enum WorkoutLogFocus: Hashable {
     case duration(UUID)
     case note(UUID)
 
+    var numericDraftID: UUID? {
+        switch self {
+        case .weight(let id), .reps(let id), .effort(let id), .duration(let id): id
+        case .set, .note: nil
+        }
+    }
+
     static func next(after focus: WorkoutLogFocus, isTimedSet: Bool = false) -> WorkoutLogFocus? {
         switch focus {
         case .duration(let id):
@@ -1378,6 +1385,42 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return WorkoutLogFocus.next(after: focusedField, isTimedSet: isTimedSet)
     }
 
+    private func keyboardLogDraft(id: UUID?, grouped: Bool) -> WorkoutSetDraft? {
+        guard coachAccountID == nil, !isWorkoutSetEntryLocked,
+              let id, let draft = drafts.first(where: { $0.id == id }),
+              !draft.isCompleted else { return nil }
+        if grouped {
+            guard !queuedParityLogIDs.contains(id),
+                  keyboardLogGroup(for: draft) != nil else { return nil }
+        } else {
+            guard draft.containsEntry,
+                  exercises.contains(where: { matches(draft, $0) }) else { return nil }
+        }
+        return draft
+    }
+
+    private func keyboardLogGroup(for draft: WorkoutSetDraft) -> WorkoutParityGroup? {
+        parityGroups.first { group in
+            group.exercises.contains { WorkoutSequencePlanner.matches(draft, $0) }
+        }
+    }
+
+    private func logFocusedParitySet() {
+        guard let draft = keyboardLogDraft(id: parityFocusedField?.draftID, grouped: true),
+              let group = keyboardLogGroup(for: draft) else { return }
+        parityFocusedField = nil
+        parityLogSet(draft.id, in: group)
+    }
+
+    private func logFocusedStraightSet() {
+        guard let draft = keyboardLogDraft(id: focusedField?.numericDraftID, grouped: false),
+              let exercise = exercises.first(where: { matches(draft, $0) }) else { return }
+        handleSetCompletion(for: exercise, draft: draft, isCompleted: true)
+        if drafts.first(where: { $0.id == draft.id })?.isCompleted == true {
+            focusedField = nil
+        }
+    }
+
     private func advanceNumericField() {
         guard let nextNumericField else { return }
         focusedField = nextNumericField
@@ -1491,13 +1534,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 WorkoutKeyboardActionBar(
                     showsNext: nextParityNumericField != nil,
                     onNext: advanceParityNumericField,
-                    onDone: dismissNumericKeyboard
+                    onDone: dismissNumericKeyboard,
+                    showsLog: coachAccountID == nil && parityFocusedField?.draftID != nil,
+                    canLog: keyboardLogDraft(id: parityFocusedField?.draftID, grouped: true) != nil,
+                    onLog: logFocusedParitySet
                 )
             } else if focusedField != nil {
                 WorkoutKeyboardActionBar(
                     showsNext: nextNumericField != nil,
                     onNext: advanceNumericField,
-                    onDone: dismissNumericKeyboard
+                    onDone: dismissNumericKeyboard,
+                    showsLog: coachAccountID == nil && focusedField?.numericDraftID != nil,
+                    canLog: keyboardLogDraft(id: focusedField?.numericDraftID, grouped: false) != nil,
+                    onLog: logFocusedStraightSet
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused {
                 VStack(spacing: 0) {
