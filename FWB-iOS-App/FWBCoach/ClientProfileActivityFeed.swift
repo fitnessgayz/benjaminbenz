@@ -42,7 +42,7 @@ struct ClientProfileActivityFeed: View {
                 case .workout(let session):
                     ProfileWorkoutActivityCard(
                         session: session, shared: session.sessionID.flatMap { sharedActivity.workouts[$0] },
-                        account: account, onShareToSquad: shareAction(for: session)
+                        account: account, shareSummary: shareSummary(for: session), onShareToSquad: shareAction(for: session)
                     )
                 case .checkIn(let visit):
                     VStack(alignment: .leading, spacing: 5) {
@@ -108,18 +108,26 @@ struct ClientProfileActivityFeed: View {
         return { squadShareSelection = shareSelection(for: session) }
     }
 
+    private func shareSummary(for session: WorkoutHistorySession) -> String? {
+        shareAvailability(for: session) == .none ? nil : session.savedWorkoutShareSummary
+    }
+
     private func shareSelection(for session: WorkoutHistorySession) -> SquadWorkoutShareSelection? {
-        guard let id = session.sessionID,
-              ProfileWorkoutShareEligibility.allows(
-                  capabilityConfirmed: squadCapabilityOwner == account.id,
-                  isCurrentOwnProfile: !isPreview && !account.isCoach && isSelected
-                      && SquadWorkoutTemplateRepository().isOwner(account.id),
-                  isActiveWorkout: activeWorkoutStore?.session?.id == id,
-                  hasPersistedCompletion: session.records.contains {
-                      $0.hasSessionIdentity && $0.sessionID == id && $0.rowID != nil && $0.updatedAt != nil && $0.completedAt != nil
-                  }
-              ) else { return nil }
+        guard let id = session.sessionID, shareAvailability(for: session) == .summaryAndSquad else { return nil }
         return SquadWorkoutShareSelection(session: id, owner: account.id)
+    }
+
+    private func shareAvailability(for session: WorkoutHistorySession) -> ProfileWorkoutShareEligibility {
+        guard let id = session.sessionID else { return .none }
+        return .options(
+            capabilityConfirmed: squadCapabilityOwner == account.id,
+            isCurrentOwnProfile: !isPreview && !account.isCoach && isSelected
+                && SquadWorkoutTemplateRepository().isOwner(account.id),
+            isActiveWorkout: activeWorkoutStore?.session?.id == id,
+            hasPersistedCompletion: session.records.contains {
+                $0.hasSessionIdentity && $0.sessionID == id && $0.rowID != nil && $0.updatedAt != nil && $0.completedAt != nil
+            }
+        )
     }
 
     private struct Activity: Identifiable {
@@ -171,10 +179,13 @@ struct ClientProfileActivityFeed: View {
     }
 }
 
-enum ProfileWorkoutShareEligibility {
-    static func allows(capabilityConfirmed: Bool, isCurrentOwnProfile: Bool,
-                       isActiveWorkout: Bool, hasPersistedCompletion: Bool) -> Bool {
-        capabilityConfirmed && isCurrentOwnProfile && !isActiveWorkout && hasPersistedCompletion
+enum ProfileWorkoutShareEligibility: Equatable {
+    case none, summary, summaryAndSquad
+
+    static func options(capabilityConfirmed: Bool, isCurrentOwnProfile: Bool,
+                        isActiveWorkout: Bool, hasPersistedCompletion: Bool) -> Self {
+        guard isCurrentOwnProfile, !isActiveWorkout, hasPersistedCompletion else { return .none }
+        return capabilityConfirmed ? .summaryAndSquad : .summary
     }
 }
 
@@ -182,6 +193,7 @@ private struct ProfileWorkoutActivityCard: View {
     let session: WorkoutHistorySession
     let shared: ClientProfileSharedPost?
     let account: SignedInAccount
+    let shareSummary: String?
     let onShareToSquad: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -276,15 +288,24 @@ private struct ProfileWorkoutActivityCard: View {
                 }
             }
 
-            if shared != nil || onShareToSquad != nil {
+            if shared != nil || shareSummary != nil {
                 FWBRule()
                 HStack(alignment: .bottom, spacing: 8) {
                     if let shared {
                         ProfileSharedPostActions(shared: shared, account: account, headline: title)
                     }
                     Spacer(minLength: 0)
-                    if let onShareToSquad {
-                        Button(action: onShareToSquad) {
+                    if let shareSummary {
+                        Menu {
+                            if let onShareToSquad {
+                                Button(action: onShareToSquad) {
+                                    Label("Share to Squad", systemImage: "person.2")
+                                }
+                            }
+                            ShareLink(item: shareSummary) {
+                                Label("Share Summary…", systemImage: "square.and.arrow.up")
+                            }
+                        } label: {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.headline)
                                 .foregroundStyle(Color.fwbLime)
@@ -292,9 +313,9 @@ private struct ProfileWorkoutActivityCard: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Share workout to Squad")
-                        .accessibilityHint("Review the exercise list and choose a Squad member")
-                        .accessibilityIdentifier("profile.activity.workout.shareToSquad")
+                        .accessibilityLabel("Share workout")
+                        .accessibilityHint("Opens sharing options")
+                        .accessibilityIdentifier("profile.activity.workout.share")
                     }
                 }
             }

@@ -2291,10 +2291,7 @@ struct WorkoutHistoryDetailView: View {
         return gym
     }
 
-    private var shareText: String {
-        "\(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(currentSession.entryDate))\n"
-            + "\(currentSession.exercises.count) exercises · \(currentSession.strengthSetCount) sets · \(Int(currentSession.totalVolume.rounded()).formatted()) lb\nFitness with Benjamin"
-    }
+    private var shareText: String { currentSession.savedWorkoutShareSummary }
 
     private func renameWorkout() {
         guard let clientEmail, canRenameSavedSession else { return }
@@ -2321,6 +2318,13 @@ struct WorkoutHistoryDetailView: View {
         currentIndex = (currentIndex + step + browsingSessions.count) % browsingSessions.count
         currentSession = browsingSessions[currentIndex]
         selectedSet = nil
+    }
+}
+
+extension WorkoutHistorySession {
+    var savedWorkoutShareSummary: String {
+        "\(workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(entryDate))\n"
+            + "\(exercises.count) exercises · \(strengthSetCount) sets · \(Int(totalVolume.rounded()).formatted()) lb\nFitness with Benjamin"
     }
 }
 

@@ -758,15 +758,15 @@ final class SquadChallengeProposalTests: XCTestCase {
 }
 
 final class ProfileWorkoutShareEligibilityTests: XCTestCase {
-    func testOnlyAnOwnFinishedPersistedWorkoutCanExposeShareWhenEnabled() {
-        func canShare(_ enabled: Bool, _ own: Bool, _ active: Bool, _ persisted: Bool) -> Bool {
-            ProfileWorkoutShareEligibility.allows(capabilityConfirmed: enabled, isCurrentOwnProfile: own,
-                                                  isActiveWorkout: active, hasPersistedCompletion: persisted)
+    func testOwnFinishedWorkoutOffersSummaryAlwaysAndSquadOnlyWhenEnabled() {
+        func options(_ enabled: Bool, _ own: Bool, _ active: Bool, _ persisted: Bool) -> ProfileWorkoutShareEligibility {
+            ProfileWorkoutShareEligibility.options(capabilityConfirmed: enabled, isCurrentOwnProfile: own,
+                                                   isActiveWorkout: active, hasPersistedCompletion: persisted)
         }
-        XCTAssertTrue(canShare(true, true, false, true))
-        XCTAssertFalse(canShare(false, true, false, true))
-        XCTAssertFalse(canShare(true, false, false, true))
-        XCTAssertFalse(canShare(true, true, true, true))
-        XCTAssertFalse(canShare(true, true, false, false))
+        XCTAssertEqual(options(true, true, false, true), .summaryAndSquad)
+        XCTAssertEqual(options(false, true, false, true), .summary)
+        XCTAssertEqual(options(true, false, false, true), .none)
+        XCTAssertEqual(options(true, true, true, true), .none)
+        XCTAssertEqual(options(true, true, false, false), .none)
     }
 }
