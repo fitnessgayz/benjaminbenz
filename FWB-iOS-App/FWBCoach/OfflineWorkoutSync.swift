@@ -174,6 +174,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let energyAfter: Int?
     // Optional for decoding recovery files written before explicit set logging.
     let loggedSetsOnly: Bool?
+    let isWatchImport: Bool?
 
     init(
         clientEmail: String,
@@ -193,7 +194,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
         difficultyRating: Int? = nil,
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
-        loggedSetsOnly: Bool = false
+        loggedSetsOnly: Bool = false,
+        isWatchImport: Bool = false
     ) {
         self.clientEmail = clientEmail.lowercased()
         self.sessionID = sessionID
@@ -214,6 +216,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.energyBefore = energyBefore
         self.energyAfter = energyAfter
         self.loggedSetsOnly = loggedSetsOnly
+        self.isWatchImport = isWatchImport ? true : nil
     }
 
     var id: String {
@@ -331,6 +334,7 @@ actor OfflineWorkoutRepository {
         var queue: [String: OfflineWorkoutSession] = [:]
         // Optional keeps older recovery files decodable. Keys include the owner.
         var deletedSessions: Set<String>?
+        var importedWatchSessions: Set<String>?
 
         mutating func normalizeQueueKeys() {
             var normalized: [String: OfflineWorkoutSession] = [:]
@@ -392,8 +396,12 @@ actor OfflineWorkoutRepository {
     }
 
     func enqueue(_ session: OfflineWorkoutSession) throws {
-        var container = read()
-        guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
+        // A background Watch transfer can arrive while protected data is locked.
+        // Wait for access instead of treating an unreadable queue as an empty one.
+        var container = session.isWatchImport == true ? try readExistingContainer() : read()
+        let ownerSessionKey = deletionKey(session.stableSessionID, email: session.clientEmail)
+        if session.isWatchImport == true, container.importedWatchSessions?.contains(ownerSessionKey) == true { return }
+        guard container.deletedSessions?.contains(ownerSessionKey) != true else {
             throw DeletedWorkoutSessionError.deleted
         }
         // Coalesce changes to one workout session while preserving a separate
@@ -403,6 +411,10 @@ actor OfflineWorkoutRepository {
         container.queue[queueKey] = session
         if container.drafts[session.id].map({ $0.updatedAt <= session.updatedAt }) ?? true {
             container.drafts[session.id] = session
+        }
+        if session.isWatchImport == true {
+            // Persist the receipt identity with the queue in the same disk write.
+            container.importedWatchSessions = (container.importedWatchSessions ?? []).union([ownerSessionKey])
         }
         try write(container)
     }
@@ -470,11 +482,21 @@ actor OfflineWorkoutRepository {
     }
 
     private func read() -> Container {
+        (try? readExistingContainer()) ?? Container()
+    }
+
+    private func readExistingContainer() throws -> Container {
         guard let fileURL else { return memoryContainer }
-        guard let data = try? Data(contentsOf: fileURL),
-              var container = try? JSONDecoder.offlineWorkoutDecoder.decode(Container.self, from: data) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            let fileError = error as NSError
+            guard fileError.domain == NSCocoaErrorDomain,
+                  fileError.code == NSFileReadNoSuchFileError else { throw error }
             return Container()
         }
+        var container = try JSONDecoder.offlineWorkoutDecoder.decode(Container.self, from: data)
         container.normalizeQueueKeys()
         return container
     }
@@ -840,7 +862,14 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             energyAfter: energyAfter,
             loggedSetsOnly: loggedSetsOnly
         )
+        return await enqueueAndSync(session, deferNetworkSync: deferNetworkSync)
+    }
 
+    func importFinishedWatchWorkout(_ session: OfflineWorkoutSession) async -> OfflineWorkoutSaveResult {
+        await enqueueAndSync(session, deferNetworkSync: true)
+    }
+
+    private func enqueueAndSync(_ session: OfflineWorkoutSession, deferNetworkSync: Bool) async -> OfflineWorkoutSaveResult {
         if let message = session.saveValidationMessage {
             state = .failed(message)
             return .invalid(message)
@@ -876,7 +905,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         }
 
         let didSync = await synchronize(preferredSessionID: session.stableSessionID)
-        if await repository.isDeleted(sessionID: session.stableSessionID, email: email) {
+        if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) {
             let message = "This workout was deleted from your logs. Start a new workout to save new sets."
             state = .failed(message)
             return .invalid(message)
@@ -945,6 +974,9 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 )
                 if session.isFinished {
                     await removeRemoteDraft(sessionID: session.stableSessionID)
+                    if session.isWatchImport == true {
+                        NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
+                    }
                 } else {
                     await uploadRemoteDraft(session)
                 }

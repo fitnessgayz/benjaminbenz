@@ -271,14 +271,20 @@ struct GeneratedWorkoutProgramStore {
         programs.removeAll { $0.id == program.id }
         programs.insert(program, at: 0)
         try write(programs, clientEmail: clientEmail)
-        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(program, deleted: false, email: clientEmail) }
+        if cloudSyncEnabled {
+            try WorkoutCloudSync.queueProgram(program, deleted: false, email: clientEmail)
+            NotificationCenter.default.post(name: WorkoutCloudSync.savedPlansDidChange, object: nil)
+        }
     }
     func delete(id: UUID, clientEmail: String) throws {
         var programs = try load(clientEmail: clientEmail)
         guard let removed = programs.first(where: { $0.id == id }) else { return }
         programs.removeAll { $0.id == id }
         try write(programs, clientEmail: clientEmail)
-        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(removed, deleted: true, email: clientEmail) }
+        if cloudSyncEnabled {
+            try WorkoutCloudSync.queueProgram(removed, deleted: true, email: clientEmail)
+            NotificationCenter.default.post(name: WorkoutCloudSync.savedPlansDidChange, object: nil)
+        }
     }
     func replaceFromCloud(_ programs: [GeneratedWorkoutProgram], clientEmail: String) throws {
         try write(programs.sorted { $0.createdAt > $1.createdAt }, clientEmail: clientEmail)

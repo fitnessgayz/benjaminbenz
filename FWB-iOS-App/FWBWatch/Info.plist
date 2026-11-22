@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDisplayName</key><string>FWB Training</string>
+    <key>CFBundleDisplayName</key><string>GRUNTR</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
@@ -13,7 +13,7 @@
     <key>WKCompanionAppBundleIdentifier</key><string>com.benjaminbenz.fwb</string>
     <key>WKWatchOnly</key><false/>
     <key>WKBackgroundModes</key><array><string>workout-processing</string></array>
-    <key>NSHealthShareUsageDescription</key><string>FWB reads your heart rate while you choose to measure it during a workout.</string>
-    <key>NSHealthUpdateUsageDescription</key><string>FWB uses a workout session to show live heart rate. Your completed FWB workout is saved by the iPhone app.</string>
+    <key>NSHealthShareUsageDescription</key><string>GRUNTR reads your heart rate when you choose to measure it during a workout.</string>
+    <key>NSHealthUpdateUsageDescription</key><string>GRUNTR uses a workout session to show live heart rate while you train.</string>
 </dict>
 </plist>

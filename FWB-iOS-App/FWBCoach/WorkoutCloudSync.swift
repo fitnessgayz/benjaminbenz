@@ -157,7 +157,7 @@ private struct CloudScheduleRow: Codable {
 @MainActor
 final class WorkoutCloudSync {
     static let shared = WorkoutCloudSync()
-    static let savedPlansDidChange = Notification.Name("fwbSavedWorkoutPlansDidChange")
+    nonisolated static let savedPlansDidChange = Notification.Name("fwbSavedWorkoutPlansDidChange")
 
     private let client: SupabaseClient
     private var syncingPlans = false

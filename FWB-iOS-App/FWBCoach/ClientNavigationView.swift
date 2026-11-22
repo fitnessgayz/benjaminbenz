@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import Supabase
@@ -209,6 +210,7 @@ struct ClientRootView: View {
 
     @StateObject private var companion = AppleCompanionCoordinator.shared
     @StateObject private var programStore: ClientProgramStore
+    @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @StateObject private var notificationStore: NotificationInboxStore
     @StateObject private var messagingStore: MessagingInboxStore
     @StateObject private var profilePhotoStore: ProfilePhotoStore
@@ -333,6 +335,13 @@ struct ClientRootView: View {
     }
 
     var body: some View {
+        rootContent
+            .onChange(of: exerciseLibraryStore.exercises) { _, _ in publishWatchLibrary() }
+            .onChange(of: programStore.availablePrograms) { _, _ in publishWatchLibrary() }
+            .onReceive(watchLibraryNotifications) { _ in publishWatchLibrary() }
+    }
+
+    private var rootContent: some View {
         ClientDockViewport {
             navigationStacks
         } dock: {
@@ -373,14 +382,17 @@ struct ClientRootView: View {
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
             async let checkInLoad: Void = refreshCheckIns()
+            async let exerciseLoad: Void = loadWatchExercises()
             await programStore.loadIfNeeded()
             guard !Task.isCancelled, case .signedIn(let currentAccount) = sessionStore.state,
                   currentAccount.id == account.id else { return }
+            publishWatchLibrary()
             RememberedProfileStore.shared.remember(account: account, displayName: programStore.program?.clientName)
             await photoLoad
             await checkInLoad
             await notificationStore.loadIfNeeded()
             await PushRegistrationCoordinator.shared.activate(account: account)
+            await exerciseLoad
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
@@ -490,7 +502,8 @@ struct ClientRootView: View {
             )
         case .workouts:
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
-                initiallySelected: workoutProgramOverviewRequest != nil, resumeSession: activeWorkout.session)
+                initiallySelected: workoutProgramOverviewRequest != nil, resumeSession: activeWorkout.session,
+                exerciseLibraryStore: exerciseLibraryStore)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
@@ -515,6 +528,32 @@ struct ClientRootView: View {
         case .notifications:
             accountSettings
         }
+    }
+
+    private var watchLibraryNotifications: AnyPublisher<Void, Never> {
+        let gymChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in WatchWorkoutLibrary.gyms(for: account.email) }
+            .removeDuplicates()
+            .map { _ in () }
+        return NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)
+            .map { _ in () }
+            .merge(with: gymChanges)
+            .receive(on: RunLoop.main)
+            .eraseToAnyPublisher()
+    }
+
+    private func loadWatchExercises() async {
+        guard !programStore.isPreview else { return }
+        await exerciseLibraryStore.loadIfNeeded()
+    }
+
+    private func publishWatchLibrary() {
+        guard !programStore.isPreview, !account.isCoach,
+              case .signedIn(let currentAccount) = sessionStore.state, currentAccount.id == account.id,
+              programStore.state == .loaded || !programStore.availablePrograms.isEmpty else { return }
+        WatchCompanionBridge.shared.publish(library: WatchWorkoutLibrary.snapshot(
+            account: account, exercises: exerciseLibraryStore.exercises, programs: programStore.availablePrograms
+        ))
     }
 
     private var dockSelection: ClientRootTab {

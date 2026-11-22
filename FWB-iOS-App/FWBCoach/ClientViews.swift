@@ -783,7 +783,7 @@ struct WorkoutLibraryView: View {
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
     @State private var newlySavedProgramID: UUID?
-    @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
+    @StateObject private var exerciseLibraryStore: ExerciseLibraryStore
     @ObservedObject var store: ClientProgramStore
     let messagingStore: MessagingInboxStore?
     let clientEmail: String
@@ -794,12 +794,14 @@ struct WorkoutLibraryView: View {
         messagingStore: MessagingInboxStore? = nil,
         clientEmail: String,
         initiallySelected: Bool = false,
-        resumeSession: ActiveWorkoutSession? = nil
+        resumeSession: ActiveWorkoutSession? = nil,
+        exerciseLibraryStore: ExerciseLibraryStore? = nil
     ) {
         self.store = store
         self.messagingStore = messagingStore
         self.clientEmail = clientEmail
         self.resumeSession = resumeSession
+        _exerciseLibraryStore = StateObject(wrappedValue: exerciseLibraryStore ?? ExerciseLibraryStore())
         _section = State(initialValue: initiallySelected ? .personalTraining : .routines)
         _programSelected = State(initialValue: initiallySelected)
     }

@@ -4,6 +4,17 @@ import WatchConnectivity
 import WatchKit
 import UserNotifications
 
+private struct WatchWorkoutJournal: Codable {
+    struct Record: Codable {
+        enum Status: String, Codable { case pending, synced, needsReview }
+        var workout: FWBWatchLocalWorkout
+        var status: Status = .pending
+    }
+
+    var drafts: [FWBWatchLocalWorkout] = []
+    var completed: [Record] = []
+}
+
 @MainActor
 final class FWBWatchStore: NSObject, ObservableObject {
     static let shared = FWBWatchStore()
@@ -11,7 +22,10 @@ final class FWBWatchStore: NSObject, ObservableObject {
     @Published private(set) var timer: FWBWatchRestSnapshot?
     @Published private(set) var remainingSeconds = 0
     @Published private(set) var pending: [FWBWatchCommand] = []
-    @Published private(set) var message = "Open a workout in FWB Training on iPhone to begin."
+    @Published private(set) var message = "Start a workout on your Watch."
+    @Published private(set) var localWorkoutMessage: String?
+    @Published private var workoutJournal = WatchWorkoutJournal()
+    @Published private var syncedLibrary: FWBWatchLibrary?
     @Published private(set) var isReachable = false
     @Published private(set) var alertsEnabled = false
     @Published var hapticsEnabled = true { didSet { defaults.set(hapticsEnabled, forKey: "fwb.watch.haptics") } }
@@ -26,10 +40,20 @@ final class FWBWatchStore: NSObject, ObservableObject {
     private var scheduledTimerID: UUID?
     private let notificationID = "fwb.watch.rest.complete"
     private var isAudit = false
+    private var workoutJournalUnavailable = false
+    private var lastWorkoutAttempt: [UUID: Date] = [:]
+    private let libraryCacheKey = "fwb.watch.library.v1"
+    private let libraryDateCacheKey = "fwb.watch.library.updatedAt.v1"
+    private var libraryUpdatedAt = Date.distantPast
+
+    private var workoutJournalURL: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("watch-workouts-v1.json")
+    }
 
     override init() {
         super.init()
-        context = FWBWatchWire.decode(FWBWatchContext.self, from: defaults.data(forKey: "fwb.watch.context")) ?? FWBWatchContext()
+        context = FWBWatchWire.decode(FWBWatchContext.self, from: defaults.data(forKey: "fwb.watch.context"))
+            ?? FWBWatchContext(updatedAt: .distantPast)
         timer = FWBWatchWire.decode(FWBWatchRestSnapshot.self, from: defaults.data(forKey: "fwb.watch.timer"))
         pending = FWBWatchWire.decode([FWBWatchCommand].self, from: defaults.data(forKey: "fwb.watch.pending")) ?? []
         completedAlertIDs = FWBWatchWire.decode([UUID].self, from: defaults.data(forKey: "fwb.watch.completedAlerts")) ?? []
@@ -52,13 +76,184 @@ final class FWBWatchStore: NSObject, ObservableObject {
             message = "Preview · no account data is changed"
         }
         #endif
-        if !isAudit { session?.activate() }
+        if !isAudit {
+            restoreWorkoutJournal()
+            if let library = FWBWatchWire.decodeLibrary(from: defaults.data(forKey: libraryCacheKey)),
+               library.accountID != nil, library.accountID == context.accountID {
+                syncedLibrary = library
+                libraryUpdatedAt = defaults.object(forKey: libraryDateCacheKey) as? Date ?? .distantPast
+            }
+            session?.activate()
+        }
         tick(allowHaptic: false)
         scheduleAlert()
     }
 
     var pendingCurrentSet: Bool {
         pending.contains { $0.kind == .completeSet && $0.setID == context.workout?.setID }
+    }
+
+    var localWorkout: FWBWatchLocalWorkout? {
+        workoutJournal.drafts.first { $0.accountID == context.accountID }
+            ?? workoutJournal.drafts.first { $0.accountID == nil }
+    }
+
+    private var activeLibrary: FWBWatchLibrary? {
+        syncedLibrary?.accountID == context.accountID ? syncedLibrary : nil
+    }
+
+    var exerciseNames: [String] {
+        let preset = exploreRoutines + trainerWorkouts
+        let names = (activeLibrary?.exercises ?? FWBWatchLibrary.bundled.exercises)
+            + preset.flatMap { $0.exercises.map(\.name) }
+        return uniqueNames(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    var gymNames: [String] {
+        uniqueNames((activeLibrary?.gyms ?? []) + recentLocalWorkouts.map(\.gym) + FWBWatchLibrary.bundled.gyms)
+    }
+
+    var exploreRoutines: [FWBWatchRoutine] {
+        guard let routines = activeLibrary?.routines, !routines.isEmpty else { return FWBWatchLibrary.bundled.routines }
+        return routines
+    }
+
+    var trainerWorkouts: [FWBWatchRoutine] { activeLibrary?.trainerWorkouts ?? [] }
+
+    var recentLocalWorkouts: [FWBWatchLocalWorkout] {
+        Array(visibleRecords.reversed().prefix(30).map(\.workout))
+    }
+
+    var unsyncedWorkoutCount: Int {
+        visibleRecords.filter { $0.status == .pending && $0.workout.accountID != nil }.count
+    }
+
+    var canLinkLocalWorkouts: Bool {
+        context.accountID != nil && workoutJournal.completed.contains { $0.workout.accountID == nil }
+    }
+
+    private var visibleRecords: [WatchWorkoutJournal.Record] {
+        workoutJournal.completed.filter { $0.workout.accountID == nil || $0.workout.accountID == context.accountID }
+    }
+
+    private func uniqueNames(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.compactMap { name in
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, seen.insert(clean.lowercased()).inserted else { return nil }
+            return clean
+        }
+    }
+
+    @discardableResult
+    func startLocalWorkout(format: FWBWatchWorkoutFormat, gym: String, routine: FWBWatchRoutine? = nil) -> Bool {
+        guard localWorkout == nil else {
+            localWorkoutMessage = "Finish or discard your current workout first."
+            return false
+        }
+        let gym = String(gym.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        let workout = FWBWatchLocalWorkout.start(accountID: context.accountID, gym: gym, format: format, routine: routine)
+        if routine != nil && workout.exercises.isEmpty {
+            localWorkoutMessage = "This routine has no exercises available on your Watch."
+            return false
+        }
+        var next = workoutJournal
+        next.drafts.append(workout)
+        return saveJournal(next)
+    }
+
+    func addLocalExercise(name: String, durationSeconds: Double? = nil) {
+        updateLocalWorkout("Enter an exercise name or finish this workout to add more.") {
+            $0.addExercise(name: name, durationSeconds: durationSeconds)
+        }
+    }
+
+    func removeLocalExercise(id: UUID) {
+        updateLocalWorkout("This exercise is no longer in the workout.") { $0.removeExercise(id: id) }
+    }
+
+    func addLocalSet(exerciseID: UUID) {
+        updateLocalWorkout("This exercise is unavailable or has reached the set limit.") { $0.addSet(exerciseID: exerciseID) }
+    }
+
+    @discardableResult
+    func logLocalSet(exerciseID: UUID, setID: UUID, weight: Double, reps: Int, durationSeconds: Double? = nil) -> Bool {
+        updateLocalWorkout("Enter a valid weight and a positive rep count or duration.") {
+            $0.logSet(exerciseID: exerciseID, setID: setID, weight: weight, reps: reps, durationSeconds: durationSeconds)
+        }
+    }
+
+    @discardableResult
+    private func updateLocalWorkout(_ error: String, _ update: (inout FWBWatchLocalWorkout) -> Bool) -> Bool {
+        guard var workout = localWorkout, update(&workout),
+              let index = workoutJournal.drafts.firstIndex(where: { $0.id == workout.id }) else {
+            localWorkoutMessage = error
+            return false
+        }
+        var next = workoutJournal
+        next.drafts[index] = workout
+        return saveJournal(next)
+    }
+
+    @discardableResult
+    func finishLocalWorkout() -> Bool {
+        guard let finished = localWorkout?.finishedWorkout() else {
+            localWorkoutMessage = "Log at least one set before finishing."
+            return false
+        }
+        var next = workoutJournal
+        next.drafts.removeAll { $0.id == finished.id }
+        next.completed.append(.init(workout: finished))
+        guard saveJournal(next) else { return false }
+        localWorkoutMessage = finished.accountID == nil
+            ? "Workout saved on this Watch." : "Workout saved on this Watch. It will sync automatically."
+        sendPendingWorkouts()
+        return true
+    }
+
+    func discardLocalWorkout() {
+        guard let workout = localWorkout else { return }
+        var next = workoutJournal
+        next.drafts.removeAll { $0.id == workout.id }
+        _ = saveJournal(next)
+    }
+
+    func linkLocalWorkouts() {
+        guard let accountID = context.accountID, canLinkLocalWorkouts else { return }
+        var next = workoutJournal
+        for index in next.completed.indices where next.completed[index].workout.accountID == nil {
+            next.completed[index].workout.accountID = accountID
+        }
+        guard saveJournal(next) else { return }
+        sendPendingWorkouts()
+    }
+
+    private func restoreWorkoutJournal() {
+        do {
+            workoutJournal = try JSONDecoder().decode(WatchWorkoutJournal.self, from: Data(contentsOf: workoutJournalURL))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // The first workout creates the journal.
+        } catch {
+            workoutJournalUnavailable = true
+            localWorkoutMessage = "Saved workouts could not be read. Reopen the app and try again."
+        }
+    }
+
+    @discardableResult
+    private func saveJournal(_ next: WatchWorkoutJournal, showFailure: Bool = true) -> Bool {
+        guard !workoutJournalUnavailable else { return false }
+        do {
+            if !isAudit {
+                try FileManager.default.createDirectory(at: workoutJournalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(next).write(to: workoutJournalURL, options: .atomic)
+            }
+            workoutJournal = next
+            if showFailure { localWorkoutMessage = nil }
+            return true
+        } catch {
+            if showFailure { localWorkoutMessage = "Couldn’t save on this Watch. Free up storage and try again." }
+            return false
+        }
     }
 
     func setForeground(_ active: Bool) {
@@ -68,10 +263,15 @@ final class FWBWatchStore: NSObject, ObservableObject {
         guard active else { return }
         reconnect()
         clockTask = Task { [weak self] in
+            var nextWorkoutRetry = Date().addingTimeInterval(10)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard !Task.isCancelled else { return }
                 self?.tick(allowHaptic: true)
+                if Date() >= nextWorkoutRetry {
+                    nextWorkoutRetry = Date().addingTimeInterval(10)
+                    if self?.isReachable == true { self?.sendPendingWorkouts() }
+                }
             }
         }
     }
@@ -80,6 +280,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         guard !isAudit else { return }
         session?.activate()
         sendPending()
+        sendPendingWorkouts()
         if session?.isReachable == true {
             session?.sendMessage([FWBWatchWire.refreshKey: true], replyHandler: nil, errorHandler: { _ in })
         }
@@ -180,12 +381,74 @@ final class FWBWatchStore: NSObject, ObservableObject {
         }
     }
 
+    private func sendPendingWorkouts() {
+        guard !isAudit, let session, session.activationState == .activated,
+              session.isCompanionAppInstalled, let accountID = context.accountID else { return }
+        let waiting = workoutJournal.completed.lazy.filter {
+            $0.status == .pending && $0.workout.accountID == accountID
+        }.prefix(8)
+        for record in waiting {
+            let workout = record.workout
+            guard let data = FWBWatchWire.encode(workout) else { continue }
+            let message = [FWBWatchWire.finishedWorkoutKey: data]
+            let alreadyTransferred = session.outstandingUserInfoTransfers.contains {
+                FWBWatchWire.decode(FWBWatchLocalWorkout.self, from: $0.userInfo[FWBWatchWire.finishedWorkoutKey])?.id == workout.id
+            }
+            let now = Date()
+            guard now.timeIntervalSince(lastWorkoutAttempt[workout.id] ?? .distantPast) >= 10 else { continue }
+            lastWorkoutAttempt[workout.id] = now
+            if !alreadyTransferred { session.transferUserInfo(message) }
+            if session.isReachable {
+                session.sendMessage(message, replyHandler: { reply in
+                    Task { @MainActor in self.receive(reply) }
+                }, errorHandler: { _ in })
+            }
+        }
+    }
+
+    private func applyFinishedWorkoutReceipt(_ receipt: FWBWatchFinishedWorkoutReceipt) {
+        guard receipt.outcome.status != .deferred,
+              let index = workoutJournal.completed.firstIndex(where: {
+                  $0.workout.id == receipt.workoutID && $0.workout.accountID == receipt.accountID && $0.status == .pending
+              }) else { return }
+        var next = workoutJournal
+        let accepted = receipt.outcome.status == .accepted
+        next.completed[index].status = accepted ? .synced : .needsReview
+        let accountRecords = next.completed.filter { $0.workout.accountID == receipt.accountID && $0.status == .synced }
+        let oldIDs = Set(accountRecords.dropLast(30).map { $0.workout.id })
+        next.completed.removeAll { oldIDs.contains($0.workout.id) }
+        guard saveJournal(next, showFailure: false) else { return }
+        lastWorkoutAttempt.removeValue(forKey: receipt.workoutID)
+        if receipt.accountID == context.accountID {
+            localWorkoutMessage = accepted ? "Workout sent to iPhone." : "Workout kept on this Watch. It couldn’t sync."
+        }
+        sendPendingWorkouts()
+    }
+
+    private func receiveLibrary(_ data: Any?, context incoming: FWBWatchContext?) {
+        guard let incoming, let owner = incoming.accountID,
+              incoming.updatedAt >= libraryUpdatedAt,
+              (incoming.accountID == context.accountID || incoming.updatedAt >= context.updatedAt),
+              let data = data as? Data,
+              let library = FWBWatchWire.decodeLibrary(from: data), library.accountID == owner else { return }
+        if syncedLibrary != library {
+            syncedLibrary = library
+            if !isAudit { defaults.set(data, forKey: libraryCacheKey) }
+        }
+        libraryUpdatedAt = incoming.updatedAt
+        if !isAudit { defaults.set(libraryUpdatedAt, forKey: libraryDateCacheKey) }
+    }
+
     private func receive(_ message: [String: Any]) {
+        if let receipt = FWBWatchWire.decode(FWBWatchFinishedWorkoutReceipt.self, from: message[FWBWatchWire.finishedWorkoutReceiptKey]) {
+            applyFinishedWorkoutReceipt(receipt)
+        }
         if let receipt = FWBWatchWire.decode(FWBWatchReceipt.self, from: message[FWBWatchWire.receiptKey]) {
             apply(receipt)
         }
-        guard let next = FWBWatchWire.decode(FWBWatchContext.self, from: message[FWBWatchWire.contextKey]),
-              next.updatedAt >= context.updatedAt else { return }
+        let incoming = FWBWatchWire.decode(FWBWatchContext.self, from: message[FWBWatchWire.contextKey])
+        receiveLibrary(message[FWBWatchWire.libraryKey], context: incoming)
+        guard let next = incoming, next.updatedAt >= context.updatedAt else { return }
         let accountChanged = next.accountID != context.accountID || next.connectionID != context.connectionID
         if accountChanged {
             session?.outstandingUserInfoTransfers.forEach { $0.cancel() }
@@ -195,6 +458,14 @@ final class FWBWatchStore: NSObject, ObservableObject {
             WatchHeartRateStore.shared.stop()
         }
         context = next
+        if syncedLibrary?.accountID != next.accountID {
+            syncedLibrary = nil
+            libraryUpdatedAt = .distantPast
+            if !isAudit {
+                defaults.removeObject(forKey: libraryCacheKey)
+                defaults.removeObject(forKey: libraryDateCacheKey)
+            }
+        }
         for receipt in next.receipts { apply(receipt) }
         if var remote = next.rest {
             if remote.phase == .complete, let local = timer, local.id == remote.id {
@@ -213,10 +484,11 @@ final class FWBWatchStore: NSObject, ObservableObject {
             }
         }
         if accountChanged { timerChanged() }
-        if next.accountID == nil { self.message = "Sign in to FWB on iPhone to sync workouts." }
-        else if next.workout == nil && pending.isEmpty { self.message = "Open a workout in FWB Training on iPhone to begin." }
+        if next.accountID == nil { self.message = "Set up GRUNTR on iPhone to sync workouts." }
+        else if next.workout == nil && pending.isEmpty { self.message = "No iPhone workout in progress." }
         persist()
         sendPending()
+        sendPendingWorkouts()
     }
 
     private func apply(_ receipt: FWBWatchReceipt) {
@@ -331,6 +603,7 @@ extension FWBWatchStore: WCSessionDelegate {
             self.isReachable = session.isReachable
             self.receive(session.receivedApplicationContext)
             self.sendPending()
+            self.sendPendingWorkouts()
             self.scheduleAlert()
         }
     }
