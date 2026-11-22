@@ -117,6 +117,7 @@ struct ClientCommunityView: View {
     @State private var challengeConnection: CommunityConnection?
     @State private var selectedWallAuthor: CommunityWallEvent?
     @State private var showsJoinSettings = false
+    @State private var profileSetupPromptFor: UUID?
     @StateObject private var autoSharing = AutoWorkoutSharingStore()
     @State private var offeredAutoSharingTo: UUID?
     @State private var autoSharingPromptFor: UUID?
@@ -212,7 +213,29 @@ struct ClientCommunityView: View {
         }
         .task(id: isSocialRoot && isSelected ? account.id : nil) {
             guard isSocialRoot, isSelected else { return }
-            await refreshAutoSharing(offerPrompt: true)
+            let accountID = account.id
+            let hasProfile = await community.confirmedOwnProfilePresence()
+            guard !Task.isCancelled, isSelected, accountID == account.id else { return }
+            if !opensSquadRequests, !showsJoinSettings, selectedWallAuthor == nil,
+               challengeConnection == nil, autoSharingPromptFor == nil,
+               SocialProfilePromptGate.claimIfNeeded(accountID: accountID, hasProfile: hasProfile) {
+                profileSetupPromptFor = accountID
+            }
+            // People without a profile can still choose auto-sharing separately in Sharing options.
+            // Do not stack a second prompt over either the offer or the profile setup screen.
+            await refreshAutoSharing(offerPrompt: hasProfile == true && !opensSquadRequests)
+        }
+        .alert("Set up your social profile now?", isPresented: Binding(
+            get: { profileSetupPromptFor == account.id },
+            set: { if !$0 { profileSetupPromptFor = nil } }
+        )) {
+            Button("Set up profile") {
+                profileSetupPromptFor = nil
+                showsJoinSettings = true
+            }
+            Button("Not now", role: .cancel) { profileSetupPromptFor = nil }
+        } message: {
+            Text("A social profile is optional. You can browse privately without one. Automatic activity sharing is a separate choice in Sharing options.")
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbAutoWorkoutSharingChanged)) { notification in
             guard isSocialRoot, isSelected, notification.object as? UUID == account.id else { return }
@@ -257,7 +280,7 @@ struct ClientCommunityView: View {
         let accountID = account.id
         await autoSharing.load(for: accountID, includeFeed: false)
         if !Task.isCancelled, offerPrompt, offeredAutoSharingTo != accountID,
-           !showsJoinSettings, selectedWallAuthor == nil, challengeConnection == nil,
+           profileSetupPromptFor == nil, !showsJoinSettings, selectedWallAuthor == nil, challengeConnection == nil,
            autoSharing.shouldPrompt(for: accountID) {
             offeredAutoSharingTo = accountID
             autoSharingPromptFor = accountID
@@ -2204,6 +2227,21 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
+    func confirmedOwnProfilePresence() async -> Bool? {
+        guard authorized else { return nil }
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: account.id)
+            let ownProfile: CommunityProfile? = try await transport.from("client_community_profiles")
+                .select("user_id,display_name,avatar_id,invite_code")
+                .eq("user_id", value: account.id.uuidString.lowercased())
+                .maybeSingle().execute().value
+            guard authorized, !Task.isCancelled else { return nil }
+            return ownProfile != nil
+        } catch {
+            return nil
+        }
+    }
+
     func load() async {
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
@@ -2460,6 +2498,19 @@ private final class ClientCommunityStore: ObservableObject {
         let definitions = ClientAchievementEngine.evaluate(records: [], today: AchievementDisplay.today).badges
         let titles = Dictionary(uniqueKeysWithValues: definitions.map { ($0.id, $0.title) })
         return ids.map { titles[$0] ?? $0.replacingOccurrences(of: "-", with: " ") }
+    }
+}
+
+enum SocialProfilePromptGate {
+    // Device-local prompt history is scoped by account. This does not save consent,
+    // create a profile, or change Community preferences on any device.
+    @MainActor
+    static func claimIfNeeded(accountID: UUID, hasProfile: Bool?, defaults: UserDefaults = .standard) -> Bool {
+        guard hasProfile == false else { return false }
+        let key = "gruntr.social.profile-setup-prompt.v1.\(accountID.uuidString.lowercased())"
+        guard !defaults.bool(forKey: key) else { return false }
+        defaults.set(true, forKey: key)
+        return true
     }
 }
 

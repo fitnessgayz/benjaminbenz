@@ -186,3 +186,20 @@ final class AutoWorkoutSharingTests: XCTestCase {
         private enum FixtureError: Error { case unavailable }
     }
 }
+
+@MainActor
+final class SocialProfilePromptTests: XCTestCase {
+    func testUnknownAndExistingProfilesNeverClaimThenConfirmedAbsenceOffersOnce() throws {
+        let id = UUID()
+        let suite = "SocialProfilePromptTests.\(id)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertFalse(SocialProfilePromptGate.claimIfNeeded(accountID: id, hasProfile: nil, defaults: defaults))
+        XCTAssertFalse(SocialProfilePromptGate.claimIfNeeded(accountID: id, hasProfile: true, defaults: defaults))
+        XCTAssertTrue(SocialProfilePromptGate.claimIfNeeded(accountID: id, hasProfile: false, defaults: defaults))
+        let reopenedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertFalse(SocialProfilePromptGate.claimIfNeeded(accountID: id, hasProfile: false, defaults: reopenedDefaults))
+        XCTAssertTrue(SocialProfilePromptGate.claimIfNeeded(accountID: UUID(), hasProfile: false, defaults: defaults))
+    }
+}
