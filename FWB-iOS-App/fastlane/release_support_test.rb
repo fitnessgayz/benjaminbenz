@@ -142,6 +142,33 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
   end
 
+  def test_expected_client_build_denies_missing_or_noncanonical_triplets
+    [nil, "", "1356.1", "1356.1.0 ", "0135.1.0", "1356.01.0", "1356.1.000", "1356.100.0", "10000.1.0", "0.1.0"].each do |value|
+      assert_raises(RuntimeError) { FWBRelease.validate_expected_client_build!(value) }
+    end
+    assert_equal "1356.1.0", FWBRelease.validate_expected_client_build!("1356.1.0")
+  end
+
+  def test_expected_client_build_denies_reruns_and_intervening_builds
+    expected = "1356.1.0"
+    build = ->(latest, run, attempt) {
+      FWBRelease.next_build_number(latest: latest, run_number: run, run_attempt: attempt)
+    }
+    assert_equal expected, FWBRelease.require_expected_client_build!(expected: expected, computed: build.call("1355.1.0", 356, 1))
+    [["1355.1.0", 356, 2], ["1355.1.0", 357, 1], ["1356.1.0", 356, 1]].each do |inputs|
+      assert_raises(RuntimeError) { FWBRelease.require_expected_client_build!(expected: expected, computed: build.call(*inputs)) }
+    end
+  end
+
+  def test_expected_client_build_is_only_enforced_on_client_qa_upload_before_archive
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_match(/lane :client_qa do.*?validate_expected_client_build!.*?archive_and_upload_client\(upload_only: true, expected_build: expected_build\)/m, lane)
+    assert_match(/if upload_only && ENV\["GITHUB_REF"\] == FWBRelease::CLIENT_QA_REF\s+FWBRelease.require_expected_client_build!.*?build_app\(/m, lane)
+    workflow = File.read(File.expand_path("../../.github/workflows/ios.yml", __dir__))
+    assert_match(/expected_client_build:.*?required: false\s+type: string/m, workflow)
+    assert_match(/EXPECTED_CLIENT_BUILD: \$\{\{ inputs\.expected_client_build \}\}/, workflow)
+  end
+
   def test_existing_client_qa_build_is_distributed_only_to_approved_group
     assert_equal "1216.1.0", FWBRelease::CLIENT_QA_BUILD
     assert_equal "FWB Client Ben Only", FWBRelease::CLIENT_QA_GROUP

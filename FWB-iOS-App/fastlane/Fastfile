@@ -40,7 +40,8 @@ platform :ios do
   desc "Manually upload the compact workout fix branch for controlled TestFlight review"
   lane :client_qa do
     FWBRelease.require_private_client_qa!
-    archive_and_upload_client(upload_only: true)
+    expected_build = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
+    archive_and_upload_client(upload_only: true, expected_build: expected_build)
   end
 
   desc "Distribute the already uploaded client QA build only to the approved external group"
@@ -123,6 +124,9 @@ platform :ios do
         run_number: ENV.fetch("GITHUB_RUN_NUMBER"),
         run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
       )
+      if upload_only && ENV["GITHUB_REF"] == FWBRelease::CLIENT_QA_REF
+        FWBRelease.require_expected_client_build!(expected: options[:expected_build], computed: build_number)
+      end
       UI.message("Building #{version} (#{build_number}) for TestFlight")
       signing.configure_project!(project)
       project.save

@@ -22,6 +22,10 @@ on:
           - resend_pending
           - add_jim
           - notify_build
+      expected_client_build:
+        description: 'Exact TestFlight build (e.g. 1356.1.0); required for client QA upload only'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -115,6 +119,7 @@ jobs:
         working-directory: FWB-iOS-App
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_CLIENT_BUILD: ${{ inputs.expected_client_build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}

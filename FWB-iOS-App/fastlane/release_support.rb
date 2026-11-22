@@ -156,6 +156,21 @@ module FWBRelease
     [ordinal / 10_000, (ordinal / 100) % 100, ordinal % 100].join(".")
   end
 
+  def self.validate_expected_client_build!(expected)
+    unless expected.is_a?(String) && expected.match?(/\A[1-9]\d{0,3}\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)\z/)
+      raise "Client QA upload requires an explicit exact TestFlight build triplet."
+    end
+    expected
+  end
+
+  def self.require_expected_client_build!(expected:, computed:)
+    validate_expected_client_build!(expected)
+    unless expected == computed
+      raise "Client QA upload stopped before archive: expected #{expected}, computed #{computed}."
+    end
+    computed
+  end
+
   def self.decode_secret!(env, name, path)
     bytes = Base64.strict_decode64(env.fetch(name).gsub(/\s/, ""))
     raise ArgumentError if bytes.empty?
