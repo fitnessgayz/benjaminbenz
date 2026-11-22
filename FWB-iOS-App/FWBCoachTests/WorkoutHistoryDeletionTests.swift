@@ -667,3 +667,22 @@ final class PersonalTrainingAccessTests: XCTestCase {
         XCTAssertEqual(PersonalTrainingAccess.overall([.appOnly], isLoaded: true), .appOnly)
     }
 }
+
+final class PersonalTrainingPackBalanceTests: XCTestCase {
+    func testOnlyVerifiedPersonalTrainingPackageShowsBalance() {
+        XCTAssertEqual(balance("client", "personal_training", 12, 9, true), 3)
+        XCTAssertEqual(balance("client", "personal_training", 12, 12, true), 0)
+        XCTAssertEqual(balance("client", "personal_training", 12, 14, true), 0)
+        XCTAssertNil(balance("client", "personal_training", 0, 0, true))
+        XCTAssertNil(balance("client", "personal_training", 12, 0, false))
+        XCTAssertNil(balance("client", "personal_training", 12, -1, true))
+        XCTAssertNil(balance("client", "online_training", 12, 0, true))
+        XCTAssertNil(balance("client", "app_access_only", 12, 0, true))
+        XCTAssertNil(balance("beta_tester", "personal_training", 12, 0, true))
+        XCTAssertNil(balance("client", "unknown", 12, 0, true))
+    }
+
+    private func balance(_ account: String, _ membership: String, _ total: Int, _ used: Int, _ known: Bool) -> Int? {
+        PersonalTrainingPackBalance.remaining(accountType: account, membership: membership, total: total, used: used, countsKnown: known)
+    }
+}

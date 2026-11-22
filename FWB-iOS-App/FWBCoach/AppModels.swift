@@ -35,6 +35,7 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
     let programSummary: String
     let sessionCountUsed: Int
     let sessionCountTotal: Int
+    let sessionPackageCountsKnown: Bool
     let fitnessGoal: String
     let focusTarget: String
     let coachNoteTitle: String
@@ -83,7 +84,8 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         rawAssignedWorkouts: WorkoutLayoutJSON? = nil, accountType: String = "client",
         membershipType: String = "personal_training",
         membershipRequestedType: String? = nil,
-        firstLoginQuestionnaireCompletedAt: String? = nil
+        firstLoginQuestionnaireCompletedAt: String? = nil,
+        sessionPackageCountsKnown: Bool = true
     ) {
         self.id = id
         self.clientEmail = clientEmail
@@ -97,6 +99,7 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         self.programSummary = programSummary
         self.sessionCountUsed = sessionCountUsed
         self.sessionCountTotal = sessionCountTotal
+        self.sessionPackageCountsKnown = sessionPackageCountsKnown
         self.fitnessGoal = fitnessGoal
         self.focusTarget = focusTarget
         self.coachNoteTitle = coachNoteTitle
@@ -123,8 +126,11 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
         initials = try container.decodeIfPresent(String.self, forKey: .initials) ?? ""
         programTitle = try container.decodeIfPresent(String.self, forKey: .programTitle) ?? "Your Program"
         programSummary = try container.decodeIfPresent(String.self, forKey: .programSummary) ?? ""
-        sessionCountUsed = try container.decodeIfPresent(Int.self, forKey: .sessionCountUsed) ?? 0
-        sessionCountTotal = try container.decodeIfPresent(Int.self, forKey: .sessionCountTotal) ?? 0
+        let used = try container.decodeIfPresent(Int.self, forKey: .sessionCountUsed)
+        let total = try container.decodeIfPresent(Int.self, forKey: .sessionCountTotal)
+        sessionCountUsed = used ?? 0
+        sessionCountTotal = total ?? 0
+        sessionPackageCountsKnown = used != nil && total != nil
         fitnessGoal = try container.decodeIfPresent(String.self, forKey: .fitnessGoal) ?? ""
         focusTarget = try container.decodeIfPresent(String.self, forKey: .focusTarget) ?? ""
         coachNoteTitle = try container.decodeIfPresent(String.self, forKey: .coachNoteTitle) ?? ""
@@ -182,7 +188,8 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
             rawAssignedWorkouts: rawAssignedWorkouts, accountType: accountType,
             membershipType: membershipType,
             membershipRequestedType: membershipRequestedType,
-            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt
+            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt,
+            sessionPackageCountsKnown: sessionPackageCountsKnown
         )
     }
 
@@ -208,7 +215,8 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
             rawAssignedWorkouts: workoutSource, accountType: accountType,
             membershipType: membershipType,
             membershipRequestedType: membershipRequestedType,
-            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt
+            firstLoginQuestionnaireCompletedAt: firstLoginQuestionnaireCompletedAt,
+            sessionPackageCountsKnown: sessionPackageCountsKnown
         )
     }
 

@@ -766,6 +766,18 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                             gymWorkouts: history.hasCompleteHistory ? Self.gymWorkoutCount(in: sessions) : nil,
                             openBadges: { showsEarnedBadges = true }
                         )
+                        if let remaining = currentSessionPackBalance {
+                            Label {
+                                if remaining == 1 { Text("1 session left in current pack") }
+                                else { Text("\(remaining) sessions left in current pack") }
+                            } icon: {
+                                Image(systemName: "calendar.badge.checkmark")
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.fwbMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("profile.personalTrainingSessionsRemaining")
+                        }
                     }
                 }
                 VStack(spacing: 8) {
@@ -877,13 +889,21 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         }
     }
 
+    private var currentSessionPackBalance: Int? {
+        guard !account.isCoach, !programs.isPreview,
+              AppConfiguration.supabase.auth.currentSession?.user.id == account.id else { return nil }
+        return programs.currentPersonalTrainingPackBalance(for: account.email)
+    }
+
     private func refreshProfile() async {
         guard !programs.isPreview else { return }
         async let workouts: Void = history.reload(email: account.email)
         async let visits: Void = refreshGymVisits()
+        async let currentProgram: Void = programs.reload()
         await loadCirclesCount()
         await workouts
         await visits
+        await currentProgram
         activityRefreshID = UUID()
     }
 

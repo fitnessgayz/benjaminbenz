@@ -787,6 +787,15 @@ enum PersonalTrainingAccess: Equatable {
     }
 }
 
+enum PersonalTrainingPackBalance {
+    static func remaining(accountType: String, membership: String, total: Int, used: Int, countsKnown: Bool) -> Int? {
+        let plan = membership.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard PersonalTrainingAccess.forMembership(accountType: accountType, membership: plan) == .available,
+              plan == "personal_training", countsKnown, total > 0, used >= 0 else { return nil }
+        return total > used ? total - used : 0
+    }
+}
+
 extension ClientProgramStore {
     func personalTrainingAccess(for email: String) -> PersonalTrainingAccess {
         PersonalTrainingAccess.overall(
@@ -803,6 +812,18 @@ extension ClientProgramStore {
             && PersonalTrainingAccess.forMembership(accountType: $0.accountType, membership: $0.membershipType) == .available
         }
     }
+
+    func currentPersonalTrainingPackBalance(for email: String) -> Int? {
+        // The store loads active, non-archived own rows newest-first, independent of program selection.
+        guard let current = personalTrainingPrograms(for: email).first(where: {
+            $0.membershipType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "personal_training"
+        }) else { return nil }
+        return PersonalTrainingPackBalance.remaining(
+            accountType: current.accountType, membership: current.membershipType,
+            total: current.sessionCountTotal, used: current.sessionCountUsed, countsKnown: current.sessionPackageCountsKnown
+        )
+    }
+
 }
 
 struct WorkoutLibraryView: View {
