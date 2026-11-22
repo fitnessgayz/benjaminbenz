@@ -35,6 +35,8 @@ struct FWBCoachApp: App {
             ProfileLoginAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--profile-photo-audit") {
             ProfilePhotoAuditView()
+        } else if ProcessInfo.processInfo.arguments.contains("--profile-activity-audit") {
+            ClientProfileActivityAuditView()
         } else if ProcessInfo.processInfo.arguments.contains("--workout-parity-audit") {
             WorkoutParityAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--client-stats-smoke")

@@ -515,7 +515,8 @@ struct ClientRootView: View {
                 account: account,
                 programs: programStore,
                 profilePhoto: profilePhotoStore,
-                dailyReadiness: dailyReadiness
+                dailyReadiness: dailyReadiness,
+                gymCheckIn: gymCheckIn
             ) { accountSettings }
         case .stats:
             ClientStatsView(account: account)
@@ -654,62 +655,79 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     @ObservedObject var programs: ClientProgramStore
     @ObservedObject var profilePhoto: ProfilePhotoStore
     let dailyReadiness: DailyReadinessStore
+    @ObservedObject var gymCheckIn: GymCheckInStore
     @ViewBuilder let settings: () -> Settings
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
-    @StateObject private var history = WorkoutHistoryStore()
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkout
+    @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
+    @State private var showsEarnedBadges = false
+    @State private var activityRefreshID = UUID()
+    @State private var gymVisitRequestID = UUID()
+    @State private var profileVisits: [String: GymVisit] = [:]
+    private let sample: ClientProfileSample?
+
+    init(account: SignedInAccount, programs: ClientProgramStore, profilePhoto: ProfilePhotoStore,
+         dailyReadiness: DailyReadinessStore, gymCheckIn: GymCheckInStore, history: WorkoutHistoryStore? = nil,
+         sample: ClientProfileSample? = nil, @ViewBuilder settings: @escaping () -> Settings) {
+        self.account = account
+        self.programs = programs
+        self.profilePhoto = profilePhoto
+        self.dailyReadiness = dailyReadiness
+        self.gymCheckIn = gymCheckIn
+        self.sample = sample
+        self.settings = settings
+        _history = StateObject(wrappedValue: history ?? WorkoutHistoryStore())
+    }
 
     var body: some View {
+        let sessions = finishedHistory
+        let achievements = history.hasCompleteHistory ? ClientAchievementEngine.evaluate(
+            records: sessions.flatMap(\.records), today: AchievementDisplay.today
+        ) : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
                     ProfilePhotoAvatar(data: profilePhoto.imageData, size: 66)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(programs.program?.clientName ?? "Your profile")
+                        Text(sample?.name ?? programs.program?.clientName ?? "Your profile")
                             .font(FWBFont.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
-                        if let circlesCount {
-                            Label("\(circlesCount.formatted()) in your Squad", systemImage: "person.2")
-                                .font(FWBFont.footnote.weight(.semibold))
-                                .foregroundStyle(Color.fwbHeading)
-                                .accessibilityIdentifier("profile.circles.count")
-                        }
-                    }
-                }
-                if !account.isCoach && !programs.isPreview {
-                    ClientProfileMeasurementsCard(account: account)
-                        .id(account.id)
-                }
-                ClientProfileTrainingSnapshot(history: history)
-                ClientProfileBadgeSection(clientEmail: account.email, history: history)
-                VStack(spacing: 0) {
-                    NavigationLink {
-                        WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true)
-                    } label: {
-                        profileLink("Workout logs", icon: "list.bullet.rectangle")
-                    }
-                    FWBRule()
-                    NavigationLink {
-                        ProgressDashboardView(clientEmail: account.email, statsAccount: account)
-                    } label: {
-                        profileLink("Progress", icon: "chart.xyaxis.line")
-                    }
-                    FWBRule()
-                    NavigationLink {
-                        ClientWorkoutCalendarView(
-                            clientEmail: account.email,
-                            assignedWorkouts: programs.availablePrograms.flatMap(\.workouts),
-                            suggestedExercises: ExerciseLibrary.items.map(\.exercise),
-                            previewMode: programs.isPreview
+                        ClientProfileCounts(
+                            squad: sample?.squad ?? circlesCount,
+                            badges: achievements?.badges.filter(\.unlocked).count,
+                            records: achievements?.prCount,
+                            gymWorkouts: history.hasCompleteHistory ? Self.gymWorkoutCount(in: sessions) : nil,
+                            openBadges: { showsEarnedBadges = true }
                         )
-                    } label: {
-                        profileLink("Workout calendar", icon: "calendar")
                     }
                 }
+                VStack(spacing: 8) {
+                    if !account.isCoach && (!programs.isPreview || sample != nil) {
+                        ClientProfileMeasurementsCard(account: account, store: sample?.measurements)
+                            .id(account.id)
+                    }
+                    ClientProfileTrainingSnapshot(history: history)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { profileShortcuts }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 2) { profileShortcuts }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .buttonStyle(.plain)
-                .fwbCard()
+                ClientProfileActivityFeed(
+                    account: account,
+                    sessions: sessions,
+                    achievements: achievements,
+                    gymVisits: sample?.visits ?? gymVisits,
+                    historyState: programs.isPreview ? .loaded : history.state,
+                    isPreview: programs.isPreview,
+                    refreshID: activityRefreshID,
+                    retry: refreshProfile
+                )
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -728,23 +746,113 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         }
         .task(id: isSelected) {
             guard isSelected, !programs.isPreview else { return }
-            async let activity: Void = history.loadIfNeeded(email: account.email)
+            async let workouts: Void = loadProfileHistory()
+            async let visits: Void = refreshGymVisits()
             await loadCirclesCount()
-            await activity
+            await workouts
+            await visits
+        }
+        .refreshable { await refreshProfile() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutHistoryDidChange)
+            .merge(with: NotificationCenter.default.publisher(for: .fwbForegroundRefresh))) { _ in
+            guard !programs.isPreview else { return }
+            Task { await history.reload(email: account.email) }
+        }
+        .sheet(isPresented: $showsEarnedBadges) {
+            NavigationStack {
+                ClientProfileEarnedBadgesView(
+                    badges: achievements?.badges.filter(\.unlocked),
+                    clientEmail: account.email,
+                    history: history,
+                    isPreview: programs.isPreview
+                )
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showsEarnedBadges = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private var finishedHistory: [WorkoutHistorySession] {
+        guard let activeID = activeWorkout?.session?.id else { return history.sessions }
+        return history.sessions.filter { $0.sessionID != activeID }
+    }
+
+    private static func gymWorkoutCount(in sessions: [WorkoutHistorySession]) -> Int {
+        let today = AchievementDisplay.today
+        return sessions.filter { session in
+            guard session.entryDate <= today else { return false }
+            guard let gym = WorkoutGym.cleaned(session.gymName) else { return false }
+            return !["Home", "Outdoors", "Home / Outdoors", "Home/Outdoors"].contains {
+                WorkoutGym.matches(gym, selectedGym: $0)
+            }
+        }.count
+    }
+
+    private func refreshGymVisits() async {
+        let request = UUID()
+        gymVisitRequestID = request
+        let backend = SupabaseGymCheckInBackend()
+        guard let visits = try? await backend.profileVisits(account: account, through: AchievementDisplay.today),
+              !Task.isCancelled, gymVisitRequestID == request, backend.currentAccount?.id == account.id else { return }
+        profileVisits = Dictionary(visits.map { ($0.entryDate, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var gymVisits: [GymVisit] {
+        Array(profileVisits.merging(gymCheckIn.visitsByDate) { _, latest in latest }.values)
+    }
+
+    private func loadProfileHistory() async {
+        if history.state == .loading {
+            // Switching tabs can cancel the prior load before it publishes a terminal state.
+            await history.reload(email: account.email)
+        } else {
+            await history.loadIfNeeded(email: account.email)
+        }
+    }
+
+    private func refreshProfile() async {
+        guard !programs.isPreview else { return }
+        async let workouts: Void = history.reload(email: account.email)
+        async let visits: Void = refreshGymVisits()
+        await loadCirclesCount()
+        await workouts
+        await visits
+        activityRefreshID = UUID()
+    }
+
+    @ViewBuilder private var profileShortcuts: some View {
+        NavigationLink {
+            WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true)
+        } label: {
+            profileLink("Logs", icon: "list.bullet.rectangle").accessibilityLabel("Workout logs")
+        }
+        NavigationLink {
+            ProgressDashboardView(clientEmail: account.email, statsAccount: account)
+        } label: {
+            profileLink("Progress", icon: "chart.xyaxis.line")
+        }
+        NavigationLink {
+            ClientWorkoutCalendarView(
+                clientEmail: account.email,
+                assignedWorkouts: programs.availablePrograms.flatMap(\.workouts),
+                suggestedExercises: ExerciseLibrary.items.map(\.exercise),
+                previewMode: programs.isPreview
+            )
+        } label: {
+            profileLink("Calendar", icon: "calendar").accessibilityLabel("Workout calendar")
         }
     }
 
     private func profileLink(_ title: String, icon: String) -> some View {
-        HStack {
-            Label(title, systemImage: icon).font(FWBFont.subheadline.weight(.semibold))
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(FWBFont.caption.weight(.semibold))
-                .foregroundStyle(Color.fwbMuted)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+        Label(title, systemImage: icon)
+            .font(FWBFont.footnote.weight(.semibold))
+            .foregroundStyle(Color.fwbHeading)
+            .frame(minHeight: 44)
+            .padding(.horizontal, 5)
+            .contentShape(Rectangle())
     }
 
     private func loadCirclesCount() async {
@@ -758,6 +866,150 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             .execute()
         guard !Task.isCancelled, client.auth.currentUser?.id == account.id else { return }
         circlesCount = response?.count
+    }
+}
+
+private struct ClientProfileSample {
+    let name: String
+    let squad: Int
+    let visits: [GymVisit]
+    let measurements: ClientStatsStore
+}
+
+#if DEBUG
+@MainActor
+struct ClientProfileActivityAuditView: View {
+    private let account = SignedInAccount(id: UUID(), email: "profile-activity-audit@example.invalid")
+    @StateObject private var programs = ClientProgramStore(previewProgram: .preview)
+
+    var body: some View {
+        let yesterday = dayKey(daysAgo: 1)
+        let measurements = [12, 26, 45].enumerated().map { index, age in
+            let entry = PendingMeasurementMutation(
+                clientEmail: account.email, entryDate: dayKey(daysAgo: age),
+                bodyweight: [158.2, 160.2, 157.1][index], bodyfat: 10.6, muscleMass: nil,
+                measurements: ["waist": 31.5], goalNote: "", expectedRemoteUpdatedAt: nil
+            )
+            return ClientMeasurementEntry(id: entry.id, mutation: entry)
+        }
+        let stats = ClientStatsStore(
+            client: SupabaseClient(supabaseURL: URL(string: "https://profile-activity-audit.example.invalid")!, supabaseKey: "preview"),
+            measurementLoader: { _ in measurements }, photoLoader: { _ in [] },
+            measurementSynchronizer: { ClientMeasurementEntry(id: $0.id, mutation: $0) },
+            retriesPendingMeasurements: false
+        )
+        let visits = [GymVisit(clientEmail: account.email, entryDate: yesterday, gymName: "Alex Fitness")]
+        NavigationStack {
+            ClientTrainingProfileView(
+                account: account, programs: programs, profilePhoto: ProfilePhotoStore(accountID: account.id),
+                dailyReadiness: DailyReadinessStore(previewCheckIn: nil, clientEmail: account.email),
+                gymCheckIn: GymCheckInStore(account: account, previewMode: true),
+                history: WorkoutHistoryStore(previewSessions: sessions),
+                sample: ClientProfileSample(name: "Benjamin", squad: 1, visits: visits, measurements: stats)
+            ) { Text("Settings") }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var sessions: [WorkoutHistorySession] {
+        [0, 3, 8, 16, 23].map { age in
+            let completed = Calendar.current.date(byAdding: .day, value: -age, to: Date()) ?? Date()
+            let day = ReadinessCheckIn.localDateKey(for: completed)
+            let id = UUID()
+            let title = age == 0 ? "Shoulders, Arms & Core" : "Upper Body Workout"
+            let exercises = ["Dumbbell Shoulder Press", "Cable Curl", "Rope Triceps Pushdown", "Dumbbell Lateral Raise", "Cable Crunch"]
+            let rows = exercises.enumerated().flatMap { order, name in
+                (1...2).map { set in
+                    WorkoutHistoryRecord(
+                        sessionID: id, entryDate: day, workoutTitle: title, exerciseCode: "A\(order + 1)",
+                        exerciseName: name, gymName: "Fitness SF Soma", exerciseOrder: order, setNumber: set,
+                        weightUsed: Double(50 - age + order), reps: 12, notes: nil, completedAt: completed,
+                        setType: .working, workoutDurationSeconds: 2_820
+                    )
+                }
+            }
+            return WorkoutHistorySession(entryDate: day, workoutTitle: title, records: rows)
+        }
+    }
+
+    private func dayKey(daysAgo: Int) -> String {
+        let date = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+        return ReadinessCheckIn.localDateKey(for: date)
+    }
+}
+#endif
+
+private struct ClientProfileCounts: View {
+    let squad: Int?
+    let badges: Int?
+    let records: Int?
+    let gymWorkouts: Int?
+    let openBadges: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) {
+                squadCount
+                badgeCount
+                prCount
+                gymCount
+            }
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 12) { squadCount; badgeCount }
+                HStack(spacing: 12) { prCount; gymCount }
+            }
+        }
+        .font(FWBFont.footnote.weight(.semibold))
+        .monospacedDigit()
+    }
+
+    private var squadCount: some View {
+        metric("Squad members", count: squad, icon: "person.2", color: .fwbHeading)
+            .accessibilityIdentifier("profile.circles.count")
+    }
+
+    private var badgeCount: some View {
+        Button(action: openBadges) {
+            value(badges, icon: "medal", color: .fwbGoldText)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Badges earned")
+        .accessibilityValue(badges?.formatted() ?? "Unavailable")
+        .accessibilityHint("View earned badges")
+        .accessibilityIdentifier("profile.badges.viewEarned")
+    }
+
+    private var prCount: some View {
+        metric("Personal records", count: records, icon: "trophy", color: colorScheme == .dark
+            ? Color(red: 0.78, green: 0.64, blue: 1)
+            : Color(red: 0.36, green: 0.22, blue: 0.65))
+            .accessibilityIdentifier("profile.records.count")
+    }
+
+    private var gymCount: some View {
+        metric("Gym workouts logged", count: gymWorkouts, icon: "dumbbell", color: colorScheme == .dark
+            ? Color(red: 0.34, green: 0.86, blue: 0.64)
+            : Color(red: 0.04, green: 0.37, blue: 0.25))
+            .accessibilityIdentifier("profile.gymWorkouts.count")
+    }
+
+    private func metric(_ title: String, count: Int?, icon: String, color: Color) -> some View {
+        value(count, icon: icon, color: color)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(count?.formatted() ?? "Unavailable")
+    }
+
+    private func value(_ count: Int?, icon: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text(count?.formatted() ?? "—").foregroundStyle(Color.fwbWarmWhite)
+        }
+        .lineLimit(1)
     }
 }
 

@@ -156,6 +156,7 @@
 		FC1000000000000000000006 /* FeedbackParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000006 /* FeedbackParityTests.swift */; };
 		FC1000000000000000000007 /* WorkoutSessionRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000007 /* WorkoutSessionRestoreTests.swift */; };
 		FFEC3A286990AC39924BA225 /* ClientAchievementViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6725ECFDCB66029FE0D1439A /* ClientAchievementViews.swift */; };
+		4E6425BB01B642EAAE1C2EC9 /* ClientProfileActivityFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B0AB6CABBE4F1D92CD20A6 /* ClientProfileActivityFeed.swift */; };
 		G10000000000000000000001 /* WorkoutCalculators.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20000000000000000000001 /* WorkoutCalculators.swift */; };
 		H10000000000000000000001 /* WorkoutComments.swift in Sources */ = {isa = PBXBuildFile; fileRef = H20000000000000000000001 /* WorkoutComments.swift */; };
 		H10000000000000000000002 /* WorkoutCommentStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = H20000000000000000000002 /* WorkoutCommentStoreTests.swift */; };
@@ -253,6 +254,7 @@
 		A1C10D000000000000000002 /* WorkoutCloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCloudSync.swift; sourceTree = "<group>"; };
 		664D2B87F730FCA6B8A19A4A /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
 		6725ECFDCB66029FE0D1439A /* ClientAchievementViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientAchievementViews.swift; sourceTree = "<group>"; };
+		51B0AB6CABBE4F1D92CD20A6 /* ClientProfileActivityFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientProfileActivityFeed.swift; sourceTree = "<group>"; };
 		67E893AF3DAD2318A3B199C0 /* CoachNotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachNotificationSettings.swift; sourceTree = "<group>"; };
 		6BF206E4202FD132861EFDDA /* WorkoutGeneratorAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutGeneratorAudit.swift; sourceTree = "<group>"; };
 		6C7F6D8B18F995EE627F9F62 /* ClientDexaModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientDexaModels.swift; sourceTree = "<group>"; };
@@ -500,6 +502,7 @@
 				1F762A9B390F22F836CA2956 /* WorkoutGenerator.swift */,
 				332553E45CCA8F717BEC8A45 /* ClientAchievementAudit.swift */,
 				6725ECFDCB66029FE0D1439A /* ClientAchievementViews.swift */,
+				51B0AB6CABBE4F1D92CD20A6 /* ClientProfileActivityFeed.swift */,
 				E30955C27FC4859A4729CD85 /* ClientAchievements.swift */,
 				BBA100000000000000000002 /* QuarterlyGoalViews.swift */,
 				BBA100000000000000000001 /* QuarterlyGoals.swift */,
@@ -866,6 +869,7 @@
 				44127AC30CC920F86F58E1F0 /* WorkoutGenerator.swift in Sources */,
 				91CF49D49D449A53B2CB755A /* ClientAchievementAudit.swift in Sources */,
 				FFEC3A286990AC39924BA225 /* ClientAchievementViews.swift in Sources */,
+				4E6425BB01B642EAAE1C2EC9 /* ClientProfileActivityFeed.swift in Sources */,
 				B4BD3666ED926F3DC12D7650 /* ClientAchievements.swift in Sources */,
 				BBA200000000000000000002 /* QuarterlyGoalViews.swift in Sources */,
 				BBA200000000000000000001 /* QuarterlyGoals.swift in Sources */,

@@ -118,6 +118,36 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
         return rows
     }
 
+    func profileVisits(account: SignedInAccount, through end: String) async throws -> [GymVisit] {
+        try await verifyAccount(account)
+        let email = normalized(account.email)
+        let pageSize = 200
+        var allVisits: [GymVisit] = []
+        var before: String?
+
+        while true {
+            try Task.checkCancellation()
+            try requireCurrentAccount(account)
+            let query = client.from("client_gym_checkins")
+                .select("client_email,entry_date,gym_name")
+                .eq("client_email", value: email)
+            // A client can check in once per day, so the oldest day on a
+            // page is a stable cursor even if a new check-in is saved.
+            let range = before.map { query.lt("entry_date", value: $0) } ?? query.lte("entry_date", value: end)
+            let page: [GymVisit] = try await range.order("entry_date", ascending: false)
+                .range(from: 0, to: pageSize - 1).execute().value
+            try Task.checkCancellation()
+            try requireCurrentAccount(account)
+            guard page.allSatisfy({ visit in
+                normalized(visit.clientEmail) == email && visit.entryDate <= end
+                    && (before.map { visit.entryDate < $0 } ?? true)
+            }) else { throw GymCheckInError.notConfirmed }
+            allVisits.append(contentsOf: page)
+            guard page.count == pageSize, let oldest = page.last else { return allVisits }
+            before = oldest.entryDate
+        }
+    }
+
     func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         try requireCurrentAccount(account)
         let visit = GymVisit(clientEmail: normalized(account.email), entryDate: date, gymName: gymName)

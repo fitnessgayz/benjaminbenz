@@ -1,9 +1,19 @@
 import SwiftUI
 import Supabase
 
-private extension Notification.Name {
+extension Notification.Name {
     static let fwbCommunitySettingsChanged = Notification.Name("fwb.community.settingsChanged")
-    static let fwbAutoWorkoutSharingChanged = Notification.Name("fwb.community.autoWorkoutSharingChanged")
+    fileprivate static let fwbAutoWorkoutSharingChanged = Notification.Name("fwb.community.autoWorkoutSharingChanged")
+}
+
+struct ClientProfileSharedWorkout {
+    let thread: CommunityWallCommentThread
+    let propsCount: Int
+
+    @MainActor
+    static func load(for account: SignedInAccount) async -> [UUID: Self] {
+        await ClientCommunityStore(account: account).loadProfileSharedWorkouts()
+    }
 }
 
 private let communityAvatarBucket = "community-avatars"
@@ -2075,6 +2085,25 @@ private final class ClientCommunityStore: ObservableObject {
     func loadHomePreview() async {
         guard authorized else { return }
         await loadWall()
+    }
+
+    func loadProfileSharedWorkouts() async -> [UUID: ClientProfileSharedWorkout] {
+        guard authorized,
+              let events: [CommunityWallEvent] = try? await client.rpc("community_wall_feed").execute().value,
+              authorized, !Task.isCancelled else { return [:] }
+        return events.reduce(into: [:]) { result, event in
+            // Use the Wall's exact server-issued identity. Anonymous activity,
+            // another person's posts, and date/title similarities never attach
+            // a public thread to a private logged session.
+            let parts = event.id.split(separator: ":", omittingEmptySubsequences: false)
+            guard event.isOwn, event.eventType == "workout", parts.count == 3,
+                  parts[0] == "workout", UUID(uuidString: String(parts[1])) == account.id,
+                  let sessionID = UUID(uuidString: String(parts[2])) else { return }
+            result[sessionID] = ClientProfileSharedWorkout(
+                thread: .init(id: event.id, authorName: event.nickname, headline: event.headline),
+                propsCount: event.propsCount
+            )
+        }
     }
 
     private func avatarPhotos(for userIDs: Set<UUID>) async throws -> [CommunityAvatarPhoto] {

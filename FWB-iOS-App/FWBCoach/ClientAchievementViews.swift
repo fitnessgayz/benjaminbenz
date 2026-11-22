@@ -84,78 +84,54 @@ struct ClientBadgesView: View {
     }
 }
 
-struct ClientProfileBadgeSection: View {
-    private enum Sheet: Identifiable {
-        case all
-        case badge(ClientAchievementBadge)
-
-        var id: String {
-            switch self {
-            case .all: "all"
-            case .badge(let badge): "badge-\(badge.id)"
-            }
-        }
-    }
-
+struct ClientProfileEarnedBadgesView: View {
+    let badges: [ClientAchievementBadge]?
     let clientEmail: String
-    @ObservedObject var history: WorkoutHistoryStore
+    let history: WorkoutHistoryStore
+    let isPreview: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var sheet: Sheet?
+    @State private var selectedBadge: ClientAchievementBadge?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Badges")
-                    .font(FWBFont.title3.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Button("View all") { sheet = .all }
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel("View all badges")
-                    .accessibilityIdentifier("profile.badges.viewAll")
-            }
-            if history.hasCompleteHistory {
-                earnedGrid
-            } else {
-                switch history.state {
-                case .idle, .loading:
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let badges {
+                    earnedGrid(badges)
+                } else if history.state == .idle || history.state == .loading {
                     ProgressView("Loading badges")
-                        .font(FWBFont.subheadline)
-                case .loaded, .failed:
+                } else {
                     Text("Connect to refresh your earned badges.")
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
                 }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(Color.fwbWarmWhite)
-        .fwbCard()
-        .accessibilityIdentifier("profile.badges")
-        .sheet(item: $sheet) { destination in
-            switch destination {
-            case .all:
-                NavigationStack {
-                    ClientBadgesView(clientEmail: clientEmail, history: history)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { sheet = nil }
-                            }
-                        }
+                if !isPreview {
+                    NavigationLink {
+                        ClientBadgesView(clientEmail: clientEmail, history: history)
+                    } label: {
+                        Text("View all badges")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityIdentifier("profile.badges.viewAll")
                 }
-            case .badge(let badge):
-                ClientAchievementDetail(badge: badge)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(FWBLayout.pagePadding)
+        }
+        .foregroundStyle(Color.fwbWarmWhite)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Badges Earned")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("profile.badges.earned")
+        .sheet(item: $selectedBadge) { badge in
+            ClientAchievementDetail(badge: badge)
         }
     }
 
     @ViewBuilder
-    private var earnedGrid: some View {
-        let earned = ClientAchievementEngine.evaluate(
-            records: history.sessions.flatMap(\.records), today: AchievementDisplay.today
-        ).badges.filter(\.unlocked).sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
+    private func earnedGrid(_ badges: [ClientAchievementBadge]) -> some View {
+        let earned = badges.sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
         if earned.isEmpty {
             Text("Your earned badges will appear here.")
                 .font(FWBFont.subheadline)
@@ -164,8 +140,8 @@ struct ClientProfileBadgeSection: View {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 8),
                                 count: dynamicTypeSize.isAccessibilitySize ? 1 : 3)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(earned.prefix(6)) { badge in
-                    Button { sheet = .badge(badge) } label: {
+                ForEach(earned) { badge in
+                    Button { selectedBadge = badge } label: {
                         VStack(spacing: 3) {
                             ClientAchievementArtwork(badgeID: badge.id, size: 38)
                             Text(badge.title)
@@ -241,44 +217,45 @@ struct ClientProfileTrainingSnapshot: View {
 
     var body: some View {
         let weeks = weeklyTotals()
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Training Snapshot")
-                .font(FWBFont.title3.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-            let headerLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
-            headerLayout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("This week")
-                        .font(FWBFont.caption)
-                        .foregroundStyle(Color.fwbMuted)
-                    Text(metric.display(weeks.last?.amount ?? 0))
-                        .font(FWBFont.title2.weight(.bold))
-                        .foregroundStyle(Color.fwbGoldText)
-                        .monospacedDigit()
+        let currentWeekAmount = weeks.last?.amount ?? 0
+        let summary = history.hasCompleteHistory || currentWeekAmount > 0 ? metric.display(currentWeekAmount) : nil
+        ClientProfileInsightCard(
+            title: "Training Snapshot", icon: "chart.bar.xaxis", summary: summary,
+            summaryDescription: summary.map { "This week: \($0)" }, summaryColor: .fwbGoldText,
+            identifier: "profile.trainingSnapshot"
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                let headerLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                headerLayout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("This week")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                        Text(metric.display(currentWeekAmount))
+                            .font(FWBFont.title2.weight(.bold))
+                            .foregroundStyle(Color.fwbGoldText)
+                            .monospacedDigit()
+                    }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    rangeMenu
                 }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                rangeMenu
-            }
-            metricPicker
-            if weeks.contains(where: { $0.amount > 0 }) {
-                historyChart(weeks)
-            } else if history.state == .idle || history.state == .loading {
-                ProgressView("Loading training history")
-                    .frame(maxWidth: .infinity, minHeight: 120)
-            } else {
-                Text(history.hasCompleteHistory ? "No \(metric.rawValue.lowercased()) logged in this range." :
-                    "Training history is unavailable.")
-                    .font(FWBFont.subheadline)
-                    .foregroundStyle(Color.fwbMuted)
-                    .frame(maxWidth: .infinity, minHeight: 120)
+                metricPicker
+                if weeks.contains(where: { $0.amount > 0 }) {
+                    historyChart(weeks)
+                } else if history.state == .idle || history.state == .loading {
+                    ProgressView("Loading training history")
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                } else {
+                    Text(history.hasCompleteHistory ? "No \(metric.rawValue.lowercased()) logged in this range." :
+                        "Training history is unavailable.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(Color.fwbWarmWhite)
-        .fwbCard()
-        .accessibilityIdentifier("profile.trainingSnapshot")
     }
 
     private var rangeMenu: some View {

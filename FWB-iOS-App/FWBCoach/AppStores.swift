@@ -1342,6 +1342,15 @@ final class WorkoutHistoryStore: ObservableObject {
         self.cache = cacheURL.map { WorkoutHistoryCache(fileURL: $0) } ?? .shared
     }
 
+    #if DEBUG
+    convenience init(previewSessions: [WorkoutHistorySession]) {
+        self.init()
+        sessions = previewSessions
+        state = .loaded
+        hasCompleteHistory = true
+    }
+    #endif
+
     func dismissDeletionError() { deletionError = nil }
 
     @discardableResult
