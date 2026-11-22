@@ -231,6 +231,7 @@ struct ClientRootView: View {
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
     @State private var workoutChoicesRequest: UUID?
+    @State private var homeWorkoutDestination: HomeWorkoutDestination?
     @State private var routedWorkout: ClientWorkoutRoute?
 
     @MainActor
@@ -474,6 +475,7 @@ struct ClientRootView: View {
                 DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
                     modal = nil
                     workoutChoicesRequest = nil
+                    homeWorkoutDestination = nil
                     workoutProgramOverviewRequest = UUID()
                     visitedTabs.insert(.workouts)
                     selectedTab = .workouts
@@ -526,13 +528,14 @@ struct ClientRootView: View {
                     modal = .daily(entry)
                 },
                 activeWorkout: activeWorkout,
-                openWorkouts: { selectTab(.workouts) },
+                openWorkouts: openHomeNextWorkout,
                 resumeWorkout: { session in openWorkout(.resume(session)) },
                 showsCommunityPreview: false
             )
         case .workouts:
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
-                initiallySelected: workoutProgramOverviewRequest != nil, resumeSession: activeWorkout.session,
+                initiallySelected: workoutProgramOverviewRequest != nil, homeDestination: homeWorkoutDestination,
+                resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
@@ -687,6 +690,32 @@ struct ClientRootView: View {
 
         visitedTabs.insert(tab)
         selectedTab = tab
+    }
+
+    private func openHomeNextWorkout(_ requested: HomeWorkoutDestination) {
+        // Never reset the Workouts stack for a real active session.
+        if let session = activeWorkout.session {
+            openWorkout(.resume(session))
+            return
+        }
+        let destination: HomeWorkoutDestination
+        if case .personalTraining(let workoutID) = requested {
+            if let program = programStore.personalTrainingPrograms(for: account.email).first(where: {
+                $0.workouts.contains { $0.id == workoutID }
+            }) {
+                programStore.selectProgram(program.id)
+                destination = requested
+            } else {
+                destination = .routines
+            }
+        } else {
+            destination = requested
+        }
+        homeWorkoutDestination = destination
+        workoutProgramOverviewRequest = nil
+        workoutChoicesRequest = UUID()
+        routedWorkout = nil
+        selectTab(.workouts)
     }
 
     private func openWorkout(_ route: ClientWorkoutRoute) {

@@ -770,3 +770,20 @@ final class ProfileWorkoutShareEligibilityTests: XCTestCase {
         XCTAssertEqual(options(true, true, false, false), .none)
     }
 }
+
+final class HomeWorkoutDestinationTests: XCTestCase {
+    func testScheduledSourcesOpenTheirOwnSubtabsWithoutGrantingCoachingAccess() {
+        let eligible = UUID(), unassigned = UUID()
+        let ids: Set<UUID> = [eligible]
+        XCTAssertEqual(HomeWorkoutDestination.forScheduledPlan(source: .assigned, workoutID: eligible,
+                                                                eligibleAssignedIDs: ids), .personalTraining(eligible))
+        XCTAssertNil(HomeWorkoutDestination.forScheduledPlan(source: .assigned, workoutID: unassigned,
+                                                              eligibleAssignedIDs: ids))
+        XCTAssertEqual(HomeWorkoutDestination.forScheduledPlan(source: .generated, workoutID: unassigned,
+                                                                eligibleAssignedIDs: []), .trainer)
+        XCTAssertEqual(HomeWorkoutDestination.forScheduledPlan(source: .history, workoutID: unassigned,
+                                                                eligibleAssignedIDs: []), .routines)
+        XCTAssertEqual(HomeWorkoutDestination.forScheduledPlan(source: .custom, workoutID: unassigned,
+                                                                eligibleAssignedIDs: []), .routines)
+    }
+}

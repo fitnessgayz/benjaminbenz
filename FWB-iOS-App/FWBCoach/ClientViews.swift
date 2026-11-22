@@ -12,7 +12,7 @@ struct ClientDashboardView: View {
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
     @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
-    let openWorkouts: () -> Void
+    let openWorkouts: (HomeWorkoutDestination) -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
     var showsCommunityPreview = true
     var highlightsNotificationButton = false
@@ -43,7 +43,7 @@ struct ClientDashboardView: View {
                             ClientHomeWeekPlanner(
                                 account: account,
                                 clientEmail: account.email,
-                                assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
+                                assignedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
                                 recommendedWorkouts: [],
                                 suggestedExercises: ExerciseLibrary.items.map(\.exercise),
                                 previewMode: store.isPreview,
@@ -122,8 +122,8 @@ struct ClientDashboardView: View {
                 ClientHomeWeekPlanner(
                     account: account,
                     clientEmail: account.email,
-                    assignedWorkouts: store.availablePrograms.flatMap(\.workouts),
-                    recommendedWorkouts: program.workouts,
+                    assignedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
+                    recommendedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
                     suggestedExercises: ExerciseLibrary.items.map(\.exercise) + program.workouts.flatMap(\.exercises),
                     previewMode: store.isPreview,
                     hasActiveWorkout: activeWorkout.session != nil,
@@ -252,6 +252,19 @@ struct AtariMascotView: View {
     }
 }
 
+enum HomeWorkoutDestination: Equatable {
+    case routines, personalTraining(UUID), trainer
+
+    static func forScheduledPlan(source: CalendarWorkoutPlan.Source, workoutID: UUID,
+                                 eligibleAssignedIDs: Set<UUID>) -> Self? {
+        switch source {
+        case .assigned: return eligibleAssignedIDs.contains(workoutID) ? .personalTraining(workoutID) : nil
+        case .generated: return .trainer
+        case .history, .custom: return .routines
+        }
+    }
+}
+
 private struct ClientHomeWeekPlanner: View {
     let account: SignedInAccount
     let clientEmail: String
@@ -260,7 +273,7 @@ private struct ClientHomeWeekPlanner: View {
     let suggestedExercises: [Exercise]
     let previewMode: Bool
     let hasActiveWorkout: Bool
-    let openWorkouts: () -> Void
+    let openWorkouts: (HomeWorkoutDestination) -> Void
 
     @StateObject private var history = WorkoutHistoryStore()
     @StateObject private var gymCheckIns: GymCheckInStore
@@ -279,7 +292,7 @@ private struct ClientHomeWeekPlanner: View {
 
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
          recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
-         hasActiveWorkout: Bool, openWorkouts: @escaping () -> Void) {
+         hasActiveWorkout: Bool, openWorkouts: @escaping (HomeWorkoutDestination) -> Void) {
         self.account = account
         self.clientEmail = clientEmail
         self.assignedWorkouts = assignedWorkouts
@@ -323,25 +336,33 @@ private struct ClientHomeWeekPlanner: View {
                     < (right.records.compactMap(\.completedAt).max() ?? .distantPast)
             }
     }
-    private var nextWorkout: Workout? {
-        let available = recommendedWorkouts.filter { !$0.exercises.isEmpty }
-        guard !available.isEmpty else { return nil }
-        if let planned = entries.filter({ $0.date >= key(today) && $0.completedAt == nil })
-            .sorted(by: { $0.date < $1.date }).first,
-           let matching = available.first(where: { $0.id == planned.plan.sourceID }) { return matching }
-        guard let lastWorkout,
-              let index = available.firstIndex(where: {
-                  $0.title.fwbWorkoutDisplayTitle.caseInsensitiveCompare(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle) == .orderedSame
-              }) else { return available.first }
-        return available[(index + 1) % available.count]
-    }
-    private var nextWorkoutDay: String {
-        guard let nextWorkout,
-              let plan = entries.filter({ $0.date >= key(today) && $0.completedAt == nil })
-                .sorted(by: { $0.date < $1.date })
-                .first(where: { $0.plan.sourceID == nextWorkout.id }),
-              let date = dateFromKey(plan.date) else { return "Ready when you are" }
-        return date.formatted(.dateTime.weekday(.wide))
+    private var nextWorkout: (title: String, day: String, destination: HomeWorkoutDestination)? {
+        let assignedIDs = Set(assignedWorkouts.map(\.id))
+        let upcoming = entries.filter { $0.date >= key(today) && $0.completedAt == nil }.sorted {
+            $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
+        }
+        for entry in upcoming {
+            guard let destination = HomeWorkoutDestination.forScheduledPlan(
+                source: entry.plan.source, workoutID: entry.plan.sourceID, eligibleAssignedIDs: assignedIDs
+            ) else { continue }
+            let currentAssigned = assignedWorkouts.first { $0.id == entry.plan.sourceID }
+            let title = currentAssigned?.title ?? entry.plan.displayTitle
+            let day = dateFromKey(entry.date)?.formatted(.dateTime.weekday(.wide)) ?? "Ready when you are"
+            return (title, day, destination)
+        }
+
+        let available = recommendedWorkouts.filter { assignedIDs.contains($0.id) && !$0.exercises.isEmpty }
+        guard let first = available.first else { return nil }
+        let suggested: Workout
+        if let lastWorkout,
+           let index = available.firstIndex(where: {
+               $0.title.fwbWorkoutDisplayTitle.caseInsensitiveCompare(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle) == .orderedSame
+           }) {
+            suggested = available[(index + 1) % available.count]
+        } else {
+            suggested = first
+        }
+        return (suggested.title, "Ready when you are", .personalTraining(suggested.id))
     }
 
     private func dateFromKey(_ value: String) -> Date? {
@@ -358,20 +379,23 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let recommendation = nextWorkout
+        return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 11) {
                     Text("YOUR NEXT WORKOUT")
                         .font(FWBFont.caption.weight(.bold))
                         .tracking(1.1)
                         .foregroundStyle(Color.fwbWorkoutAccent)
-                    Text(nextWorkout?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Choose your next workout")
+                    Text(recommendation?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Choose your next workout")
                         .font(FWBFont.title2.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                         .fixedSize(horizontal: false, vertical: true)
-                    Label(nextWorkoutDay, systemImage: "calendar")
+                    Label(recommendation?.day ?? "Ready when you are", systemImage: "calendar")
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
-                    Button("Start workout", action: openWorkouts)
+                    Button(hasActiveWorkout ? "Resume workout" : "Start workout") {
+                        openWorkouts(recommendation?.destination ?? .routines)
+                    }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .accessibilityIdentifier("home.startNextWorkout")
                 }
@@ -862,6 +886,7 @@ struct WorkoutLibraryView: View {
         messagingStore: MessagingInboxStore? = nil,
         clientEmail: String,
         initiallySelected: Bool = false,
+        homeDestination: HomeWorkoutDestination? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
         exerciseLibraryStore: ExerciseLibraryStore? = nil
     ) {
@@ -870,8 +895,14 @@ struct WorkoutLibraryView: View {
         self.clientEmail = clientEmail
         self.resumeSession = resumeSession
         _exerciseLibraryStore = StateObject(wrappedValue: exerciseLibraryStore ?? ExerciseLibraryStore())
-        _section = State(initialValue: initiallySelected ? .personalTraining : .routines)
-        _programSelected = State(initialValue: initiallySelected)
+        let startingSection: Section = switch homeDestination {
+        case .personalTraining: .personalTraining
+        case .trainer: .trainer
+        case .routines: .routines
+        case nil: initiallySelected ? .personalTraining : .routines
+        }
+        _section = State(initialValue: startingSection)
+        _programSelected = State(initialValue: startingSection == .personalTraining)
     }
 
     private var trainingAccess: PersonalTrainingAccess { store.personalTrainingAccess(for: clientEmail) }
