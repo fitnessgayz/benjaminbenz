@@ -1077,6 +1077,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
     @State private var showingLeaveConfirmation = false
+    @State private var shouldLeaveAfterConfirmation = false
     @State private var isLeavingWorkout = false
     @State private var parityEnergyBefore: Int?
     @State private var parityEnergyAfter: Int?
@@ -1459,12 +1460,28 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
         }
-        .confirmationDialog("Leave this workout?", isPresented: $showingLeaveConfirmation) {
-            Button("Save and leave") { leaveWorkout() }
-        } message: {
-            Text(paritySessionStarted
-                 ? "Your workout will be available from Resume workout."
-                 : "Your entered sets will be saved as a draft.")
+        .sheet(isPresented: $showingLeaveConfirmation, onDismiss: {
+            guard shouldLeaveAfterConfirmation else { return }
+            shouldLeaveAfterConfirmation = false
+            leaveWorkout()
+        }) {
+            WorkoutLoggerActionSheet(
+                title: "Leave this workout?",
+                message: paritySessionStarted
+                    ? "Your workout will be available from Resume workout."
+                    : "Your entered sets will be saved as a draft.",
+                onCancel: { showingLeaveConfirmation = false }
+            ) {
+                Button {
+                    shouldLeaveAfterConfirmation = true
+                    showingLeaveConfirmation = false
+                } label: {
+                    Text("Save and leave")
+                }
+                .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: .primary))
+                .accessibilityIdentifier("workout.confirmLeave")
+            }
+            .presentationDetents([.medium, .large])
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
@@ -1844,15 +1861,34 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.confirmFinish")
             Button("Keep Logging", role: .cancel) {}
         } message: { Text("Save this workout to Logs and end the session?") }
-        .confirmationDialog("Set options", isPresented: Binding(get: { parityEditingSet != nil }, set: { if !$0 { parityEditingSet = nil } }), titleVisibility: .visible) {
-            if let id = parityEditingSet, let row = drafts.first(where: { $0.id == id }), let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
-                if exercise.code != "CARDIO" {
-                    ForEach(WorkoutSetType.allCases, id: \.self) { type in
-                        Button(type.title) { updateSetType(type, for: id, in: exercise); parityEditingSet = nil }
+        .sheet(isPresented: Binding(
+            get: { parityEditingSet != nil },
+            set: { if !$0 { parityEditingSet = nil } }
+        )) {
+            WorkoutLoggerActionSheet(title: "Set options", onCancel: { parityEditingSet = nil }) {
+                if let id = parityEditingSet,
+                   let row = drafts.first(where: { $0.id == id }),
+                   let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
+                    if exercise.code != "CARDIO" {
+                        ForEach(WorkoutSetType.allCases, id: \.self) { type in
+                            Button(type.title) {
+                                updateSetType(type, for: id, in: exercise)
+                                parityEditingSet = nil
+                            }
+                            .buttonStyle(WorkoutLoggerSheetButtonStyle())
+                        }
                     }
+                    Button(role: .destructive) {
+                        deleteSet(id, from: exercise)
+                        parityEditingSet = nil
+                    } label: {
+                        Label("Delete set", systemImage: "trash")
+                    }
+                    .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: .destructive))
+                    .accessibilityIdentifier("workout.deleteEditingSet")
                 }
-                Button("Delete set", role: .destructive) { deleteSet(id, from: exercise); parityEditingSet = nil }
             }
+            .presentationDetents([.large])
         }
         .confirmationDialog(
             "Replace entered set values?",
@@ -9925,4 +9961,70 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: session.workoutTitle, records: records).exercises
     }
 
+}
+
+
+private struct WorkoutLoggerActionSheet<Actions: View>: View {
+    let title: String
+    var message: String? = nil
+    let onCancel: () -> Void
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title)
+                    .font(FWBFont.title.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                if let message {
+                    Text(message)
+                        .font(FWBFont.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                actions
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .buttonStyle(WorkoutLoggerSheetButtonStyle())
+                    .accessibilityIdentifier("workout.cancelActionSheet")
+            }
+            .foregroundStyle(Color.fwbInk)
+            .padding(20)
+            .padding(.top, 8)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationBackground(Color.fwbBackground)
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct WorkoutLoggerSheetButtonStyle: ButtonStyle {
+    enum Kind { case normal, destructive, primary }
+    var kind: Kind = .normal
+
+    func makeBody(configuration: Configuration) -> some View {
+        let foreground: Color = switch kind {
+        case .normal: .fwbInk
+        case .destructive: .fwbRed
+        case .primary: .fwbBrandPrimaryInk
+        }
+        let fill: Color = switch kind {
+        case .normal: .fwbCard
+        case .destructive: .fwbBackground
+        case .primary: .fwbBrandPrimary
+        }
+        configuration.label
+            .font(FWBFont.body.weight(.semibold))
+            .foregroundStyle(foreground)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(fill, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                if configuration.isPressed || kind == .destructive {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(foreground, lineWidth: configuration.isPressed ? 2 : 1)
+                }
+            }
+            .contentShape(Rectangle())
+    }
 }

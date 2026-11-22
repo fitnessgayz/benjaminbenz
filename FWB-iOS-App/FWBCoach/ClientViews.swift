@@ -2066,22 +2066,6 @@ struct AccountView: View {
             Color.fwbBackground.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    HStack {
-                        Text("Settings")
-                            .font(FWBFont.title.weight(.bold))
-                            .foregroundStyle(Color.fwbWarmWhite)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button { isSearchingSettings.toggle(); if !isSearchingSettings { settingsSearch = "" } } label: {
-                            Image(systemName: isSearchingSettings ? "xmark" : "magnifyingglass")
-                                .font(FWBFont.headline)
-                                .foregroundStyle(Color.fwbWarmWhite)
-                                .frame(width: 44, height: 44)
-                                .background(Color.fwbSurface, in: Circle())
-                                .overlay { Circle().strokeBorder(Color.fwbLine) }
-                        }
-                        .accessibilityLabel(isSearchingSettings ? "Close settings search" : "Search settings")
-                    }
                     if isSearchingSettings {
                         TextField("Search settings", text: $settingsSearch)
                             .textInputAutocapitalization(.never)
@@ -2205,8 +2189,21 @@ struct AccountView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isSearchingSettings.toggle()
+                    if !isSearchingSettings { settingsSearch = "" }
+                } label: {
+                    Image(systemName: isSearchingSettings ? "xmark" : "magnifyingglass")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(isSearchingSettings ? "Close settings search" : "Search settings")
+                .accessibilityIdentifier("settings.toggleSearch")
+            }
+        }
         .navigationDestination(isPresented: $isShowingFood) {
             NutritionTargetsView(store: programStore)
         }
