@@ -1315,6 +1315,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    private var isFinishWorkoutDisabled: Bool {
+        exercises.isEmpty || isSyncing || paritySavingGroup != nil || logStore.state == .loading
+    }
+
     private var finishWorkoutButton: some View {
         Button {
             parityRequestFinish()
@@ -1329,41 +1333,31 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .buttonStyle(FWBPrimaryButtonStyle())
-        .disabled(exercises.isEmpty || isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+        .disabled(isFinishWorkoutDisabled)
         .accessibilityIdentifier("workout.finish")
     }
 
     private var floatingWorkoutActionBar: some View {
-        HStack(spacing: 10) {
-            Button("Discard Workout", role: .destructive) { parityDiscardPrompt = true }
-                .font(FWBFont.sized(12).weight(.bold))
-                .foregroundStyle(Color.fwbRed)
-                .frame(minWidth: 110, minHeight: 54)
-                .padding(.horizontal, 7)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
-                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
-                .accessibilityIdentifier("workout.discard")
-                .confirmationDialog("Discard this workout?", isPresented: $parityDiscardPrompt, titleVisibility: .visible) {
-                    Button("Discard Workout", role: .destructive) { discardWorkout() }
-                        .accessibilityIdentifier("workout.confirmDiscard")
-                    Button("Keep Logging", role: .cancel) {}
-                } message: {
-                    Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
-                }
-            finishWorkoutButton
-        }
+        CompactWorkoutFooter(
+            isFinishing: isSyncing && activeSaveIntent == .finish,
+            isFinishDisabled: isFinishWorkoutDisabled,
+            showsDiscardPrompt: $parityDiscardPrompt,
+            onDiscard: { discardWorkout() },
+            onFinish: { parityRequestFinish() }
+        )
         .disabled(isLeavingWorkout || isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
-            .padding(.horizontal, FWBLayout.pagePadding)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-            .background {
-                LinearGradient(
-                    colors: [Color.fwbBackground.opacity(0), Color.fwbBackground.opacity(0.96), Color.fwbBackground],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea(edges: .bottom)
-            }
+        .padding(.horizontal, FWBLayout.pagePadding)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background {
+            LinearGradient(
+                colors: [Color.fwbBackground.opacity(0), Color.fwbBackground.opacity(0.96), Color.fwbBackground],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+        }
     }
 
     private var nextNumericField: WorkoutLogFocus? {
@@ -9867,6 +9861,100 @@ private struct EmptyWorkoutSetGrid: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Color.fwbSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+    }
+}
+
+private struct CompactWorkoutFooter: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var controlHeight: CGFloat = 46
+
+    let isFinishing: Bool
+    let isFinishDisabled: Bool
+    @Binding var showsDiscardPrompt: Bool
+    let onDiscard: () -> Void
+    let onFinish: () -> Void
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                stackedActions
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        discardButton
+                        finishButton.fixedSize(horizontal: true, vertical: false)
+                    }
+                    stackedActions
+                }
+            }
+        }
+        .confirmationDialog("Discard this workout?", isPresented: $showsDiscardPrompt, titleVisibility: .visible) {
+            Button("Discard Workout", role: .destructive, action: onDiscard)
+                .accessibilityIdentifier("workout.confirmDiscard")
+            Button("Keep Logging", role: .cancel) {}
+        } message: {
+            Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
+        }
+    }
+
+    private var stackedActions: some View {
+        VStack(spacing: 8) {
+            finishButton
+            discardButton
+        }
+    }
+
+    private var discardButton: some View {
+        Button(role: .destructive) {
+            showsDiscardPrompt = true
+        } label: {
+            Image(systemName: "trash")
+                .font(.body.weight(.semibold))
+                .frame(width: max(44, controlHeight), height: max(44, controlHeight))
+        }
+        .accessibilityLabel("Discard Workout")
+        .accessibilityIdentifier("workout.discard")
+        .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
+    }
+
+    private var finishButton: some View {
+        Button(action: onFinish) {
+            HStack(spacing: 8) {
+                if isFinishing {
+                    ProgressView().tint(.black).accessibilityHidden(true)
+                }
+                Text(isFinishing ? "Finishing…" : "Finish Workout")
+                    .font(.subheadline.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 4)
+            .frame(minWidth: 44, minHeight: max(44, controlHeight))
+        }
+        .buttonStyle(CompactWorkoutFooterButtonStyle(discard: false))
+        .disabled(isFinishDisabled)
+        .accessibilityIdentifier("workout.finish")
+    }
+}
+
+private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    let discard: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return configuration.label
+            .foregroundStyle(discard ? Color(red: 0.26, green: 0.70, blue: 1) : Color.fwbBrandPrimaryInk)
+            .background(discard ? Color(red: 0.10, green: 0.11, blue: 0.14) : Color.fwbAccentFill, in: shape)
+            .overlay {
+                if discard {
+                    shape.strokeBorder(Color(red: 0.38, green: 0.44, blue: 0.54), lineWidth: 1)
+                }
+            }
+            .contentShape(shape)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.84 : 1) : 0.55)
     }
 }
 
