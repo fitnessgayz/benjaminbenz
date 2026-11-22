@@ -1445,14 +1445,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if coachAccountID == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { finishWorkoutLater() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "tray.and.arrow.down")
-                            Text("Finish Later")
-                        }
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbLime)
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                    .accessibilityLabel("Finish Later")
                     .accessibilityIdentifier("workout.finishLater")
                 }
             }
