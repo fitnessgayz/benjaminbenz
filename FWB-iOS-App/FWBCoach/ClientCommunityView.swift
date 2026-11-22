@@ -2,6 +2,7 @@ import SwiftUI
 import Supabase
 
 extension Notification.Name {
+    static let fwbSquadRelationshipChanged = Notification.Name("fwb.community.squadRelationshipChanged")
     static let fwbCommunitySettingsChanged = Notification.Name("fwb.community.settingsChanged")
     fileprivate static let fwbAutoWorkoutSharingChanged = Notification.Name("fwb.community.autoWorkoutSharingChanged")
 }
@@ -147,6 +148,7 @@ struct ClientCommunityView: View {
     @StateObject private var community: ClientCommunityStore
     @StateObject private var history = WorkoutHistoryStore()
     @State private var challengeConnection: CommunityConnection?
+    @State private var removalConnection: CommunityConnection?
     @State private var selectedWallAuthor: CommunityWallEvent?
     @State private var showsJoinSettings = false
     @State private var profileSetupPromptFor: UUID?
@@ -242,6 +244,10 @@ struct ClientCommunityView: View {
                 await publishAchievements()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
+            guard update.object as? UUID == account.id else { return }
+            Task { await community.load() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await community.load() }
         }
@@ -312,6 +318,16 @@ struct ClientCommunityView: View {
                     viewer: account
                 )
             }
+        }
+        .alert("Remove from Squad?", isPresented: Binding(
+            get: { removalConnection != nil },
+            set: { if !$0 { removalConnection = nil } }
+        ), presenting: removalConnection) { connection in
+            Button("Remove from Squad", role: .destructive) { Task { await community.removeAccepted(connection) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { connection in
+            let member = community.peers[connection.peer(for: account.id)]?.displayName ?? "this member"
+            Text("You’ll disconnect from \(member) and stop seeing each other’s Squad-only progress.")
         }
         .sheet(item: $challengeConnection) { connection in
             CommunityCircleChallengeComposer(recipientName: community.peers[connection.peer(for: account.id)]?.displayName) { goal in
@@ -550,8 +566,20 @@ struct ClientCommunityView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Add \(event.nickname) to Squad")
             .accessibilityHint(state == .failed ? "The last request couldn’t be confirmed. Tap to retry." : "Sends a request for this member to approve.")
-        case .sending, .submitted:
-            Text(state == .sending ? "Sending request…" : "Squad request submitted")
+        case .pending(let connectionID):
+            Button {
+                Task { await community.cancelOutgoingSquadRequest(connectionID: connectionID, member: member) }
+            } label: {
+                Label("Cancel request", systemImage: "xmark.circle")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel Squad request to \(event.nickname)")
+        case .sending, .submitted, .canceling:
+            Text(state == .sending ? "Sending request…" : state == .canceling ? "Canceling…" : "Squad request submitted")
                 .font(.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .accessibilityAddTraits(.updatesFrequently)
@@ -873,10 +901,21 @@ struct ClientCommunityView: View {
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .disabled(props?.sentToday == true || community.busy)
                 }
-                Button(connection.status == "accepted" ? "Remove" : connection.requestedBy == account.id ? "Cancel invite" : "Decline") {
-                    Task { await community.remove(connection, requestsOnly: opensSquadRequests) }
+                if connection.isOutgoingPending(for: account.id) {
+                    if community.canCancelSquadRequests {
+                        Button("Cancel request") {
+                            Task { await community.cancelOutgoingSquadRequest(connectionID: connection.id, member: peer) }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(community.isCancelingSquadRequest(to: peer))
+                    }
+                } else if connection.status == "accepted" {
+                    Button("Remove from Squad", role: .destructive) { removalConnection = connection }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                } else if connection.status == "pending" && connection.requestedBy != account.id {
+                    Button("Decline") { Task { await community.remove(connection, requestsOnly: opensSquadRequests) } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
                 }
-                .buttonStyle(FWBSecondaryButtonStyle())
             }
             if connection.status == "accepted" {
                 Button("Send a Challenge") { challengeConnection = connection }
@@ -1539,6 +1578,7 @@ private struct CommunityWorkoutAuthorProfile: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var squadProgress: CommunityAchievement?
+    @State private var squadProgressRevision = UUID()
     let profilePost: CommunityWallEvent
     let workouts: [CommunityWallEvent]
     let photoPath: String?
@@ -1583,17 +1623,28 @@ private struct CommunityWorkoutAuthorProfile: View {
             .background(Color.fwbBackground.ignoresSafeArea())
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
-            .task(id: scenePhase) {
+            .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
+                guard update.object as? UUID == viewer.id,
+                      let author = profilePost.avatarOwnerID,
+                      update.userInfo?["member"] as? UUID == author else { return }
                 squadProgress = nil
-                guard scenePhase == .active, let author = profilePost.avatarOwnerID, author != viewer.id else { return }
-                let result = await CommunityAchievement.loadShared(for: author, viewer: viewer)
-                guard !Task.isCancelled else { return }
-                squadProgress = result
+                squadProgressRevision = UUID()
             }
+            .task(id: squadProgressRevision) { await reloadSquadProgress() }
+            .onChange(of: scenePhase) { _, _ in squadProgressRevision = UUID() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+
+    private func reloadSquadProgress() async {
+        squadProgress = nil
+        guard scenePhase == .active, let author = profilePost.avatarOwnerID, author != viewer.id else { return }
+        let revision = squadProgressRevision
+        let result = await CommunityAchievement.loadShared(for: author, viewer: viewer)
+        guard !Task.isCancelled, revision == squadProgressRevision else { return }
+        squadProgress = result
     }
 }
 
@@ -1723,6 +1774,8 @@ private struct CommunityCircleProfileAction: View {
     @State private var isBusy = false
     @State private var showingChallenge = false
     @State private var message: String?
+    @State private var canCancelRequest = false
+    @State private var removalRequest: CommunityConnection?
 
     private var client: SupabaseClient { AppConfiguration.supabase }
     private var isInCircles: Bool { connection?.status == "accepted" }
@@ -1735,10 +1788,24 @@ private struct CommunityCircleProfileAction: View {
                     .foregroundStyle(Color.fwbHeading)
                 Button("Send a Challenge", systemImage: "flag.checkered") { showingChallenge = true }
                     .buttonStyle(FWBSecondaryButtonStyle())
-            } else if connection?.requestedBy == viewer.id {
+                if let connection {
+                    Menu {
+                        Button("Remove from Squad", role: .destructive) { removalRequest = connection }
+                    } label: {
+                        Label("Manage Squad connection", systemImage: "ellipsis.circle")
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(isBusy)
+                }
+            } else if let connection, connection.isOutgoingPending(for: viewer.id) {
                 Label("Squad request sent", systemImage: "clock")
                     .font(FWBFont.subheadline.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
+                if canCancelRequest {
+                    Button("Cancel request", systemImage: "xmark.circle") { Task { await cancel(connection) } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(isBusy)
+                }
             } else if let connection, connection.status == "pending" {
                 Button("Approve Squad Request", systemImage: "person.badge.plus") {
                     Task { await approve(connection) }
@@ -1770,8 +1837,21 @@ private struct CommunityCircleProfileAction: View {
         }
         .accessibilityIdentifier("community.profile.circles")
         .task(id: memberID) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
+            guard update.object as? UUID == viewer.id, update.userInfo?["member"] as? UUID == memberID else { return }
+            Task { await load() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await load() }
+        }
+        .alert("Remove from Squad?", isPresented: Binding(
+            get: { removalRequest != nil },
+            set: { if !$0 { removalRequest = nil } }
+        ), presenting: removalRequest) { confirmed in
+            Button("Remove from Squad", role: .destructive) { Task { await removeAccepted(confirmed) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You’ll disconnect from \(memberName) and stop seeing each other’s Squad-only progress.")
         }
         .sheet(isPresented: $showingChallenge) {
             CommunityCircleChallengeComposer(recipientName: memberName) { goal in
@@ -1786,10 +1866,13 @@ private struct CommunityCircleProfileAction: View {
             let profile: CommunityPeer? = try await client.from("client_community_profiles")
                 .select("user_id,display_name,avatar_id")
                 .eq("user_id", value: viewer.id.uuidString.lowercased()).maybeSingle().execute().value
+            async let capability = SquadRequestCancellation.available(owner: viewer.id)
             let match = try await findConnection(viewer)
+            let canCancel = await capability
             guard isAuthorized(viewer), !Task.isCancelled else { return }
             hasProfile = profile != nil
             connection = match
+            canCancelRequest = canCancel
             isLoaded = true
         } catch {
             if isAuthorized(viewer), !Task.isCancelled { message = "Couldn’t load your Squad." }
@@ -1813,14 +1896,51 @@ private struct CommunityCircleProfileAction: View {
         defer { isBusy = false }
         message = nil
         do {
-            _ = try await requestCommunitySquadMember(memberID, as: viewer.id)
+            let id = try await requestCommunitySquadMember(memberID, as: viewer.id)
             let updated = try await findConnection(viewer)
-            if isAuthorized(viewer) { connection = updated }
+            if isAuthorized(viewer) {
+                connection = updated
+                if updated?.id == id { announceSquadRelationshipChange(owner: viewer.id, member: memberID) }
+            }
         } catch {
             guard isAuthorized(viewer) else { return }
             message = (error as? PostgrestError)?.code == "PGRST202"
                 ? "Squad requests aren’t available right now."
                 : "Couldn’t send the Squad request."
+        }
+    }
+
+    private func cancel(_ pending: CommunityConnection) async {
+        guard isAuthorized(viewer), !isBusy, canCancelRequest,
+              connection?.id == pending.id, pending.isOutgoingPending(for: viewer.id) else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let canceled = try await SquadRequestCancellation.cancel(pending.id, owner: viewer.id)
+            guard isAuthorized(viewer) else { return }
+            if canceled { connection = nil }
+            else { connection = try await findConnection(viewer) }
+            message = canceled ? "Request canceled." : "The request is no longer pending."
+            announceSquadRelationshipChange(owner: viewer.id, member: memberID)
+        } catch {
+            if isAuthorized(viewer) { message = "Couldn’t cancel the request. Try again." }
+        }
+    }
+
+    private func removeAccepted(_ confirmed: CommunityConnection) async {
+        guard isAuthorized(viewer), !isBusy, connection?.id == confirmed.id,
+              confirmed.isAccepted(for: viewer.id) else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let removed = try await removeAcceptedSquadMember(confirmed.id, member: memberID, owner: viewer.id)
+            guard isAuthorized(viewer) else { return }
+            if removed { connection = nil }
+            else { connection = try await findConnection(viewer) }
+            message = removed ? "Removed from Squad." : "This Squad connection has changed."
+            announceSquadRelationshipChange(owner: viewer.id, member: memberID)
+        } catch {
+            if isAuthorized(viewer) { message = "Couldn’t remove this member. Try again." }
         }
     }
 
@@ -2051,13 +2171,47 @@ enum FeedSquadAuthorIdentity {
 }
 
 private enum FeedSquadAction: Equatable {
-    case available, sending, submitted, failed
+    case available, sending, submitted, failed, canceling
+    case pending(UUID)
 }
 
 @MainActor
 private func requestCommunitySquadMember(_ member: UUID, as owner: UUID) async throws -> UUID {
     let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
     return try await transport.rpc("community_request_circle", params: ["p_member_id": member]).execute().value
+}
+
+@MainActor
+private enum SquadRequestCancellation {
+    static func available(owner: UUID) async -> Bool {
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+            let enabled: Bool = try await transport.rpc("community_cancel_squad_request_capability").execute().value
+            return enabled && !Task.isCancelled && AppConfiguration.supabase.auth.currentUser?.id == owner
+        } catch { return false }
+    }
+
+    static func cancel(_ id: UUID, owner: UUID) async throws -> Bool {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_cancel_outgoing_squad_request",
+                                       params: ["p_connection_id": id]).execute().value
+    }
+}
+
+@MainActor
+private func removeAcceptedSquadMember(_ connectionID: UUID, member: UUID, owner: UUID) async throws -> Bool {
+    let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+    let live: CommunityConnection? = try await transport.from("client_community_connections")
+        .select("id,user_a,user_b,requested_by,status")
+        .eq("id", value: connectionID).maybeSingle().execute().value
+    // Accepted is terminal until deletion; a re-added pair has a new UUID.
+    guard let live, live.isAccepted(for: owner), live.peer(for: owner) == member else { return false }
+    return try await transport.rpc("community_remove_connection",
+                                   params: ["p_connection_id": connectionID]).execute().value
+}
+
+private func announceSquadRelationshipChange(owner: UUID, member: UUID) {
+    NotificationCenter.default.post(name: .fwbSquadRelationshipChanged, object: owner, userInfo: ["member": member])
 }
 
 private struct CommunityWallEvent: Decodable, Identifiable {
@@ -2194,7 +2348,7 @@ private struct CommunityDailyRequest: Encodable {
     }
 }
 
-private struct CommunityConnection: Decodable, Identifiable {
+struct CommunityConnection: Decodable, Identifiable {
     let id: UUID
     let userA: UUID
     let userB: UUID
@@ -2206,6 +2360,18 @@ private struct CommunityConnection: Decodable, Identifiable {
     }
 
     func peer(for id: UUID) -> UUID { userA == id ? userB : userA }
+
+    func isAccepted(for owner: UUID) -> Bool {
+        status == "accepted" && (userA == owner || userB == owner)
+    }
+
+    func isOutgoingPending(for owner: UUID) -> Bool {
+        Self.isOutgoingPending(status: status, requestedBy: requestedBy, participants: [userA, userB], owner: owner)
+    }
+
+    static func isOutgoingPending(status: String, requestedBy: UUID, participants: Set<UUID>, owner: UUID) -> Bool {
+        status == "pending" && requestedBy == owner && participants.contains(owner)
+    }
 }
 
 private struct CommunityAchievement: Decodable {
@@ -2312,6 +2478,7 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var preferences: CommunityPreferences?
     @Published private(set) var connections: [CommunityConnection] = []
     @Published private var feedRelationshipsKnown = false
+    @Published private(set) var canCancelSquadRequests = false
     private var feedRelationshipRead = UUID()
     @Published private var feedSquadRequests: [UUID: FeedSquadAction] = [:]
     @Published private(set) var peers: [UUID: CommunityPeer] = [:]
@@ -2534,12 +2701,14 @@ private final class ClientCommunityStore: ObservableObject {
         guard feedRelationshipsKnown else {
             // No Add affordance during a reload. Keep existing immediate request feedback visible.
             let local = feedSquadRequests[member]
-            return local == .sending || local == .submitted ? local : nil
+            return local == .sending || local == .submitted || local == .canceling ? local : nil
         }
         // A full participant-only read excludes any existing relationship, irrespective of status.
         if let relationship = connections.first(where: { $0.peer(for: account.id) == member }) {
-            return relationship.status == "pending" && relationship.requestedBy == account.id
-                && feedSquadRequests[member] == .submitted ? .submitted : nil
+            guard relationship.isOutgoingPending(for: account.id) else { return nil }
+            if feedSquadRequests[member] == .canceling { return .canceling }
+            if canCancelSquadRequests { return .pending(relationship.id) }
+            return feedSquadRequests[member] == .submitted ? .submitted : nil
         }
         return feedSquadRequests[member] ?? .available
     }
@@ -2549,14 +2718,50 @@ private final class ClientCommunityStore: ObservableObject {
               wallEvents.contains(where: { $0.id == eventID && $0.squadRequestAuthorID == member }) else { return }
         feedSquadRequests[member] = .sending
         do {
-            _ = try await requestCommunitySquadMember(member, as: account.id)
+            let id = try await requestCommunitySquadMember(member, as: account.id)
             guard authorized else { return }
-            // Shared per author so repeated Feed cards cannot submit twice.
+            // The idempotent RPC may return an existing incoming/accepted pair. Only
+            // a verified row may produce the outgoing-pending cancel action.
             feedSquadRequests[member] = .submitted
-            await load()
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: account.id)
+            let result: CommunityConnection? = try? await transport.from("client_community_connections")
+                .select("id,user_a,user_b,requested_by,status")
+                .eq("id", value: id).maybeSingle().execute().value
+            guard authorized else { return }
+            if let result, result.peer(for: account.id) == member, result.userA == account.id || result.userB == account.id {
+                connections.removeAll { $0.id == result.id }
+                connections.append(result)
+            }
+            announceSquadRelationshipChange(owner: account.id, member: member)
         } catch {
             guard authorized else { return }
             feedSquadRequests[member] = .failed
+        }
+    }
+
+    func isCancelingSquadRequest(to member: UUID) -> Bool {
+        feedSquadRequests[member] == .canceling
+    }
+
+    func cancelOutgoingSquadRequest(connectionID: UUID, member: UUID) async {
+        guard authorized, feedRelationshipsKnown, canCancelSquadRequests,
+              feedSquadRequests[member] != .canceling,
+              connections.contains(where: {
+                  $0.id == connectionID && $0.peer(for: account.id) == member && $0.isOutgoingPending(for: account.id)
+              }) else { return }
+        feedSquadRequests[member] = .canceling
+        do {
+            let canceled = try await SquadRequestCancellation.cancel(connectionID, owner: account.id)
+            guard authorized else { return }
+            if canceled { connections.removeAll { $0.id == connectionID } }
+            else { feedRelationshipsKnown = false }
+            feedSquadRequests[member] = nil
+            message = canceled ? "Request canceled." : "The request is no longer pending."
+            announceSquadRelationshipChange(owner: account.id, member: member)
+        } catch {
+            guard authorized else { return }
+            feedSquadRequests[member] = .submitted
+            message = "Couldn’t cancel the request. Try again."
         }
     }
 
@@ -2564,6 +2769,7 @@ private final class ClientCommunityStore: ObservableObject {
         let relationshipRead = UUID()
         feedRelationshipRead = relationshipRead
         feedRelationshipsKnown = false
+        canCancelSquadRequests = false
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
             return
@@ -2588,11 +2794,14 @@ private final class ClientCommunityStore: ObservableObject {
                 message = "Join Community to exchange invitations."
                 return
             }
+            async let cancelCapability = SquadRequestCancellation.available(owner: account.id)
             let rows: [CommunityConnection] = try await client.from("client_community_connections")
                 .select("id,user_a,user_b,requested_by,status")
                 .or("user_a.eq.\(id),user_b.eq.\(id)").execute().value
+            let canCancel = await cancelCapability
             guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
             connections = rows
+            canCancelSquadRequests = canCancel
             feedRelationshipsKnown = true
             let peerRows = try await connectionPeerProfiles()
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
@@ -2754,7 +2963,30 @@ private final class ClientCommunityStore: ObservableObject {
         await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
     }
 
+    func removeAccepted(_ connection: CommunityConnection) async {
+        guard authorized, !busy, connection.isAccepted(for: account.id),
+              connections.contains(where: { $0.id == connection.id && $0.isAccepted(for: account.id) })
+        else { return }
+        let member = connection.peer(for: account.id)
+        busy = true
+        defer { busy = false }
+        do {
+            let removed = try await removeAcceptedSquadMember(connection.id, member: member, owner: account.id)
+            guard authorized else { return }
+            if removed {
+                connections.removeAll { $0.id == connection.id }
+                achievements[member] = nil
+                feedSquadRequests[member] = nil
+            }
+            message = removed ? "Removed from Squad." : "This Squad connection has changed."
+            announceSquadRelationshipChange(owner: account.id, member: member)
+        } catch {
+            if authorized { message = "Couldn’t remove this member. Try again." }
+        }
+    }
+
     func remove(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
+        guard connection.status == "pending", connection.requestedBy != account.id else { return }
         let removed = await mutate(requestsOnly: requestsOnly) {
             try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute()
         }

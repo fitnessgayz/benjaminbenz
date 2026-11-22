@@ -725,3 +725,15 @@ final class FeedSquadAuthorIdentityTests: XCTestCase {
         XCTAssertNil(author("workout:\(known):\(challenge)", "workout", time: now.addingTimeInterval(-259_201)))
     }
 }
+
+final class SquadRequestCancellationTests: XCTestCase {
+    func testOnlyTheSenderCanCancelAnOutgoingPendingRequest() {
+        let sender = UUID(), recipient = UUID(), outsider = UUID()
+        let participants: Set<UUID> = [sender, recipient]
+        XCTAssertTrue(CommunityConnection.isOutgoingPending(status: "pending", requestedBy: sender, participants: participants, owner: sender))
+        XCTAssertFalse(CommunityConnection.isOutgoingPending(status: "pending", requestedBy: sender, participants: participants, owner: recipient))
+        XCTAssertFalse(CommunityConnection.isOutgoingPending(status: "pending", requestedBy: outsider, participants: participants, owner: outsider))
+        XCTAssertFalse(CommunityConnection.isOutgoingPending(status: "accepted", requestedBy: sender, participants: participants, owner: sender))
+        XCTAssertFalse(CommunityConnection.isOutgoingPending(status: "blocked", requestedBy: sender, participants: participants, owner: sender))
+    }
+}
