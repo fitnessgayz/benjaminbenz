@@ -129,14 +129,9 @@ private struct ExerciseMuscleThumbnail: View {
 
     var body: some View {
         Group {
-            if let approved = approvedExercises.first(where: {
-                ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: name)
-                    || $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == ExerciseNameIdentity.key(for: name) }
-            }), let rawURL = approved.imageURL, let url = URL(string: rawURL), !rawURL.isEmpty {
-                ExerciseBrandedArtwork(
-                    urls: [ExerciseMediaURL.thumbnail(for: url), url].compactMap { $0 },
-                    isBranded: ExerciseMediaURL.isBrandedCard(url)
-                )
+            let media = ExerciseMedia.preview(for: Exercise(code: "", name: name), approvedExercises: approvedExercises)
+            if media.hasStaticArtwork {
+                ExercisePrimaryArtwork(media: media)
             } else if let asset = ExerciseMuscleHighlight.assetName(for: name, in: approvedExercises) {
                 Image(asset)
                     .resizable()
@@ -403,64 +398,78 @@ private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
 /// Selected exact-movement cards from the FWB Exercise Anatomy gallery.
 /// The gallery's selected stills are bundled independently of approved motion and demo media.
 enum BundledExerciseAnatomy {
-    private static let cards: [(catalogID: String, name: String, asset: String)] = [
-        ("14e0e888-5182-44e0-b73f-0e6ba65a49f4", "Close-Grip Lat Pulldown", "ExerciseAnatomy-51-close-grip-lat-pulldown"),
-        ("663a3366-ebe0-401f-a41c-2ce30ae8dbe1", "Incline Machine Chest Press", "ExerciseAnatomy-52-incline-machine-chest-press"),
-        ("7631a136-d172-48e5-8890-fd4f51aa2f14", "Incline Dumbbell Curl", "ExerciseAnatomy-53-incline-dumbbell-curl"),
-        ("67996958-5eac-475c-8a46-80b698c756c0", "Standing Dumbbell Shoulder Press", "ExerciseAnatomy-54-standing-dumbbell-shoulder-press"),
-        ("6560ad7d-7ddf-43fe-85ab-f7d7252d2963", "Standing Leg Curl", "ExerciseAnatomy-55-standing-leg-curl"),
-        ("f0a8695a-e046-4e64-9aa8-63b93dab0ca9", "Hip Thrust Machine", "ExerciseAnatomy-56-hip-thrust-machine"),
-        ("0b03ae4c-6bd4-48be-8158-a9b60ae7dbd9", "Seated Dip Machine", "ExerciseAnatomy-57-seated-dip-machine"),
-        ("a2d76602-228a-4cc4-a0a2-7fd245fb4b50", "Plank", "ExerciseAnatomy-58-plank"),
-        ("0a58cea6-9aff-42d0-b93f-771dfba61093", "Side Plank", "ExerciseAnatomy-59-side-plank"),
-        ("1e46a14e-a105-43cb-9e65-0e1c07551e7e", "Decline Cable Fly", "ExerciseAnatomy-60-decline-cable-fly"),
+    // Catalog UUIDs are authoritative when the approved catalog is loaded.
+    // Offline aliases are explicit and variant-specific; no substring matching.
+    private static let cards: [(catalogID: String, asset: String, offlineNames: [String])] = [
+        ("ecf9a7b3-ed07-456b-bbc3-6723167be3c0", "ExerciseAnatomy-01-cable-reverse-fly", ["Cable Reverse Fly"]),
+        ("e8e72484-cf15-4cba-9afc-d4a3512d964d", "ExerciseAnatomy-02-chest-supported-row-machine", ["Chest Supported Row Machine"]),
+        ("f38beddf-e599-4c7c-b9f5-9ee72e248075", "ExerciseAnatomy-03-decline-cable-chest-press-underhand", ["Decline Cable Chest Press — Underhand"]),
+        ("f5196bca-ae8d-4783-9030-009a5be31776", "ExerciseAnatomy-04-incline-cable-fly", ["Incline Cable Fly"]),
+        ("58f16fc2-95da-4634-9b9e-fe505aab9b8b", "ExerciseAnatomy-05-lat-pulldown-machine", ["Lat Pulldown Machine"]),
+        ("dede5940-d1a5-40d3-a060-aa2211f53b7b", "ExerciseAnatomy-06-overhead-dumbbell-triceps-extension", ["Overhead Dumbbell Triceps Extension"]),
+        ("893ca987-7d3c-48c0-a07f-7a5e2b37da73", "ExerciseAnatomy-07-barbell-bench-press", ["Barbell Bench Press"]),
+        ("aa33be6c-cdaf-4a52-810d-0364d932d904", "ExerciseAnatomy-08-dumbbell-bench-press", ["Dumbbell Bench Press"]),
+        ("2a0b4a49-4ae7-4719-b88c-1c38c98e94ff", "ExerciseAnatomy-09-single-arm-dumbbell-chest-press", ["Single-Arm Dumbbell Chest Press"]),
+        ("de30a73f-1d48-49f0-afee-8c0243e0c4ca", "ExerciseAnatomy-10-alternating-dumbbell-chest-press", ["Alternating Dumbbell Chest Press"]),
+        ("07931525-adcc-474d-8582-98e79ccdaaff", "ExerciseAnatomy-11-push-up", ["Push-Up"]),
+        ("df0c38e2-7e66-484a-a174-3b7b575c566a", "ExerciseAnatomy-12-pull-up", ["Pull-Up"]),
+        ("ce5b04d8-2f72-4652-b426-a5ca565ce933", "ExerciseAnatomy-13-goblet-squat", ["Goblet Squat"]),
+        ("a2b78545-b2fc-41c5-a250-9021d64dd8f7", "ExerciseAnatomy-14-dumbbell-romanian-deadlift", ["Dumbbell Romanian Deadlift"]),
+        ("7e0f4318-25b5-448c-9739-147e27ce50a3", "ExerciseAnatomy-15-dumbbell-curl", ["Dumbbell Curl"]),
+        ("91955c87-38aa-4679-a179-6197ec917c73", "ExerciseAnatomy-16-dumbbell-lateral-raise", ["Dumbbell Lateral Raise"]),
+        ("5b0c83e6-1585-4014-8f94-c8a6cdafa808", "ExerciseAnatomy-17-leg-extension", ["Leg Extension"]),
+        ("d5d1f9b4-5be8-41d4-a761-aa0e2d5ab5bc", "ExerciseAnatomy-18-standing-calf-raise", ["Standing Calf Raise Machine"]),
+        ("f44a71b8-8783-4b6b-937e-245a5128501b", "ExerciseAnatomy-19-leg-press", ["45-Degree Leg Press", "45-Degree Sled Leg Press"]),
+        ("1c591a67-247d-41da-8458-d2e326abc06a", "ExerciseAnatomy-20-rope-triceps-pressdown", ["Rope Triceps Pressdown"]),
+        ("adbcc6b7-c0c5-48ae-a473-663fb3ce9c0b", "ExerciseAnatomy-21-incline-dumbbell-press", ["Incline Dumbbell Press"]),
+        ("a27aaecf-67db-43aa-a1c5-c1b11532537c", "ExerciseAnatomy-22-chest-supported-dumbbell-row", ["Chest-Supported Dumbbell Row"]),
+        ("7d7145b0-9320-48d7-8817-fd6d7d535846", "ExerciseAnatomy-23-one-arm-dumbbell-row", ["One-Arm Dumbbell Row", "Bench-Supported One-Arm Dumbbell Row"]),
+        ("97c2e940-0a03-4eac-98ed-7419e23d2d9d", "ExerciseAnatomy-24-seated-cable-row", ["Seated Cable Row"]),
+        ("8c3fe671-ff24-4755-b9f3-ef4c5c1e4820", "ExerciseAnatomy-25-seated-dumbbell-shoulder-press", ["Seated Dumbbell Shoulder Press"]),
+        ("eeded50d-2e21-4cad-a25e-f37dcc4e3ad1", "ExerciseAnatomy-26-face-pull", ["Face Pull", "Cable Face Pull"]),
+        ("012cd17c-e06e-4367-ac7b-4d432d2347c4", "ExerciseAnatomy-27-dumbbell-reverse-fly", ["Dumbbell Reverse Fly"]),
+        ("4c5c8e03-2cc6-49cb-abba-137585c1deb6", "ExerciseAnatomy-28-hammer-curl", ["Hammer Curl"]),
+        ("c1c4e27f-b6ba-485d-abb9-bccad9d4ea88", "ExerciseAnatomy-29-barbell-curl", ["Barbell Curl"]),
+        ("c09c056e-7ba9-4129-9f47-6bc1731cfb62", "ExerciseAnatomy-30-overhead-cable-triceps-extension", ["Overhead Cable Triceps Extension"]),
+        ("118d49a3-ee83-4665-b239-e95234e9f98a", "ExerciseAnatomy-31-bulgarian-split-squat", ["Two Dumbbell Bulgarian Split Squat"]),
+        ("1cc4408e-6a86-4d74-904f-6abc2ce9ac15", "ExerciseAnatomy-32-hack-squat", ["Linear Hack Squat", "45-Degree Hack Squat"]),
+        ("e787cf81-c0f7-40fc-94db-0589e22a4ed7", "ExerciseAnatomy-33-hip-thrust", ["Barbell Hip Thrust"]),
+        ("c1bd71ac-7a29-4776-8352-0335850b4cdc", "ExerciseAnatomy-34-45-degree-back-extension", ["45-Degree Back Extension"]),
+        ("add4bb6b-56ff-46aa-b98f-42d017c19a43", "ExerciseAnatomy-36-seated-calf-raise", ["Seated Calf Raise"]),
+        ("71ef23f3-1e66-43c2-854d-78ccddb72dd5", "ExerciseAnatomy-37-machine-chest-press", ["Machine Chest Press"]),
+        ("dc764b50-ea4a-46d9-beac-b1f3fa92778f", "ExerciseAnatomy-38-cable-crunch", ["Standing Cable Crunch (Star Trac)", "Star Trac Standing Cable Crunch"]),
+        ("d6db96cb-76ad-45ea-88e3-bf56e304b50d", "ExerciseAnatomy-39-hanging-knee-raise", ["Hanging Knee Raise"]),
+        ("44c7648f-7817-4fcd-947e-fc6c1b1ff47a", "ExerciseAnatomy-40-dead-bug", ["Dead Bug"]),
+        ("80d296fa-7238-4366-8598-02e875ae802d", "ExerciseAnatomy-41-dumbbell-chest-fly", ["Dumbbell Chest Fly"]),
+        ("1d6cf7ad-5a75-46eb-8090-041c9139f084", "ExerciseAnatomy-42-machine-shoulder-press", ["Machine Shoulder Press"]),
+        ("54f051a1-2a0a-4788-bb9d-7ea6fad9ec8e", "ExerciseAnatomy-43-seated-leg-curl", ["Seated Leg Curl"]),
+        ("fd0975ad-6de4-4678-a228-94b6ceab85e4", "ExerciseAnatomy-44-hip-adduction-machine", ["Hip Adduction Machine"]),
+        ("5a99451c-bdf9-4edd-8973-bd39e5d94046", "ExerciseAnatomy-46-bench-dip", ["Bench Dip"]),
+        ("f61d4780-52d8-4801-9275-a2fa659dd396", "ExerciseAnatomy-47-lying-leg-raise", ["Lying Leg Raise"]),
+        ("1a83e676-f712-4e13-ad69-c47a304da859", "ExerciseAnatomy-48-pallof-press", ["Pallof Press"]),
+        ("3a377d34-5f02-441d-b227-1557cc76c388", "ExerciseAnatomy-49-cable-curl", ["Straight-Bar Cable Curl"]),
+        ("e1ef58e3-d5dd-42c5-a8b8-d40767565998", "ExerciseAnatomy-50-cable-chest-fly", ["Cable Chest Fly"]),
+        ("14e0e888-5182-44e0-b73f-0e6ba65a49f4", "ExerciseAnatomy-51-close-grip-lat-pulldown", ["Close-Grip Lat Pulldown"]),
+        ("663a3366-ebe0-401f-a41c-2ce30ae8dbe1", "ExerciseAnatomy-52-incline-machine-chest-press", ["Incline Machine Chest Press"]),
+        ("7631a136-d172-48e5-8890-fd4f51aa2f14", "ExerciseAnatomy-53-incline-dumbbell-curl", ["Incline Dumbbell Curl"]),
+        ("67996958-5eac-475c-8a46-80b698c756c0", "ExerciseAnatomy-54-standing-dumbbell-shoulder-press", ["Standing Dumbbell Shoulder Press"]),
+        ("6560ad7d-7ddf-43fe-85ab-f7d7252d2963", "ExerciseAnatomy-55-standing-leg-curl", ["Standing Leg Curl"]),
+        ("f0a8695a-e046-4e64-9aa8-63b93dab0ca9", "ExerciseAnatomy-56-hip-thrust-machine", ["Hip Thrust Machine"]),
+        ("0b03ae4c-6bd4-48be-8158-a9b60ae7dbd9", "ExerciseAnatomy-57-seated-dip-machine", ["Seated Dip Machine", "Seated Dip"]),
+        ("a2d76602-228a-4cc4-a0a2-7fd245fb4b50", "ExerciseAnatomy-58-plank", ["Plank", "Front Plank"]),
+        ("0a58cea6-9aff-42d0-b93f-771dfba61093", "ExerciseAnatomy-59-side-plank", ["Side Plank"]),
+        ("1e46a14e-a105-43cb-9e65-0e1c07551e7e", "ExerciseAnatomy-60-decline-cable-fly", ["Decline Cable Fly"]),
     ]
+    private static let assetsByID = Dictionary(uniqueKeysWithValues: cards.map { ($0.catalogID, $0.asset) })
+    private static let assetsByName = Dictionary(uniqueKeysWithValues: cards.flatMap { card in
+        card.offlineNames.map { (ExerciseNameIdentity.key(for: $0), card.asset) }
+    })
 
-    private static let exactAtHomeCards = [
-        "Push-Up": "ExerciseAnatomy-11-push-up",
-        "Goblet Squat": "ExerciseAnatomy-13-goblet-squat",
-        "Dumbbell Romanian Deadlift": "ExerciseAnatomy-14-dumbbell-romanian-deadlift",
-        "One-Arm Dumbbell Row": "ExerciseAnatomy-23-one-arm-dumbbell-row",
-        "Dumbbell Reverse Fly": "ExerciseAnatomy-27-dumbbell-reverse-fly",
-        "Hammer Curl": "ExerciseAnatomy-28-hammer-curl",
-        "Dead Bug": "ExerciseAnatomy-40-dead-bug",
-    ].reduce(into: [String: String]()) { result, card in
-        result[ExerciseNameIdentity.key(for: card.key)] = card.value
-    }
+    static var mappedAssets: [String] { cards.map(\.asset) }
 
-    static func assetName(for name: String, approvedID: UUID? = nil, approvedName: String? = nil) -> String? {
-        let identity = ExerciseNameIdentity.key(for: name)
-        if let approvedID {
-            if let matched = cards.first(where: { $0.catalogID == approvedID.uuidString.lowercased() }) {
-                return matched.asset
-            }
-            // With no pinned UUID for these new cards, both exact canonical names
-            // must agree. An alias alone cannot attach art to a different variant.
-            guard let approvedName, ExerciseNameIdentity.key(for: approvedName) == identity else { return nil }
-            return exactAtHomeCards[identity]
-        }
-        let canonical = ["front plank": "plank", "seated dip": "seated dip machine"][identity] ?? identity
-        return cards.first { ExerciseNameIdentity.key(for: $0.name) == canonical }?.asset ?? exactAtHomeCards[identity]
-    }
-}
-
-struct ExerciseAnatomyPanel: View {
-    let assetName: String
-    let exerciseName: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Muscles worked", systemImage: "figure.strengthtraining.traditional")
-                .font(FWBFont.subheadline.weight(.bold))
-                .foregroundStyle(Color.fwbWarmWhite)
-            Image(assetName)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .accessibilityLabel("Start and end positions and muscle highlights for \(exerciseName)")
-        }
-        .accessibilityIdentifier("exercise.guide.anatomy")
+    static func assetName(for name: String, approvedID: UUID? = nil) -> String? {
+        if let approvedID { return assetsByID[approvedID.uuidString.lowercased()] }
+        return assetsByName[ExerciseNameIdentity.key(for: name)]
     }
 }
 
@@ -475,9 +484,7 @@ struct ExerciseMedia: Equatable {
     var anatomyAssetName: String? = nil
 
     static func preview(for exercise: Exercise, approvedExercises: [ApprovedExercise]) -> Self {
-        let name = ExerciseNameIdentity.key(for: exercise.name)
-        let approved = approvedExercises.first { ExerciseNameIdentity.key(for: $0.name) == name }
-            ?? approvedExercises.first { $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == name } }
+        let approved = approvedMatch(for: exercise.name, in: approvedExercises)
         let imageValue = approved?.imageURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let imageURL = imageValue.isEmpty ? nil : URL(string: imageValue)
         let instructions = approved?.instructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -489,11 +496,29 @@ struct ExerciseMedia: Equatable {
             equipment: approved?.equipment ?? "",
             fallbackDemoURL: ExerciseMediaURL.preferredDemoURL(for: exercise, approvedDemoURL: approved?.demoURL),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
-            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id, approvedName: approved?.name)
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
         )
     }
 
-    var hasVisual: Bool { imageURL != nil || motionURL != nil }
+    static func approvedMatch(for name: String, in exercises: [ApprovedExercise]) -> ApprovedExercise? {
+        let key = ExerciseNameIdentity.key(for: name)
+        return exercises.first { ExerciseNameIdentity.key(for: $0.name) == key }
+            ?? exercises.first { $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == key } }
+    }
+
+    enum StaticArtwork: Equatable {
+        case illustration(String)
+        case photo
+        case none
+    }
+
+    var primaryStaticArtwork: StaticArtwork {
+        if let anatomyAssetName { return .illustration(anatomyAssetName) }
+        return thumbnailURLs.isEmpty ? .none : .photo
+    }
+
+    var hasStaticArtwork: Bool { primaryStaticArtwork != .none }
+    var hasVisual: Bool { hasStaticArtwork || motionURL != nil }
     var cropsThumbnailToPhotoPanels: Bool {
         ExerciseMediaURL.isBrandedCard(imageURL) || ExerciseMediaURL.isBrandedCard(thumbnailURL)
     }
@@ -507,6 +532,26 @@ struct ExerciseMedia: Equatable {
     var thumbnailURLs: [URL] {
         [thumbnailURL, imageURL].compactMap { $0 }.reduce(into: []) { urls, url in
             if !urls.contains(url) { urls.append(url) }
+        }
+    }
+}
+
+/// One still-image policy for the exercise picker, workout cards and read-only guide.
+struct ExercisePrimaryArtwork: View {
+    let media: ExerciseMedia
+    var prefersFullSizePhoto = false
+
+    var body: some View {
+        if case .illustration(let asset) = media.primaryStaticArtwork {
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+                .accessibilityIdentifier("exercise.illustration.\(asset)")
+        } else {
+            let urls = prefersFullSizePhoto ? [media.imageURL].compactMap { $0 } + media.thumbnailURLs : media.thumbnailURLs
+            ExerciseBrandedArtwork(urls: urls,
+                                   isBranded: media.cropsThumbnailToPhotoPanels,
+                                   preservesPhotoAspectRatio: prefersFullSizePhoto)
         }
     }
 }
@@ -2978,9 +3023,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             if exerciseMedia.hasVisual {
                                 ExerciseGuideArtwork(media: exerciseMedia)
                             }
-                            if let asset = exerciseMedia.anatomyAssetName {
-                                ExerciseAnatomyPanel(assetName: asset, exerciseName: exercise.name)
-                            }
                             Text(exercise.name.fwbTitleCased)
                                 .font(FWBFont.title2.weight(.bold))
                                 .foregroundStyle(Color.fwbWarmWhite)
@@ -3294,7 +3336,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func media(for exercise: Exercise) -> ExerciseMedia {
-        let approved = approvedExercise(matching: exercise.name)
+        let approved = ExerciseMedia.approvedMatch(for: exercise.name, in: exerciseLibraryStore.exercises)
 
         func url(_ value: String?) -> URL? {
             guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -3316,7 +3358,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 approvedDemoURL: approved?.demoURL
             ),
             motionURL: ExerciseMediaURL.approvedMotionURL(approved?.motionURL),
-            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id, approvedName: approved?.name)
+            anatomyAssetName: BundledExerciseAnatomy.assetName(for: exercise.name, approvedID: approved?.id)
         )
     }
 
@@ -6675,7 +6717,7 @@ struct ExerciseMediaViewer: View {
                         .font(FWBFont.title3.weight(.bold))
                         .foregroundStyle(Color.fwbWarmWhite)
                     if request.media.hasVisual {
-                        Text("START / END FORM REFERENCE")
+                        Text(request.media.anatomyAssetName == nil ? "START / END FORM REFERENCE" : "START / END · MUSCLES WORKED")
                             .font(FWBFont.caption.weight(.semibold))
                             .tracking(0.5)
                             .foregroundStyle(Color.fwbMuted)
@@ -6701,10 +6743,6 @@ struct ExerciseMediaViewer: View {
                     .padding(14)
                     .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
-
-                    if let asset = request.media.anatomyAssetName {
-                        ExerciseAnatomyPanel(assetName: asset, exerciseName: request.exerciseName)
-                    }
 
                     if let demoURL = request.media.fallbackDemoURL {
                         ExerciseVideoButton(exerciseName: request.exerciseName, url: demoURL) {
@@ -6878,10 +6916,7 @@ struct ExerciseGuideArtwork: View {
                     .background(Color.fwbSurface)
             }
         } else {
-            let source = [media.imageURL].compactMap { $0 }
-            let stills = workoutCard == nil ? source : source + media.thumbnailURLs
-            ExerciseBrandedArtwork(urls: stills, isBranded: media.cropsThumbnailToPhotoPanels,
-                                   preservesPhotoAspectRatio: true)
+            ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true)
         }
     }
 

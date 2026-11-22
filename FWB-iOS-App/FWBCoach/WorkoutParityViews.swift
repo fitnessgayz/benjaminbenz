@@ -265,7 +265,7 @@ struct WorkoutParityGroupView: View {
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
 
         return VStack(spacing: 0) {
-            if let media, media.imageURL != nil || (isClientLogger && media.motionURL != nil) {
+            if let media, media.hasStaticArtwork || (isClientLogger && media.motionURL != nil) {
                 Group {
                     if isClientLogger, media.motionURL != nil {
                         ExerciseGuideArtwork(
@@ -275,11 +275,7 @@ struct WorkoutParityGroupView: View {
                         .id(media.motionURL)
                     } else {
                         Button { actions.showMedia(exercise) } label: {
-                            ExerciseBrandedArtwork(
-                                urls: [media.imageURL].compactMap { $0 } + media.thumbnailURLs,
-                                isBranded: media.cropsThumbnailToPhotoPanels,
-                                preservesPhotoAspectRatio: true
-                            )
+                            ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("View \(exercise.name) demonstration")
@@ -847,13 +843,10 @@ struct WorkoutParityGroupView: View {
                         .font(WorkoutParityStyle.heading(16).italic())
                         .frame(width: 26, alignment: .center)
                         .padding(.top, 3)
-                    if let media, media.imageURL != nil {
+                    if let media, media.hasStaticArtwork {
                         Button { actions.showMedia(exercise) } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                ExerciseBrandedArtwork(
-                                    urls: media.thumbnailURLs,
-                                    isBranded: media.cropsThumbnailToPhotoPanels
-                                )
+                                ExercisePrimaryArtwork(media: media)
                                     .frame(width: 112, height: media.cropsThumbnailToPhotoPanels ? 73 : 74)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 Image(systemName: "info")

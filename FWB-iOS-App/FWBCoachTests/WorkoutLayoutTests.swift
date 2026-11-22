@@ -25,7 +25,7 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Catalog rename", approvedID: catalogID), assets[0])
         XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Incline Dumbbell Curl", approvedID: UUID()))
         XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Incline Barbell Curl"))
-        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Seated Dumbbell Shoulder Press"))
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Seated Dumbbell Shoulder Press"), "ExerciseAnatomy-25-seated-dumbbell-shoulder-press")
         XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Dumbbell Hip Thrust"))
     }
 
@@ -396,9 +396,55 @@ extension WorkoutLayoutTests {
             let asset = try XCTUnwrap(BundledExerciseAnatomy.assetName(for: name))
             XCTAssertNotNil(UIImage(named: asset), "Missing bundled illustration for \(name)")
         }
-        let otherCatalogID = UUID()
-        XCTAssertNotNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: otherCatalogID, approvedName: "Push-Up"))
-        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: otherCatalogID, approvedName: "Incline Push-Up"))
+        let pushUpID = UUID(uuidString: "07931525-adcc-474d-8582-98e79ccdaaff")!
+        XCTAssertNotNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: pushUpID))
+        XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Push-Up", approvedID: UUID()))
         XCTAssertNil(BundledExerciseAnatomy.assetName(for: "Dumbbell Floor Press"))
+    }
+}
+
+
+extension WorkoutLayoutTests {
+    func testFullGalleryAssetsLoadAndDoNotApplyUnmatchedVariants() {
+        let assets = BundledExerciseAnatomy.mappedAssets
+        XCTAssertEqual(assets.count, 58)
+        XCTAssertEqual(Set(assets).count, 58)
+        for asset in assets { XCTAssertNotNil(UIImage(named: asset), "Missing bundled illustration: \(asset)") }
+        for name in [
+            "Standing Cable Glute Kickback", "Preacher Curl", "Cable Crunch", "Kneeling Cable Crunch",
+            "Assisted Pull-Up", "Incline Push-Up", "Standing Calf Raise", "Seated Dumbbell Row",
+            "Bulgarian Split Squat", "Dumbbell Floor Press", "Hack Squat", "Pendulum Squat",
+            "Leg Press", "Horizontal Leg Press", "Cable Curl",
+        ] {
+            XCTAssertNil(BundledExerciseAnatomy.assetName(for: name), "Incorrect offline match: \(name)")
+        }
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Standing Cable Crunch (Star Trac)"),
+                       "ExerciseAnatomy-38-cable-crunch")
+        XCTAssertEqual(BundledExerciseAnatomy.assetName(for: "Two Dumbbell Bulgarian Split Squat"),
+                       "ExerciseAnatomy-31-bulgarian-split-squat")
+    }
+
+    func testIllustrationIsPrimaryStillButKeepsApprovedMotionAndVideo() {
+        func fixture(id: String, name: String, aliases: [String] = []) -> ApprovedExercise {
+            ApprovedExercise(
+                id: UUID(uuidString: id)!, name: name, aliases: aliases,
+                primaryMuscle: "lats", secondaryMuscles: [], equipment: "machine",
+                difficulty: "beginner", movementPattern: "pull", defaultSets: 3,
+                defaultReps: "10", defaultRestSeconds: 60, substitutionGroup: "pulldown",
+                demoURL: "https://youtu.be/ZeSIXXSuVvk", imageURL: "https://example.com/photo.jpg",
+                motionURL: "\(AppConfiguration.supabaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/storage/v1/object/public/exercise-images/approved/2026-11-22/motion-webp/fixture.webp",
+                instructions: "Local fixture"
+            )
+        }
+        let ambiguous = fixture(id: "6a90808c-384f-44a1-bfe1-2de36772be65", name: "Lat Pulldown", aliases: ["Lat Pulldown Machine"])
+        let pinned = fixture(id: "58f16fc2-95da-4634-9b9e-fe505aab9b8b", name: "Lat Pulldown Machine")
+        let matching = ExerciseMedia.preview(for: Exercise(code: "A1", name: pinned.name), approvedExercises: [ambiguous, pinned])
+        XCTAssertEqual(matching.primaryStaticArtwork, .illustration("ExerciseAnatomy-05-lat-pulldown-machine"))
+        XCTAssertEqual(matching.imageURL?.absoluteString, pinned.imageURL)
+        XCTAssertEqual(matching.motionURL?.absoluteString, pinned.motionURL)
+        XCTAssertEqual(matching.fallbackDemoURL?.absoluteString, pinned.demoURL)
+        let unmatched = ExerciseMedia.preview(for: Exercise(code: "A2", name: ambiguous.name), approvedExercises: [ambiguous, pinned])
+        XCTAssertEqual(unmatched.primaryStaticArtwork, .photo)
+        XCTAssertEqual(unmatched.motionURL?.absoluteString, ambiguous.motionURL)
     }
 }

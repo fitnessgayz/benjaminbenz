@@ -1377,7 +1377,7 @@ private struct ExploreTrainingRoutinesView: View {
                     .buttonStyle(FWBSecondaryButtonStyle())
                 }
                 coveredWorkoutSection("Targeted Routines", routines: ExploreTrainingCatalog.targeted)
-                workoutSection("At-home routines", workouts: ExploreTrainingCatalog.atHomeRoutines, prefersAnatomyArtwork: true)
+                workoutSection("At-home routines", workouts: ExploreTrainingCatalog.atHomeRoutines)
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -1425,9 +1425,9 @@ private struct ExploreTrainingRoutinesView: View {
         }
     }
 
-    private func workoutSection(_ title: String, workouts: [Workout], prefersAnatomyArtwork: Bool = false) -> some View {
+    private func workoutSection(_ title: String, workouts: [Workout]) -> some View {
         Section {
-            ForEach(workouts) { workout in routineLink(workout, prefersAnatomyArtwork: prefersAnatomyArtwork) }
+            ForEach(workouts) { workout in routineLink(workout) }
         } header: {
             Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
         }
@@ -1458,7 +1458,7 @@ private struct ExploreTrainingRoutinesView: View {
         .accessibilityLabel("\(title), \(selection.wrappedValue ?? "any")")
     }
 
-    private func routineLink(_ workout: Workout, coverSlug: String? = nil, prefersAnatomyArtwork: Bool = false) -> some View {
+    private func routineLink(_ workout: Workout, coverSlug: String? = nil) -> some View {
         NavigationLink {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1467,7 +1467,7 @@ private struct ExploreTrainingRoutinesView: View {
                             .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
                     }
                     ForEach(workout.exercises) { exercise in
-                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises, prefersAnatomyArtwork: prefersAnatomyArtwork)
+                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises)
                     }
                     NavigationLink {
                         WorkoutLoggingView(
