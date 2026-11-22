@@ -894,6 +894,15 @@ private enum WorkoutScreenAwake {
     }
 }
 
+private let retiredClientPickerLabels = Set([
+    "Super incoming dumbbell chest press",
+    "Biking from caltrain",
+    "EZ-bar or dumbbell curl",
+    "Lateral shuffle → controlled stop",
+    "Split step → 2 shuffles → controlled stop",
+    "Split step + lateral push-off"
+].map(ExerciseNameIdentity.key(for:)))
+
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private enum CompactSetupSection: String, Identifiable {
         case gym, format, settings
@@ -1621,7 +1630,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .flatMap { session in
                         var seen: Set<String> = []
                         return session.exercises.map(\.name).filter {
-                            seen.insert(ExerciseNameIdentity.key(for: $0)).inserted
+                            shouldSuggestExercise($0) && seen.insert(ExerciseNameIdentity.key(for: $0)).inserted
                         }
                     },
                 groupFormat: isCustomWorkout ? customWorkoutFormat : .single,
@@ -3135,9 +3144,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var pickerApprovedExercises: [ApprovedExercise] {
 #if DEBUG
-        if previewMode { return WorkoutGeneratorAuditRootView.library }
+        let entries = previewMode ? WorkoutGeneratorAuditRootView.library : exerciseLibraryStore.exercises
+#else
+        let entries = exerciseLibraryStore.exercises
 #endif
-        return exerciseLibraryStore.exercises
+        return entries.filter { shouldSuggestExercise($0.name) }
     }
 
     private var customWorkoutFormatBinding: Binding<CustomWorkoutFormat> {
@@ -3183,7 +3194,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         workout.format.lowercased() == "mobility" ? .mobility : .strength
     }
 
-    private var suggestionNames: [String] { entryReferenceData.suggestionNames }
+    private var suggestionNames: [String] {
+        entryReferenceData.suggestionNames.filter(shouldSuggestExercise)
+    }
+
+    private func shouldSuggestExercise(_ name: String) -> Bool {
+        coachAccountID != nil || !retiredClientPickerLabels.contains(ExerciseNameIdentity.key(for: name))
+    }
 
     private func refreshEntryReferenceData() {
         refreshProgressionRecommendations()

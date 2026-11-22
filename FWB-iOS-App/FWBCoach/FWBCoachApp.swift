@@ -38,8 +38,9 @@ struct FWBCoachApp: App {
         } else if ProcessInfo.processInfo.arguments.contains("--workout-parity-audit") {
             WorkoutParityAuditRootView()
         } else if ProcessInfo.processInfo.arguments.contains("--client-stats-smoke")
+            || ProcessInfo.processInfo.arguments.contains("--profile-measurements-smoke")
             || ProcessInfo.processInfo.environment["CLIENT_STATS_SMOKE"] == "1" {
-            ClientStatsSmokeHarness()
+            ClientStatsSmokeHarness(showsProfile: ProcessInfo.processInfo.arguments.contains("--profile-measurements-smoke"))
         } else {
             CoachAppView()
         }

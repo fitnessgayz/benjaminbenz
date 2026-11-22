@@ -639,6 +639,10 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         }
                     }
                 }
+                if !account.isCoach && !programs.isPreview {
+                    ClientProfileMeasurementsCard(account: account)
+                        .id(account.id)
+                }
                 ClientProfileTrainingSnapshot(history: history)
                 ClientProfileBadgeSection(clientEmail: account.email, history: history)
                 VStack(spacing: 0) {

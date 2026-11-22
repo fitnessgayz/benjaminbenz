@@ -2173,11 +2173,6 @@ struct AccountView: View {
                                 CommunitySettingsView(account: account)
                             }.accessibilityIdentifier("settings.communitySharing")
                         }
-                        if matches("Stats measurements") {
-                            settingsLink(.stats, title: "Stats & measurements", icon: "ruler") {
-                                ClientStatsView(account: account)
-                            }
-                        }
                         if matches("How to use the app") {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
                                 ClientTutorialView(onFinish: {})

@@ -287,23 +287,26 @@ struct WorkoutParityGroupView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 11)
                 .padding(.top, 11)
+            } else if isClientLogger, !exercise.name.isEmpty {
+                exerciseFallbackArtwork(exercise, media: media)
+                    .background(WorkoutParityStyle.cream)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 11)
+                    .padding(.top, 11)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        if isClientLogger, media?.hasVisual != true {
-                            exerciseFallbackArtwork(exercise, media: media, size: 38)
-                        }
                         Text(labels[exercise.code] ?? "1")
                             .font(WorkoutParityStyle.heading(12))
                             .foregroundStyle(WorkoutParityStyle.green)
+                            .fixedSize(horizontal: isClientLogger, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.green) }
                         exerciseTitleButton(exercise)
                         if isClientLogger {
-                            Spacer(minLength: 0)
                             exerciseOptionsMenu(exercise)
                         }
                     }
@@ -495,9 +498,19 @@ struct WorkoutParityGroupView: View {
     }
 
     private func restNoteControlLabel(_ title: String, icon: String) -> some View {
-        HStack(spacing: 5) {
+        let iconAndLabel = HStack(spacing: 5) {
             Image(systemName: icon).frame(width: 16)
             Text(title).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        return Group {
+            if isClientLogger {
+                ViewThatFits(in: .horizontal) {
+                    iconAndLabel.fixedSize(horizontal: true, vertical: false)
+                    Text(title).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            } else {
+                iconAndLabel
+            }
         }
         .font(FWBFont.sized(12).weight(.semibold))
         .foregroundStyle(WorkoutParityStyle.ink)
@@ -694,7 +707,7 @@ struct WorkoutParityGroupView: View {
                 .foregroundStyle(WorkoutParityStyle.green)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44, alignment: .leading)
+                .frame(maxWidth: isClientLogger ? .infinity : nil, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -707,14 +720,16 @@ struct WorkoutParityGroupView: View {
     }
 
     @ViewBuilder
-    private func exerciseFallbackArtwork(_ exercise: Exercise, media: ExerciseMedia?, size: CGFloat) -> some View {
-        if let asset = ExerciseMuscleHighlight.assetName(for: exercise.name, primaryMuscle: media?.primaryMuscle) {
+    private func exerciseFallbackArtwork(_ exercise: Exercise, media: ExerciseMedia?, size: CGFloat? = nil) -> some View {
+        let anatomy = ExerciseMuscleHighlight.assetName(for: exercise.name, primaryMuscle: media?.primaryMuscle)
+        if let asset = anatomy ?? (size == nil ? "Muscle-full_body" : nil) {
             Image(asset)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .accessibilityLabel("\(exercise.name) highlighted muscles")
+                .frame(maxWidth: size == nil ? .infinity : nil)
+                .clipShape(RoundedRectangle(cornerRadius: size == nil ? 12 : 9))
+                .accessibilityLabel(anatomy == nil ? "General exercise anatomy" : "\(exercise.name) highlighted muscles")
         } else {
             ExerciseMuscleBadge(
                 target: WorkoutMuscleTarget(
