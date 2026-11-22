@@ -1,6 +1,35 @@
 import XCTest
 @testable import FWBCoach
 
+final class SquadNotificationRoutingTests: XCTestCase {
+    func testOnlyTheRecipientCanRouteTheExactSquadRequestAction() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let url = "/client-dashboard.html?tab=community&squad=1"
+        func notification(kind: String = "general", path: String? = nil, owner: UUID? = nil) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: owner ?? account.id, kind: kind, title: "Squad request",
+                               body: "Review the request", createdAt: "2026-11-22T12:00:00Z", readAt: nil,
+                               webURL: path)
+        }
+
+        XCTAssertTrue(notification(path: url).opensSquadRequests(for: account))
+        XCTAssertFalse(notification(path: url, owner: UUID()).opensSquadRequests(for: account))
+        XCTAssertFalse(notification(kind: "achievement", path: url).opensSquadRequests(for: account))
+        XCTAssertFalse(notification().opensSquadRequests(for: account))
+        for path in ["https://example.invalid" + url, "//example.invalid" + url,
+                     url + "&squad=0", "/client-dashboard.html?tab=community"] {
+            XCTAssertFalse(notification(path: path).opensSquadRequests(for: account), path)
+        }
+    }
+
+    func testPushOnlySuppliesAValidCandidateID() {
+        let id = UUID()
+        XCTAssertEqual(SquadNotificationTapRouter.candidateID(["kind": "general", "notification_id": id.uuidString]), id)
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "general", "notification_id": "invalid"]))
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "coach_reply", "notification_id": id.uuidString]))
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "general", "web_url": "/client-dashboard.html?tab=community&squad=1"]))
+    }
+}
+
 final class CoachNotificationRoutingTests: XCTestCase {
     private let id = UUID(uuidString: "A1100000-0000-0000-0000-000000000001")!
 

@@ -100,7 +100,7 @@ struct ClientDashboardView: View {
             }
         }
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
-            NotificationInboxView(store: notificationStore)
+            NotificationInboxView(store: notificationStore, account: account)
         }
         .refreshable {
             await store.reload()
@@ -2090,7 +2090,7 @@ struct AccountView: View {
                     }
                     if notificationStore.unreadCount > 0,
                        let latest = notificationStore.notifications.first(where: \.isUnread) {
-                        NavigationLink { NotificationInboxView(store: notificationStore) } label: {
+                        NavigationLink { NotificationInboxView(store: notificationStore, account: account) } label: {
                             SettingsUnreadUpdatesCard(notification: latest, unreadCount: notificationStore.unreadCount)
                         }
                         .buttonStyle(.plain)

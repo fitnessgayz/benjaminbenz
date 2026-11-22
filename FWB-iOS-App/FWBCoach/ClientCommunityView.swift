@@ -108,6 +108,7 @@ struct ClientCommunityView: View {
 
     let account: SignedInAccount
     private let isSocialRoot: Bool
+    private let opensSquadRequests: Bool
     private let publishesAchievementsOnOpen: Bool
     @State private var section: Section = .wall
     @StateObject private var community: ClientCommunityStore
@@ -119,19 +120,29 @@ struct ClientCommunityView: View {
     @StateObject private var autoSharing = AutoWorkoutSharingStore()
     @State private var offeredAutoSharingTo: UUID?
     @State private var autoSharingPromptFor: UUID?
+    @State private var loadingSquadRequests = true
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
-         publishesAchievementsOnOpen: Bool = true) {
+         publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false) {
         self.account = account
         self.isSocialRoot = isSocialRoot
+        self.opensSquadRequests = opensSquadRequests
         self.publishesAchievementsOnOpen = publishesAchievementsOnOpen
         _section = State(initialValue: opensChallenges ? .challenges : .wall)
         _community = StateObject(wrappedValue: ClientCommunityStore(account: account))
     }
 
     var body: some View {
+        if opensSquadRequests {
+            incomingSquadRequests
+        } else {
+            communityPage
+        }
+    }
+
+    private var communityPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 14) {
@@ -697,6 +708,39 @@ struct ClientCommunityView: View {
         .accessibilityIdentifier("community.sectionContent")
     }
 
+    private var incomingSquadRequests: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if loadingSquadRequests {
+                    ProgressView("Loading requests")
+                } else if community.connections.isEmpty && community.message.isEmpty {
+                    FWBEmptyState(icon: "person.badge.plus", title: "No pending Squad requests",
+                                  message: "New requests will appear here.")
+                } else {
+                    ForEach(community.connections) { connection in
+                        connectionCard(connection)
+                    }
+                    if !community.message.isEmpty {
+                        Text(community.message).foregroundStyle(Color.fwbMuted)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .foregroundStyle(Color.fwbWarmWhite)
+        .navigationTitle("Squad Requests")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .accessibilityIdentifier("community.squadRequests")
+        .task {
+            await community.loadSquadRequests()
+            loadingSquadRequests = false
+        }
+        .refreshable { await community.loadSquadRequests() }
+    }
+
     private func connectionCard(_ connection: CommunityConnection) -> some View {
         let peer = connection.peer(for: account.id)
         let achievement = connection.status == "accepted" ? community.achievements[peer] : nil
@@ -742,7 +786,7 @@ struct ClientCommunityView: View {
             }
             HStack {
                 if connection.status == "pending" && connection.requestedBy != account.id {
-                    Button("Approve") { Task { await community.accept(connection) } }
+                    Button("Approve") { Task { await community.accept(connection, requestsOnly: opensSquadRequests) } }
                         .buttonStyle(FWBPrimaryButtonStyle())
                 }
                 if connection.status == "accepted" {
@@ -753,7 +797,7 @@ struct ClientCommunityView: View {
                     .disabled(props?.sentToday == true || community.busy)
                 }
                 Button(connection.status == "accepted" ? "Remove" : connection.requestedBy == account.id ? "Cancel invite" : "Decline") {
-                    Task { await community.remove(connection) }
+                    Task { await community.remove(connection, requestsOnly: opensSquadRequests) }
                 }
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
@@ -2128,6 +2172,38 @@ private final class ClientCommunityStore: ObservableObject {
         }
     }
 
+    func loadSquadRequests() async {
+        guard authorized else { return }
+        let id = account.id.uuidString.lowercased()
+        do {
+            let rows: [CommunityConnection] = try await client.from("client_community_connections")
+                .select("id,user_a,user_b,requested_by,status")
+                .or("user_a.eq.\(id),user_b.eq.\(id)")
+                .eq("status", value: "pending").neq("requested_by", value: id).execute().value
+            let incoming = rows.filter {
+                $0.status == "pending" && $0.requestedBy == $0.peer(for: account.id)
+                    && ($0.userA == account.id || $0.userB == account.id)
+            }
+            let people = incoming.isEmpty ? [] : (try? await connectionPeerProfiles()) ?? []
+            guard authorized, !Task.isCancelled else { return }
+            connections = incoming
+            peers = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
+            message = ""
+        } catch {
+            guard authorized, !Task.isCancelled else { return }
+            message = "Squad requests couldn’t load. Pull to refresh."
+        }
+    }
+
+    private func connectionPeerProfiles() async throws -> [CommunityPeer] {
+        do {
+            return try await client.rpc("community_connection_peer_profiles").execute().value
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            return try await client.from("client_community_profiles")
+                .select("user_id,display_name,avatar_id").execute().value
+        }
+    }
+
     func load() async {
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
@@ -2156,13 +2232,7 @@ private final class ClientCommunityStore: ObservableObject {
             let rows: [CommunityConnection] = try await client.from("client_community_connections")
                 .select("id,user_a,user_b,requested_by,status")
                 .or("user_a.eq.\(id),user_b.eq.\(id)").execute().value
-            let peerRows: [CommunityPeer]
-            do {
-                peerRows = try await client.rpc("community_connection_peer_profiles").execute().value
-            } catch let error as PostgrestError where error.code == "PGRST202" {
-                peerRows = try await client.from("client_community_profiles")
-                    .select("user_id,display_name,avatar_id").execute().value
-            }
+            let peerRows = try await connectionPeerProfiles()
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
             let challengeRows: [CommunityChallenge] = try await client.rpc("community_challenge_summary").execute().value
@@ -2180,14 +2250,14 @@ private final class ClientCommunityStore: ObservableObject {
     }
 
     @discardableResult
-    private func mutate(_ work: () async throws -> Void) async -> Bool {
+    private func mutate(requestsOnly: Bool = false, _ work: () async throws -> Void) async -> Bool {
         guard authorized, !busy else { return false }
         busy = true
         defer { busy = false }
         do {
             try await work()
             guard authorized else { return false }
-            await load()
+            if requestsOnly { await loadSquadRequests() } else { await load() }
             return true
         } catch {
             if authorized {
@@ -2329,12 +2399,12 @@ private final class ClientCommunityStore: ObservableObject {
         await mutate { try await client.rpc("community_request_connection", params: ["p_invite_code": cleaned]).execute() }
     }
 
-    func accept(_ connection: CommunityConnection) async {
-        await mutate { try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
+    func accept(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
+        await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
     }
 
-    func remove(_ connection: CommunityConnection) async {
-        await mutate { try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
+    func remove(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
+        await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
     }
 
     func rotateCode() async {

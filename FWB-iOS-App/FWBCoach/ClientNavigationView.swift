@@ -194,10 +194,11 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
+        case notifications, squadRequests(UUID), daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
+            case .squadRequests(let id): "squad-requests-\(id.uuidString)"
             case .daily: "daily"
             case .gym: "gym"
             case .detectedWorkout(let id): "detected-workout-\(id.uuidString)"
@@ -219,7 +220,8 @@ struct ClientRootView: View {
     @StateObject private var gymCheckIn: GymCheckInStore
     @StateObject private var dockPreferences: ClientDockPreferences
     @State private var modal: Modal?
-    @State private var pendingNotificationInbox = false
+    @State private var pendingNotificationModal: Modal?
+    @State private var notificationTapRevision = UUID()
     @State private var refreshingCheckIns = false
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
@@ -379,6 +381,7 @@ struct ClientRootView: View {
             AppleCompanionCoordinator.shared.activate(account: account)
             handleWorkoutIdleReminderRoute()
             handleSystemRoute()
+            handleSquadNotificationTap()
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
             async let checkInLoad: Void = refreshCheckIns()
@@ -413,12 +416,15 @@ struct ClientRootView: View {
             handleWorkoutIdleReminderRoute()
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbNotificationInboxShouldOpen)) { _ in
-            if modal == nil { modal = .notifications } else { pendingNotificationInbox = true }
+            showNotificationModal(.notifications)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSquadNotificationTap)) { _ in
+            handleSquadNotificationTap()
         }
         .sheet(item: $modal, onDismiss: {
-            if pendingNotificationInbox {
-                pendingNotificationInbox = false
-                modal = .notifications
+            if let next = pendingNotificationModal {
+                pendingNotificationModal = nil
+                modal = next
             } else { Task { await refreshCheckIns() } }
         }) { destination in
             switch destination {
@@ -433,12 +439,22 @@ struct ClientRootView: View {
                 }.tint(Color.fwbLime)
             case .notifications:
                 NavigationStack {
-                    NotificationInboxView(store: notificationStore)
+                    NotificationInboxView(store: notificationStore, account: account)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { modal = nil }
                             }
                         }
+                }.tint(Color.fwbLime)
+            case .squadRequests(let notificationID):
+                NavigationStack {
+                    ClientCommunityView(account: account, opensSquadRequests: true)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { modal = nil }
+                            }
+                        }
+                        .task { await notificationStore.markRead(notificationID) }
                 }.tint(Color.fwbLime)
             case .daily(let entry):
                 DailyCheckInFlowView(account: account, readiness: dailyReadiness, programs: programStore, entry: entry, previewMode: programStore.isPreview) {
@@ -592,7 +608,7 @@ struct ClientRootView: View {
     private func handleSystemRoute() {
         guard sessionStore.state == .signedIn(account) else { return }
         if let detected = FWBSystemRouter.shared.consumeHealthWorkout(accountID: account.id) {
-            pendingNotificationInbox = false
+            pendingNotificationModal = nil
             visitedTabs.insert(.logs)
             selectedTab = .logs
             // Present the imported activity directly while preserving any retained
@@ -605,6 +621,23 @@ struct ClientRootView: View {
         selectedTab = .workouts
         if case .startRestTimer(let seconds) = route {
             AppleCompanionCoordinator.shared.startStandaloneRest(seconds: seconds)
+        }
+    }
+
+    private func showNotificationModal(_ destination: Modal) {
+        guard sessionStore.state == .signedIn(account) else { return }
+        if modal == nil { modal = destination } else { pendingNotificationModal = destination }
+    }
+
+    private func handleSquadNotificationTap() {
+        guard sessionStore.state == .signedIn(account),
+              let id = SquadNotificationTapRouter.shared.consume() else { return }
+        let revision = UUID()
+        notificationTapRevision = revision
+        Task {
+            let opensSquad = await notificationStore.loadSquadRequestForTap(id, account: account)
+            guard revision == notificationTapRevision else { return }
+            showNotificationModal(opensSquad ? .squadRequests(id) : .notifications)
         }
     }
 

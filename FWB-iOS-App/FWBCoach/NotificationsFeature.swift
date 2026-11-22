@@ -33,8 +33,16 @@ struct ClientNotification: Codable, Identifiable, Equatable {
 
     var isUnread: Bool { readAt == nil }
 
+    var isSquadRequest: Bool {
+        kind == "general" && webURL == "/client-dashboard.html?tab=community&squad=1"
+    }
+
+    func opensSquadRequests(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && isSquadRequest
+    }
+
     var category: ClientNotificationCategory {
-        ClientNotificationCategory(rawValue: kind) ?? .general
+        isSquadRequest ? .squadRequest : (ClientNotificationCategory(rawValue: kind) ?? .general)
     }
 
     var relativeDateLabel: String {
@@ -52,6 +60,7 @@ enum ClientNotificationCategory: String, CaseIterable {
     case achievement
     case weeklyCheckIn = "weekly_check_in"
     case monthlyReport = "monthly_report"
+    case squadRequest = "squad_request"
     case general
 
     var label: String {
@@ -62,6 +71,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "Achievement"
         case .weeklyCheckIn: "Weekly check-in"
         case .monthlyReport: "Monthly report"
+        case .squadRequest: "Squad request"
         case .general: "\(FWBBrand.productName) update"
         }
     }
@@ -74,8 +84,31 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "trophy.fill"
         case .weeklyCheckIn: "checklist"
         case .monthlyReport: "chart.bar.doc.horizontal"
+        case .squadRequest: "person.badge.plus"
         case .general: "bell.fill"
         }
+    }
+}
+
+@MainActor
+final class SquadNotificationTapRouter {
+    static let shared = SquadNotificationTapRouter()
+    private var pendingID: UUID?
+
+    nonisolated static func candidateID(_ payload: [AnyHashable: Any]) -> UUID? {
+        // APNs carries only an ID and kind. The owning inbox row must supply the action.
+        guard payload["kind"] as? String == "general", let id = payload["notification_id"] as? String else { return nil }
+        return UUID(uuidString: id)
+    }
+
+    func enqueue(_ id: UUID) {
+        pendingID = id
+        NotificationCenter.default.post(name: .fwbSquadNotificationTap, object: nil)
+    }
+
+    func consume() -> UUID? {
+        defer { pendingID = nil }
+        return pendingID
     }
 }
 
@@ -195,6 +228,25 @@ final class NotificationInboxStore: ObservableObject {
         for id in unreadIDs {
             await markRead(id)
         }
+    }
+
+    // Fetch by ID rather than relying on the newest 100 entries in the inbox.
+    func loadSquadRequestForTap(_ notificationID: UUID, account: SignedInAccount) async -> Bool {
+        guard account.id == accountID, !account.isCoach, client.auth.currentUser?.id == accountID else { return false }
+        if let cached = notifications.first(where: { $0.id == notificationID }) {
+            return cached.opensSquadRequests(for: account)
+        }
+        let result: ClientNotification? = try? await client.from("client_notifications")
+            .select("id,user_id,kind,title,body,created_at,read_at,web_url")
+            .eq("id", value: notificationID.uuidString)
+            .eq("user_id", value: accountID.uuidString)
+            .maybeSingle().execute().value
+        guard !Task.isCancelled, client.auth.currentUser?.id == accountID,
+              let result, result.id == notificationID, result.opensSquadRequests(for: account) else { return false }
+        if !notifications.contains(where: { $0.id == result.id }) {
+            notifications.insert(result, at: 0)
+        }
+        return true
     }
 
     private func retryPendingReadReceipts() async {
@@ -469,6 +521,7 @@ struct NotificationInboxView: View {
     }
 
     @ObservedObject var store: NotificationInboxStore
+    var account: SignedInAccount? = nil
     @State private var filter: Filter = .all
 
     private var visibleNotifications: [ClientNotification] {
@@ -577,7 +630,12 @@ struct NotificationInboxView: View {
                 Section {
                     ForEach(visibleNotifications) { notification in
                         NavigationLink {
-                            NotificationDetailView(notification: notification, store: store)
+                            if let account, notification.opensSquadRequests(for: account) {
+                                ClientCommunityView(account: account, opensSquadRequests: true)
+                                    .task { await store.markRead(notification.id) }
+                            } else {
+                                NotificationDetailView(notification: notification, store: store)
+                            }
                         } label: {
                             NotificationRow(notification: notification)
                         }
