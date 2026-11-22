@@ -1377,7 +1377,7 @@ private struct ExploreTrainingRoutinesView: View {
                     .buttonStyle(FWBSecondaryButtonStyle())
                 }
                 coveredWorkoutSection("Targeted Routines", routines: ExploreTrainingCatalog.targeted)
-                workoutSection("At-home routines", workouts: ExploreTrainingCatalog.atHomeRoutines)
+                coveredWorkoutSection("At-home routines", routines: ExploreTrainingCatalog.atHomeCoveredRoutines)
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -1420,14 +1420,6 @@ private struct ExploreTrainingRoutinesView: View {
                     routineLink(routine.workout, coverSlug: routine.coverSlug)
                 }
             }
-        } header: {
-            Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
-        }
-    }
-
-    private func workoutSection(_ title: String, workouts: [Workout]) -> some View {
-        Section {
-            ForEach(workouts) { workout in routineLink(workout) }
         } header: {
             Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
         }
@@ -1663,32 +1655,34 @@ enum ExploreTrainingCatalog {
         return CoveredWorkout(workout: workout, coverSlug: coverSlug)
     }
 
-    static let atHomeRoutines: [Workout] = [
-        atHome("foundations", title: "Full Body Foundations", detail: "Beginner · Bodyweight", rest: 60, movements: [
+    static let atHomeCoveredRoutines: [CoveredWorkout] = [
+        atHome("foundations", coverSlug: "full-body", title: "Full Body Foundations", detail: "Beginner · Bodyweight", rest: 60, movements: [
             ("Bodyweight Squat", 2, "8-12 reps"), ("Push-Up", 2, "5-8 reps"),
             ("Glute Bridge", 2, "10-12 reps"), ("Dead Bug", 2, "6-8 reps each side")
         ]),
-        atHome("lower-core", title: "Lower Body & Core", detail: "Intermediate · Bodyweight", rest: 60, movements: [
+        atHome("lower-core", coverSlug: "abs-butt", title: "Lower Body & Core", detail: "Intermediate · Bodyweight", rest: 60, movements: [
             ("Reverse Lunge", 3, "8-10 reps each side"), ("Single-Leg Glute Bridge", 3, "8-12 reps each side"),
             ("Bodyweight Squat", 3, "12-15 reps"), ("Dead Bug", 3, "8-10 reps each side"),
             ("Side Plank", 2, "20-30 sec/side")
         ]),
-        atHome("upper-strength", title: "Upper Body Strength", detail: "Intermediate · Dumbbells", rest: 75, movements: [
+        atHome("upper-strength", coverSlug: "benjamin-push-day", title: "Upper Body Strength", detail: "Intermediate · Dumbbells", rest: 75, movements: [
             ("Dumbbell Floor Press", 3, "8-12 reps"), ("One-Arm Dumbbell Row", 3, "8-12 reps each side"),
             ("Standing Dumbbell Shoulder Press", 3, "8-12 reps"), ("Dumbbell Reverse Fly", 2, "10-15 reps"),
             ("Hammer Curl", 2, "10-15 reps")
         ]),
-        atHome("full-strength", title: "Full Body Strength", detail: "Advanced · Dumbbells", rest: 90, movements: [
+        atHome("full-strength", coverSlug: "upper-lower", title: "Full Body Strength", detail: "Advanced · Dumbbells", rest: 90, movements: [
             ("Goblet Squat", 4, "8-12 reps"), ("Dumbbell Romanian Deadlift", 4, "8-12 reps"),
             ("Dumbbell Floor Press", 4, "6-10 reps"), ("One-Arm Dumbbell Row", 4, "8-12 reps each side"),
             ("Dumbbell Reverse Lunge", 3, "8-10 reps each side"), ("Front Plank", 3, "30-45 sec")
         ])
     ]
 
+    static let atHomeRoutines = atHomeCoveredRoutines.map(\.workout)
+
     private static func atHome(
-        _ slug: String, title: String, detail: String, rest: Int,
+        _ slug: String, coverSlug: String, title: String, detail: String, rest: Int,
         movements: [(name: String, sets: Int, target: String)]
-    ) -> Workout {
+    ) -> CoveredWorkout {
         let exercises = movements.enumerated().map { index, movement in
             let libraryExercise = ExerciseLibrary.items.first { $0.exercise.name == movement.name }?.exercise
             return Exercise(
@@ -1700,10 +1694,11 @@ enum ExploreTrainingCatalog {
                 video: libraryExercise?.video ?? ""
             )
         }
-        return Workout(
+        let workout = Workout(
             id: ContinuitySync.stableUUID(namespace: "fwb-explore-at-home-v1", name: slug),
             title: title, focus: detail, format: "single", exercises: exercises
         )
+        return CoveredWorkout(workout: workout, coverSlug: coverSlug)
     }
 
     // Do not put these legacy templates back in Explore, but keep their identities intact.

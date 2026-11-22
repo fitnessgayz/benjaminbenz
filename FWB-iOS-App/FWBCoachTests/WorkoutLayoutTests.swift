@@ -384,6 +384,19 @@ extension WorkoutLayoutTests {
         }
     }
 
+    func testExploreAtHomeRoutineCoverArtMatchesTheExistingCardGrid() throws {
+        let cards = ExploreTrainingCatalog.atHomeCoveredRoutines
+        XCTAssertEqual(cards.map(\.workout.title), [
+            "Full Body Foundations", "Lower Body & Core", "Upper Body Strength", "Full Body Strength",
+        ])
+        XCTAssertEqual(cards.map(\.coverSlug), ["full-body", "abs-butt", "benjamin-push-day", "upper-lower"])
+        XCTAssertEqual(cards.map(\.id), ExploreTrainingCatalog.atHomeRoutines.map(\.id))
+        for card in cards {
+            let image = try XCTUnwrap(UIImage(named: "RoutineDrawing-\(card.coverSlug)"), card.workout.title)
+            XCTAssertEqual(image.size.width / image.size.height, 1.5, accuracy: 0.01, card.workout.title)
+        }
+    }
+
     func testAtHomeRoutineIllustrationsArePackagedAndRejectDifferentVariants() throws {
         let expected = [
             "Push-Up", "Goblet Squat", "Dumbbell Romanian Deadlift", "One-Arm Dumbbell Row",
