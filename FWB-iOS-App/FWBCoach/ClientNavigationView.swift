@@ -617,6 +617,17 @@ struct ClientRootView: View {
             return
         }
         guard let route = FWBSystemRouter.shared.consumePendingRoute() else { return }
+        if case .resumeWorkout(let id) = route {
+            guard let session = activeWorkout.session, session.id == id else { return }
+            if let rawTab = AppleCompanionCoordinator.shared.attachedLoggerTabID(sessionID: id),
+               let tab = ClientRootTab(rawValue: rawTab) {
+                visitedTabs.insert(tab)
+                selectedTab = tab
+            } else {
+                openWorkout(.resume(session))
+            }
+            return
+        }
         visitedTabs.insert(.workouts)
         selectedTab = .workouts
         if case .startRestTimer(let seconds) = route {

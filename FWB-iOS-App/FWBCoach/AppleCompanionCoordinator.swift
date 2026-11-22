@@ -9,6 +9,7 @@ final class AppleCompanionCoordinator: ObservableObject {
     private weak var activeTimer: RestTimerStore?
     @Published private(set) var standaloneTimer: RestTimerStore?
     private var loggerSessionID: String?
+    private var loggerTabID: String?
     private var logSet: ((FWBWatchCommand) async -> FWBWatchCommandOutcome)?
     private var refreshLogger: (() -> Void)?
 
@@ -43,6 +44,7 @@ final class AppleCompanionCoordinator: ObservableObject {
         activeTimer = nil
         standaloneTimer = nil
         loggerSessionID = nil
+        loggerTabID = nil
         logSet = nil
         refreshLogger = nil
         account = nil
@@ -51,9 +53,14 @@ final class AppleCompanionCoordinator: ObservableObject {
         WorkoutSystemFeatures.shared.clearAccount(preservingHealthWorkout: preservingHealthWorkout)
     }
 
-    func attachLogger(sessionID: String, refresh: @escaping () -> Void,
+    func attachedLoggerTabID(sessionID: UUID) -> String? {
+        loggerSessionID == sessionID.uuidString.lowercased() ? loggerTabID : nil
+    }
+
+    func attachLogger(sessionID: String, tabID: String? = nil, refresh: @escaping () -> Void,
                       logSet: @escaping (FWBWatchCommand) async -> FWBWatchCommandOutcome) {
         loggerSessionID = sessionID
+        loggerTabID = tabID
         self.logSet = logSet
         refreshLogger = refresh
     }
@@ -61,6 +68,7 @@ final class AppleCompanionCoordinator: ObservableObject {
     func detachLogger(sessionID: String) {
         guard loggerSessionID == sessionID else { return }
         loggerSessionID = nil
+        loggerTabID = nil
         logSet = nil
         refreshLogger = nil
         WatchCompanionBridge.shared.publish(workout: nil)
@@ -81,7 +89,8 @@ final class AppleCompanionCoordinator: ObservableObject {
             deadline: snapshot.deadline,
             pausedRemaining: snapshot.phase == .paused ? snapshot.pausedRemainingSeconds : nil,
             phase: FWBRestActivityPhase(rawValue: snapshot.phase.rawValue) ?? .idle,
-            exerciseName: snapshot.exerciseName
+            exerciseName: snapshot.exerciseName,
+            workoutSessionID: timer.companionSessionID.flatMap(UUID.init(uuidString:))
         )
     }
 

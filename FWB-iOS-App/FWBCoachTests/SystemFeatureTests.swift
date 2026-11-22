@@ -11,6 +11,16 @@ final class SystemFeatureTests: XCTestCase {
     }
     private let noon = Date(timeIntervalSince1970: 1_790_337_600)
 
+    func testWorkoutActivityRouteRequiresExactlyOneValidSessionID() {
+        let id = UUID()
+        let route = FWBSystemRoute.resumeWorkout(sessionID: id)
+        XCTAssertEqual(FWBSystemRoute.parse(route.url), route)
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=invalid")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=\(id)&session=\(id)")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=\(id)&log=true")!))
+    }
+
     func testWidgetOnlyShowsFreshSameDayAssignment() {
         let snapshot = FWBWidgetWorkoutSnapshot(title: "  Upper body  ", scheduledDate: noon, updatedAt: noon.addingTimeInterval(-60))
         XCTAssertEqual(snapshot.titleForToday(now: noon, calendar: calendar), "Upper body")

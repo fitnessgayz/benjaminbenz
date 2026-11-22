@@ -25,6 +25,7 @@ struct FWBWidgetWorkoutSnapshot: Codable, Equatable {
 
 enum FWBSystemRoute: Codable, Equatable {
     case workouts
+    case resumeWorkout(sessionID: UUID)
     case startRestTimer(seconds: Int)
 
     static func parse(_ url: URL) -> FWBSystemRoute? {
@@ -36,6 +37,11 @@ enum FWBSystemRoute: Codable, Equatable {
         case "workouts":
             guard parts.queryItems?.isEmpty != false else { return nil }
             return .workouts
+        case "resume-workout":
+            let items = parts.queryItems ?? []
+            guard items.count == 1, items[0].name == "session",
+                  let raw = items[0].value, let id = UUID(uuidString: raw) else { return nil }
+            return .resumeWorkout(sessionID: id)
         case "rest-timer":
             let values = parts.queryItems ?? []
             guard values.count == 1, values[0].name == "seconds",
@@ -48,6 +54,7 @@ enum FWBSystemRoute: Codable, Equatable {
     var url: URL {
         switch self {
         case .workouts: return URL(string: "fwb://workouts")!
+        case .resumeWorkout(let id): return URL(string: "fwb://resume-workout?session=\(id.uuidString.lowercased())")!
         case .startRestTimer(let seconds): return URL(string: "fwb://rest-timer?seconds=\(seconds)")!
         }
     }
@@ -71,6 +78,23 @@ struct FWBRestActivityAttributes: ActivityAttributes {
         var hasExpired: Bool {
             phase == .running && (deadline.map { $0 <= Date() } ?? true)
         }
+    }
+
+    var sessionID: UUID
+}
+
+struct FWBWorkoutLogActivityAttributes: ActivityAttributes {
+    struct SetSummary: Codable, Hashable {
+        var exercise: String
+        var number: Int
+        var total: Int
+        var load: String?
+    }
+
+    struct ContentState: Codable, Hashable {
+        var set: SetSummary?
+        var restingUntil: Date?
+        var pausedRestSeconds: Int?
     }
 
     var sessionID: UUID

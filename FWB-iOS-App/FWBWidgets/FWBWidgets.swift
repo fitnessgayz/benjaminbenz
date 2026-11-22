@@ -12,6 +12,7 @@ struct FWBWidgetBundle: WidgetBundle {
     var body: some Widget {
         FWBTodayWorkoutWidget()
         FWBRestTimerLiveActivity()
+        FWBWorkoutLogLiveActivity()
     }
 }
 
@@ -148,5 +149,87 @@ struct FWBRestTimerLiveActivity: Widget {
         } else if context.state.phase == .paused {
             Text(String(format: "%02d:%02d", context.state.pausedRemaining / 60, context.state.pausedRemaining % 60))
         } else { Text("00:00") }
+    }
+}
+
+struct FWBWorkoutLogLiveActivity: Widget {
+    private let gold = Color(red: 1, green: 212 / 255, blue: 0)
+
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: FWBWorkoutLogActivityAttributes.self) { context in
+            HStack(spacing: 12) {
+                Image(systemName: "dumbbell.fill")
+                    .font(.title2)
+                    .foregroundStyle(gold)
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                summary(context)
+                Spacer(minLength: 4)
+                VStack(spacing: 4) {
+                    Image(systemName: "arrow.up.right").font(.headline)
+                    Text("Open workout").font(.caption2).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(gold)
+            }
+            .padding(16)
+            .foregroundStyle(.white)
+            .activityBackgroundTint(FWBWidgetTheme.deepInk)
+            .activitySystemActionForegroundColor(.white)
+            .widgetURL(destination(context.attributes.sessionID))
+            .accessibilityHint("Opens the active workout in GRUNTR")
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label("GRUNTR", systemImage: "dumbbell.fill").foregroundStyle(gold)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    HStack {
+                        summary(context)
+                        Spacer(minLength: 4)
+                        Link("Open workout", destination: destination(context.attributes.sessionID))
+                            .foregroundStyle(gold)
+                    }
+                }
+            } compactLeading: {
+                Image(systemName: "dumbbell.fill").foregroundStyle(gold)
+            } compactTrailing: {
+                if !context.isStale, let end = context.state.restingUntil {
+                    Text(timerInterval: min(Date(), end)...end, countsDown: true, showsHours: false)
+                        .monospacedDigit().frame(maxWidth: 44).foregroundStyle(gold)
+                } else {
+                    Image(systemName: "arrow.up.right").foregroundStyle(gold)
+                }
+            } minimal: {
+                Image(systemName: "dumbbell.fill").foregroundStyle(gold)
+            }
+            .widgetURL(destination(context.attributes.sessionID))
+        }
+    }
+
+    private func destination(_ id: UUID) -> URL {
+        FWBSystemRoute.resumeWorkout(sessionID: id).url
+    }
+
+    private func summary(_ context: ActivityViewContext<FWBWorkoutLogActivityAttributes>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if !context.isStale, let set = context.state.set {
+                Text(set.exercise).font(.headline).lineLimit(1).privacySensitive()
+                Text("Set \(set.number) of \(set.total)").font(.caption).privacySensitive()
+                if let load = set.load {
+                    Text(load).font(.caption).privacySensitive()
+                }
+            } else {
+                Text("GRUNTR workout").font(.headline)
+            }
+            if !context.isStale, let end = context.state.restingUntil {
+                let start = min(Date(), end)
+                Text(timerInterval: start...end, countsDown: true, showsHours: false)
+                    .font(.caption.monospacedDigit()).foregroundStyle(gold)
+                    .accessibilityLabel("Rest countdown")
+            } else if !context.isStale, let seconds = context.state.pausedRestSeconds {
+                Text("Rest paused · \(seconds)s").font(.caption).foregroundStyle(gold)
+            }
+        }
     }
 }

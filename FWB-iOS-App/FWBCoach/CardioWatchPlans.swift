@@ -257,6 +257,10 @@ struct AppleWorkoutFeaturesView: View {
     var body: some View {
         Form {
             Section {
+                Toggle("Show active workout on Lock Screen", isOn: $features.workoutActivityEnabled)
+                if features.workoutActivityEnabled {
+                    Toggle("Show exercise, weight and reps", isOn: $features.showWorkoutActivityDetails)
+                }
                 Toggle("Lock Screen rest timer", isOn: $features.liveActivitiesEnabled)
                 if features.liveActivitiesEnabled {
                     Toggle("Show exercise name on Lock Screen", isOn: $features.showExerciseOnLockScreen)

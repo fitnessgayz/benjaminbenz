@@ -1606,6 +1606,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .onDisappear {
             loggerIsVisible = false
+            if !previewMode, coachAccountID == nil {
+                WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: sessionID)
+            }
             WorkoutScreenAwake.update(for: activeWorkoutOwner, isActive: false)
             persistActiveWorkout()
             if !previewMode { AppleCompanionCoordinator.shared.detachLogger(sessionID: sessionID.uuidString.lowercased()) }
@@ -2942,6 +2945,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         if coachAccountID == nil, let activeWorkoutStore {
             activeWorkoutStore.start(activeWorkoutSnapshot)
             activeWorkoutStore.claim(owner: activeWorkoutOwner)
+            if !previewMode { refreshWorkoutLogActivity() }
         }
         return true
     }
@@ -2986,6 +2990,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func closeWorkout(returnToWorkouts: Bool) {
+        if !previewMode, coachAccountID == nil {
+            WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: sessionID)
+        }
         dismiss()
         if returnToWorkouts { openClientWorkouts?() }
     }
@@ -3388,8 +3395,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
               let account = AppleCompanionCoordinator.shared.account,
               account.email.lowercased() == clientEmail.lowercased() else { return }
         let session = sessionID.uuidString.lowercased()
+        if coachAccountID == nil { refreshWorkoutLogActivity() }
         restTimerStore.companionSessionID = session
-        AppleCompanionCoordinator.shared.attachLogger(sessionID: session,
+        AppleCompanionCoordinator.shared.attachLogger(sessionID: session, tabID: clientNavigationTabID,
             refresh: { publishWatchWorkout() }, logSet: { command in await saveWatchSet(command) })
         guard parityFinishedAt == nil, let step = guidedStep,
               let exercise = exercises.first(where: { $0.id == step.exerciseID }),
@@ -3407,6 +3415,37 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         )
         WatchCompanionBridge.shared.publish(workout: snapshot)
         WorkoutSystemFeatures.shared.updateAssignedWorkout(title: workout.title, scheduledDate: entryDate)
+    }
+
+    private func refreshWorkoutLogActivity() {
+        let features = WorkoutSystemFeatures.shared
+        guard loggerIsVisible, paritySessionStarted, parityFinishedAt == nil,
+              AppleCompanionCoordinator.shared.account?.email.lowercased() == clientEmail.lowercased(),
+              activeWorkoutStore?.session?.id == sessionID else {
+            features.endWorkoutActivity(sessionID: sessionID)
+            return
+        }
+        var summary: FWBWorkoutLogActivityAttributes.SetSummary?
+        if !isWorkoutEntryLocked, !isSyncing, paritySavingGroup == nil,
+           let step = guidedStep,
+           let exercise = exercises.first(where: { $0.id == step.exerciseID }),
+           let draft = drafts.first(where: { matches($0, exercise) && !$0.isWarmUp
+                                             && !$0.isCompleted && $0.setNumber == step.round }) {
+            let title = String(exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+            if !title.isEmpty {
+                var load: String?
+                if draft.setType != .timed, let weight = Double(draft.weight), weight.isFinite, weight >= 0,
+                   let reps = Int(draft.reps), reps > 0 {
+                    load = "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb × \(reps)"
+                }
+                let ordered = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
+                    .sorted { $0.setNumber < $1.setNumber }
+                if let index = ordered.firstIndex(where: { $0.id == draft.id }) {
+                    summary = .init(exercise: title, number: index + 1, total: ordered.count, load: load)
+                }
+            }
+        }
+        features.updateWorkoutActivity(sessionID: sessionID, set: summary)
     }
 
     private func saveWatchSet(_ command: FWBWatchCommand) async -> FWBWatchCommandOutcome {
@@ -4341,6 +4380,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
+                WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: finishingSessionID)
                 activeWorkoutStore?.clear(sessionID: sessionID)
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
