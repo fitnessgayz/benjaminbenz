@@ -281,8 +281,8 @@ struct ClientCommunityView: View {
             }
         }
         .sheet(item: $challengeConnection) { connection in
-            CommunityCircleChallengeComposer { metric, target in
-                await community.createChallenge(connection: connection, metric: metric, target: target)
+            CommunityCircleChallengeComposer(recipientName: community.peers[connection.peer(for: account.id)]?.displayName) { goal in
+                await community.createChallenge(connection: connection, metric: goal.metric.rawValue, target: goal.target)
             }
         }
     }
@@ -801,7 +801,7 @@ struct ClientCommunityView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
             if connection.status == "accepted" {
-                Button("Challenge to a weekly goal") { challengeConnection = connection }
+                Button("Send a Challenge") { challengeConnection = connection }
                     .buttonStyle(FWBSecondaryButtonStyle())
                     .disabled(community.busy)
             }
@@ -1480,7 +1480,7 @@ private struct CommunityWorkoutAuthorProfile: View {
                             if let squadProgress, squadProgress.userID == author, squadProgress.hasSharedMilestones {
                                 CommunitySquadAchievementStrip(progress: squadProgress, viewer: viewer)
                             }
-                            CommunityCircleProfileAction(memberID: author, viewer: viewer)
+                            CommunityCircleProfileAction(memberID: author, memberName: profilePost.nickname, viewer: viewer)
                         }
                     }
                     Text("Shared workouts")
@@ -1637,6 +1637,7 @@ enum SharedSquadBadgeCatalog {
 
 private struct CommunityCircleProfileAction: View {
     let memberID: UUID
+    let memberName: String
     let viewer: SignedInAccount
     @State private var connection: CommunityConnection?
     @State private var hasProfile = false
@@ -1695,8 +1696,8 @@ private struct CommunityCircleProfileAction: View {
             Task { await load() }
         }
         .sheet(isPresented: $showingChallenge) {
-            CommunityCircleChallengeComposer { metric, target in
-                await sendChallenge(metric: metric, target: target)
+            CommunityCircleChallengeComposer(recipientName: memberName) { goal in
+                await sendChallenge(metric: goal.metric.rawValue, target: goal.target)
             }
         }
     }
@@ -1778,50 +1779,102 @@ private struct CommunityCircleProfileAction: View {
     }
 }
 
+struct SquadWeeklyChallengeGoal: Equatable {
+    enum Metric: String {
+        case workouts
+        case gymCheckIns = "gym_visits"
+    }
+
+    let metric: Metric
+    let target: Int
+
+    // The existing server contract supports only workout and gym check-in counts for Squad.
+    static let suggestions: [Self] = [
+        .init(metric: .workouts, target: 1), .init(metric: .workouts, target: 2),
+        .init(metric: .gymCheckIns, target: 1), .init(metric: .gymCheckIns, target: 2)
+    ]
+
+    static func draw(excluding previous: Self?, from catalog: [Self] = suggestions) -> Self? {
+        let alternatives = catalog.filter { $0 != previous }
+        return (alternatives.isEmpty ? catalog : alternatives).randomElement()
+    }
+
+    var title: String {
+        switch metric {
+        case .workouts: return target == 1 ? "Log 1 workout each" : "Log \(target) workouts each"
+        case .gymCheckIns: return target == 1 ? "Log 1 gym check-in each" : "Log \(target) gym check-ins each"
+        }
+    }
+}
+
 private struct CommunityCircleChallengeComposer: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var metric = "workouts"
-    @State private var target = 3
+    @State private var goal: SquadWeeklyChallengeGoal?
     @State private var isSending = false
-    @State private var hasError = false
-    let submit: (String, Int) async -> Bool
+    @State private var message: String?
+    let recipientName: String?
+    let submit: (SquadWeeklyChallengeGoal) async -> Bool
 
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Goal", selection: $metric) {
-                    Text("Workouts").tag("workouts")
-                    Text("Gym check-ins").tag("gym_visits")
+                Section("Challenge type") {
+                    Label("Daily", systemImage: "calendar.day.timeline.left")
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHint("Daily challenges are solo and can’t be sent to Squad.")
+                    Text("Daily challenges are solo for now.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                    Button(goal == nil ? "Draw a random weekly challenge" : "Draw another weekly challenge",
+                           systemImage: "shuffle") {
+                        goal = SquadWeeklyChallengeGoal.draw(excluding: goal)
+                        message = goal == nil ? "No weekly challenges are available right now." : nil
+                    }
+                    .disabled(isSending)
                 }
-                Picker("Each person’s seven-day target", selection: $target) {
-                    ForEach(1...7, id: \.self) { count in Text("\(count)").tag(count) }
+                if let goal {
+                    Section("Preview") {
+                        Label(goal.title, systemImage: "flag.checkered")
+                            .font(.headline)
+                        if let recipientName { Text("To: \(recipientName)") }
+                        Text("The 7-day challenge starts when your Squad member accepts. Only the two of you can see your counts.")
+                            .font(.footnote)
+                    }
                 }
-                Text("The challenge starts when the other person accepts. Only the two of you can see your counts.")
-                    .font(FWBFont.footnote)
-                if hasError {
-                    Text("Couldn’t send the challenge. Check whether you already have an active challenge for this goal.")
-                        .font(FWBFont.footnote)
+                if let message {
+                    Text(message)
+                        .font(.footnote)
                         .foregroundStyle(Color.fwbRed)
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
             }
             .navigationTitle("Send a Challenge")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isSending)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(isSending)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") {
-                        isSending = true
-                        Task {
-                            if await submit(metric, target) { dismiss() }
-                            else { hasError = true }
-                            isSending = false
-                        }
+                if let goal {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(isSending ? "Sending…" : "Send") { Task { await send(goal) } }
+                            .disabled(isSending)
+                            .accessibilityLabel("Send weekly challenge")
                     }
-                    .disabled(isSending)
                 }
             }
+        }
+    }
+
+    private func send(_ reviewedGoal: SquadWeeklyChallengeGoal) async {
+        guard !isSending, reviewedGoal == goal else { return }
+        isSending = true
+        message = nil
+        defer { isSending = false }
+        if await submit(reviewedGoal) {
+            dismiss()
+        } else {
+            message = "Couldn’t send the challenge. Your Squad connection must still be active, and you can’t have another active challenge for the same goal."
         }
     }
 }

@@ -686,3 +686,20 @@ final class PersonalTrainingPackBalanceTests: XCTestCase {
         PersonalTrainingPackBalance.remaining(accountType: account, membership: membership, total: total, used: used, countsKnown: known)
     }
 }
+
+final class SquadWeeklyChallengeGoalTests: XCTestCase {
+    func testOnlySupportedWeeklyMetricsAndModestTargetsAreOffered() {
+        let goals = SquadWeeklyChallengeGoal.suggestions
+        XCTAssertEqual(Set(goals.map(\.metric.rawValue)), ["workouts", "gym_visits"])
+        XCTAssertTrue(goals.allSatisfy { (1...2).contains($0.target) })
+        XCTAssertTrue(goals.allSatisfy { $0.title.hasSuffix("each") })
+    }
+
+    func testDrawAvoidsImmediateRepeatWhenPossibleAndHandlesEmptyCatalog() {
+        let first = SquadWeeklyChallengeGoal.suggestions[0]
+        let second = SquadWeeklyChallengeGoal.suggestions[1]
+        XCTAssertEqual(SquadWeeklyChallengeGoal.draw(excluding: first, from: [first, second]), second)
+        XCTAssertEqual(SquadWeeklyChallengeGoal.draw(excluding: first, from: [first]), first)
+        XCTAssertNil(SquadWeeklyChallengeGoal.draw(excluding: nil, from: []))
+    }
+}
