@@ -19,7 +19,7 @@ struct ClientQuestionnaireView: View {
                 case .loading:
                     FWBLoadingState(
                         title: "Loading your questionnaire",
-                        message: "Your answers stay connected to your FWB Training account."
+                        message: "Your answers stay connected to your \(FWBBrand.productName) account."
                     )
                     .frame(minHeight: 240)
                 case .failed(let message):

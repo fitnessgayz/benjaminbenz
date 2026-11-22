@@ -134,7 +134,7 @@ struct LoginView: View {
                     }
 
                     Link(destination: AppConfiguration.clientWebPortalURL) {
-                        Label("Use Fitness With Benjamin on the web", systemImage: "globe")
+                        Label("Use \(FWBBrand.productName) on the web", systemImage: "globe")
                             .font(FWBFont.footnote.weight(.semibold))
                             .foregroundStyle(Color.fwbMuted)
                     }
@@ -571,7 +571,7 @@ private struct CredentialsLoginView: View {
 
     private var webAccess: some View {
         Link(destination: AppConfiguration.clientWebPortalURL) {
-            Label("Use Fitness With Benjamin on the web", systemImage: "globe")
+            Label("Use \(FWBBrand.productName) on the web", systemImage: "globe")
                 .font(FWBFont.footnote.weight(.semibold))
                 .foregroundStyle(Color.fwbWarmWhite)
         }

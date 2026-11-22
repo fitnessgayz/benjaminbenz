@@ -4,6 +4,19 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testClientBrandMarkAndDisplayNameUseGRUNTRAcrossAppearances() throws {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "GRUNTR")
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "com.benjaminbenz.fwb")
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let mark = try XCTUnwrap(UIImage(named: "BrandMark", in: .main, compatibleWith: traits))
+            let image = try XCTUnwrap(mark.cgImage)
+            XCTAssertEqual(image.width, 256)
+            XCTAssertEqual(image.height, 256)
+            XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
+        }
+    }
+
     func testNewExerciseAnatomyCardsArePackagedAndVariantSpecific() throws {
         let names = [
             "Close-Grip Lat Pulldown", "Incline Machine Chest Press", "Incline Dumbbell Curl",
@@ -98,7 +111,7 @@ final class WorkoutLayoutTests: XCTestCase {
     }
 
     func testCanonicalClientBrandCopy() {
-        XCTAssertEqual(FWBBrand.productName, "LIFTHARDR")
+        XCTAssertEqual(FWBBrand.productName, "GRUNTR")
         XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")
     }
 

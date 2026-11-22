@@ -157,7 +157,7 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
         }
         if !inbox.contains(where: { $0.id == command.id }) {
             guard inbox.count < 128 else {
-                return receiptMessage(.init(commandID: command.id, outcome: .deferred("Open FWB Training on iPhone to finish syncing.")))
+                return receiptMessage(.init(commandID: command.id, outcome: .deferred("Open \(FWBBrand.productName) on iPhone to finish syncing.")))
             }
             inbox.append(command)
             persist()

@@ -3321,7 +3321,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         paritySavingGroup = nil
         guard result == .synced || result == .queued else {
             if let current = drafts.firstIndex(where: { $0.id == edited.id }) { drafts[current].isCompleted = false }
-            return .deferred("Your set could not be saved yet. Open FWB Training on iPhone to retry.")
+            return .deferred("Your set could not be saved yet. Open \(FWBBrand.productName) on iPhone to retry.")
         }
         guard sessionID == savedSessionID else { return .accepted }
         lastAutosavedPersistenceToken = token

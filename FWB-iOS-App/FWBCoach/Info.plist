@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>LIFTHARDR</string>
+	<string>GRUNTR</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -38,11 +38,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>With your permission, LIFTHARDR reads your workouts, steps, sleep, heart-rate trends, and body weight to show your fitness history. You choose separately whether to share selected data with your LIFTHARDR account and coach.</string>
+	<string>With your permission, GRUNTR reads your workouts, steps, sleep, heart-rate trends, and body weight to show your fitness history. You choose separately whether to share selected data with your GRUNTR account and coach.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>LIFTHARDR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
+	<string>GRUNTR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>LIFTHARDR uses your location only when you search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
+	<string>GRUNTR uses your location only when you search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SentryDSN</key>

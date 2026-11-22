@@ -289,8 +289,8 @@ struct AppleWorkoutFeaturesView: View {
                 NavigationLink("Schedule a cardio plan") { CardioWatchPlansView() }
             }
             Section("Siri and Shortcuts") {
-                Label("“Open my workout in FWB Training”", systemImage: "dumbbell.fill")
-                Label("“Start a rest timer in FWB Training”", systemImage: "timer")
+                Label("“Open my workout in \(FWBBrand.productName)”", systemImage: "dumbbell.fill")
+                Label("“Start a rest timer in \(FWBBrand.productName)”", systemImage: "timer")
                 Text("The rest shortcut opens FWB and starts a 90-second timer. Change its duration in the Shortcuts app. You can also assign it to the Action button on supported iPhones.")
                     .font(FWBFont.footnote).foregroundStyle(.secondary)
             }

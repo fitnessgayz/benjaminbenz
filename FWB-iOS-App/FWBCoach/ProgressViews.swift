@@ -195,7 +195,7 @@ private struct ProgressDashboardContent: View {
             ],
             weeklyCompleted: weeklyCompleted,
             weeklyGoal: max(weeklyWorkoutGoal, 1),
-            caption: "Building consistency with FWB Training: \(snapshot.workoutCount) workouts completed and \(snapshot.personalBestCount) personal bests established."
+            caption: "Building consistency with \(FWBBrand.productName): \(snapshot.workoutCount) workouts completed and \(snapshot.personalBestCount) personal bests established."
         )
         let achievements = ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today)
         summary.badges = achievements.badges.filter(\.unlocked)

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum FWBBrand {
-    static let productName = "LIFTHARDR"
+    static let productName = "GRUNTR"
     static let promise = "Train with intention. Feel your progress."
 }
 

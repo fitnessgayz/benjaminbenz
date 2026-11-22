@@ -290,7 +290,7 @@ final class AppleHealthImportStore: ObservableObject {
                     : "Automatic background import is off. Workouts still refresh when you open FWB or tap Sync now."
             } catch {
                 guard token == generation else { return }
-                backgroundSyncMessage = "Background updates are unavailable. Open FWB Training or tap Sync now to import workouts."
+                backgroundSyncMessage = "Background updates are unavailable. Open \(FWBBrand.productName) or tap Sync now to import workouts."
             }
         }
         backgroundConfigurationTask = task

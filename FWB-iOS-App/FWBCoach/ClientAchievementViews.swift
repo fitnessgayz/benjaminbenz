@@ -601,7 +601,7 @@ private struct ClientAchievementDetail: View {
                     if let date = badge.earnedOn {
                         Label("Earned \(date)", systemImage: "checkmark.seal.fill")
                             .font(FWBFont.headline).foregroundStyle(Color.fwbLime)
-                        ShareLink(item: "I unlocked \(badge.title) on FWB Training! \(badge.detail)") {
+                        ShareLink(item: "I unlocked \(badge.title) on \(FWBBrand.productName)! \(badge.detail)") {
                             Label("Share your win", systemImage: "square.and.arrow.up")
                         }.buttonStyle(FWBPrimaryButtonStyle())
                     } else {

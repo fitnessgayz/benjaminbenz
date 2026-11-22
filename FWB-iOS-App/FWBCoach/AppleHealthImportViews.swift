@@ -40,7 +40,7 @@ struct AppleHealthImportSettingsView: View {
                     .disabled(store.isWorking || store.selectedCategories.isEmpty || !store.isAvailable)
                     .accessibilityIdentifier("appleHealth.permissions")
                     if !store.isAvailable { Text("Apple Health is available on supported iPhones.").font(FWBFont.footnote) }
-                    Text("Your choices in Apple Health decide what FWB can read. To change an existing permission, open Health → your profile → Apps → FWB Training.")
+                    Text("Your choices in Apple Health decide what \(FWBBrand.productName) can read. To change an existing permission, open Health → your profile → Apps → \(FWBBrand.productName).")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
