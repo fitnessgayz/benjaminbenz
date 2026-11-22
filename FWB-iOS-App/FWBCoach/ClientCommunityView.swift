@@ -782,22 +782,7 @@ struct ClientCommunityView: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             if let achievement, achievement.hasSharedMilestones {
-                if let xp = achievement.xp {
-                    Text("\(xp) XP")
-                        .font(FWBFont.subheadline.weight(.semibold))
-                }
-                if let badgeIDs = achievement.badgeIDs {
-                    Text(badgeIDs.isEmpty ? "No badges earned yet" : community.badgeTitles(badgeIDs).joined(separator: " · "))
-                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                }
-                if let count = achievement.workoutCount {
-                    Text("\(count) completed \(count == 1 ? "workout" : "workouts")")
-                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                }
-                if let count = achievement.gymVisitCount {
-                    Text("\(count) gym \(count == 1 ? "visit" : "visits")")
-                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                }
+                CommunitySquadAchievementStrip(progress: achievement, viewer: account)
             } else if connection.status == "accepted" {
                 Text("Milestones are private until this member chooses to share them.")
                     .font(FWBFont.footnote)
@@ -1483,6 +1468,8 @@ private struct CommunityWorkoutPostBody: View {
 
 private struct CommunityWorkoutAuthorProfile: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var squadProgress: CommunityAchievement?
     let profilePost: CommunityWallEvent
     let workouts: [CommunityWallEvent]
     let photoPath: String?
@@ -1499,6 +1486,9 @@ private struct CommunityWorkoutAuthorProfile: View {
                             Text(profilePost.nickname).font(.title2.bold())
                         }
                         if let author = profilePost.avatarOwnerID, author != viewer.id {
+                            if let squadProgress, squadProgress.userID == author, squadProgress.hasSharedMilestones {
+                                CommunitySquadAchievementStrip(progress: squadProgress, viewer: viewer)
+                            }
                             CommunityCircleProfileAction(memberID: author, viewer: viewer)
                         }
                     }
@@ -1524,10 +1514,133 @@ private struct CommunityWorkoutAuthorProfile: View {
             .background(Color.fwbBackground.ignoresSafeArea())
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: scenePhase) {
+                squadProgress = nil
+                guard scenePhase == .active, let author = profilePost.avatarOwnerID, author != viewer.id else { return }
+                let result = await CommunityAchievement.loadShared(for: author, viewer: viewer)
+                guard !Task.isCancelled else { return }
+                squadProgress = result
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+}
+
+private struct CommunitySquadAchievementStrip: View {
+    let progress: CommunityAchievement
+    let viewer: SignedInAccount
+    @State private var showsBadgeGrid = false
+
+    private var badges: [ClientAchievementBadge] { progress.sharedBadges }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { indicators }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { indicators }
+            }
+            if !badges.isEmpty {
+                Button {
+                    showsBadgeGrid = true
+                } label: {
+                    HStack(spacing: 8) {
+                        ForEach(badges.prefix(5)) { badge in
+                            Image(systemName: badge.icon)
+                                .frame(width: 30, height: 30)
+                                .background(Color.fwbSurfaceSoft, in: Circle())
+                                .accessibilityHidden(true)
+                        }
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show \(badges.count) shared earned badges")
+                .accessibilityIdentifier("community.squad.sharedBadges")
+            }
+        }
+        .sheet(isPresented: $showsBadgeGrid) {
+            CommunitySharedBadgeGrid(memberID: progress.userID, viewer: viewer)
+        }
+    }
+
+    @ViewBuilder
+    private var indicators: some View {
+        if !badges.isEmpty {
+            Label("\(badges.count) badges", systemImage: "medal.fill")
+        }
+        if let xp = progress.xp {
+            Label("\(xp) XP", systemImage: "star.fill")
+        }
+        if let workouts = progress.workoutCount {
+            Label("\(workouts) \(workouts == 1 ? "workout" : "workouts")", systemImage: "dumbbell.fill")
+        }
+        if let visits = progress.gymVisitCount {
+            Label("\(visits) gym \(visits == 1 ? "visit" : "visits")", systemImage: "checkmark.circle.fill")
+        }
+    }
+}
+
+private struct CommunitySharedBadgeGrid: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    let memberID: UUID
+    let viewer: SignedInAccount
+    @State private var badges: [ClientAchievementBadge]?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let badges {
+                    if badges.isEmpty {
+                        Text("No shared earned badges are available.").padding(FWBLayout.pagePadding)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 12) {
+                        ForEach(badges) { badge in
+                            VStack(spacing: 8) {
+                                Image(systemName: badge.icon)
+                                    .font(.title2)
+                                    .foregroundStyle(Color.fwbLime)
+                                    .accessibilityHidden(true)
+                                Text(badge.title).font(.subheadline.weight(.semibold))
+                                    .multilineTextAlignment(.center)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .frame(maxWidth: .infinity, minHeight: 84)
+                            .fwbCard()
+                        }
+                    }.padding(FWBLayout.pagePadding)
+                } else {
+                    ProgressView("Checking shared badges…").padding(FWBLayout.pagePadding)
+                }
+            }
+            .task(id: scenePhase) {
+                badges = nil
+                guard scenePhase == .active else { return }
+                let result = await CommunityAchievement.loadShared(for: memberID, viewer: viewer)
+                guard !Task.isCancelled else { return }
+                badges = result?.sharedBadges ?? []
+            }
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .foregroundStyle(Color.fwbInk)
+            .navigationTitle("Shared earned badges")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+enum SharedSquadBadgeCatalog {
+    static func match<Entry>(ids: [String], catalog: [Entry], id: KeyPath<Entry, String>) -> [Entry] {
+        let allowed = Set(ids)
+        return catalog.filter { allowed.contains($0[keyPath: id]) }
     }
 }
 
@@ -1954,6 +2067,26 @@ private struct CommunityAchievement: Decodable {
 
     var hasSharedMilestones: Bool {
         xp != nil || badgeIDs != nil || workoutCount != nil || gymVisitCount != nil
+    }
+
+    var sharedBadges: [ClientAchievementBadge] {
+        guard let badgeIDs, !badgeIDs.isEmpty else { return [] }
+        let definitions = ClientAchievementEngine.evaluate(records: [], today: AchievementDisplay.today).badges
+        return SharedSquadBadgeCatalog.match(ids: badgeIDs, catalog: definitions, id: \.id)
+    }
+
+    @MainActor
+    static func loadShared(for memberID: UUID, viewer: SignedInAccount) async -> Self? {
+        guard memberID != viewer.id, !viewer.isCoach else { return nil }
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: viewer.id)
+            // Accepted status and individual category disclosure are enforced by this existing RPC.
+            let rows: [Self] = try await transport.rpc("community_shared_progress").execute().value
+            guard !Task.isCancelled, AppConfiguration.supabase.auth.currentSession?.user.id == viewer.id else { return nil }
+            return rows.first { $0.userID == memberID }
+        } catch {
+            return nil
+        }
     }
 
     enum CodingKeys: String, CodingKey {

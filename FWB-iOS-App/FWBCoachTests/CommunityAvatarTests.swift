@@ -203,3 +203,13 @@ final class SocialProfilePromptTests: XCTestCase {
         XCTAssertTrue(SocialProfilePromptGate.claimIfNeeded(accountID: UUID(), hasProfile: false, defaults: defaults))
     }
 }
+
+final class SharedSquadBadgeCatalogTests: XCTestCase {
+    struct Entry: Equatable { let id: String }
+    func testOnlyReturnedKnownBadgeIDsAppearWithoutDuplicates() {
+        let catalog = [Entry(id: "one"), Entry(id: "two"), Entry(id: "three")]
+        XCTAssertEqual(SharedSquadBadgeCatalog.match(ids: ["three", "unknown", "one", "one"], catalog: catalog, id: \.id),
+                       [catalog[0], catalog[2]])
+        XCTAssertEqual(SharedSquadBadgeCatalog.match(ids: [], catalog: catalog, id: \.id), [])
+    }
+}
