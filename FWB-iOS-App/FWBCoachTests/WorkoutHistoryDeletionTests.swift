@@ -622,3 +622,28 @@ private final class HistoryReadinessURLProtocol: URLProtocol {
 
     override func stopLoading() {}
 }
+
+final class SquadWorkoutTemplateTests: XCTestCase {
+    func testOnlyCanonicalExerciseNamesAndOrderEnterNewWorkout() throws {
+        let response = Data("""
+        {"share_id":"b8c2275d-7e0f-4dac-b555-945976b7b1de","exercises":[
+          {"exercise_id":"11111111-1111-4111-8111-111111111111","name":"Squat","order":2,"reps":20,"weight":200,"notes":"Ignore"},
+          {"exercise_id":"22222222-2222-4222-8222-222222222222","name":"Push-up","order":1}
+        ]}
+        """.utf8)
+        let template = try JSONDecoder().decode(SquadWorkoutTemplate.self, from: response)
+        let workout = try XCTUnwrap(template.workout)
+        XCTAssertEqual(workout.title, "Squad workout")
+        XCTAssertEqual(workout.exercises.map(\.name), ["Push-up", "Squat"])
+        XCTAssertEqual(workout.exercises.map(\.prescription), ["1 set", "1 set"])
+        XCTAssertTrue(workout.exercises.allSatisfy { $0.instructions.isEmpty && $0.rest.isEmpty })
+    }
+
+    func testRejectsMalformedOrAmbiguousOrder() {
+        let first = SquadWorkoutTemplateExercise(id: UUID(), name: "Squat", order: 1)
+        XCTAssertNil(SquadWorkoutTemplateExercise.validated([]))
+        XCTAssertNil(SquadWorkoutTemplateExercise.validated([first, first]))
+        XCTAssertNil(SquadWorkoutTemplateExercise.validated([first, .init(id: UUID(), name: "Push-up", order: 1)]))
+        XCTAssertNil(SquadWorkoutTemplateExercise.validated([.init(id: UUID(), name: " ", order: 1)]))
+    }
+}

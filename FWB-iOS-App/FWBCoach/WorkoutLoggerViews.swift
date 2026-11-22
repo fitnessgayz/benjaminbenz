@@ -977,6 +977,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
     let isGeneratedWorkout: Bool
+    private let squadTemplateOwner: UUID?
     let generatedWarmUpCount: Int?
     let generatedWorkingSetCount: Int?
     let scheduledWorkoutID: UUID?
@@ -1099,6 +1100,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         previewFormat: CustomWorkoutFormat? = nil,
         initialDate: Date? = nil,
         isGeneratedWorkout: Bool = false,
+        squadTemplateOwner: UUID? = nil,
         generatedWarmUpCount: Int? = nil,
         generatedWorkingSetCount: Int? = nil,
         scheduledWorkoutID: UUID? = nil,
@@ -1115,6 +1117,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
         self.isGeneratedWorkout = isGeneratedWorkout
+        self.squadTemplateOwner = squadTemplateOwner
         self.generatedWarmUpCount = generatedWarmUpCount
         self.generatedWorkingSetCount = generatedWorkingSetCount
         self.scheduledWorkoutID = scheduledWorkoutID
@@ -2930,6 +2933,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @discardableResult
     private func parityStart() -> Bool {
         guard didLoadSession else { return false }
+        if let squadTemplateOwner, !paritySessionStarted {
+            guard AppConfiguration.supabase.auth.currentSession?.user.id == squadTemplateOwner,
+                  let activeWorkoutStore, activeWorkoutStore.session == nil,
+                  activeWorkoutStore.storageError == nil else {
+                parityMessage = "Finish or discard your active workout before starting a shared workout."
+                return false
+            }
+        }
         normalizeOptionalGymName()
         drafts = WorkoutProgressionIntegration.freeze(exercises: exercises, drafts: drafts)
         guard !paritySessionStarted else { return true }

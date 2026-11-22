@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 import UniformTypeIdentifiers
+import Supabase
 
 private func workoutHistoryMetricColumns(for dynamicTypeSize: DynamicTypeSize) -> [GridItem] {
     Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
@@ -2048,6 +2049,15 @@ struct WorkoutHistoryDetailView: View {
     @State private var isSavingWorkoutTitle = false
     @State private var workoutTitleDraft = ""
     @State private var workoutTitleError: String?
+    @State private var squadShareSelection: SquadWorkoutShareSelection?
+    @State private var squadSharingUnavailable = false
+
+    private var squadShareOwner: UUID? {
+        guard let clientEmail, canEditSavedSession,
+              let user = AppConfiguration.supabase.auth.currentSession?.user,
+              user.email?.caseInsensitiveCompare(clientEmail) == .orderedSame else { return nil }
+        return user.id
+    }
 
     private var canEditSavedSession: Bool {
         guard let sessionID = currentSession.sessionID else { return true }
@@ -2162,11 +2172,12 @@ struct WorkoutHistoryDetailView: View {
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            if onDelete != nil {
+            if onDelete != nil || squadShareOwner != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Delete workout", systemImage: "trash", role: .destructive) {
-                            isConfirmingDelete = true
+                        if squadShareOwner != nil { ShareLink(item: shareText) { Text("Share summary") } }
+                        if onDelete != nil {
+                            Button("Delete workout", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -2179,10 +2190,19 @@ struct WorkoutHistoryDetailView: View {
         .safeAreaInset(edge: .bottom) {
             if clientEmail != nil {
                 HStack(spacing: 10) {
-                    ShareLink(item: shareText) {
-                        Text("Share")
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                    if let owner = squadShareOwner {
+                        Button {
+                            if let session = currentSession.sessionID, currentSession.records.contains(where: { $0.completedAt != nil }) {
+                                squadShareSelection = SquadWorkoutShareSelection(session: session, owner: owner)
+                            } else {
+                                squadSharingUnavailable = true
+                            }
+                        } label: {
+                            Text("Share to Squad")
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
                     }
                     if let onCopy {
                         Button { onCopy(currentSession) } label: {
@@ -2222,6 +2242,12 @@ struct WorkoutHistoryDetailView: View {
             Button("OK") { workoutTitleError = nil }
         } message: {
             Text(workoutTitleError ?? "Please try again.")
+        }
+        .sheet(item: $squadShareSelection) { SquadWorkoutShareSheet(selection: $0) }
+        .alert("Squad sharing unavailable", isPresented: $squadSharingUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Only completed workouts saved to your account can be shared to Squad.")
         }
         .sheet(item: $selectedSet) { selection in
             if let clientEmail {
@@ -3003,5 +3029,207 @@ private enum WorkoutHistoryFormat {
 
     static func weight(_ value: Double) -> String {
         "\(number(value)) lb"
+    }
+}
+
+struct SquadWorkoutTemplateExercise: Decodable, Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let order: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "exercise_id"
+        case name, order
+    }
+
+    static func validated(_ exercises: [Self]) -> [Self]? {
+        let ordered = exercises.sorted { $0.order < $1.order }
+        guard !ordered.isEmpty, ordered.count <= 100,
+              Set(ordered.map(\.order)).count == ordered.count,
+              Set(ordered.map(\.id)).count == ordered.count,
+              ordered.allSatisfy({ $0.order >= 0 && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { return nil }
+        return ordered
+    }
+}
+
+struct SquadWorkoutTemplate: Decodable, Identifiable {
+    let id: UUID
+    let exercises: [SquadWorkoutTemplateExercise]
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "share_id"
+        case exercises
+    }
+
+    var validatedExercises: [SquadWorkoutTemplateExercise]? { SquadWorkoutTemplateExercise.validated(exercises) }
+
+    var workout: Workout? {
+        guard let validatedExercises else { return nil }
+        return Workout(title: "Squad workout", format: "custom", exercises: validatedExercises.enumerated().map {
+            Exercise(code: String(format: "SQ%02d", $0.offset + 1), name: $0.element.name, prescription: "1 set")
+        })
+    }
+}
+
+private struct SquadWorkoutTemplateReview: Decodable {
+    let exercises: [SquadWorkoutTemplateExercise]
+    let reviewToken: String
+
+    private enum CodingKeys: String, CodingKey {
+        case exercises
+        case reviewToken = "review_token"
+    }
+}
+
+private struct SquadWorkoutTemplateRecipient: Decodable, Identifiable {
+    let id: UUID
+    let displayName: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "connection_id"
+        case displayName = "display_name"
+    }
+}
+
+@MainActor
+struct SquadWorkoutTemplateRepository {
+    func available(owner: UUID) async -> Bool {
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+            let value: Bool = try await transport.rpc("community_squad_workout_sharing_capability").execute().value
+            return value && !Task.isCancelled && isOwner(owner)
+        } catch { return false }
+    }
+
+    fileprivate func preview(session: UUID, owner: UUID) async throws -> SquadWorkoutTemplateReview {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_preview_squad_workout_template", params: ["p_session_id": session]).execute().value
+    }
+
+    fileprivate func recipients(owner: UUID) async throws -> [SquadWorkoutTemplateRecipient] {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_squad_workout_recipients").execute().value
+    }
+
+    fileprivate func send(session: UUID, connection: UUID, token: String, owner: UUID) async throws {
+        struct Parameters: Encodable {
+            let p_connection_id: UUID
+            let p_session_id: UUID
+            let p_review_token: String
+        }
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        let _: UUID = try await transport.rpc("community_send_squad_workout_template", params:
+            Parameters(p_connection_id: connection, p_session_id: session, p_review_token: token)
+        ).execute().value
+    }
+
+    func inbox(owner: UUID) async throws -> [SquadWorkoutTemplate] {
+        let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: owner)
+        let result: [SquadWorkoutTemplate] = try await transport.rpc(
+            "community_squad_workout_templates", params: ["p_direction": "received"]
+        ).execute().value
+        try Task.checkCancellation()
+        guard isOwner(owner) else { throw CancellationError() }
+        return result.filter { $0.validatedExercises != nil }
+    }
+
+    func isOwner(_ owner: UUID) -> Bool { AppConfiguration.supabase.auth.currentSession?.user.id == owner }
+}
+
+private struct SquadWorkoutShareSelection: Identifiable {
+    let session: UUID
+    let owner: UUID
+    var id: UUID { session }
+}
+
+private struct SquadWorkoutShareSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let selection: SquadWorkoutShareSelection
+    private let repository = SquadWorkoutTemplateRepository()
+    @State private var review: SquadWorkoutTemplateReview?
+    @State private var exercises: [SquadWorkoutTemplateExercise] = []
+    @State private var recipients: [SquadWorkoutTemplateRecipient] = []
+    @State private var recipient: UUID?
+    @State private var message: String?
+    @State private var sending = false
+    @State private var sent = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Only the exercises below and their order will be shared privately. Your weights, reps, notes and gym stay private.")
+                }
+                if !exercises.isEmpty {
+                    Section("Exercise order") {
+                        ForEach(exercises) { Text($0.name) }
+                    }
+                }
+                if !sent, !recipients.isEmpty {
+                    Section("Choose one Squad member") {
+                        ForEach(recipients) { member in
+                            Button {
+                                recipient = member.id
+                            } label: {
+                                Label(member.displayName, systemImage: recipient == member.id ? "checkmark.circle.fill" : "circle")
+                            }
+                            .accessibilityAddTraits(recipient == member.id ? .isSelected : [])
+                            .disabled(sending)
+                        }
+                    }
+                }
+                if let message {
+                    Text(message).accessibilityAddTraits(.updatesFrequently)
+                } else if review == nil {
+                    ProgressView("Loading private preview")
+                }
+                if let review, let recipient, !sent, !exercises.isEmpty {
+                    Button(sending ? "Sharing…" : "Share template") {
+                        Task { await send(review, recipient: recipient) }
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(sending)
+                }
+            }
+            .navigationTitle("Share to Squad")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Close") { dismiss() }.disabled(sending) } }
+            .interactiveDismissDisabled(sending)
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        do {
+            guard await repository.available(owner: selection.owner) else { throw CancellationError() }
+            let result = try await repository.preview(session: selection.session, owner: selection.owner)
+            let members = try await repository.recipients(owner: selection.owner)
+            guard !Task.isCancelled, repository.isOwner(selection.owner),
+                  let ordered = SquadWorkoutTemplateExercise.validated(result.exercises), !result.reviewToken.isEmpty
+            else { throw CancellationError() }
+            review = result
+            exercises = ordered
+            recipients = members
+            if members.isEmpty { message = "No accepted Squad members to share with." }
+        } catch {
+            if !Task.isCancelled { message = "This workout isn’t available to share to Squad." }
+        }
+    }
+
+    private func send(_ review: SquadWorkoutTemplateReview, recipient: UUID) async {
+        guard !sending, !sent, recipients.contains(where: { $0.id == recipient }),
+              repository.isOwner(selection.owner) else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            try await repository.send(session: selection.session, connection: recipient, token: review.reviewToken, owner: selection.owner)
+            guard repository.isOwner(selection.owner) else { return }
+            sent = true
+            message = "Template shared."
+        } catch {
+            self.review = nil
+            message = "Couldn’t confirm sharing. Close this preview and try again."
+        }
     }
 }

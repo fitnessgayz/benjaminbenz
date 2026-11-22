@@ -122,6 +122,8 @@ struct ClientCommunityView: View {
     @State private var offeredAutoSharingTo: UUID?
     @State private var autoSharingPromptFor: UUID?
     @State private var loadingSquadRequests = true
+    @State private var showsSquadWorkoutInbox = false
+    @State private var squadWorkoutCapabilityOwner: UUID?
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -224,6 +226,16 @@ struct ClientCommunityView: View {
             // People without a profile can still choose auto-sharing separately in Sharing options.
             // Do not stack a second prompt over either the offer or the profile setup screen.
             await refreshAutoSharing(offerPrompt: hasProfile == true && !opensSquadRequests)
+        }
+        .task(id: section == .connections && isSelected ? account.id : nil) {
+            let owner = account.id
+            squadWorkoutCapabilityOwner = nil
+            guard section == .connections, isSelected, !account.isCoach else { return }
+            let available = await SquadWorkoutTemplateRepository().available(owner: owner)
+            if !Task.isCancelled, available { squadWorkoutCapabilityOwner = owner }
+        }
+        .navigationDestination(isPresented: $showsSquadWorkoutInbox) {
+            SquadWorkoutInbox(account: account)
         }
         .alert("Set up your social profile now?", isPresented: Binding(
             get: { profileSetupPromptFor == account.id },
@@ -676,6 +688,14 @@ struct ClientCommunityView: View {
                 Label("Manage nickname, avatar & sharing", systemImage: "person.crop.circle.badge.checkmark")
             }
             .buttonStyle(FWBSecondaryButtonStyle())
+            if squadWorkoutCapabilityOwner == account.id {
+                Button {
+                    showsSquadWorkoutInbox = true
+                } label: {
+                    Label("Shared workouts", systemImage: "tray")
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+            }
             if community.profile == nil {
                 Text("Join Community in Settings to exchange invitations and give props.")
                     .font(FWBFont.footnote)
@@ -2997,5 +3017,98 @@ private struct AutoActivityChoiceButtonStyle: ButtonStyle {
             .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .opacity(isEnabled && !configuration.isPressed ? 1 : 0.55)
+    }
+}
+
+
+private struct SquadWorkoutInbox: View {
+    let account: SignedInAccount
+    @Environment(\.openClientWorkout) private var openClientWorkout
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkout
+    @State private var items: [SquadWorkoutTemplate] = []
+    @State private var message: String?
+    @State private var selection: SquadWorkoutTemplate?
+    @State private var isAdding = false
+    @State private var hasLoaded = false
+    private let repository = SquadWorkoutTemplateRepository()
+
+    var body: some View {
+        List {
+            Text("A shared workout contains exercises only. Adding it starts a separate workout without the sender’s results.")
+            if let message { Text(message).accessibilityAddTraits(.updatesFrequently) }
+            if !hasLoaded {
+                ProgressView("Loading shared workouts")
+            } else if items.isEmpty, message == nil {
+                Text("No workouts shared to you yet.")
+            }
+            ForEach(items) { item in
+                Section("Squad workout") {
+                    ForEach(item.validatedExercises ?? []) { Text($0.name) }
+                    Button("Add to my workouts") { selection = item }
+                        .disabled(isAdding || openClientWorkout == nil)
+                }
+            }
+        }
+        .navigationTitle("Shared workouts")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await refresh() }
+        .refreshable { await refresh() }
+        .confirmationDialog("Start a new workout?", isPresented: Binding(
+            get: { selection != nil },
+            set: { if !$0 { selection = nil } }
+        ), titleVisibility: .visible, presenting: selection) { item in
+            Button("Start separate workout") { Task { await add(item) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This uses the shared exercise list. It won’t replace an active workout.")
+        }
+    }
+
+    private func refresh() async {
+        let owner = account.id
+        do {
+            guard !account.isCoach, await repository.available(owner: owner) else { throw CancellationError() }
+            let current = try await repository.inbox(owner: owner)
+            guard !Task.isCancelled, repository.isOwner(owner) else { return }
+            items = current
+            message = nil
+        } catch {
+            if !Task.isCancelled {
+                items = []
+                message = "Shared workouts are unavailable."
+            }
+        }
+        if !Task.isCancelled { hasLoaded = true }
+    }
+
+    private func add(_ item: SquadWorkoutTemplate) async {
+        guard !isAdding, let openClientWorkout else { return }
+        guard let activeWorkout, activeWorkout.session == nil, activeWorkout.storageError == nil else {
+            message = "Finish or discard your active workout before starting a shared workout."
+            return
+        }
+        isAdding = true
+        defer { isAdding = false }
+        let owner = account.id
+        do {
+            guard await repository.available(owner: owner) else { throw CancellationError() }
+            let current = try await repository.inbox(owner: owner)
+            guard !Task.isCancelled, repository.isOwner(owner) else { return }
+            items = current
+            guard let reviewed = current.first(where: { $0.id == item.id }),
+                  reviewed.validatedExercises == item.validatedExercises,
+                  let workout = reviewed.workout else {
+                message = "This workout is no longer available as shown. Review the current list before adding."
+                return
+            }
+            guard activeWorkout.session == nil, activeWorkout.storageError == nil else {
+                message = "Finish or discard your active workout before starting a shared workout."
+                return
+            }
+            message = nil
+            openClientWorkout(.squadTemplate(workout, owner: owner))
+        } catch {
+            if !Task.isCancelled { message = "Couldn’t verify this shared workout. Try again." }
+        }
     }
 }

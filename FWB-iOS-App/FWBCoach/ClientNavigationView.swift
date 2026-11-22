@@ -141,6 +141,7 @@ private struct ClientNavigationTabIsSelectedKey: EnvironmentKey {
 enum ClientWorkoutRoute {
     case resume(ActiveWorkoutSession)
     case copy(WorkoutHistoryCopyPlan)
+    case squadTemplate(Workout, owner: UUID)
 }
 
 private struct ClientWorkoutRouteKey: EnvironmentKey {
@@ -312,6 +313,19 @@ struct ClientRootView: View {
                                             previewMode: programStore.isPreview
                                         ) { EmptyView() }
                                         .id(plan.id)
+                                        .navigationTitle("Log Workout")
+                                        .navigationBarTitleDisplayMode(.inline)
+                                    case .squadTemplate(let workout, let owner):
+                                        WorkoutLoggingView(
+                                            workout: workout,
+                                            clientEmail: account.email,
+                                            previewMode: programStore.isPreview,
+                                            isGeneratedWorkout: true,
+                                            squadTemplateOwner: owner,
+                                            generatedWarmUpCount: 0,
+                                            generatedWorkingSetCount: 1
+                                        ) { EmptyView() }
+                                        .id(workout.id)
                                         .navigationTitle("Log Workout")
                                         .navigationBarTitleDisplayMode(.inline)
                                     }
@@ -676,6 +690,12 @@ struct ClientRootView: View {
     }
 
     private func openWorkout(_ route: ClientWorkoutRoute) {
+        if case .squadTemplate(_, let owner) = route {
+            guard owner == account.id, !account.isCoach, !programStore.isPreview,
+                  AppConfiguration.supabase.auth.currentSession?.user.id == owner,
+                  activeWorkout.session == nil, activeWorkout.storageError == nil,
+                  routedWorkout == nil else { return }
+        }
         visitedTabs.insert(.workouts)
         selectedTab = .workouts
         routedWorkout = route
