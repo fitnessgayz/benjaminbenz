@@ -8,6 +8,7 @@ private enum FWBWatchTheme {
 private struct FWBWatchActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var prominent = true
+    var minimumHeight: CGFloat = 44
 
     func makeBody(configuration: Configuration) -> some View {
         let usesAccent = prominent && isEnabled
@@ -21,7 +22,7 @@ private struct FWBWatchActionStyle: ButtonStyle {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: minimumHeight)
             .background(fill.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
             .contentShape(Capsule())
     }
@@ -527,10 +528,7 @@ private struct WatchLocalSetEntryView: View {
         ScrollView {
             VStack(spacing: 10) {
                 Text(name).font(.footnote.weight(.semibold)).watchWrappedText()
-                WatchValueStepper(title: "Weight", value: "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb",
-                                  identifier: "local.weight", canDecrease: weight > 0, canIncrease: weight < 100_000,
-                                  decrease: { weight = max(0, weight - 2.5) },
-                                  increase: { weight = min(100_000, weight + 2.5) })
+                WatchWeightEntry(weight: $weight, unit: "lb", step: 2.5, identifier: "local.weight")
                 WatchValueStepper(title: isTimed ? "Duration" : "Reps", value: "\(count) \(isTimed ? "sec" : "reps")",
                                   identifier: "local.count", canDecrease: count > 1, canIncrease: count < maxCount,
                                   decrease: { count = max(1, count - 1) }, increase: { count = min(maxCount, count + 1) })
@@ -609,12 +607,7 @@ private struct WatchSetEntryView: View {
             Text(workout.exerciseName).font(.footnote.weight(.semibold)).watchWrappedText()
             Text("Set \(workout.setNumber) of \(workout.totalSets)")
                 .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
-            WatchValueStepper(
-                title: "Weight", value: "\(weight.formatted(.number.precision(.fractionLength(0...2)))) \(workout.weightUnit)",
-                identifier: "weight", canDecrease: weight > 0, canIncrease: weight < 100_000,
-                decrease: { weight = max(0, weight - weightStep) },
-                increase: { weight = min(100_000, weight + weightStep) }
-            )
+            WatchWeightEntry(weight: $weight, unit: workout.weightUnit, step: weightStep, identifier: "weight")
             WatchValueStepper(
                 title: workout.setType == "timed" ? "Duration" : "Reps",
                 value: "\(count) \(workout.setType == "timed" ? "sec" : "reps")",
@@ -642,6 +635,113 @@ private struct WatchSetEntryView: View {
     private var maximumCount: Int { workout.setType == "timed" ? 86_400 : 10_000 }
 }
 
+private struct WatchWeightEntry: View {
+    static let maximum: Double = 100_000
+
+    @Binding var weight: Double
+    let unit: String
+    let step: Double
+    let identifier: String
+    @State private var isEditing = false
+
+    var body: some View {
+        WatchValueStepper(
+            title: "Weight", value: "\(weight.formatted(.number.precision(.fractionLength(0...2)))) \(unit)",
+            identifier: identifier, canDecrease: weight > 0, canIncrease: weight < Self.maximum,
+            decrease: { weight = max(0, weight - step) },
+            increase: { weight = min(Self.maximum, weight + step) },
+            edit: { isEditing = true }
+        )
+        .sheet(isPresented: $isEditing) {
+            WatchWeightKeypad(weight: $weight, unit: unit)
+        }
+    }
+}
+
+private struct WatchWeightKeypad: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Binding var weight: Double
+    let unit: String
+    @State private var entry = ""
+
+    private var separator: String { locale.decimalSeparator ?? "." }
+    private var enteredWeight: Double? { Double(entry) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 4) {
+                    let displayedEntry = entry.isEmpty ? "—" : entry.replacingOccurrences(of: ".", with: separator)
+                    Text("\(displayedEntry) \(unit)")
+                        .font(.title3.weight(.semibold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityLabel(entry.isEmpty ? "Enter weight in \(unit)" : "\(displayedEntry) \(unit)")
+                        .accessibilityIdentifier("watch.weightEntry.value")
+
+                    Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+                        ForEach(0..<3) { row in
+                            GridRow {
+                                ForEach(1...3, id: \.self) { column in
+                                    digitKey(row * 3 + column)
+                                }
+                            }
+                        }
+                        GridRow {
+                            key(label: "Decimal separator", identifier: "decimal", enabled: !entry.contains(".")) {
+                                entry += entry.isEmpty ? "0." : "."
+                            } content: {
+                                Text(separator)
+                            }
+                            digitKey(0)
+                            key(label: "Delete digit", identifier: "delete", enabled: !entry.isEmpty) {
+                                entry.removeLast()
+                            } content: {
+                                Image(systemName: "delete.left")
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .navigationTitle("Weight")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        guard let enteredWeight else { return }
+                        weight = enteredWeight
+                        dismiss()
+                    }
+                    .disabled(enteredWeight == nil)
+                    .accessibilityIdentifier("watch.weightEntry.done")
+                }
+            }
+        }
+        .tint(FWBWatchTheme.actionSurface)
+    }
+
+    private func digitKey(_ digit: Int) -> some View {
+        let digitText = String(digit)
+        let candidate = entry == "0" ? digitText : entry + digitText
+        let fractionCount = candidate.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
+        let fits = fractionCount <= 2 && Double(candidate).map { $0 <= WatchWeightEntry.maximum } == true
+        return key(label: digitText, identifier: digitText, enabled: fits) {
+            entry = candidate
+        } content: {
+            Text(digitText).monospacedDigit()
+        }
+    }
+
+    private func key<Content: View>(label: String, identifier: String, enabled: Bool,
+                                    action: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+        Button(action: action, label: content)
+            .buttonStyle(FWBWatchActionStyle(prominent: false, minimumHeight: 36))
+            .disabled(!enabled)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("watch.weightEntry.\(identifier)")
+    }
+}
+
 /// Keep the value out of the native Watch stepper's oversized, narrow label slot.
 private struct WatchValueStepper: View {
     let title: String
@@ -651,20 +751,37 @@ private struct WatchValueStepper: View {
     let canIncrease: Bool
     let decrease: () -> Void
     let increase: () -> Void
+    var edit: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 4) {
             Text(title).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
-            Text(value)
-                .font(.body.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("watch.\(identifier).value")
+            if let edit {
+                Button(action: edit) {
+                    HStack(spacing: 6) {
+                        valueText
+                        Image(systemName: "pencil").accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(FWBWatchActionStyle(prominent: false))
+                .accessibilityLabel("Edit \(title.lowercased())")
+                .accessibilityValue(value)
+                .accessibilityIdentifier("watch.\(identifier).edit")
+            } else {
+                valueText.frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("watch.\(identifier).value")
+            }
             HStack(spacing: 8) {
                 adjustmentButton("minus", label: "Decrease \(title.lowercased())", enabled: canDecrease, action: decrease)
                 adjustmentButton("plus", label: "Increase \(title.lowercased())", enabled: canIncrease, action: increase)
             }
         }
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .font(.body.weight(.semibold)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.6)
     }
 
     private func adjustmentButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
