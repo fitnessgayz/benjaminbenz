@@ -3,6 +3,7 @@ import Supabase
 
 private extension Notification.Name {
     static let fwbCommunitySettingsChanged = Notification.Name("fwb.community.settingsChanged")
+    static let fwbAutoWorkoutSharingChanged = Notification.Name("fwb.community.autoWorkoutSharingChanged")
 }
 
 private let communityAvatarBucket = "community-avatars"
@@ -105,6 +106,10 @@ struct ClientCommunityView: View {
     @State private var challengeConnection: CommunityConnection?
     @State private var selectedWallAuthor: CommunityWallEvent?
     @State private var showsJoinSettings = false
+    @StateObject private var autoSharing = AutoWorkoutSharingStore()
+    @State private var offeredAutoSharingTo: UUID?
+    @State private var autoSharingPromptFor: UUID?
+    @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
@@ -141,11 +146,14 @@ struct ClientCommunityView: View {
 
                 if !isSocialRoot { achievementsLink }
 
+                if isSocialRoot { sharingOptionsLink }
+
                 sectionPicker
 
                 switch section {
                 case .wall:
                     wallContent
+                    anonymousWorkoutSummaries
                     publicProgressContent
                 case .leaderboard:
                     CommunityLeaderboardView(account: account)
@@ -156,7 +164,7 @@ struct ClientCommunityView: View {
                 }
 
                 Label(community.profile == nil
-                      ? "Browse without joining. Your activity isn’t shared while you’re browsing without a profile."
+                      ? "Browse without joining. Your activity stays private unless you choose to share."
                       : "Shared posts may show workout summaries. Individual workout logs and health records stay private.",
                       systemImage: "lock.shield")
                     .font(FWBFont.footnote)
@@ -181,6 +189,26 @@ struct ClientCommunityView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await community.load() }
         }
+        .task(id: isSocialRoot && isSelected ? account.id : nil) {
+            guard isSocialRoot, isSelected else { return }
+            await refreshAutoSharing(offerPrompt: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbAutoWorkoutSharingChanged)) { notification in
+            guard isSocialRoot, isSelected, notification.object as? UUID == account.id else { return }
+            Task { await refreshAutoSharing(offerPrompt: false) }
+        }
+        .sheet(isPresented: Binding(
+            get: { autoSharingPromptFor == account.id },
+            set: { if !$0 { autoSharingPromptFor = nil } }
+        )) {
+            AutoWorkoutSharingPrompt { enabled in
+                autoSharingPromptFor = nil
+                let accountID = account.id
+                Task { await autoSharing.choose(enabled, for: accountID) }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(Color.fwbBackground)
+        }
         .navigationDestination(isPresented: $showsJoinSettings) {
             CommunitySettingsView(account: account)
         }
@@ -197,6 +225,45 @@ struct ClientCommunityView: View {
         .sheet(item: $challengeConnection) { connection in
             CommunityCircleChallengeComposer { metric, target in
                 await community.createChallenge(connection: connection, metric: metric, target: target)
+            }
+        }
+    }
+
+    private func refreshAutoSharing(offerPrompt: Bool) async {
+        let accountID = account.id
+        await autoSharing.load(for: accountID, includeFeed: false)
+        if !Task.isCancelled, offerPrompt, offeredAutoSharingTo != accountID,
+           !showsJoinSettings, selectedWallAuthor == nil, challengeConnection == nil,
+           autoSharing.shouldPrompt(for: accountID) {
+            offeredAutoSharingTo = accountID
+            autoSharingPromptFor = accountID
+        }
+        await autoSharing.loadFeed(for: accountID)
+    }
+
+    private var anonymousWorkoutSummaries: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let error = autoSharing.saveError(for: account.id) {
+                Text(error)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbInk)
+            }
+            ForEach(autoSharing.posts(for: account.id)) { post in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "checkmark.circle")
+                        .foregroundStyle(Color.fwbLime)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("A client completed a workout")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                        Text(post.workoutDay)
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .fwbCard()
+                .accessibilityIdentifier("community.anonymousWorkoutSummary")
             }
         }
     }
@@ -230,22 +297,41 @@ struct ClientCommunityView: View {
         .accessibilityIdentifier("community.achievements")
     }
 
+    private var sharingOptionsLink: some View {
+        NavigationLink {
+            CommunitySettingsView(account: account)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "slider.horizontal.3").accessibilityHidden(true)
+                Text("Sharing options")
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").accessibilityHidden(true)
+            }
+            .font(FWBFont.headline)
+            .foregroundStyle(Color.fwbInk)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(Color.fwbLime, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("community.wall.manageSharing")
+    }
+
     private var wallContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Feed")
-                    .font(FWBFont.title3.weight(.bold))
-                    .foregroundStyle(Color.fwbHeading)
-                Spacer(minLength: 4)
-                NavigationLink {
-                    CommunitySettingsView(account: account)
-                } label: {
-                    Label("Sharing choices", systemImage: "slider.horizontal.3")
-                        .font(FWBFont.caption.weight(.semibold))
-                }
-                .accessibilityIdentifier("community.wall.manageSharing")
-            }
-            if community.wallEvents.isEmpty && community.wallMessage.isEmpty {
+            Text("Feed")
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbHeading)
+            if !isSocialRoot { sharingOptionsLink }
+            if community.wallEvents.isEmpty && community.wallMessage.isEmpty
+                && autoSharing.posts(for: account.id).isEmpty {
                 Text("No shared wins in the past 3 days.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
@@ -711,6 +797,7 @@ struct CommunitySettingsView: View {
     @StateObject private var community: ClientCommunityStore
     @StateObject private var profilePhoto: ProfilePhotoStore
     @StateObject private var history = WorkoutHistoryStore()
+    @StateObject private var autoSharing = AutoWorkoutSharingStore()
     @State private var displayName = ""
     @State private var avatarChoice: AvatarChoice = .emoji
     @State private var avatarID = "strength"
@@ -735,6 +822,7 @@ struct CommunitySettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                autoSharingSettings
                 if community.profile == nil {
                     profileCard
                     sharingCard
@@ -754,6 +842,9 @@ struct CommunitySettingsView: View {
             await community.load()
             syncFromStore()
         }
+        .task(id: account.id) {
+            await autoSharing.load(for: account.id, includeFeed: false)
+        }
         .task(id: avatarChoice) {
             if avatarChoice == .photo { await profilePhoto.load() }
         }
@@ -767,6 +858,39 @@ struct CommunitySettingsView: View {
             }
         } message: {
             Text("Your Squad connections and shared achievement summary will be removed.")
+        }
+    }
+
+    @ViewBuilder
+    private var autoSharingSettings: some View {
+        if let preference = autoSharing.record(for: account.id) {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: Binding(
+                    get: { preference.enabled },
+                    set: { desired in
+                        let accountID = account.id
+                        Task {
+                            if await autoSharing.choose(desired, for: accountID) {
+                                NotificationCenter.default.post(name: .fwbAutoWorkoutSharingChanged, object: accountID)
+                            }
+                        }
+                    }
+                )) {
+                    Text("Automatically share workout summaries")
+                        .font(FWBFont.headline)
+                }
+                .disabled(autoSharing.isSaving(for: account.id))
+                .accessibilityIdentifier("community.autoWorkoutSharing")
+                Text(AutoWorkoutSharingPrompt.disclosure)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbInk)
+                if let error = autoSharing.saveError(for: account.id) {
+                    Text(error)
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbInk)
+                }
+            }
+            .fwbCard()
         }
     }
 
@@ -2228,5 +2352,206 @@ private final class ClientCommunityStore: ObservableObject {
         let definitions = ClientAchievementEngine.evaluate(records: [], today: AchievementDisplay.today).badges
         let titles = Dictionary(uniqueKeysWithValues: definitions.map { ($0.id, $0.title) })
         return ids.map { titles[$0] ?? $0.replacingOccurrences(of: "-", with: " ") }
+    }
+}
+
+struct AutoWorkoutSharingRecord: Decodable, Equatable {
+    let enabled: Bool
+    let decidedAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled
+        case decidedAt = "decided_at"
+    }
+}
+
+struct AnonymousWorkoutCompletion: Decodable, Equatable, Identifiable {
+    let id: UUID
+    let workoutDay: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "post_id"
+        case workoutDay = "workout_day"
+    }
+}
+
+@MainActor
+protocol AutoWorkoutSharingRepository {
+    func read(owner: UUID) async throws -> AutoWorkoutSharingRecord
+    func write(_ enabled: Bool, owner: UUID) async throws -> AutoWorkoutSharingRecord
+    func feed(owner: UUID) async throws -> [AnonymousWorkoutCompletion]
+}
+
+@MainActor
+struct SupabaseAutoWorkoutSharing: AutoWorkoutSharingRepository {
+    func read(owner: UUID) async throws -> AutoWorkoutSharingRecord {
+        let transport = try await authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_get_auto_workout_sharing").execute().value
+    }
+
+    func write(_ enabled: Bool, owner: UUID) async throws -> AutoWorkoutSharingRecord {
+        let transport = try await authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_set_auto_workout_sharing", params: ["p_enabled": enabled])
+            .execute().value
+    }
+
+    func feed(owner: UUID) async throws -> [AnonymousWorkoutCompletion] {
+        let transport = try await authenticatedTransport(owner: owner)
+        return try await transport.rpc("community_auto_workout_feed").execute().value
+    }
+
+    func recordCompletion(sessionID: UUID, keepPrivate: Bool, owner: UUID, expectedDecisionAt: String) async throws {
+        // Do not publish under a different consent choice (including disable/re-enable while saving).
+        let record = try await read(owner: owner)
+        guard keepPrivate || (record.enabled && record.decidedAt == expectedDecisionAt) else { return }
+        let transport = try await authenticatedTransport(owner: owner)
+        struct Parameters: Encodable {
+            let p_session_id: UUID
+            let p_keep_private: Bool
+        }
+        _ = try await transport.rpc(
+            "community_record_auto_workout",
+            params: Parameters(p_session_id: sessionID, p_keep_private: keepPrivate)
+        ).execute()
+    }
+
+    func authenticatedTransport(owner: UUID) async throws -> PostgrestClient {
+        let client = AppConfiguration.supabase
+        guard client.auth.currentSession?.user.id == owner else { throw CancellationError() }
+        let session = try await client.auth.session
+        try Task.checkCancellation()
+        guard session.user.id == owner, client.auth.currentSession?.user.id == owner else {
+            throw CancellationError()
+        }
+        return PostgrestClient(
+            url: AppConfiguration.supabaseURL.appendingPathComponent("rest/v1"),
+            headers: ["apikey": AppConfiguration.supabasePublishableKey, "Authorization": "Bearer \(session.accessToken)"],
+            fetch: { request in
+                try Task.checkCancellation()
+                guard client.auth.currentSession?.user.id == owner else { throw CancellationError() }
+                return try await URLSession.shared.data(for: request)
+            }
+        )
+    }
+}
+
+@MainActor
+final class AutoWorkoutSharingStore: ObservableObject {
+    @Published private var owner: UUID?
+    @Published private var preference: AutoWorkoutSharingRecord?
+    @Published private var completions: [AnonymousWorkoutCompletion] = []
+    @Published private var saving = false
+    @Published private var errorMessage: String?
+    private var generation = UUID()
+    private var feedGeneration = UUID()
+    private let repository: any AutoWorkoutSharingRepository
+
+    init(repository: (any AutoWorkoutSharingRepository)? = nil) {
+        self.repository = repository ?? SupabaseAutoWorkoutSharing()
+    }
+
+    func record(for account: UUID) -> AutoWorkoutSharingRecord? { owner == account ? preference : nil }
+    func shouldPrompt(for account: UUID) -> Bool {
+        guard let value = record(for: account) else { return false }
+        return !value.enabled && value.decidedAt == nil
+    }
+    func posts(for account: UUID) -> [AnonymousWorkoutCompletion] { owner == account ? completions : [] }
+    func isSaving(for account: UUID) -> Bool { owner == account && saving }
+    func saveError(for account: UUID) -> String? { owner == account ? errorMessage : nil }
+
+    func load(for account: UUID, includeFeed: Bool = true) async {
+        if owner != account {
+            owner = account
+            preference = nil
+            completions = []
+            feedGeneration = UUID()
+            saving = false
+            errorMessage = nil
+        }
+        guard !saving else { return }
+        generation = UUID()
+        let request = generation
+        let value = try? await repository.read(owner: account)
+        guard isCurrent(request, account) else { return }
+        preference = value
+        if includeFeed { await loadFeed(for: account) }
+    }
+
+    func loadFeed(for account: UUID) async {
+        guard owner == account else { return }
+        let request = UUID()
+        feedGeneration = request
+        let posts = (try? await repository.feed(owner: account)) ?? []
+        guard !Task.isCancelled, owner == account, feedGeneration == request else { return }
+        completions = posts
+    }
+
+    @discardableResult
+    func choose(_ enabled: Bool, for account: UUID) async -> Bool {
+        guard owner == account, preference != nil, !saving else { return false }
+        generation = UUID()
+        let request = generation
+        saving = true
+        errorMessage = nil
+        defer {
+            if owner == account, generation == request { saving = false }
+        }
+        do {
+            let updated = try await repository.write(enabled, owner: account)
+            guard isCurrent(request, account) else { return false }
+            guard updated.enabled == enabled, updated.decidedAt != nil else {
+                throw SaveError.unconfirmed
+            }
+            preference = updated
+            return true
+        } catch {
+            guard isCurrent(request, account) else { return false }
+            errorMessage = "Couldn’t confirm your sharing choice. Check Community & sharing in Settings to try again."
+            return false
+        }
+    }
+
+    private func isCurrent(_ request: UUID, _ account: UUID) -> Bool {
+        !Task.isCancelled && owner == account && generation == request
+    }
+
+    private enum SaveError: Error { case unconfirmed }
+}
+
+private struct AutoWorkoutSharingPrompt: View {
+    static let disclosure = "Other signed-in clients will see a generic workout completion, not your name, weights, or notes. Only future workouts are shared. You can turn it off anytime in Settings."
+    let choose: (Bool) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Automatically share workout summaries?")
+                    .font(FWBFont.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(Self.disclosure)
+                    .font(FWBFont.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach([true, false], id: \.self) { enabled in
+                    Button {
+                        choose(enabled)
+                    } label: {
+                        Text(enabled ? "Turn on auto-sharing" : "Not now")
+                            .font(FWBFont.body.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(enabled ? "social.autoShare.enable" : "social.autoShare.notNow")
+                }
+            }
+            .foregroundStyle(Color.fwbInk)
+            .padding(20)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
     }
 }

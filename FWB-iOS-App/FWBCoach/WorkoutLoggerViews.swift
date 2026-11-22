@@ -1076,6 +1076,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityFinishPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
+    @State private var autoShareFinishDecision: (owner: UUID, timestamp: String)?
     @State private var showingLeaveConfirmation = false
     @State private var shouldLeaveAfterConfirmation = false
     @State private var isLeavingWorkout = false
@@ -1503,6 +1504,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
         }
+        .task(id: dateString) { await refreshAutoShareFinish() }
         .task(id: dateString) {
             didLoadSession = false
             collapsedCompletedGroups.removeAll()
@@ -1859,8 +1861,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
             Button("Finish Workout") { parityRequestFinish(confirmed: true) }
                 .accessibilityIdentifier("workout.confirmFinish")
+            if autoShareFinishDecision != nil {
+                Button("Finish privately") { parityRequestFinish(confirmed: true, keepPrivate: true) }
+                    .accessibilityIdentifier("workout.finishPrivately")
+            }
             Button("Keep Logging", role: .cancel) {}
-        } message: { Text("Save this workout to Logs and end the session?") }
+        } message: {
+            Text(autoShareFinishDecision == nil
+                 ? "Save this workout to Logs and end the session?"
+                 : "Save to Logs and share a generic completion, or finish privately without sharing.")
+        }
         .sheet(isPresented: Binding(
             get: { parityEditingSet != nil },
             set: { if !$0 { parityEditingSet = nil } }
@@ -3024,7 +3034,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func parityRequestFinish(confirmed: Bool = false) {
+    private func parityRequestFinish(confirmed: Bool = false, keepPrivate: Bool = false) {
         guard !isWorkoutEntryLocked && !isSyncing && logStore.state != .loading else { return }
         normalizeOptionalGymName()
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
@@ -3037,11 +3047,29 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         if coachAccountID == nil && !confirmed {
+            let candidate: (owner: UUID, timestamp: String)? = autoShareFinishDecision
+            autoShareFinishDecision = canOfferAutoShare ? candidate : nil
             parityFinishPrompt = true
             return
         }
         if !paritySessionStarted && !parityStart() { return }
-        saveWorkout(intent: .finish)
+        saveWorkout(intent: .finish, keepPrivate: keepPrivate)
+    }
+
+    private var canOfferAutoShare: Bool {
+        !previewMode && coachAccountID == nil && parityFinishedAt == nil
+            && seedSession == nil && dateString == WorkoutEntryDateFormatter.day.string(from: Date())
+    }
+
+    private func refreshAutoShareFinish() async {
+        autoShareFinishDecision = nil
+        guard canOfferAutoShare,
+              let user = AppConfiguration.supabase.auth.currentSession?.user,
+              user.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                == clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let record = try? await SupabaseAutoWorkoutSharing().read(owner: user.id),
+              record.enabled, let timestamp = record.decidedAt, !Task.isCancelled else { return }
+        autoShareFinishDecision = (user.id, timestamp)
     }
 
     private func parityFinishPreview() {
@@ -4259,7 +4287,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func saveWorkout(
         intent: WorkoutSaveIntent,
         exerciseID: String? = nil,
-        difficultyRating: Int? = nil
+        difficultyRating: Int? = nil,
+        keepPrivate: Bool = false
     ) {
         focusedField = nil
         normalizeOptionalGymName()
@@ -4268,6 +4297,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         let persistenceTokenAtSave = draftPersistenceToken
+        let sharing = intent == .finish && canOfferAutoShare ? autoShareFinishDecision : nil
+        let finishingSessionID = sessionID
         activeSaveIntent = exerciseID == nil ? intent : nil
         activeExerciseSaveID = exerciseID
         Task {
@@ -4328,6 +4359,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 completionCelebration = celebration
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
 
+                if result == .synced, let sharing {
+                    // Only an explicit, newly completed, online-synced client workout reaches this.
+                    // Never replay offline finishes, drafts, imports or edits for sharing.
+                    Task {
+                        try? await SupabaseAutoWorkoutSharing().recordCompletion(
+                            sessionID: finishingSessionID,
+                            keepPrivate: keepPrivate,
+                            owner: sharing.owner,
+                            expectedDecisionAt: sharing.timestamp
+                        )
+                    }
+                }
                 if coachAccountID == nil {
                     await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
                         title: workoutLogTitle,
