@@ -21,6 +21,41 @@ final class SystemFeatureTests: XCTestCase {
         XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=\(id)&log=true")!))
     }
 
+    func testProfileSharedActivityMatchesOnlyOwnExactWallIDs() {
+        let owner = UUID()
+        let session = UUID()
+        let day = "2026-11-21"
+        let gym = "gym:\(owner):\(day)"
+        XCTAssertEqual(ClientProfileSharedActivityKey.resolve(
+            eventID: gym, eventType: "gym_visit", isOwn: true, accountID: owner), .gymCheckIn(day))
+        XCTAssertEqual(ClientProfileSharedActivityKey.resolve(
+            eventID: "workout:\(owner):\(session)", eventType: "workout", isOwn: true, accountID: owner),
+            .workout(session))
+        for (eid, type, own, account) in [
+            (gym, "gym_visit", false, owner),
+            (gym, "gym_visit", true, UUID()),
+            (gym, "workout", true, owner),
+            ("gym:\(owner):\(day):extra", "gym_visit", true, owner),
+            ("gym:\(owner):yesterday", "gym_visit", true, owner),
+            ("pr:\(owner):\(session)", "pr", true, owner),
+            ("anonymous:\(owner):\(day)", "gym_visit", true, owner)
+        ] {
+            XCTAssertNil(ClientProfileSharedActivityKey.resolve(
+                eventID: eid, eventType: type, isOwn: own, accountID: account))
+        }
+    }
+
+    func testProfileSharedCommentsUseWallFreshnessWindow() {
+        let now = Date()
+        XCTAssertTrue(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(-72 * 60 * 60), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(-72 * 60 * 60 - 1), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(1), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(occurredAt: nil, now: now))
+    }
+
     func testWidgetOnlyShowsFreshSameDayAssignment() {
         let snapshot = FWBWidgetWorkoutSnapshot(title: "  Upper body  ", scheduledDate: noon, updatedAt: noon.addingTimeInterval(-60))
         XCTAssertEqual(snapshot.titleForToday(now: noon, calendar: calendar), "Upper body")

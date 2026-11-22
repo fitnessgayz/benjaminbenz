@@ -12,7 +12,7 @@ struct ClientProfileActivityFeed: View {
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @State private var visibleCount = 12
-    @State private var sharedWorkouts: [UUID: ClientProfileSharedWorkout] = [:]
+    @State private var sharedActivity = ClientProfileSharedActivity()
     @State private var sharedRequest = UUID()
 
     var body: some View {
@@ -38,10 +38,17 @@ struct ClientProfileActivityFeed: View {
                 switch entry.content {
                 case .workout(let session):
                     ProfileWorkoutActivityCard(session: session,
-                        shared: session.sessionID.flatMap { sharedWorkouts[$0] }, account: account)
+                        shared: session.sessionID.flatMap { sharedActivity.workouts[$0] }, account: account)
                 case .checkIn(let visit):
-                    ProfileActivityRow(title: "Gym Check-In", subtitle: visit.gymName, date: entry.day,
-                                       icon: "mappin", color: .profileActivityGreen, kind: "checkIn")
+                    VStack(alignment: .leading, spacing: 5) {
+                        ProfileActivityRow(title: "Gym Check-In", subtitle: visit.gymName, date: entry.day,
+                                           icon: "mappin", color: .profileActivityGreen, kind: "checkIn")
+                        if let shared = sharedActivity.gymCheckIns[visit.entryDate] {
+                            ProfileSharedPostActions(shared: shared, account: account, headline: shared.thread.headline)
+                                .padding(.leading, 44)
+                                .accessibilityIdentifier("profile.activity.checkIn.sharedActions")
+                        }
+                    }
                 case .achievement(let event):
                     if event.kind == .pr {
                         ProfileActivityRow(title: event.title, subtitle: event.detail, date: entry.day,
@@ -60,29 +67,29 @@ struct ClientProfileActivityFeed: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(Color.fwbWarmWhite)
         .accessibilityIdentifier("profile.activity")
-        .task(id: isSelected) { await refreshSharedWorkouts() }
+        .task(id: isSelected) { await refreshSharedActivity() }
         .onChange(of: refreshID) { _, _ in
-            Task { await refreshSharedWorkouts() }
+            Task { await refreshSharedActivity() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutHistoryDidChange)) { _ in
-            Task { await refreshSharedWorkouts() }
+            Task { await refreshSharedActivity() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
-            Task { await refreshSharedWorkouts() }
+            Task { await refreshSharedActivity() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
-            Task { await refreshSharedWorkouts() }
+            Task { await refreshSharedActivity() }
         }
     }
 
-    private func refreshSharedWorkouts() async {
+    private func refreshSharedActivity() async {
         let revision = UUID()
         sharedRequest = revision
-        sharedWorkouts = [:]
+        sharedActivity = .init()
         guard isSelected, !isPreview else { return }
-        let updated = await ClientProfileSharedWorkout.load(for: account)
+        let updated = await ClientProfileSharedActivity.load(for: account)
         guard !Task.isCancelled, sharedRequest == revision else { return }
-        sharedWorkouts = updated
+        sharedActivity = updated
     }
 
     private struct Activity: Identifiable {
@@ -136,7 +143,7 @@ struct ClientProfileActivityFeed: View {
 
 private struct ProfileWorkoutActivityCard: View {
     let session: WorkoutHistorySession
-    let shared: ClientProfileSharedWorkout?
+    let shared: ClientProfileSharedPost?
     let account: SignedInAccount
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -233,26 +240,11 @@ private struct ProfileWorkoutActivityCard: View {
 
             if let shared {
                 FWBRule()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { sharedActions(shared) }
-                        .fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 6) { sharedActions(shared) }
-                }
+                ProfileSharedPostActions(shared: shared, account: account, headline: title)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fwbCard()
-    }
-
-    @ViewBuilder
-    private func sharedActions(_ shared: ClientProfileSharedWorkout) -> some View {
-        Label(shared.propsCount == 1 ? "1 prop" : "\(shared.propsCount.formatted()) props", systemImage: "hand.thumbsup")
-            .font(FWBFont.footnote.weight(.semibold))
-            .foregroundStyle(Color.fwbMuted)
-        CommunityWallCommentsButton(
-            thread: .init(id: shared.thread.id, authorName: shared.thread.authorName, headline: title),
-            accountID: account.id, canPost: true, joinAccount: account
-        )
     }
 
     private func metric(_ label: String, _ value: String) -> some View {
@@ -284,6 +276,34 @@ private struct ProfileWorkoutActivityCard: View {
         let id: String
         let name: String
         let sets: Int
+    }
+}
+
+private struct ProfileSharedPostActions: View {
+    let shared: ClientProfileSharedPost
+    let account: SignedInAccount
+    let headline: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { actions }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) { actions }
+        }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        // This is the signed-in user's own post: show props received, not a self-props action.
+        Label(shared.propsCount == 1 ? "1 prop" : "\(shared.propsCount.formatted()) props", systemImage: "hand.thumbsup")
+            .font(FWBFont.footnote.weight(.semibold))
+            .foregroundStyle(Color.fwbMuted)
+        if shared.allowsComments {
+            CommunityWallCommentsButton(
+                thread: .init(id: shared.thread.id, authorName: shared.thread.authorName, headline: headline),
+                accountID: account.id, canPost: true, joinAccount: account
+            )
+        }
     }
 }
 

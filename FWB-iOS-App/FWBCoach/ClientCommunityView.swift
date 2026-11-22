@@ -6,13 +6,46 @@ extension Notification.Name {
     fileprivate static let fwbAutoWorkoutSharingChanged = Notification.Name("fwb.community.autoWorkoutSharingChanged")
 }
 
-struct ClientProfileSharedWorkout {
+struct ClientProfileSharedPost {
     let thread: CommunityWallCommentThread
     let propsCount: Int
+    let allowsComments: Bool
+}
+
+enum ClientProfileSharedActivityKey: Equatable {
+    case workout(UUID)
+    case gymCheckIn(String)
+
+    static func resolve(eventID: String, eventType: String?, isOwn: Bool, accountID: UUID) -> Self? {
+        let parts = eventID.split(separator: ":", omittingEmptySubsequences: false)
+        guard isOwn, parts.count == 3, UUID(uuidString: String(parts[1])) == accountID else { return nil }
+        if eventType == "workout", parts[0] == "workout", let sessionID = UUID(uuidString: String(parts[2])) {
+            return .workout(sessionID)
+        }
+        if eventType == "gym_visit", parts[0] == "gym" {
+            let day = String(parts[2])
+            // This key can only match the exact date of the signed-in owner's
+            // existing private check-in. It never becomes a Wall action ID.
+            guard day.count == 10, day.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#,
+                                            options: .regularExpression) != nil else { return nil }
+            return .gymCheckIn(day)
+        }
+        return nil
+    }
+
+    static func isCommentable(occurredAt: Date?, now: Date = Date()) -> Bool {
+        guard let occurredAt else { return false }
+        return occurredAt <= now && now.timeIntervalSince(occurredAt) <= 72 * 60 * 60
+    }
+}
+
+struct ClientProfileSharedActivity {
+    var workouts: [UUID: ClientProfileSharedPost] = [:]
+    var gymCheckIns: [String: ClientProfileSharedPost] = [:]
 
     @MainActor
-    static func load(for account: SignedInAccount) async -> [UUID: Self] {
-        await ClientCommunityStore(account: account).loadProfileSharedWorkouts()
+    static func load(for account: SignedInAccount) async -> Self {
+        await ClientCommunityStore(account: account).loadProfileSharedActivity()
     }
 }
 
@@ -2407,22 +2440,22 @@ private final class ClientCommunityStore: ObservableObject {
         await loadWall()
     }
 
-    func loadProfileSharedWorkouts() async -> [UUID: ClientProfileSharedWorkout] {
+    func loadProfileSharedActivity() async -> ClientProfileSharedActivity {
         guard authorized,
               let events: [CommunityWallEvent] = try? await client.rpc("community_wall_feed").execute().value,
-              authorized, !Task.isCancelled else { return [:] }
-        return events.reduce(into: [:]) { result, event in
-            // Use the Wall's exact server-issued identity. Anonymous activity,
-            // another person's posts, and date/title similarities never attach
-            // a public thread to a private logged session.
-            let parts = event.id.split(separator: ":", omittingEmptySubsequences: false)
-            guard event.isOwn, event.eventType == "workout", parts.count == 3,
-                  parts[0] == "workout", UUID(uuidString: String(parts[1])) == account.id,
-                  let sessionID = UUID(uuidString: String(parts[2])) else { return }
-            result[sessionID] = ClientProfileSharedWorkout(
+              authorized, !Task.isCancelled else { return .init() }
+        return events.reduce(into: ClientProfileSharedActivity()) { result, event in
+            guard let key = ClientProfileSharedActivityKey.resolve(eventID: event.id,
+                eventType: event.eventType, isOwn: event.isOwn, accountID: account.id) else { return }
+            let post = ClientProfileSharedPost(
                 thread: .init(id: event.id, authorName: event.nickname, headline: event.headline),
-                propsCount: event.propsCount
+                propsCount: event.propsCount,
+                allowsComments: ClientProfileSharedActivityKey.isCommentable(occurredAt: event.occurredDate)
             )
+            switch key {
+            case .workout(let sessionID): result.workouts[sessionID] = post
+            case .gymCheckIn(let day): result.gymCheckIns[day] = post
+            }
         }
     }
 
