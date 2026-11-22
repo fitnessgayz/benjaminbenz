@@ -3,6 +3,7 @@ import SwiftUI
 struct CoachAppView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var sessionStore = SessionStore()
+    @State private var hasResolvedInitialRoute = false
     @StateObject private var workoutSyncStore = WorkoutOfflineSyncStore.shared
     @StateObject private var readinessSyncStore = ReadinessSyncStore.shared
 
@@ -47,6 +48,7 @@ struct CoachAppView: View {
             await activateAccountServices()
         }
         .onChange(of: sessionStore.state) { previous, state in
+            if state != .restoring { hasResolvedInitialRoute = true }
             guard case .signedIn = state else {
                 if case .signedOut = state {
                     // A cold notification tap may arrive before sign-in restoration.
@@ -92,7 +94,12 @@ struct CoachAppView: View {
     private var authenticatedContent: some View {
         switch sessionStore.state {
         case .restoring:
-            LaunchView()
+            if hasResolvedInitialRoute {
+                ProgressView("Opening your password reset link…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LaunchView()
+            }
         case .signedOut:
             LoginView(sessionStore: sessionStore)
         case .passwordRecovery:
@@ -212,27 +219,55 @@ private struct ClientFeatureAuditRootView: View {
 #endif
 
 private struct LaunchView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var slowLoadStartedAt: Date?
+
     var body: some View {
         ZStack {
-            Color.fwbInkDeep.ignoresSafeArea()
+            Color.black
 
-            VStack(spacing: 18) {
-                FWBMark(size: 76)
-                Text(FWBBrand.productName)
-                    .font(FWBFont.title2.weight(.black))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.white)
-                Text("Train with intention. Feel your progress.")
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .multilineTextAlignment(.center)
-                ProgressView()
-                    .tint(.fwbBrandPrimary)
+            // Match the center and width of BrandMark in LaunchScreen.storyboard.
+            // The loading label is an overlay, so its appearance never shifts the logo.
+            TimelineView(.animation(
+                minimumInterval: 1.0 / 30,
+                paused: slowLoadStartedAt == nil || reduceMotion || scenePhase != .active
+            )) { context in
+                Image("BrandMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+                    .scaleEffect(logoScale(at: context.date))
             }
-            .padding(32)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(FWBBrand.productName). Preparing your training.")
+            .accessibilityLabel(FWBBrand.productName)
+            .accessibilityHidden(slowLoadStartedAt != nil)
+
+            if slowLoadStartedAt != nil {
+                Text("Getting your workouts ready…")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .offset(y: 92)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("app.launch.loading")
+            }
         }
+        .ignoresSafeArea()
+        // This delay controls only optional feedback. Auth still routes immediately.
+        // SwiftUI cancels the task as soon as this startup view leaves the hierarchy.
+        .task {
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            slowLoadStartedAt = .now
+        }
+    }
+
+    private func logoScale(at date: Date) -> CGFloat {
+        guard let slowLoadStartedAt, !reduceMotion, scenePhase == .active else { return 1 }
+        let elapsed = max(0, date.timeIntervalSince(slowLoadStartedAt))
+        return 1 + 0.025 * CGFloat(1 - cos(2 * .pi * elapsed / 1.6))
     }
 }
 
