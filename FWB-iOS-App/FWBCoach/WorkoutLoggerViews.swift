@@ -2139,7 +2139,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Button { compactSetupSection = .settings } label: {
                 Image(systemName: "gearshape")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
+                    .foregroundStyle(Color.fwbWarmWhite)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbSurfaceSoft, in: Circle())
                     .contentShape(Circle())
@@ -2196,19 +2196,29 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 customWorkoutFormatBinding.wrappedValue = format
                 compactSetupSection = nil
             } label: {
-                HStack {
-                    Text(format.title)
-                    Spacer()
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(format.title)
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Text(format.guide)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if customWorkoutFormat == format {
                         Image(systemName: "checkmark")
                             .foregroundStyle(Color.fwbLime)
+                            .accessibilityHidden(true)
                     }
                 }
+                .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .padding(.horizontal, 14)
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(customWorkoutFormat == format ? .isSelected : [])
             .accessibilityIdentifier("workout.compactFormat.\(format.rawValue)")
         }
     }
@@ -2223,13 +2233,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func compactSetupChip(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(FWBFont.caption.weight(.semibold))
-            .foregroundStyle(Color.fwbWarmWhite)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color.fwbSurfaceSoft, in: Capsule())
+        Label {
+            Text(title)
+                .foregroundStyle(Color.fwbGoldText)
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(Color.fwbWarmWhite)
+        }
+        .font(FWBFont.caption.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(Color.fwbSurfaceSoft, in: Capsule())
     }
 
     private var compactWorkoutStartControls: some View {
@@ -2365,6 +2380,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Text("Gym location (optional)")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
+            Text("The location appears in your workout log. The logger uses it for exercise history and PRs. Set a default to prefill new workouts.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
             HStack(spacing: 8) {
                 TextField("Gym, Home, or Outdoors", text: $gymName)
                     .textInputAutocapitalization(.words)
