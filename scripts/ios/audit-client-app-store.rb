@@ -36,20 +36,19 @@ def values(document)
   document&.dig("data", "attributes") || {}
 end
 
-def rename_listing(token, localization)
-  id = localization.fetch("id")
-  uri = URI("#{APP_API}/v1/appInfoLocalizations/#{id}")
+def update_resource(token, resource, id, attributes)
+  uri = URI("#{APP_API}/v1/#{resource}/#{id}")
   response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
     request = Net::HTTP::Patch.new(uri)
     request["Authorization"] = "Bearer #{token}"
     request["Content-Type"] = "application/json"
-    request.body = JSON.generate(data: { id: id, type: "appInfoLocalizations", attributes: { name: STORE_NAME } })
+    request.body = JSON.generate(data: { id: id, type: resource, attributes: attributes })
     http.request(request)
   end
   return if response.is_a?(Net::HTTPSuccess)
 
   errors = JSON.parse(response.body).fetch("errors", []).map { |error| error.slice("code", "title", "detail") }
-  abort JSON.generate(check: "Rename listing", status: response.code, errors: errors)
+  abort JSON.generate(check: resource, status: response.code, errors: errors)
 end
 
 def presence(attributes, *fields)
@@ -116,10 +115,31 @@ abort "Expected a single English (U.S.) localization" unless localizations.one?
 localization = localizations.first
 old_name = localization.dig("attributes", "name")
 abort "Found an unexpected draft listing name" unless ["FWB Training Client", STORE_NAME].include?(old_name)
-rename_listing(token, localization) if old_name != STORE_NAME
+update_resource(token, "appInfoLocalizations", localization.fetch("id"), name: STORE_NAME) if old_name != STORE_NAME
 verified = values(get(token, "Verify draft listing name", "/v1/appInfoLocalizations/#{localization.fetch('id')}"))
 abort "Draft listing name failed verification" unless verified["name"] == STORE_NAME
 puts JSON.generate(check: "Confirmed draft listing name", name: verified["name"], changed: old_name != STORE_NAME)
+
+if ENV["APP_STORE_ACTION"] == "update_store_age_rating"
+  existing = get(token, "Read draft age rating", "/v1/appInfos/#{info_id}/ageRatingDeclaration")
+  declaration = existing.fetch("data")
+  answers = {
+    "healthOrWellnessTopics" => true,
+    "userGeneratedContent" => true,
+    "socialMedia" => true,
+    "messagingAndChat" => true,
+    "contests" => "FREQUENT",
+    "parentalControls" => false,
+    "ageAssurance" => false,
+    "socialMediaAgeRestricted" => false
+  }
+  id = declaration.fetch("id")
+  update_resource(token, "ageRatingDeclarations", id, answers) unless declaration.fetch("attributes").slice(*answers.keys) == answers
+  saved = values(get(token, "Verify draft age rating", "/v1/appInfos/#{info_id}/ageRatingDeclaration"))
+  abort "Apple did not return the requested age rating answers" unless saved.slice(*answers.keys) == answers
+  puts JSON.generate(check: "Confirmed age rating answers", answers: answers, unanswered_fields: saved.select { |_, value| value.nil? }.keys)
+  exit
+end
 
 infos&.fetch("data", [])&.first(3)&.each do |info|
   id = info.fetch("id")
