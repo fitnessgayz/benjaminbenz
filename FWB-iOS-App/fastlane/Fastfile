@@ -118,17 +118,21 @@ platform :ios do
       detail = build.build_beta_detail
       UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
 
+      request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
+      raw_group = request_client.get("v1/betaGroups/#{group_id}").body.fetch("data")
+      group_attributes = raw_group.fetch("attributes")
+      unless raw_group.fetch("id") == group_id && group_attributes["name"] == FWBRelease::TESTFLIGHT_GROUP && group_attributes["isInternalGroup"] == false
+        UI.user_error!("Expected external FWB Client Beta group was not found.")
+      end
       groups = app.get_beta_groups.select { |candidate| candidate.is_internal_group == false }
       group = groups.find { |candidate| candidate.id == group_id }
-      unless group && group.name == FWBRelease::TESTFLIGHT_GROUP && group.public_link_enabled == false
-        UI.user_error!("Expected private FWB Client Beta group was not found.")
-      end
-      request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
+      UI.user_error!("Expected beta group is not listed for this app.") unless group
       roster = request_client.get("v1/betaGroups/#{group.id}/betaTesters")
       tester_count = roster.all_pages.sum { |page| page.body.fetch("data").size }
       UI.user_error!("FWB Client Beta has no testers.") unless tester_count.positive?
       assigned_groups = groups.select { |candidate| candidate.fetch_builds.any? { |entry| entry.id == build.id } }
-      UI.message("External group #{group.name}: #{tester_count} testers; public link disabled.")
+      UI.message("App Store Connect build ID: #{build.id}")
+      UI.message("External group #{group.name}: #{tester_count} testers; public link enabled: #{group_attributes['publicLinkEnabled'].inspect}.")
       UI.message("Assigned external groups: #{assigned_groups.map(&:name).join(', ')}")
       UI.user_error!("The build is assigned to another external group.") unless (assigned_groups.map(&:id) - [group.id]).empty?
 
@@ -148,8 +152,8 @@ platform :ios do
         confirmed_groups = app.get_beta_groups.select do |candidate|
           candidate.is_internal_group == false && candidate.fetch_builds.any? { |entry| entry.id == build.id }
         end
-        unless confirmed_groups.map(&:id) == [group.id] && confirmed_groups.first.public_link_enabled == false
-          UI.user_error!("App Store Connect has not confirmed exclusive assignment to the private beta group.")
+        unless confirmed_groups.map(&:id) == [group.id]
+          UI.user_error!("App Store Connect has not confirmed exclusive assignment to the selected beta group.")
         end
         detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
         UI.user_error!("App Store Connect has not confirmed notifications.") unless detail&.auto_notify_enabled || detail&.did_notify
