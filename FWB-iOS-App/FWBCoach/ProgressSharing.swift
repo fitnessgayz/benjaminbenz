@@ -344,14 +344,11 @@ private struct ProgressSocialCard: View {
                 Spacer(minLength: 0)
 
                 HStack {
-                    Text("FITNESS WITH BENJAMIN")
+                    Text(FWBBrand.productName)
                         .font(FWBFont.sized(24).weight(.black))
                         .tracking(3)
-                        .foregroundStyle(warmWhite)
-                    Spacer()
-                    Text("FWB TRAINING")
-                        .font(FWBFont.sized(24).weight(.black))
                         .foregroundStyle(gold)
+                    Spacer()
                 }
             }
             .padding(48)
@@ -360,13 +357,8 @@ private struct ProgressSocialCard: View {
 
     private var header: some View {
         HStack(spacing: 20) {
-            ZStack {
-                Circle().fill(gold)
-                Text("FWB")
-                    .font(FWBFont.sized(28).weight(.black))
-                    .foregroundStyle(Color.black)
-            }
-            .frame(width: 82, height: 82)
+            FWBMark(size: 82, assetName: "ApprovedGRUNTRIcon")
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("MY PROGRESS")

@@ -258,6 +258,7 @@ private struct ClientHomeWeekPlanner: View {
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var calendarMessage: String?
     @State private var activityTotals: ClientHomeActivityTotals?
+    @State private var achievementSnapshot: AchievementSnapshot?
     @State private var selectedMetric = 0
     @State private var lastRefreshAt: Date?
     @State private var historyChanged = false
@@ -370,6 +371,10 @@ private struct ClientHomeWeekPlanner: View {
             if let lastWorkout {
                 FWBRule()
                 lastWorkoutSection(lastWorkout)
+            }
+            if let achievementSnapshot {
+                FWBRule()
+                homeWins(achievementSnapshot)
             }
         }
         .onAppear { reloadCalendar() }
@@ -668,6 +673,100 @@ private struct ClientHomeWeekPlanner: View {
         .contentShape(Rectangle())
     }
 
+    private func homeWins(_ snapshot: AchievementSnapshot) -> some View {
+        let latestPR = snapshot.events.last { $0.kind == .pr }
+        let latestBadgeEvent = snapshot.events.last { $0.kind == .badge }
+        let latestBadge = snapshot.badges.first { $0.id == latestBadgeEvent?.badgeID }
+        let earnedCount = snapshot.badges.filter(\.unlocked).count
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("YOUR WINS")
+                    .font(FWBFont.caption.weight(.bold))
+                    .tracking(1)
+                    .foregroundStyle(Color.fwbHeading)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                NavigationLink {
+                    if previewMode {
+                        ScrollView {
+                            ClientAchievementsSection(snapshot: snapshot)
+                                .padding(FWBLayout.pagePadding)
+                        }
+                        .navigationTitle("Your badges")
+                    } else {
+                        ClientBadgesView(clientEmail: clientEmail, history: history)
+                    }
+                } label: {
+                    Text("See all")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbLime)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("See all achievements")
+                .accessibilityIdentifier("home.allAchievements")
+            }
+
+            homeWinRow(
+                label: "LATEST PR",
+                title: latestPR?.title ?? "Your first personal record is ahead",
+                detail: latestPR.map { "\($0.detail) · \(achievementDate($0.date))" }
+            ) {
+                Image(systemName: "trophy.fill")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityIdentifier("home.latestPR")
+
+            homeWinRow(
+                label: "ACHIEVEMENTS · \(earnedCount) EARNED",
+                title: latestBadge?.title ?? "Your first badge is ahead",
+                detail: latestBadgeEvent.map { "Earned \(achievementDate($0.date))" }
+            ) {
+                if let latestBadge {
+                    ClientAchievementArtwork(badgeID: latestBadge.id, size: 32)
+                } else {
+                    Image(systemName: "star.circle.fill")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbWorkoutAccent)
+                        .frame(width: 32, height: 32)
+                }
+            }
+            .accessibilityIdentifier("home.latestAchievement")
+        }
+        .accessibilityIdentifier("home.wins")
+    }
+
+    private func homeWinRow<Icon: View>(label: String, title: String, detail: String?,
+                                        @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            icon()
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(FWBFont.caption2.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                if let detail {
+                    Text(detail)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func achievementDate(_ dateKey: String) -> String {
+        dateFromKey(dateKey)?.formatted(.dateTime.month(.abbreviated).day()) ?? dateKey
+    }
+
     private func activityMetric(pose: AtariMascotPose, value: String, label: String, detail: String) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -714,13 +813,25 @@ private struct ClientHomeWeekPlanner: View {
 
     private func refresh(force: Bool = false) async {
         today = Calendar.current.startOfDay(for: Date())
-        guard !previewMode else { return }
+        if previewMode {
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+                achievementSnapshot = ClientAchievementEngine.evaluate(
+                    records: loggedWorkouts.flatMap(\.records), today: AchievementDisplay.today
+                )
+            }
+#endif
+            return
+        }
         if !force, !historyChanged, let lastRefreshAt,
            Date().timeIntervalSince(lastRefreshAt) < 60 { return }
         historyChanged = false
         lastRefreshAt = Date()
         async let totals: Void = loadActivityTotals()
         await history.reload(email: clientEmail)
+        achievementSnapshot = history.hasCompleteHistory
+            ? ClientAchievementEngine.evaluate(records: loggedWorkouts.flatMap(\.records), today: AchievementDisplay.today)
+            : nil
         await totals
         calendarMessage = nil
         do { try await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
@@ -1148,7 +1259,8 @@ struct WorkoutLibraryView: View {
                             WorkoutTrainingChoiceRow(
                                 title: program.programTitle,
                                 description: "\(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
-                                icon: "calendar"
+                                icon: "calendar",
+                                coverAsset: "PersonalTrainingCover"
                             )
                         }
                         .buttonStyle(.plain)
@@ -1159,6 +1271,7 @@ struct WorkoutLibraryView: View {
                         title: "Personal Trainer Program",
                         description: "Your trainer will add your workouts here.",
                         icon: "calendar",
+                        coverAsset: "PersonalTrainingCover",
                         showsDisclosure: false
                     )
                 }
@@ -1228,7 +1341,8 @@ struct WorkoutLibraryView: View {
             WorkoutTrainingChoiceRow(
                 title: "Workout calendar",
                 description: "Plan sessions from your coach or saved workouts.",
-                icon: "calendar.badge.plus"
+                icon: "calendar.badge.plus",
+                coverAsset: "WorkoutCalendarCover"
             )
         }
         .buttonStyle(.plain)

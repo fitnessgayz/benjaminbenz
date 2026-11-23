@@ -1903,7 +1903,7 @@ private struct WorkoutHistorySessionCard: View {
     private var shareText: String {
         "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)\(session.gymName.map { " · \($0)" } ?? "") · \(WorkoutHistoryFormat.date(session.entryDate))\n"
             + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
-            + "Fitness with Benjamin"
+            + FWBBrand.productName
     }
 
     var body: some View {
@@ -2355,7 +2355,7 @@ struct WorkoutHistoryDetailView: View {
 extension WorkoutHistorySession {
     var savedWorkoutShareSummary: String {
         "\(workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(entryDate))\n"
-            + "\(exercises.count) exercises · \(strengthSetCount) sets · \(Int(totalVolume.rounded()).formatted()) lb\nFitness with Benjamin"
+            + "\(exercises.count) exercises · \(strengthSetCount) sets · \(Int(totalVolume.rounded()).formatted()) lb\n\(FWBBrand.productName)"
     }
 }
 
