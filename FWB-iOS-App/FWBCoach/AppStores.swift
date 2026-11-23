@@ -1394,9 +1394,12 @@ final class WorkoutHistoryStore: ObservableObject {
             return true
         } catch {
             ErrorReporting.capture(error, operation: .deleteWorkoutHistory)
-            deletionError = error is WorkoutHistoryDeletionError
-                ? "Your account or this log changed. Refresh your logs and try again."
-                : "The workout could not be deleted. Check your connection and try again."
+            let databaseCode = (error as? PostgrestError)?.code
+            if error is WorkoutHistoryDeletionError || databaseCode == "42501" || databaseCode == "22023" {
+                deletionError = "Your account or this log changed. Refresh your logs and try again."
+            } else {
+                deletionError = "The workout could not be deleted. Check your connection and try again."
+            }
             if state == .loading { state = .loaded }
             return false
         }

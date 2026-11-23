@@ -175,6 +175,22 @@ final class WorkoutHistoryDeletionTests: XCTestCase {
         XCTAssertNil(store.deletionError)
     }
 
+    func testDeleteOfAnOutdatedSessionAsksToRefreshAndKeepsTheLog() async throws {
+        let fixture = HistoryDeletionHTTPFixture()
+        defer { fixture.close() }
+        fixture.transport.rows = [record(sessionID: firstID)]
+        fixture.transport.deletionErrorCode = "42501"
+        let cache = temporaryCache()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let store = makeStore(fixture, repository: OfflineWorkoutRepository(inMemory: true), cache: cache)
+        await store.reload(email: "client@example.com")
+        let target = try XCTUnwrap(store.sessions.first)
+        let didDelete = await store.delete(target, email: "client@example.com")
+        XCTAssertFalse(didDelete)
+        XCTAssertEqual(store.sessions, [target])
+        XCTAssertEqual(store.deletionError, "Your account or this log changed. Refresh your logs and try again.")
+    }
+
     func testGeneratedSavedNameShowsTheHumanTitleWithCaseInsensitiveWrapperAndUUID() {
         let suffix = "e5b179d1-d9b9-4347-9bf9-7cdbb1e5c7b5"
         for raw in ["Custom workout · Full body workout · " + suffix,
@@ -242,6 +258,7 @@ private final class HistoryDeletionHTTPTransport: @unchecked Sendable {
     var rows: [WorkoutHistoryRecord] = []
     var responseSessionID: UUID?
     var failDeletion = false
+    var deletionErrorCode: String?
     private(set) var requests: [URLRequest] = []
     func response(_ request: URLRequest) throws -> (Int, Data) {
         lock.lock(); defer { lock.unlock() }
@@ -250,6 +267,11 @@ private final class HistoryDeletionHTTPTransport: @unchecked Sendable {
             return (200, try JSONEncoder().encode(rows))
         }
         if request.url?.path == "/rest/v1/rpc/delete_client_workout_session" {
+            if let deletionErrorCode {
+                return (403, try JSONSerialization.data(withJSONObject: [
+                    "message": "Synthetic database refusal", "code": deletionErrorCode
+                ]))
+            }
             if failDeletion { return (503, Data("{\"message\":\"Synthetic failure\",\"code\":\"test\"}".utf8)) }
             return (200, try JSONSerialization.data(withJSONObject: [
                 "deleted_count": 1, "session_id": responseSessionID?.uuidString ?? ""
