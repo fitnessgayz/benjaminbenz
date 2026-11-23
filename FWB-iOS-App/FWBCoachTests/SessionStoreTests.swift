@@ -248,7 +248,12 @@ final class SessionStoreTests: XCTestCase {
         auth.deleteAccountOperation = {
             try await withCheckedThrowingContinuation { confirmation = $0 }
         }
-        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        var clearedAccountIDs: [UUID] = []
+        let store = SessionStore(authentication: auth, verifiedClients: receipt, clearDeletedAccountData: { account in
+            XCTAssertNil(auth.currentSession)
+            clearedAccountIDs.append(account.id)
+            return true
+        })
         await store.restoreSession()
 
         let deletion = Task { await store.deleteAccount() }
@@ -262,6 +267,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.state, signedIn(session))
         XCTAssertNotNil(receipt.verifiedClient(for: session))
         XCTAssertEqual(auth.signOutCalls, 0)
+        XCTAssertTrue(clearedAccountIDs.isEmpty)
 
         confirmation?.resume()
         let outcome = await deletion.value
@@ -272,6 +278,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertNil(receipt.verifiedClient(for: session))
         XCTAssertNil(auth.currentSession)
         XCTAssertEqual(auth.signOutCalls, 1)
+        XCTAssertEqual(clearedAccountIDs, [session.user.id])
         XCTAssertFalse(store.isDeletingAccount)
         XCTAssertFalse(store.isSubmitting)
     }
@@ -281,7 +288,10 @@ final class SessionStoreTests: XCTestCase {
         let auth = SessionAuthenticationStub(session: session)
         auth.deleteAccountOperation = { throw URLError(.notConnectedToInternet) }
         let receipt = verifiedReceipt(for: session)
-        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        let store = SessionStore(authentication: auth, verifiedClients: receipt, clearDeletedAccountData: { _ in
+            XCTFail("A failed deletion should preserve on-device data.")
+            return true
+        })
         await store.restoreSession()
 
         let outcome = await store.deleteAccount()

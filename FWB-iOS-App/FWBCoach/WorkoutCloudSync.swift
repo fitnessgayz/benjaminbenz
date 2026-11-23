@@ -70,6 +70,11 @@ enum WorkoutCloudJournal {
         try write(try schedules(email: email).filter { $0 != mutation }, kind: "schedule", email: email)
     }
 
+    static func removeAccountData(email: String) throws {
+        try write([PlanMutation](), kind: "plans", email: email)
+        try write([ScheduleMutation](), kind: "schedule", email: email)
+    }
+
     static func json<T: Encodable>(_ value: T) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

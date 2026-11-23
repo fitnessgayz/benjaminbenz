@@ -187,6 +187,7 @@ final class SessionStore: ObservableObject {
     // The shipping client app cannot open the coach workspace, including on restore.
     private let requiredRole: AccountRole?
     private let prepareForSignOut: @MainActor () async -> Void
+    private let clearDeletedAccountData: @MainActor (SignedInAccount) async -> Bool
     private let recordClientLogin: @MainActor () async -> Void
     private let verifiedClients: VerifiedClientSessionStore
     private var didRestore = false
@@ -206,16 +207,22 @@ final class SessionStore: ObservableObject {
             RestTimerNotificationManager.shared.cancel()
             await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
         }
+        clearDeletedAccountData = Self.purgeDeletedAccountData
         recordClientLogin = {
             _ = try? await AppConfiguration.supabase.rpc("record_client_login_notification").execute()
         }
     }
 
-    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}, recordClientLogin: @escaping @MainActor () async -> Void = {}) {
+    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil,
+         verifiedClients: VerifiedClientSessionStore? = nil,
+         prepareForSignOut: @escaping @MainActor () async -> Void = {},
+         recordClientLogin: @escaping @MainActor () async -> Void = {},
+         clearDeletedAccountData: @escaping @MainActor (SignedInAccount) async -> Bool = { _ in true }) {
         self.authentication = authentication
         self.requiredRole = requiredRole
         self.verifiedClients = verifiedClients ?? VerifiedClientSessionStore()
         self.prepareForSignOut = prepareForSignOut
+        self.clearDeletedAccountData = clearDeletedAccountData
         self.recordClientLogin = recordClientLogin
     }
 
@@ -225,6 +232,7 @@ final class SessionStore: ObservableObject {
         requiredRole = .client
         verifiedClients = VerifiedClientSessionStore()
         prepareForSignOut = {}
+        clearDeletedAccountData = { _ in true }
         recordClientLogin = {}
         state = .signedIn(previewAccount)
         didRestore = true
@@ -393,7 +401,7 @@ final class SessionStore: ObservableObject {
             return "GRUNTR could not confirm deletion. Try again in a moment."
         }
 
-        await endSession(successMessage: "Your GRUNTR account was deleted.")
+        await endSession(deletedAccount: account)
         return nil
     }
 
@@ -402,7 +410,7 @@ final class SessionStore: ObservableObject {
         await endSession()
     }
 
-    private func endSession(successMessage: String? = nil) async {
+    private func endSession(deletedAccount: SignedInAccount? = nil) async {
         guard !isSigningOut else { return }
         isSigningOut = true
         acceptsSessionEvents = false
@@ -411,10 +419,12 @@ final class SessionStore: ObservableObject {
         let version = operationVersion
         let pending = accessTask
         pending?.cancel()
-        state = .signedOut
+        // Keep the deleting view in its progress state until account-scoped
+        // local data is removed. Ordinary sign-out still switches immediately.
+        if deletedAccount == nil { state = .signedOut }
         canRetryAccess = false
         isSubmitting = true
-        message = successMessage
+        message = nil
         // A late sign-in/refresh response must finish before clearing SDK storage.
         // Cancellation alone does not guarantee that a transport stops its response.
         _ = await pending?.result
@@ -422,14 +432,48 @@ final class SessionStore: ObservableObject {
         do {
             try await clearStoredSession()
         } catch {
-            if version == operationVersion && successMessage == nil {
+            if version == operationVersion && deletedAccount == nil {
                 message = "You were signed out on this device."
             }
+        }
+        if let deletedAccount {
+            let cleared = await clearDeletedAccountData(deletedAccount)
+            message = cleared
+                ? "Your GRUNTR account was deleted."
+                : "Your GRUNTR account was deleted. Some cached data couldn’t be removed from this device."
+            state = .signedOut
         }
         guard version == operationVersion else { return }
         accessTask = nil
         isSigningOut = false
         isSubmitting = false
+    }
+
+    private static func purgeDeletedAccountData(_ account: SignedInAccount) async -> Bool {
+        var cleared = true
+        if RememberedProfileStore.shared.profile?.accountID == account.id {
+            cleared = RememberedProfileStore.shared.forget()
+        }
+        AppleHealthImportStore.shared.clearLocalData()
+        AppleCompanionCoordinator.shared.clearAccount()
+
+        let email = ContinuitySync.normalize(email: account.email)
+        // Each store owns its lookup and removes data only for this account.
+        let removals: [() async throws -> Void] = [
+            { try await OfflineWorkoutRepository.shared.removeAccountData(email: email) },
+            { try await ReadinessCheckInRepository.shared.removeAccountData(email: email) },
+            { try await WorkoutHistoryCache.shared.removeAccountData(email: email) },
+            { try await ContinuityOutbox.shared.removeAccountMeasurements(email: email) },
+            { try WorkoutCloudJournal.removeAccountData(email: email) },
+            { try GeneratedWorkoutLaunchStore().replaceFromCloud([], clientEmail: email) },
+            { try GeneratedWorkoutProgramStore().replaceFromCloud([], clientEmail: email) },
+            { try CalendarWorkoutStorage.replaceFromCloud([], clientEmail: email) },
+            { try ActiveWorkoutSessionStore.removeAccountData(email: email) }
+        ]
+        for remove in removals {
+            do { try await remove() } catch { cleared = false }
+        }
+        return cleared
     }
 
     /// Supabase sends this when a session expires or is revoked outside this screen.
@@ -1120,6 +1164,12 @@ private actor WorkoutHistoryCache {
     func store(_ records: [WorkoutHistoryRecord], email: String) throws {
         var container = read()
         container.recordsByClient[email] = records
+        try write(container)
+    }
+
+    func removeAccountData(email: String) throws {
+        var container = read()
+        guard container.recordsByClient.removeValue(forKey: email) != nil else { return }
         try write(container)
     }
 

@@ -163,6 +163,16 @@ final class ActiveWorkoutSessionStore: ObservableObject {
         }
     }
 
+    static func removeAccountData(email: String) throws {
+        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FWBActiveWorkouts", isDirectory: true)
+        let key = ContinuitySync.stableUUID(namespace: "fwb-active-workout-v1", name: normalized(email))
+        let fileURL = directory.appendingPathComponent(key.uuidString).appendingPathExtension("json")
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try FileManager.default.removeItem(at: fileURL)
+        }
+    }
+
     func claim(owner: UUID) {
         currentOwner = owner
     }

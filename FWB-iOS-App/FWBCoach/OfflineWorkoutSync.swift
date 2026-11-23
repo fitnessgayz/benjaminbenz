@@ -481,6 +481,16 @@ actor OfflineWorkoutRepository {
         read().queue.count
     }
 
+    func removeAccountData(email: String) throws {
+        var container = try readExistingContainer()
+        let prefix = email + "|"
+        container.drafts = container.drafts.filter { ContinuitySync.normalize(email: $0.value.clientEmail) != email }
+        container.queue = container.queue.filter { ContinuitySync.normalize(email: $0.value.clientEmail) != email }
+        container.deletedSessions = container.deletedSessions?.filter { !$0.hasPrefix(prefix) }
+        container.importedWatchSessions = container.importedWatchSessions?.filter { !$0.hasPrefix(prefix) }
+        try write(container)
+    }
+
     private func read() -> Container {
         (try? readExistingContainer()) ?? Container()
     }
