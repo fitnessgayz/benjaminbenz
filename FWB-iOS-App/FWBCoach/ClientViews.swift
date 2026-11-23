@@ -52,7 +52,6 @@ struct ClientDashboardView: View {
                             if showsCommunityPreview {
                                 ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                             }
-                            WeeklyCoachCheckInLink(clientEmail: account.email)
                             FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
@@ -130,7 +129,6 @@ struct ClientDashboardView: View {
                 if showsCommunityPreview {
                     ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                 }
-                WeeklyCoachCheckInLink(clientEmail: account.email)
             }
             .padding(16)
         }
@@ -2152,6 +2150,8 @@ struct AccountView: View {
     @ObservedObject var notificationStore: NotificationInboxStore
     @ObservedObject var dockPreferences: ClientDockPreferences
     private let profilePhotoStore: ProfilePhotoStore?
+    private let weeklyCheckIn: WeeklyCoachCheckInStore?
+    private let onWeeklyCheckInCompleted: (String) -> Void
     @State private var isShowingFood: Bool
 
     init(
@@ -2161,7 +2161,9 @@ struct AccountView: View {
         notificationStore: NotificationInboxStore,
         initiallyShowFood: Bool = false,
         profilePhotoStore: ProfilePhotoStore? = nil,
-        dockPreferences: ClientDockPreferences
+        dockPreferences: ClientDockPreferences,
+        weeklyCheckIn: WeeklyCoachCheckInStore? = nil,
+        onWeeklyCheckInCompleted: @escaping (String) -> Void = { _ in }
     ) {
         self.account = account
         self.sessionStore = sessionStore
@@ -2169,6 +2171,8 @@ struct AccountView: View {
         self.notificationStore = notificationStore
         self.dockPreferences = dockPreferences
         self.profilePhotoStore = profilePhotoStore
+        self.weeklyCheckIn = weeklyCheckIn
+        self.onWeeklyCheckInCompleted = onWeeklyCheckInCompleted
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
 
@@ -2232,8 +2236,11 @@ struct AccountView: View {
                             .foregroundStyle(Color.fwbWorkoutAccent)
                     }
                     if notificationStore.unreadCount > 0,
-                       let latest = notificationStore.notifications.first(where: \.isUnread) {
-                        NavigationLink { NotificationInboxView(store: notificationStore, account: account) } label: {
+                       let latest = notificationStore.inboxNotifications.first(where: \.isUnread) {
+                        NavigationLink {
+                            NotificationInboxView(store: notificationStore, account: account,
+                                weeklyCheckIn: weeklyCheckIn, onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
+                        } label: {
                             SettingsUnreadUpdatesCard(notification: latest, unreadCount: notificationStore.unreadCount)
                         }
                         .buttonStyle(.plain)
@@ -2241,6 +2248,10 @@ struct AccountView: View {
                     }
 
                     SettingsGroup(title: "ACCOUNT") {
+                        if !account.isCoach, !programStore.isPreview, matches("Weekly coach check-in") {
+                            WeeklyCoachCheckInLink(clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted)
+                                .accessibilityIdentifier("settings.weeklyCoachCheckIn")
+                        }
                         if matches("Notifications") {
                             settingsLink(.notifications, title: "Notifications", icon: "bell", detail: notificationPermissionLabel) {
                                 NotificationPreferencesView(account: account)

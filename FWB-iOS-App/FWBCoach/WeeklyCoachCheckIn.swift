@@ -61,6 +61,72 @@ enum WeeklyCheckInDate {
     }
 }
 
+enum MondayCheckInReminder {
+    static func availability(at date: Date, calendar: Calendar = .current) -> Bool {
+        calendar.isDate(date, inSameDayAs: WeeklyCheckInDate.weekStart(for: date, calendar: calendar))
+            && calendar.component(.hour, from: date) >= 8
+    }
+
+    static func key(accountID: UUID, purpose: String) -> String {
+        "weeklyCoachCheckIn.monday.v1.\(accountID.uuidString).\(purpose)"
+    }
+}
+
+@MainActor
+final class MondayCheckInReminderStore: ObservableObject {
+    @Published private(set) var checkIn: WeeklyCoachCheckInStore?
+
+    private let account: SignedInAccount
+    private let defaults: UserDefaults
+    private var verifiedWeek: String?
+
+    init(account: SignedInAccount, defaults: UserDefaults = .standard) {
+        self.account = account
+        self.defaults = defaults
+    }
+
+    func refresh(at date: Date, inbox: NotificationInboxStore, verifyAgain: Bool = false) async {
+        let week = WeeklyCheckInDate.weekStartKey(for: date)
+        let deliveryKey = MondayCheckInReminder.key(accountID: account.id, purpose: "delivery")
+        let wasDelivered = defaults.string(forKey: deliveryKey) == week
+        guard !account.isCoach, defaults.string(forKey: completedKey) != week,
+              MondayCheckInReminder.availability(at: date) || wasDelivered else {
+            inbox.clearLocalWeeklyReminder()
+            return
+        }
+        if verifiedWeek == week, !verifyAgain, checkIn?.current == nil { return }
+        if checkIn?.weekStart == week, checkIn?.state == .loading { return }
+
+        let store: WeeklyCoachCheckInStore
+        if let existing = checkIn, existing.weekStart == week { store = existing }
+        else { store = WeeklyCoachCheckInStore(clientEmail: account.email, now: date) }
+        checkIn = store
+        await store.load()
+        guard !Task.isCancelled, checkIn === store, store.state == .loaded,
+              defaults.string(forKey: completedKey) != week else { return }
+        verifiedWeek = week
+        if store.current != nil {
+            recordCompletion(week: week, inbox: inbox)
+            return
+        }
+        if !wasDelivered {
+            defaults.set(week, forKey: deliveryKey)
+        }
+        inbox.setLocalWeeklyReminder(week: week, date: date)
+    }
+
+    func recordCompletion(week: String, inbox: NotificationInboxStore) {
+        if defaults.string(forKey: completedKey).map({ $0 < week }) ?? true {
+            defaults.set(week, forKey: completedKey)
+        }
+        inbox.clearLocalWeeklyReminder(week: week)
+    }
+
+    private var completedKey: String {
+        MondayCheckInReminder.key(accountID: account.id, purpose: "completed")
+    }
+}
+
 private struct WeeklyCheckInPayload: Encodable {
     let clientEmail: String
     let occurredOn: String
@@ -195,13 +261,15 @@ final class WeeklyCoachCheckInStore: ObservableObject {
     let weekStart: String
     let weekRangeLabel: String
 
+    private let weekEnd: String
     private let client: SupabaseClient
 
-    init(clientEmail: String, client: SupabaseClient = AppConfiguration.supabase) {
+    init(clientEmail: String, client: SupabaseClient = AppConfiguration.supabase, now: Date = Date()) {
         self.clientEmail = clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         self.client = client
-        weekStart = WeeklyCheckInDate.weekStartKey()
-        weekRangeLabel = WeeklyCheckInDate.rangeLabel()
+        weekStart = WeeklyCheckInDate.weekStartKey(for: now)
+        weekEnd = WeeklyCheckInDate.weekEndKey(for: now)
+        weekRangeLabel = WeeklyCheckInDate.rangeLabel(for: now)
     }
 
     func load() async {
@@ -214,7 +282,7 @@ final class WeeklyCoachCheckInStore: ObservableObject {
                 )
                 .eq("client_email", value: clientEmail)
                 .gte("occurred_on", value: weekStart)
-                .lte("occurred_on", value: WeeklyCheckInDate.weekEndKey())
+                .lte("occurred_on", value: weekEnd)
                 .order("occurred_on", ascending: false)
                 .execute()
                 .value
@@ -223,6 +291,7 @@ final class WeeklyCoachCheckInStore: ObservableObject {
             latestReadiness = records.lazy.compactMap(\.readinessSnapshot).first
             state = .loaded
         } catch is CancellationError {
+            state = .idle
             return
         } catch {
             state = .failed("Your weekly check-in could not be loaded. Please try again.")
@@ -287,8 +356,10 @@ final class WeeklyCoachCheckInStore: ObservableObject {
 struct WeeklyCoachCheckInLink: View {
     @StateObject private var store: WeeklyCoachCheckInStore
     @State private var isShowingCheckIn = false
+    private let onCompleted: (String) -> Void
 
-    init(clientEmail: String) {
+    init(clientEmail: String, onCompleted: @escaping (String) -> Void = { _ in }) {
+        self.onCompleted = onCompleted
         _store = StateObject(wrappedValue: WeeklyCoachCheckInStore(clientEmail: clientEmail))
     }
 
@@ -329,7 +400,7 @@ struct WeeklyCoachCheckInLink: View {
         .task { await store.load() }
         .sheet(isPresented: $isShowingCheckIn) {
             NavigationStack {
-                WeeklyCoachCheckInView(store: store)
+                WeeklyCoachCheckInView(store: store, onCompleted: onCompleted)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { isShowingCheckIn = false }
@@ -343,6 +414,7 @@ struct WeeklyCoachCheckInLink: View {
 
 struct WeeklyCoachCheckInView: View {
     @ObservedObject var store: WeeklyCoachCheckInStore
+    var onCompleted: (String) -> Void = { _ in }
 
     @State private var progressWins = ""
     @State private var challenges = ""
@@ -366,6 +438,9 @@ struct WeeklyCoachCheckInView: View {
             } else {
                 formView
             }
+        }
+        .onChange(of: store.current, initial: true) { _, submitted in
+            if let submitted { onCompleted(submitted.weekStart) }
         }
         .navigationTitle("Weekly Check-In")
         .navigationBarTitleDisplayMode(.inline)

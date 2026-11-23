@@ -143,6 +143,8 @@ final class NotificationInboxStore: ObservableObject {
 
     @Published private(set) var state: LoadState = .idle
     @Published private(set) var notifications: [ClientNotification]
+    @Published private(set) var localWeeklyReminder: ClientNotification?
+    private var localWeeklyReminderWeek: String?
 
     private let accountID: UUID
     private let client: SupabaseClient
@@ -165,8 +167,35 @@ final class NotificationInboxStore: ObservableObject {
         state = previewNotifications.isEmpty ? .idle : .loaded
     }
 
-    var unreadCount: Int {
-        notifications.filter(\.isUnread).count
+    var inboxNotifications: [ClientNotification] {
+        guard let reminder = localWeeklyReminder else { return notifications }
+        return ([reminder] + notifications).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var unreadCount: Int { inboxNotifications.filter(\.isUnread).count }
+
+    func setLocalWeeklyReminder(week: String, date: Date) {
+        let key = MondayCheckInReminder.key(accountID: accountID, purpose: "notification")
+        let readKey = MondayCheckInReminder.key(accountID: accountID, purpose: "read")
+        let saved = defaults.stringArray(forKey: key) ?? []
+        let id = (saved.first == week ? saved.dropFirst().first.flatMap(UUID.init(uuidString:)) : nil) ?? UUID()
+        let monday = WeeklyCheckInDate.weekStart(for: date)
+        let deliveryDate = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: monday) ?? date
+        let timestamp = ISO8601DateFormatter().string(from: deliveryDate)
+        let reminder = ClientNotification(id: id, userID: accountID, kind: ClientNotificationCategory.weeklyCheckIn.rawValue,
+            title: "Weekly coach check-in", body: "Take a moment to complete this week’s check-in.",
+            createdAt: timestamp, readAt: defaults.string(forKey: readKey) == week ? timestamp : nil)
+        if saved.first != week || saved.dropFirst().first != id.uuidString {
+            defaults.set([week, id.uuidString], forKey: key)
+        }
+        localWeeklyReminderWeek = week
+        if localWeeklyReminder != reminder { localWeeklyReminder = reminder }
+    }
+
+    func clearLocalWeeklyReminder(week: String? = nil) {
+        guard week == nil || localWeeklyReminderWeek == week, localWeeklyReminder != nil else { return }
+        localWeeklyReminder = nil
+        localWeeklyReminderWeek = nil
     }
 
     func loadIfNeeded() async {
@@ -212,6 +241,14 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     func markRead(_ notificationID: UUID) async {
+        if var reminder = localWeeklyReminder, reminder.id == notificationID,
+           let week = localWeeklyReminderWeek {
+            guard reminder.isUnread else { return }
+            reminder.readAt = reminder.createdAt
+            defaults.set(week, forKey: MondayCheckInReminder.key(accountID: accountID, purpose: "read"))
+            localWeeklyReminder = reminder
+            return
+        }
         guard let index = notifications.firstIndex(where: { $0.id == notificationID }),
               notifications[index].isUnread else { return }
 
@@ -224,7 +261,7 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     func markAllRead() async {
-        let unreadIDs = notifications.filter(\.isUnread).map(\.id)
+        let unreadIDs = inboxNotifications.filter(\.isUnread).map(\.id)
         for id in unreadIDs {
             await markRead(id)
         }
@@ -522,12 +559,14 @@ struct NotificationInboxView: View {
 
     @ObservedObject var store: NotificationInboxStore
     var account: SignedInAccount? = nil
+    var weeklyCheckIn: WeeklyCoachCheckInStore? = nil
+    var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @State private var filter: Filter = .all
 
     private var visibleNotifications: [ClientNotification] {
         switch filter {
-        case .all: store.notifications
-        case .unread: store.notifications.filter(\.isUnread)
+        case .all: store.inboxNotifications
+        case .unread: store.inboxNotifications.filter(\.isUnread)
         }
     }
 
@@ -565,7 +604,7 @@ struct NotificationInboxView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBLoadingState(
                     title: "Loading your updates",
                     message: "Training updates, reminders, and replies will appear here."
@@ -574,7 +613,7 @@ struct NotificationInboxView: View {
                 inboxList
             }
         case .failed(let message):
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBErrorState(message: message) {
                     Task { await store.reload() }
                 }
@@ -582,7 +621,7 @@ struct NotificationInboxView: View {
                 inboxList
             }
         case .loaded:
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBEmptyState(
                     icon: "bell.slash",
                     title: "You’re all caught up",
@@ -630,7 +669,11 @@ struct NotificationInboxView: View {
                 Section {
                     ForEach(visibleNotifications) { notification in
                         NavigationLink {
-                            if let account, notification.opensSquadRequests(for: account) {
+                            if let weeklyCheckIn, notification.id == store.localWeeklyReminder?.id,
+                               notification.userID == account?.id {
+                                WeeklyCoachCheckInView(store: weeklyCheckIn, onCompleted: onWeeklyCheckInCompleted)
+                                    .task { await store.markRead(notification.id) }
+                            } else if let account, notification.opensSquadRequests(for: account) {
                                 ClientCommunityView(account: account, opensSquadRequests: true)
                                     .task { await store.markRead(notification.id) }
                             } else {

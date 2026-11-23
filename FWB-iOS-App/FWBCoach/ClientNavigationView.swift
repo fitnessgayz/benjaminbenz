@@ -213,6 +213,7 @@ struct ClientRootView: View {
     @StateObject private var companion = AppleCompanionCoordinator.shared
     @StateObject private var programStore: ClientProgramStore
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
+    @StateObject private var mondayCheckIn: MondayCheckInReminderStore
     @StateObject private var notificationStore: NotificationInboxStore
     @StateObject private var messagingStore: MessagingInboxStore
     @StateObject private var profilePhotoStore: ProfilePhotoStore
@@ -267,6 +268,7 @@ struct ClientRootView: View {
             ? dockPreferences.layout.visible.first ?? .profile : initialTab
         _selectedTab = State(initialValue: startingTab)
         _visitedTabs = State(initialValue: [startingTab])
+        _mondayCheckIn = StateObject(wrappedValue: MondayCheckInReminderStore(account: account))
         _notificationStore = StateObject(
             wrappedValue: NotificationInboxStore(accountID: account.id)
         )
@@ -379,6 +381,15 @@ struct ClientRootView: View {
             }
         }
         .background(Color.fwbBackground.ignoresSafeArea())
+        .background {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Color.clear
+                    .task(id: Int(context.date.timeIntervalSince1970 / 60)) {
+                        await refreshMondayReminder(at: context.date)
+                    }
+            }
+            .accessibilityHidden(true)
+        }
         .environment(\.activeWorkoutSessionStore, activeWorkout)
         .font(FWBFont.body)
         .tint(.fwbLime)
@@ -415,9 +426,11 @@ struct ClientRootView: View {
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
             Task {
+                async let weeklyReminder: Void = refreshMondayReminder(at: .now, verifyAgain: true)
                 await notificationStore.reload()
                 await profilePhotoStore.load()
                 await refreshCheckIns()
+                await weeklyReminder
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbSystemRouteRequested)) { _ in
@@ -454,7 +467,8 @@ struct ClientRootView: View {
                 }.tint(Color.fwbLime)
             case .notifications:
                 NavigationStack {
-                    NotificationInboxView(store: notificationStore, account: account)
+                    NotificationInboxView(store: notificationStore, account: account,
+                        weeklyCheckIn: mondayCheckIn.checkIn, onWeeklyCheckInCompleted: completeMondayReminder)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { modal = nil }
@@ -601,8 +615,20 @@ struct ClientRootView: View {
             programStore: programStore,
             notificationStore: notificationStore,
             profilePhotoStore: profilePhotoStore,
-            dockPreferences: dockPreferences
+            dockPreferences: dockPreferences,
+            weeklyCheckIn: mondayCheckIn.checkIn,
+            onWeeklyCheckInCompleted: completeMondayReminder
         )
+    }
+
+    private func refreshMondayReminder(at date: Date, verifyAgain: Bool = false) async {
+        guard scenePhase == .active, !programStore.isPreview,
+              sessionStore.state == .signedIn(account) else { return }
+        await mondayCheckIn.refresh(at: date, inbox: notificationStore, verifyAgain: verifyAgain)
+    }
+
+    private func completeMondayReminder(week: String) {
+        mondayCheckIn.recordCompletion(week: week, inbox: notificationStore)
     }
 
     private func refreshCheckIns() async {
