@@ -18,18 +18,12 @@ on:
         options:
           - upload
           - distribute
-          - audit_beta_release
-          - release_beta
           - audit_testers
           - resend_pending
           - add_jim
           - notify_build
       expected_client_build:
-        description: 'Exact TestFlight build for upload or beta release'
-        required: false
-        type: string
-      client_beta_notes:
-        description: 'What to Test text for the selected build'
+        description: 'Exact TestFlight build (e.g. 1356.1.0); required for client QA upload only'
         required: false
         type: string
 
@@ -183,42 +177,6 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
         run: bundle exec fastlane ios distribute_client_qa
-
-  release_uploaded_client_beta:
-    name: Verify or release existing TestFlight build
-    if: >-
-      github.repository == 'fitnessgayz/fwb-ios' &&
-      github.event.repository.private == true &&
-      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.expected_client_build == '1362.1.0' &&
-      contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: ios-testflight-fwb-client
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
-        with:
-          ruby-version: '3.3.11'
-          bundler: '2.5.22'
-          bundler-cache: true
-          working-directory: FWB-iOS-App
-      - name: Check App Store Connect and release the selected build
-        working-directory: FWB-iOS-App
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
-          TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
-          EXPECTED_CLIENT_BUILD: ${{ inputs.expected_client_build }}
-          CLIENT_BETA_NOTES: ${{ inputs.client_beta_notes }}
-        run: bundle exec fastlane ios release_uploaded_client_beta
 
   audit_client_testflight:
     name: Audit client TestFlight access
