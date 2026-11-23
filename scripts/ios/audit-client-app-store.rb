@@ -8,6 +8,8 @@ require "uri"
 APP_ID = "6818409888"
 APP_API = "https://api.appstoreconnect.apple.com"
 STORE_NAME = "GRUNTR training app"
+CLIENT_AUTH_API = "https://qukdfjeupjhpthfbaonv.supabase.co"
+CLIENT_PUBLISHABLE_KEY = "sb_publishable_qeOpd7yy_l0K2iwm7ri6VA_EqD7NOjy"
 key = OpenSSL::PKey.read(Base64.decode64(ENV.fetch("ASC_PRIVATE_KEY_P8_BASE64")))
 now = Time.now.to_i
 token = JWT.encode(
@@ -52,6 +54,42 @@ end
 
 def presence(attributes, *fields)
   fields.to_h { |field| [field, !attributes[field].to_s.strip.empty?] }
+end
+
+def client_auth_request(path, method, body: nil, token: nil)
+  uri = URI(CLIENT_AUTH_API + path)
+  request = method.new(uri)
+  request["apikey"] = CLIENT_PUBLISHABLE_KEY
+  request["Authorization"] = "Bearer #{token}" if token
+  if body
+    request["Content-Type"] = "application/json"
+    request.body = JSON.generate(body)
+  end
+  Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) { |http| http.request(request) }
+end
+
+def check_reviewer_sign_in(attributes)
+  email, password = attributes.values_at("demoAccountName", "demoAccountPassword")
+  abort "Reviewer sign-in not configured" if attributes["demoAccountRequired"] != true || email.to_s.empty? || password.to_s.empty?
+
+  login = client_auth_request("/auth/v1/token?grant_type=password", Net::HTTP::Post, body: { email: email, password: password })
+  unless login.is_a?(Net::HTTPSuccess)
+    code = JSON.parse(login.body).slice("error_code", "code").values.first
+    abort JSON.generate(check: "Reviewer sign-in", status: login.code, code: code)
+  end
+  session = JSON.parse(login.body)
+  token = session.fetch("access_token")
+  begin
+    user = client_auth_request("/auth/v1/user", Net::HTTP::Get, token: token)
+    role = client_auth_request("/rest/v1/rpc/is_coach_admin", Net::HTTP::Post, body: {}, token: token)
+    identity_matches = user.is_a?(Net::HTTPSuccess) && JSON.parse(user.body)["id"] == session.dig("user", "id")
+    client_role = role.is_a?(Net::HTTPSuccess) && JSON.parse(role.body) == false
+    puts JSON.generate(check: "Reviewer sign-in", password_accepted: true, identity_matches: identity_matches, client_role: client_role)
+    abort "Reviewer account failed production identity or client role verification" unless identity_matches && client_role
+  ensure
+    logout = client_auth_request("/auth/v1/logout?scope=local", Net::HTTP::Post, token: token)
+    puts JSON.generate(check: "Reviewer smoke test session closed", success: logout.is_a?(Net::HTTPSuccess))
+  end
 end
 
 app = values(get(token, "App", "/v1/apps/#{APP_ID}"))
@@ -111,6 +149,7 @@ version_rows.reject { |v| %w[READY_FOR_DISTRIBUTION READY_FOR_SALE REPLACED_WITH
     attrs = values(review)
     puts JSON.generate(check: "Reviewer access", version: number, login_required: attrs["demoAccountRequired"],
       fields_present: presence(attrs, "demoAccountName", "demoAccountPassword", "contactFirstName", "contactLastName", "contactEmail", "contactPhone", "notes"))
+    check_reviewer_sign_in(attrs) if number == "100.33.1"
   end
 
   localizations = get(token, "Version localizations", "/v1/appStoreVersions/#{id}/appStoreVersionLocalizations", "limit" => "20")
