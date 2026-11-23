@@ -18,6 +18,7 @@ protocol SessionAuthenticating {
     func resetPassword(email: String) async throws
     func recoverPassword(from url: URL) async throws
     func updatePassword(_ password: String) async throws
+    func deleteAccount(id: UUID) async throws
     func signOut() async throws
 }
 
@@ -28,6 +29,7 @@ extension SessionAuthenticating {
     }
     func recoverPassword(from url: URL) async throws { throw AuthError.sessionMissing }
     func updatePassword(_ password: String) async throws { throw AuthError.sessionMissing }
+    func deleteAccount(id: UUID) async throws { throw AuthError.sessionMissing }
 }
 
 /// This receipt permits only a previously verified client shell during a network outage.
@@ -58,6 +60,22 @@ final class VerifiedClientSessionStore {
         return SignedInAccount(id: receipt.accountID, email: email, role: .client)
     }
     func clear() { receipt = nil; defaults?.removeObject(forKey: Self.key) }
+}
+
+struct AccountDeletionResponse: Decodable {
+    private let deleted: Bool
+
+    static func requireConfirmation(statusCode: Int?, data: Data) throws {
+        if statusCode == 401 { throw AuthError.sessionMissing }
+        guard statusCode == 200,
+              try JSONDecoder().decode(Self.self, from: data).deleted else {
+            throw ConfirmationError.notConfirmed
+        }
+    }
+
+    private enum ConfirmationError: Error {
+        case notConfirmed
+    }
 }
 
 private enum SessionAccessError: Error {
@@ -117,6 +135,24 @@ private struct SupabaseSessionAuthentication: SessionAuthenticating {
         try await client.auth.update(user: UserAttributes(password: password))
     }
 
+    func deleteAccount(id: UUID) async throws {
+        let session = try await client.auth.session
+        guard session.user.id == id, client.auth.currentSession?.user.id == id else {
+            throw AuthError.sessionMissing
+        }
+
+        // Pin the request to the account the user confirmed. The shared Functions
+        // client's transport otherwise replaces Authorization with the latest session.
+        var request = URLRequest(url: AppConfiguration.accountDeletionURL, timeoutInterval: 150)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(AppConfiguration.supabasePublishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try AccountDeletionResponse.requireConfirmation(statusCode: (response as? HTTPURLResponse)?.statusCode, data: data)
+    }
+
     func signOut() async throws {
         // The SDK removes persisted local credentials before attempting the network request.
         try await client.auth.signOut(scope: .local)
@@ -138,6 +174,7 @@ final class SessionStore: ObservableObject {
 
     @Published private(set) var state: State = .restoring
     @Published private(set) var isSubmitting = false
+    @Published private(set) var isDeletingAccount = false
     @Published private(set) var canRetryAccess = false
     @Published private(set) var passwordMessage: String?
     @Published var message: String?
@@ -234,7 +271,7 @@ final class SessionStore: ObservableObject {
         intent: AccountRole = .client,
         keepSignedIn: Bool = true
     ) async {
-        guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
+        guard !isSubmitting, !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
             message = "Enter your email and password."
@@ -273,7 +310,7 @@ final class SessionStore: ObservableObject {
 
     func handleIncomingURL(_ url: URL) async -> Bool {
         guard AppConfiguration.isPasswordResetURL(url) else { return false }
-        guard !isSigningOut, pendingSessionCleanups == 0 else { return true }
+        guard !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0 else { return true }
         didRestore = true
         observeAuthentication()
         operationVersion += 1
@@ -336,7 +373,36 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// A failed or unconfirmed response leaves the active account available for retry.
+    func deleteAccount() async -> String? {
+        guard !isSubmitting, !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0,
+              case .signedIn(let account) = state, !account.isCoach else {
+            return "Account deletion is unavailable. Sign in and try again."
+        }
+
+        isDeletingAccount = true
+        isSubmitting = true
+        defer { isDeletingAccount = false }
+        do {
+            try await authentication.deleteAccount(id: account.id)
+        } catch AuthError.sessionMissing {
+            isSubmitting = false
+            return "Your session could not be verified. Sign in again and retry."
+        } catch {
+            isSubmitting = false
+            return "GRUNTR could not confirm deletion. Try again in a moment."
+        }
+
+        await endSession(successMessage: "Your GRUNTR account was deleted.")
+        return nil
+    }
+
     func signOut() async {
+        guard !isDeletingAccount else { return }
+        await endSession()
+    }
+
+    private func endSession(successMessage: String? = nil) async {
         guard !isSigningOut else { return }
         isSigningOut = true
         acceptsSessionEvents = false
@@ -348,7 +414,7 @@ final class SessionStore: ObservableObject {
         state = .signedOut
         canRetryAccess = false
         isSubmitting = true
-        message = nil
+        message = successMessage
         // A late sign-in/refresh response must finish before clearing SDK storage.
         // Cancellation alone does not guarantee that a transport stops its response.
         _ = await pending?.result
@@ -356,7 +422,9 @@ final class SessionStore: ObservableObject {
         do {
             try await clearStoredSession()
         } catch {
-            if version == operationVersion { message = "You were signed out on this device." }
+            if version == operationVersion && successMessage == nil {
+                message = "You were signed out on this device."
+            }
         }
         guard version == operationVersion else { return }
         accessTask = nil
@@ -403,7 +471,7 @@ final class SessionStore: ObservableObject {
             if acceptsSessionEvents { sessionWasRevoked() }
             if event == .userDeleted, authentication.currentSession != nil { try? await clearStoredSession() }
         case .passwordRecovery:
-            guard !isSigningOut, acceptsSessionEvents else { return }
+            guard !isSigningOut, !isDeletingAccount, acceptsSessionEvents else { return }
             operationVersion += 1
             accessTask?.cancel()
             accessTask = nil
@@ -413,7 +481,7 @@ final class SessionStore: ObservableObject {
             passwordMessage = nil
             state = .passwordRecovery
         case .signedIn, .tokenRefreshed, .userUpdated, .mfaChallengeVerified:
-            guard accessTask == nil, !isSigningOut else { return }
+            guard accessTask == nil, !isSigningOut, !isDeletingAccount else { return }
             guard acceptsSessionEvents else {
                 // Clear a late SDK refresh rather than letting it resurrect credentials.
                 if authentication.currentSession != nil { try? await clearStoredSession() }

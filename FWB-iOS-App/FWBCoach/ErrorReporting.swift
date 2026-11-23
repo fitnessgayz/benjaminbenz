@@ -5,7 +5,7 @@ import Sentry
 /// nutrition, questionnaire, HealthKit, photo, request, or backend error text to Sentry.
 enum ErrorReporting {
     enum SettingsDestination: String {
-        case notifications, password, workoutSettings, sessions, nutrition, questionnaire
+        case notifications, password, deleteAccount, workoutSettings, sessions, nutrition, questionnaire
         case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy
     }
 

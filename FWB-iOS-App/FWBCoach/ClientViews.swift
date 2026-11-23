@@ -2452,6 +2452,13 @@ struct AccountView: View {
                                 PasswordChangeView(sessionStore: sessionStore)
                             }.accessibilityIdentifier("settings.changePassword")
                         }
+                        if !account.isCoach, !programStore.isPreview,
+                           matches("Delete account") || matches("Account deletion") {
+                            settingsLink(.deleteAccount, title: "Delete account", icon: "person.crop.circle.badge.minus") {
+                                DeleteAccountView(sessionStore: sessionStore)
+                            }
+                            .accessibilityIdentifier("settings.deleteAccount")
+                        }
                     }
                     SettingsGroup(title: "TRAINING") {
                         if matches("Workout settings") {
@@ -2525,9 +2532,6 @@ struct AccountView: View {
                         settingsLink(.privacy, title: "Privacy policy", icon: "hand.raised") {
                             PrivacyPolicyView()
                         }
-                        Link(destination: AppConfiguration.accountDeletionRequestURL) {
-                            SettingsRow(title: "Request account deletion", icon: "person.crop.circle.badge.minus")
-                        }
                     }
                     Button(role: .destructive) { Task { await sessionStore.signOut() } } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
@@ -2568,6 +2572,59 @@ struct AccountView: View {
             case .notDetermined: "Not set"
             @unknown default: nil
             }
+        }
+    }
+}
+
+private struct DeleteAccountView: View {
+    @ObservedObject var sessionStore: SessionStore
+    @State private var isConfirming = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Permanently delete your GRUNTR account and its associated data, including your profile, workouts, and measurements.")
+                    .font(FWBFont.body)
+                    .foregroundStyle(Color.fwbWarmWhite)
+
+                Text("You’ll be signed out when deletion is complete. This can’t be undone.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbRed)
+                        .accessibilityIdentifier("accountDeletion.error")
+                }
+
+                Button(role: .destructive) { isConfirming = true } label: {
+                    HStack(spacing: 8) {
+                        if sessionStore.isDeletingAccount { ProgressView() }
+                        Text(sessionStore.isDeletingAccount ? "Deleting your account…" : "Delete account")
+                    }
+                }
+                .buttonStyle(FWBDestructiveButtonStyle())
+                .disabled(sessionStore.isSubmitting)
+                .accessibilityIdentifier("accountDeletion.continue")
+            }
+            .padding(FWBLayout.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .observesClientTabDockScroll()
+        .navigationTitle("Delete account")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .alert("Permanently delete your account?", isPresented: $isConfirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete account", role: .destructive) {
+                errorMessage = nil
+                Task { errorMessage = await sessionStore.deleteAccount() }
+            }
+        } message: {
+            Text("Your GRUNTR account and its data will be permanently deleted.")
         }
     }
 }

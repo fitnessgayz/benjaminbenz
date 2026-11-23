@@ -240,6 +240,71 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .signedOut)
     }
 
+    func testAccountDeletionSignsOutOnlyAfterServerConfirmation() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        let receipt = verifiedReceipt(for: session)
+        var confirmation: CheckedContinuation<Void, Error>?
+        auth.deleteAccountOperation = {
+            try await withCheckedThrowingContinuation { confirmation = $0 }
+        }
+        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        await store.restoreSession()
+
+        let deletion = Task { await store.deleteAccount() }
+        await waitUntil { confirmation != nil }
+        let duplicate = await store.deleteAccount()
+        await store.signOut()
+
+        XCTAssertNotNil(duplicate)
+        XCTAssertEqual(auth.deletionAccountIDs, [session.user.id])
+        XCTAssertTrue(store.isDeletingAccount)
+        XCTAssertEqual(store.state, signedIn(session))
+        XCTAssertNotNil(receipt.verifiedClient(for: session))
+        XCTAssertEqual(auth.signOutCalls, 0)
+
+        confirmation?.resume()
+        let outcome = await deletion.value
+
+        XCTAssertNil(outcome)
+        XCTAssertEqual(store.state, .signedOut)
+        XCTAssertEqual(store.message, "Your GRUNTR account was deleted.")
+        XCTAssertNil(receipt.verifiedClient(for: session))
+        XCTAssertNil(auth.currentSession)
+        XCTAssertEqual(auth.signOutCalls, 1)
+        XCTAssertFalse(store.isDeletingAccount)
+        XCTAssertFalse(store.isSubmitting)
+    }
+
+    func testAccountDeletionFailureLeavesSignedInAccountAndReceipt() async {
+        let session = makeSession()
+        let auth = SessionAuthenticationStub(session: session)
+        auth.deleteAccountOperation = { throw URLError(.notConnectedToInternet) }
+        let receipt = verifiedReceipt(for: session)
+        let store = SessionStore(authentication: auth, verifiedClients: receipt)
+        await store.restoreSession()
+
+        let outcome = await store.deleteAccount()
+
+        XCTAssertNotNil(outcome)
+        XCTAssertEqual(store.state, signedIn(session))
+        XCTAssertNotNil(receipt.verifiedClient(for: session))
+        XCTAssertEqual(auth.signOutCalls, 0)
+        XCTAssertFalse(store.isDeletingAccount)
+        XCTAssertFalse(store.isSubmitting)
+    }
+
+    func testAccountDeletionRequiresFullServerConfirmation() throws {
+        let confirmed = Data(#"{"deleted":true}"#.utf8)
+        let declined = Data(#"{"deleted":false}"#.utf8)
+
+        XCTAssertNoThrow(try AccountDeletionResponse.requireConfirmation(statusCode: 200, data: confirmed))
+        XCTAssertThrowsError(try AccountDeletionResponse.requireConfirmation(statusCode: 200, data: declined))
+        XCTAssertThrowsError(try AccountDeletionResponse.requireConfirmation(statusCode: 200, data: Data()))
+        XCTAssertThrowsError(try AccountDeletionResponse.requireConfirmation(statusCode: 202, data: confirmed))
+        XCTAssertThrowsError(try AccountDeletionResponse.requireConfirmation(statusCode: 401, data: confirmed))
+    }
+
     func testSignOutCompletesWhenServerLogoutFails() async {
         let auth = SessionAuthenticationStub(session: makeSession())
         auth.signOutError = URLError(.notConnectedToInternet)
@@ -610,6 +675,7 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     var signInResult: Result<Session, Error>?
     var signInOperation: (() async throws -> Session)?
     var roleOperation: (() async throws -> AccountRole)?
+    var deleteAccountOperation: (() async throws -> Void)?
     var signOutError: Error?
     var roleError: Error?
     var recoverySession: Session?
@@ -617,6 +683,7 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     private(set) var roleChecks = 0
     private(set) var validSessionCalls = 0
     private(set) var signInCalls = 0
+    private(set) var deletionAccountIDs: [UUID] = []
     private(set) var signOutCalls = 0
     private(set) var signedInEmail: String?
     private(set) var updatedPasswords: [String] = []
@@ -670,6 +737,12 @@ private final class SessionAuthenticationStub: SessionAuthenticating {
     func updatePassword(_ password: String) async throws {
         updatedPasswords.append(password)
         send(.userUpdated, session: currentSession)
+    }
+
+    func deleteAccount(id: UUID) async throws {
+        deletionAccountIDs.append(id)
+        guard let deleteAccountOperation else { throw AuthError.sessionMissing }
+        try await deleteAccountOperation()
     }
 
     func signOut() async throws {
