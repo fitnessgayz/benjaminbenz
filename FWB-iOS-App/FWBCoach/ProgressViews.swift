@@ -166,8 +166,13 @@ private struct ProgressDashboardContent: View {
     }()
     @State private var isShowingShare = false
 
+    private var exerciseIdentity: ExerciseHistoryIdentity {
+        ExerciseHistoryIdentity(approvedExercises: exerciseLibrary.exercises)
+    }
+
     private var snapshot: ProgressSnapshot {
-        ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal)
+        ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal,
+                         exerciseIdentity: exerciseIdentity)
     }
 
     init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?, monthlyReport: MonthlyTrainingReport?) {
@@ -178,7 +183,8 @@ private struct ProgressDashboardContent: View {
     }
 
     private var shareSummary: ProgressShareSummary {
-        let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
+        let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal,
+                                        exerciseIdentity: exerciseIdentity)
         let weeklyCompleted = sessions.filter { session in
             guard let date = ProgressFormat.dateValue(session.entryDate) else { return false }
             return Calendar.current.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
@@ -264,9 +270,10 @@ private struct ProgressDashboardContent: View {
 
                 switch selectedTab {
                 case .overview:
-                    ProgressOverviewGrid(snapshot: snapshot)
-                    TrainingVolumeCard(points: snapshot.volumePoints)
-                    ProgressLatestBests(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
+                    let progress = snapshot
+                    ProgressOverviewGrid(snapshot: progress)
+                    TrainingVolumeCard(points: progress.volumePoints)
+                    ProgressLatestBests(records: progress.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
                 case .lifts:
                     ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
                 case .body:
@@ -1256,14 +1263,14 @@ private struct ProgressSnapshot {
     let volumePoints: [ProgressVolumePoint]
     let exerciseRecords: [ProgressExerciseRecord]
 
-    init(sessions: [WorkoutHistorySession], weeklyGoal: Int) {
+    init(sessions: [WorkoutHistorySession], weeklyGoal: Int, exerciseIdentity: ExerciseHistoryIdentity) {
         let sessions = sessions.filter { $0.records.contains { $0.completedAt != nil } }
         workoutCount = ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today).workoutCount
         totalSets = sessions.reduce(0) { $0 + $1.strengthSetCount }
         totalVolume = sessions.reduce(0) { $0 + $1.totalVolume }
 
         volumePoints = Self.makeVolumePoints(sessions: sessions)
-        exerciseRecords = Self.makeExerciseRecords(sessions: sessions)
+        exerciseRecords = Self.makeExerciseRecords(sessions: sessions, exerciseIdentity: exerciseIdentity)
         personalBestCount = exerciseRecords.filter { $0.bestWeight > 0 || $0.bestReps > 0 }.count
 
     }
@@ -1284,19 +1291,20 @@ private struct ProgressSnapshot {
         .sorted { $0.date < $1.date }
     }
 
-    private static func makeExerciseRecords(sessions: [WorkoutHistorySession]) -> [ProgressExerciseRecord] {
+    private static func makeExerciseRecords(sessions: [WorkoutHistorySession],
+                                            exerciseIdentity: ExerciseHistoryIdentity) -> [ProgressExerciseRecord] {
         struct Occurrence {
             let session: WorkoutHistorySession
             let exercise: WorkoutHistoryExercise
         }
 
         let occurrences = sessions.flatMap { session in
-            session.exercises
+            session.exercises(using: exerciseIdentity)
                 .filter { !$0.isCardio }
                 .map { Occurrence(session: session, exercise: $0) }
         }
         let grouped = Dictionary(grouping: occurrences) { occurrence in
-            let name = occurrence.exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let name = exerciseIdentity.key(for: occurrence.exercise.name)
             return name.isEmpty ? occurrence.exercise.code.lowercased() : name
         }
 
@@ -1320,7 +1328,7 @@ private struct ProgressSnapshot {
                 .max() ?? 0
 
                 return ProgressExercisePoint(
-                    id: "\(occurrence.session.id)|\(occurrence.exercise.id)",
+                    id: "\(occurrence.session.id)|\(id)",
                     date: date,
                     workoutTitle: occurrence.session.workoutTitle,
                     maxWeight: maxWeight,

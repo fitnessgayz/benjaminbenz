@@ -938,6 +938,11 @@ enum ExerciseNameIdentity {
 
     private static let inclineBarbellBenchPress = "Incline Barbell Bench Press"
     private static let inclineBarbellBenchPressKey = "incline barbell bench press"
+    private static let builtInNamesByKey: [String: String] = {
+        Dictionary(ExerciseLibrary.items.map { item in
+            (key(for: item.exercise.name), item.exercise.name.fwbTitleCased)
+        }, uniquingKeysWith: { first, _ in first })
+    }()
 
     static func displayKey(for name: String) -> String {
         name
@@ -1006,15 +1011,62 @@ enum ExerciseNameIdentity {
             return approved.name.fwbTitleCased
         }
 
-        if let libraryExercise = ExerciseLibrary.items.first(where: {
-            key(for: $0.exercise.name) == identity
-        })?.exercise {
-            return libraryExercise.name.fwbTitleCased
-        }
-
-        return name
+        return builtInNamesByKey[identity] ?? name
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .fwbTitleCased
+    }
+}
+
+/// Resolves historical labels using the approved catalog. An exact catalog
+/// name takes priority, and a label shared by distinct lifts stays separate.
+struct ExerciseHistoryIdentity {
+    private let namesByKey: [String: String]
+    private let canonicalKeyByAlias: [String: String]
+    private let aliasesByCanonicalKey: [String: [String]]
+
+    init(approvedExercises: [ApprovedExercise] = []) {
+        var names: [String: String] = [:]
+        for exercise in approvedExercises {
+            let key = ExerciseNameIdentity.key(for: exercise.name)
+            if !key.isEmpty, names[key] == nil { names[key] = exercise.name.fwbTitleCased }
+        }
+
+        var claims: [String: Set<String>] = [:]
+        for exercise in approvedExercises {
+            let owner = ExerciseNameIdentity.key(for: exercise.name)
+            guard !owner.isEmpty else { continue }
+            for alias in exercise.aliases {
+                let key = ExerciseNameIdentity.key(for: alias)
+                guard !key.isEmpty, names[key] == nil else { continue }
+                claims[key, default: []].insert(owner)
+            }
+        }
+
+        let unique = claims.compactMapValues { $0.count == 1 ? $0.first : nil }
+        namesByKey = names
+        canonicalKeyByAlias = unique
+        aliasesByCanonicalKey = Dictionary(grouping: unique.keys.sorted(), by: { unique[$0] ?? $0 })
+    }
+
+    func key(for name: String) -> String {
+        let key = ExerciseNameIdentity.key(for: name)
+        return canonicalKeyByAlias[key] ?? key
+    }
+
+    func matches(_ first: String, _ second: String) -> Bool {
+        let firstKey = key(for: first)
+        return !firstKey.isEmpty && firstKey == key(for: second)
+    }
+
+    func canonicalName(for name: String) -> String {
+        let key = key(for: name)
+        return ExerciseNameIdentity.catalogCanonicalName(forKey: key)
+            ?? namesByKey[key]
+            ?? ExerciseNameIdentity.canonicalName(for: name)
+    }
+
+    func searchLabels(for name: String) -> [String] {
+        [name, canonicalName(for: name)] + (aliasesByCanonicalKey[key(for: name)] ?? [])
     }
 }
 
@@ -1816,8 +1868,12 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     }
 
     var exercises: [WorkoutHistoryExercise] {
+        exercises(using: ExerciseHistoryIdentity())
+    }
+
+    func exercises(using exerciseIdentity: ExerciseHistoryIdentity) -> [WorkoutHistoryExercise] {
         let grouped = Dictionary(grouping: records) { record -> String in
-            let nameKey = ExerciseNameIdentity.key(for: record.exerciseName)
+            let nameKey = exerciseIdentity.key(for: record.exerciseName)
             if !nameKey.isEmpty {
                 return "name:\(nameKey)"
             }
@@ -1834,7 +1890,7 @@ struct WorkoutHistorySession: Identifiable, Equatable {
 
             return WorkoutHistoryExercise(
                 code: representative.exerciseCode,
-                name: ExerciseNameIdentity.canonicalName(for: representative.exerciseName),
+                name: exerciseIdentity.canonicalName(for: representative.exerciseName),
                 order: records.compactMap(\.exerciseOrder).min(),
                 records: records.sorted { left, right in
                     if left.isWarmUp != right.isWarmUp { return left.isWarmUp }
@@ -1913,7 +1969,8 @@ enum WorkoutCopyHistory {
         before entryDate: String,
         sessions: [WorkoutHistorySession],
         currentGym: String?,
-        limit: Int = 3
+        limit: Int = 3,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> [WorkoutExerciseCopySource] {
         guard limit > 0 else { return [] }
         let orderedSessions = sessions
@@ -1923,7 +1980,7 @@ enum WorkoutCopyHistory {
         var sources: [WorkoutExerciseCopySource] = []
 
         for session in orderedSessions {
-            guard let source = firstSource(for: exercise, in: [session]) else { continue }
+            guard let source = firstSource(for: exercise, in: [session], exerciseIdentity: exerciseIdentity) else { continue }
             let sessionGyms = Set(session.records.compactMap { WorkoutGym.cleaned($0.gymName) }.map { gymKey($0) })
             let inheritedGym = sessionGyms.count == 1 ? session.gymName : nil
             func gym(for record: WorkoutHistoryRecord) -> String? {
@@ -1955,7 +2012,8 @@ enum WorkoutCopyHistory {
         workoutTitle: String,
         before entryDate: String,
         sessions: [WorkoutHistorySession],
-        gymName: String? = nil
+        gymName: String? = nil,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> WorkoutExerciseCopySource? {
         let eligibleSessions = sessions
             .filter { $0.entryDate < entryDate && WorkoutGym.matches($0.gymName, selectedGym: gymName) }
@@ -1969,19 +2027,20 @@ enum WorkoutCopyHistory {
             normalized($0.workoutTitle) == normalized(workoutTitle)
         }
 
-        return firstSource(for: exercise, in: matchingWorkoutSessions)
-            ?? firstSource(for: exercise, in: eligibleSessions)
+        return firstSource(for: exercise, in: matchingWorkoutSessions, exerciseIdentity: exerciseIdentity)
+            ?? firstSource(for: exercise, in: eligibleSessions, exerciseIdentity: exerciseIdentity)
     }
 
     private static func firstSource(
         for exercise: Exercise,
-        in sessions: [WorkoutHistorySession]
+        in sessions: [WorkoutHistorySession],
+        exerciseIdentity: ExerciseHistoryIdentity
     ) -> WorkoutExerciseCopySource? {
-        let name = ExerciseNameIdentity.key(for: exercise.name)
+        let name = exerciseIdentity.key(for: exercise.name)
         guard !name.isEmpty else { return nil }
         for session in sessions {
-            let match = session.exercises.first {
-                ExerciseNameIdentity.key(for: $0.name) == name
+            let match = session.exercises(using: exerciseIdentity).first {
+                exerciseIdentity.key(for: $0.name) == name
             }
             guard let match else { continue }
             return WorkoutExerciseCopySource(
@@ -2122,16 +2181,19 @@ enum PreviousWorkoutResults {
         for exercise: Exercise,
         before entryDate: String,
         in sessions: [WorkoutHistorySession],
-        gymName: String? = nil
+        gymName: String? = nil,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> [Int: PreviousWorkoutResult] {
-        let exerciseName = normalized(exercise.name)
+        let exerciseKey = exerciseIdentity.key(for: exercise.name)
         let exerciseCode = normalized(exercise.code)
-        let identity = ExerciseNameIdentity.key(for: exercise.name)
-        let catalogKey = ExerciseNameIdentity.catalogCanonicalName(forKey: identity) == nil ? nil : identity
+        func matches(_ record: WorkoutHistoryRecord) -> Bool {
+            if !exerciseKey.isEmpty { return exerciseIdentity.key(for: record.exerciseName) == exerciseKey }
+            return !exerciseCode.isEmpty && normalized(record.exerciseCode) == exerciseCode
+        }
         let matchingSessions = sessions.lazy.filter { session in
             session.entryDate < entryDate
                 && session.records.contains {
-                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode, catalogKey: catalogKey)
+                    matches($0)
                         && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
         }
@@ -2142,7 +2204,7 @@ enum PreviousWorkoutResults {
         return Dictionary(
             previousSession.records
                 .filter {
-                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode, catalogKey: catalogKey)
+                    matches($0)
                         && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
                 .map { ($0.setNumber, PreviousWorkoutResult(record: $0)) },
@@ -2171,22 +2233,6 @@ enum PreviousWorkoutResults {
             return nil
         }
         return PreviousWorkoutResult(record: record)
-    }
-
-    private static func matches(
-        _ record: WorkoutHistoryRecord,
-        exerciseName: String,
-        exerciseCode: String,
-        catalogKey: String?
-    ) -> Bool {
-        if let catalogKey {
-            return ExerciseNameIdentity.key(for: record.exerciseName) == catalogKey
-        }
-        if !exerciseName.isEmpty {
-            return normalized(record.exerciseName) == exerciseName
-        }
-
-        return !exerciseCode.isEmpty && normalized(record.exerciseCode) == exerciseCode
     }
 
     private static func normalized(_ value: String) -> String {

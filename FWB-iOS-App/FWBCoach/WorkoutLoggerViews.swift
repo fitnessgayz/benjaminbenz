@@ -768,6 +768,7 @@ private struct WorkoutPRHistoryRequest: Identifiable {
     let round: Int
     let history: [(exercise: Exercise, records: [WorkoutHistoryRecord])]
     let sessions: [WorkoutHistorySession]
+    let exerciseIdentity: ExerciseHistoryIdentity
     let editableExerciseCodes: Set<String>
     let gymName: String?
 }
@@ -798,7 +799,7 @@ private struct WorkoutPRHistorySheet: View {
                             if !item.exercise.name.isEmpty {
                                 NavigationLink {
                                     WorkoutExerciseHistoryScreen(exerciseName: item.exercise.name,
-                                        sessions: request.sessions)
+                                        sessions: request.sessions, exerciseIdentity: request.exerciseIdentity)
                                 } label: {
                                     Label("Detailed exercise history", systemImage: "chart.xyaxis.line")
                                         .font(FWBFont.sized(14).weight(.semibold))
@@ -1875,7 +1876,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
         .sheet(item: $parityHistoryExercise) { exercise in
             NavigationStack {
-                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: loggerRecordHistory)
+                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: loggerRecordHistory,
+                    exerciseIdentity: entryReferenceData.exerciseIdentity)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Done") { parityHistoryExercise = nil }
@@ -2717,8 +2719,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityPRHistory = WorkoutPRHistoryRequest(group: group, round: round,
             history: group.exercises.map { exercise in
                 (exercise, WorkoutParityModel.recentHistory(for: exercise, sessions: history,
-                    through: dateString, excluding: sessionID))
+                    through: dateString, excluding: sessionID,
+                    exerciseIdentity: entryReferenceData.exerciseIdentity))
             }, sessions: history,
+            exerciseIdentity: entryReferenceData.exerciseIdentity,
             editableExerciseCodes: Set(WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
                 .filter { !$0.isCompleted }.map(\.exerciseCode)),
             gymName: selectedGym)
@@ -2728,7 +2732,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                                   group: WorkoutParityGroup, round: Int) {
         guard let target = WorkoutParityModel.roundDrafts(group: group, round: round, drafts: drafts)
             .first(where: { $0.exerciseCode == exercise.code && $0.exerciseName == exercise.name }) else { return }
-        let result = WorkoutParityModel.copyHistoryRecord(record, to: target.id, drafts: drafts)
+        let result = WorkoutParityModel.copyHistoryRecord(record, to: target.id, drafts: drafts,
+            exerciseIdentity: entryReferenceData.exerciseIdentity)
         guard !result.changes.isEmpty else { return }
         drafts = result.drafts
         rememberCopiedChanges(result, groupID: group.id, round: round)
@@ -3255,12 +3260,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 if selectedExerciseDetailTab == 0 {
                     WorkoutExerciseHistoryScreen(
                         exerciseName: exercise.name, sessions: loggerRecordHistory,
-                        showsProgress: true, showsSessions: false, heroMedia: media(for: exercise)
+                        showsProgress: true, showsSessions: false, heroMedia: media(for: exercise),
+                        exerciseIdentity: entryReferenceData.exerciseIdentity
                     )
                 } else if selectedExerciseDetailTab == 1 {
                     WorkoutExerciseHistoryScreen(
                         exerciseName: exercise.name, sessions: loggerRecordHistory,
-                        showsProgress: false, showsSessions: true
+                        showsProgress: false, showsSessions: true, exerciseIdentity: entryReferenceData.exerciseIdentity
                     )
                 } else {
                     ScrollView {
@@ -3676,7 +3682,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 for: exercise,
                 before: dateString,
                 in: achievementHistoryStore.sessions,
-                gymName: coachAccountID == nil ? gymName : nil
+                gymName: coachAccountID == nil ? gymName : nil,
+                exerciseIdentity: entryReferenceData.exerciseIdentity
             ),
             historySessions: loggerRecordHistory,
             personalBestWeight: displayedPersonalRecord(for: exercise, setType: .working)?.weightUsed,
@@ -4097,7 +4104,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ),
             personalBestWeight: displayedPersonalRecord(for: exercise, setType: .working)?.weightUsed,
             previousResult: PreviousWorkoutResults.sets(for: exercise, before: dateString,
-                in: achievementHistoryStore.sessions, gymName: coachAccountID == nil ? gymName : nil)[draft.setNumber],
+                in: achievementHistoryStore.sessions, gymName: coachAccountID == nil ? gymName : nil,
+                exerciseIdentity: entryReferenceData.exerciseIdentity)[draft.setNumber],
             isPreviousHistoryLoading: false,
             canCopyPreviousSet: draft.setNumber > 1,
             wasCopied: copiedDraftIDs.contains(draft.id),
@@ -4234,7 +4242,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             workoutTitle: workoutLogTitle,
             before: dateString,
             sessions: achievementHistoryStore.sessions,
-            gymName: coachAccountID == nil ? gymName : nil
+            gymName: coachAccountID == nil ? gymName : nil,
+            exerciseIdentity: entryReferenceData.exerciseIdentity
         )
     }
 
@@ -5021,7 +5030,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             for: exercise,
             before: dateString,
             sessions: achievementHistoryStore.sessions,
-            currentGym: currentGym
+            currentGym: currentGym,
+            exerciseIdentity: entryReferenceData.exerciseIdentity
         )
         guard !sources.isEmpty else { return }
         historyCopyPrompt = WorkoutHistoryCopyPromptRequest(
@@ -7733,7 +7743,8 @@ private struct WorkoutExerciseLogCard: View {
         }
         .sheet(isPresented: $isHistoryPresented) {
             NavigationStack {
-                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: historySessions)
+                WorkoutExerciseHistoryScreen(exerciseName: exercise.name, sessions: historySessions,
+                    exerciseIdentity: ExerciseHistoryIdentity(approvedExercises: approvedExercises))
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Done") { isHistoryPresented = false }

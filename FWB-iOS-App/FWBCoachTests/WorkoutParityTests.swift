@@ -1464,6 +1464,54 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(previous[oldRecord.setNumber], PreviousWorkoutResult(record: oldRecord))
     }
 
+    func testApprovedAliasesShareHistorySuggestionsPersonalRecordsAndCopy() throws {
+        let canonical = approvedExercise("Seated Dumbbell Shoulder Press", aliases: ["DB Shoulder Press"],
+            equipment: "dumbbell")
+        let selected = Exercise(code: "A1", name: canonical.name)
+        let legacy = record(Exercise(code: "C2", name: "DB Shoulder Press"), weight: 65, reps: 8, gym: "Downtown")
+        let second = record(selected, weight: 60, reps: 10, set: 2, gym: "Downtown")
+        let standing = record(Exercise(code: "A1", name: "Standing Dumbbell Shoulder Press"),
+            weight: 85, reps: 8, gym: "Downtown")
+        let otherGym = record(Exercise(code: "B1", name: "DB Shoulder Press"),
+            weight: 80, reps: 8, gym: "Uptown")
+        let session = WorkoutHistorySession(entryDate: legacy.entryDate, workoutTitle: legacy.workoutTitle,
+            records: [legacy, second, standing, otherGym])
+        let reference = WorkoutEntryReferenceData.make(exercises: [selected], suggestedExercises: [],
+            approvedExercises: [canonical], historyNames: [], history: [session], gymName: "Downtown",
+            before: "2026-09-25")
+        let identity = reference.exerciseIdentity
+        let grouped = try XCTUnwrap(session.exercises(using: identity).first { $0.name == canonical.name })
+
+        XCTAssertEqual(grouped.records.count, 3)
+        XCTAssertTrue(grouped.records.contains(legacy))
+        XCTAssertFalse(grouped.records.contains(standing))
+        XCTAssertEqual(reference.previousRecord(for: selected, setNumber: 1), legacy)
+        XCTAssertEqual(reference.previousRecord(for: selected, setNumber: 2), second)
+        XCTAssertEqual(reference.personalRecord(for: selected, setType: .working), legacy)
+        XCTAssertEqual(PreviousWorkoutResults.sets(for: selected, before: "2026-09-25", in: [session],
+            gymName: "Downtown", exerciseIdentity: identity)[1]?.firstValue, 65)
+
+        let target = draft(selected, set: 1)
+        let copied = WorkoutParityModel.copyHistoryRecord(legacy, to: target.id, drafts: [target],
+            exerciseIdentity: identity)
+        XCTAssertEqual(copied.drafts.first?.weight, "65")
+        XCTAssertTrue(WorkoutParityModel.copyHistoryRecord(standing, to: target.id, drafts: [target],
+            exerciseIdentity: identity).changes.isEmpty)
+    }
+
+    func testApprovedHistoryAliasesRespectCanonicalNamesAndAmbiguity() {
+        let narrow = approvedExercise("Narrow-Grip Seated Cable Row", aliases: ["Seated Neutral Grip Row", "Seated Row"])
+        let wide = approvedExercise("Wide-Grip Seated Cable Row", aliases: ["Seated Row", narrow.name])
+        let identity = ExerciseHistoryIdentity(approvedExercises: [wide, narrow])
+
+        XCTAssertTrue(identity.matches(narrow.name, "Seated Neutral Grip Row"))
+        XCTAssertTrue(identity.searchLabels(for: narrow.name).contains("seated neutral grip row"))
+        XCTAssertFalse(identity.matches(narrow.name, wide.name))
+        XCTAssertFalse(identity.matches(narrow.name, "Seated Row"))
+        XCTAssertFalse(identity.matches(wide.name, "Seated Row"))
+        XCTAssertFalse(identity.matches("", ""))
+    }
+
     func testReadableExerciseSearchAndExactSelectionKeepCatalogIdentity() {
         let names = ["Incline Dumbbell Press", "Dumbbell Bench Press", "Bench Press", "Barbell Deadlift"]
         let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: [

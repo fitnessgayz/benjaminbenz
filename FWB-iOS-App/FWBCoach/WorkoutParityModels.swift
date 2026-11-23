@@ -431,6 +431,7 @@ struct WorkoutExerciseBrowseCatalog {
 struct WorkoutEntryReferenceData {
     let suggestionNames: [String]
     let suggestionMuscleLabels: [String: String]
+    let exerciseIdentity: ExerciseHistoryIdentity
     private let workingRecords: [ExerciseKey: WorkoutHistoryRecord]
     private let gymName: String?
     private let scopedHistory: [WorkoutHistorySession]
@@ -438,7 +439,7 @@ struct WorkoutEntryReferenceData {
     private let previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]]
 
     static let empty = WorkoutEntryReferenceData(
-        suggestionNames: [], suggestionMuscleLabels: [:], workingRecords: [:],
+        suggestionNames: [], suggestionMuscleLabels: [:], exerciseIdentity: ExerciseHistoryIdentity(), workingRecords: [:],
         gymName: nil, scopedHistory: [], timedRecords: [:], previousRecords: [:]
     )
 
@@ -452,6 +453,7 @@ struct WorkoutEntryReferenceData {
         before entryDate: String = "9999-12-31",
         excluding sessionID: UUID? = nil
     ) -> Self {
+        let exerciseIdentity = ExerciseHistoryIdentity(approvedExercises: approvedExercises)
         let approvedByName = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
         var canonicalNames = approvedByName.mapValues { $0.name.fwbTitleCased }
         let muscleLabels = approvedByName.compactMapValues { exercise -> String? in
@@ -488,10 +490,13 @@ struct WorkoutEntryReferenceData {
         var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
-            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working, gymName: gymName)
-            timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed, gymName: gymName)
+            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working,
+                gymName: gymName, exerciseIdentity: exerciseIdentity)
+            timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed,
+                gymName: gymName, exerciseIdentity: exerciseIdentity)
             let recent = WorkoutParityModel.recentHistory(for: exercise, sessions: history,
-                through: entryDate, excluding: sessionID, limit: 24, gymName: gymName)
+                through: entryDate, excluding: sessionID, limit: 24, gymName: gymName,
+                exerciseIdentity: exerciseIdentity)
             if let latestSessionID = recent.first?.sessionID {
                 previousRecords[key] = Dictionary(recent.filter { $0.sessionID == latestSessionID }
                     .map { ($0.setNumber, $0) }, uniquingKeysWith: { first, _ in first })
@@ -503,6 +508,7 @@ struct WorkoutEntryReferenceData {
         return Self(
             suggestionNames: ExerciseSuggestionLibrary.merged([rawNames]),
             suggestionMuscleLabels: muscleLabels,
+            exerciseIdentity: exerciseIdentity,
             workingRecords: workingRecords,
             gymName: WorkoutGym.cleaned(gymName),
             scopedHistory: scopedHistory,
@@ -611,9 +617,11 @@ enum WorkoutParityModel {
         through entryDate: String,
         excluding sessionID: UUID?,
         limit: Int = 12,
-        gymName: String? = nil
+        gymName: String? = nil,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> [WorkoutHistoryRecord] {
-        guard limit > 0 else { return [] }
+        let exerciseKey = exerciseIdentity.key(for: exercise.name)
+        guard limit > 0, !exerciseKey.isEmpty else { return [] }
         let eligible = sessions.filter { $0.entryDate <= entryDate && (sessionID == nil || $0.sessionID != sessionID) }
             .map { session in
                 (session: session, updatedAt: session.records.compactMap(\.updatedAt).max() ?? .distantPast)
@@ -628,7 +636,8 @@ enum WorkoutParityModel {
         var result: [WorkoutHistoryRecord] = []
         for (session, _) in eligible {
             for record in session.records.sorted(by: { $0.setNumber < $1.setNumber }) {
-                guard matches(record, exercise), WorkoutGym.matches(record.gymName, selectedGym: gymName),
+                guard exerciseIdentity.key(for: record.exerciseName) == exerciseKey,
+                      WorkoutGym.matches(record.gymName, selectedGym: gymName),
                       !record.isWarmUp, !record.isCardio else { continue }
                 if record.resolvedSetType == .timed {
                     guard let seconds = record.durationSeconds, seconds.isFinite, seconds > 0 else { continue }
@@ -925,11 +934,14 @@ enum WorkoutParityModel {
         for exercise: Exercise,
         history: [WorkoutHistoryRecord],
         setType: WorkoutSetType = .working,
-        gymName: String? = nil
+        gymName: String? = nil,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> WorkoutHistoryRecord? {
+        let exerciseKey = exerciseIdentity.key(for: exercise.name)
+        guard !exerciseKey.isEmpty else { return nil }
         let timed = setType == .timed
         return history.filter { record in
-            guard matches(record, exercise), !record.isCardio, !record.isWarmUp,
+            guard exerciseIdentity.key(for: record.exerciseName) == exerciseKey, !record.isCardio, !record.isWarmUp,
                   WorkoutGym.matches(record.gymName, selectedGym: gymName) else { return false }
             if timed {
                 guard record.resolvedSetType == .timed, let duration = record.durationSeconds else { return false }
@@ -955,14 +967,16 @@ enum WorkoutParityModel {
         round: Int,
         drafts: [WorkoutSetDraft],
         history: [WorkoutHistoryRecord],
-        gymName: String? = nil
+        gymName: String? = nil,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> WorkoutParityCopyResult {
         guard round > 0 else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
         var updated = drafts
         var changes: [WorkoutParityCopyChange] = []
         for target in roundDrafts(group: group, round: round, drafts: drafts) {
             guard let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(target, $0) }),
-                  let record = personalRecord(for: exercise, history: history, setType: target.setType, gymName: gymName),
+                  let record = personalRecord(for: exercise, history: history, setType: target.setType,
+                    gymName: gymName, exerciseIdentity: exerciseIdentity),
                   let index = updated.firstIndex(where: { $0.id == target.id }) else { continue }
             if target.setType == .timed {
                 if let duration = record.durationSeconds {
@@ -1086,13 +1100,14 @@ enum WorkoutParityModel {
     static func copyHistoryRecord(
         _ record: WorkoutHistoryRecord,
         to targetID: UUID,
-        drafts: [WorkoutSetDraft]
+        drafts: [WorkoutSetDraft],
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> WorkoutParityCopyResult {
         var updated = drafts
         var changes: [WorkoutParityCopyChange] = []
         guard let index = updated.firstIndex(where: { $0.id == targetID }),
               !updated[index].isWarmUp,
-              ExerciseNameIdentity.key(for: updated[index].exerciseName) == ExerciseNameIdentity.key(for: record.exerciseName)
+              exerciseIdentity.matches(updated[index].exerciseName, record.exerciseName)
         else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
         guard !updated[index].isCompleted else { return WorkoutParityCopyResult(drafts: drafts, changes: []) }
         if updated[index].setType == .timed {
@@ -1116,14 +1131,6 @@ enum WorkoutParityModel {
             set(change.field, value: change.previousValue, draft: &updated[index])
         }
         return updated
-    }
-
-    private static func matches(_ record: WorkoutHistoryRecord, _ exercise: Exercise) -> Bool {
-        let name = ExerciseNameIdentity.key(for: exercise.name)
-        // Slot codes such as A1 and A2 are reused across custom workouts. An
-        // unnamed slot has no exercise identity to match against history.
-        guard !name.isEmpty else { return false }
-        return ExerciseNameIdentity.key(for: record.exerciseName) == name
     }
 
     private static func fill(

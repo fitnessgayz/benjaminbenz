@@ -428,6 +428,7 @@ struct WorkoutHistoryView: View {
     @ViewBuilder
     private var workoutTimeline: some View {
         let entries = timelineEntries
+        let exerciseIdentity = historyExerciseIdentity
         if let notice = deletionNotice {
             Label(notice, systemImage: "checkmark.circle")
                 .font(FWBFont.footnote)
@@ -454,16 +455,17 @@ struct WorkoutHistoryView: View {
                                 WorkoutHistoryDetailView(
                                     session: session, clientEmail: clientEmail,
                                     browsingSessions: filteredSessions,
+                                    exerciseIdentity: exerciseIdentity,
                                     onCopy: copySession,
                                     onDelete: deleteWorkout
                                 )
                             } label: {
-                                WorkoutLogTimelineRow(entry: entry)
+                                WorkoutLogTimelineRow(entry: entry, exerciseIdentity: exerciseIdentity)
                             }
                             .buttonStyle(.plain)
                         } else {
                             Button { selectedSection = .health } label: {
-                                WorkoutLogTimelineRow(entry: entry)
+                                WorkoutLogTimelineRow(entry: entry, exerciseIdentity: exerciseIdentity)
                             }
                             .buttonStyle(.plain)
                         }
@@ -583,6 +585,7 @@ struct WorkoutHistoryView: View {
                 clientEmail: clientEmail,
                 deletingSessionID: store.deletingSessionID,
                 allowsDeletion: true,
+                exerciseIdentity: historyExerciseIdentity,
                 copyWorkout: { session in
                     let plan = WorkoutHistoryCopyPlan(session: session)
                     if let openClientWorkout {
@@ -759,6 +762,8 @@ struct WorkoutHistoryView: View {
 
     private var filteredSessions: [WorkoutHistorySession] {
         let search = workoutSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let exerciseQuery = ExerciseNameIdentity.key(for: search)
+        let exerciseIdentity = exerciseQuery.isEmpty ? nil : historyExerciseIdentity
         return sessions.filter { session in
             let matchesDate = !hasDateFilter || WorkoutHistoryFormat.dateValue(session.entryDate).map {
                 Calendar.current.isDate($0, inSameDayAs: selectedDate)
@@ -772,7 +777,21 @@ struct WorkoutHistoryView: View {
                     record.exerciseName.localizedStandardContains(search)
                         || record.exerciseCode.localizedStandardContains(search)
                         || (record.notes?.localizedStandardContains(search) ?? false)
+                        || (exerciseIdentity.map {
+                            matchesExerciseSearch(exerciseQuery, name: record.exerciseName, using: $0)
+                        } ?? false)
                 }
+        }
+    }
+
+    private var historyExerciseIdentity: ExerciseHistoryIdentity {
+        ExerciseHistoryIdentity(approvedExercises: exerciseLibraryStore.exercises)
+    }
+
+    private func matchesExerciseSearch(_ query: String, name: String, using identity: ExerciseHistoryIdentity) -> Bool {
+        !query.isEmpty && identity.searchLabels(for: name).contains {
+            ExerciseNameIdentity.displayKey(for: $0).contains(query)
+                || ExerciseNameIdentity.key(for: $0).contains(query)
         }
     }
 
@@ -793,15 +812,18 @@ struct WorkoutHistoryView: View {
     }
 
     private func exerciseResults(matching query: String?, in sourceSessions: [WorkoutHistorySession]? = nil) -> [WorkoutExerciseSearchResult] {
+        let exerciseIdentity = historyExerciseIdentity
         let lookup = WorkoutHistoryExerciseLookup(approvedExercises: exerciseLibraryStore.exercises)
         let namedOccurrences = (sourceSessions ?? filteredSessions).flatMap { session in
-            session.exercises.compactMap { exercise -> (key: String, name: String, occurrence: WorkoutExerciseOccurrence)? in
-                let name = lookup.canonicalName(for: exercise.name)
-                let key = ExerciseNameIdentity.key(for: name)
-                if let query, !key.contains(query),
-                   !ExerciseNameIdentity.key(for: exercise.code).contains(query) { return nil }
+            session.exercises(using: exerciseIdentity).compactMap { exercise -> (key: String, occurrence: WorkoutExerciseOccurrence)? in
+                if let query, !matchesExerciseSearch(query, name: exercise.name, using: exerciseIdentity),
+                   !exercise.records.contains(where: {
+                       matchesExerciseSearch(query, name: $0.exerciseName, using: exerciseIdentity)
+                           || ExerciseNameIdentity.key(for: $0.exerciseCode).contains(query)
+                   }) { return nil }
+                let key = exerciseIdentity.key(for: exercise.name)
                 return (key.isEmpty ? ExerciseNameIdentity.key(for: exercise.code) : key,
-                        name, WorkoutExerciseOccurrence(session: session, exercise: exercise))
+                        WorkoutExerciseOccurrence(session: session, exercise: exercise))
             }
         }
 
@@ -810,7 +832,7 @@ struct WorkoutHistoryView: View {
         return grouped.compactMap { _, entries in
             guard let first = entries.first else { return nil }
             return WorkoutExerciseSearchResult(
-                name: first.name,
+                name: first.occurrence.exercise.name,
                 code: first.occurrence.exercise.code,
                 occurrences: entries.map(\.occurrence).sorted { $0.session.entryDate > $1.session.entryDate },
                 imageURL: lookup.imageURL(for: first.occurrence.exercise.name),
@@ -822,26 +844,9 @@ struct WorkoutHistoryView: View {
 
 private struct WorkoutHistoryExerciseLookup {
     private let approvedByKey: [String: ApprovedExercise]
-    private static let builtInNamesByKey: [String: String] = {
-        var builtIn: [String: String] = [:]
-        for item in ExerciseLibrary.items {
-            let key = ExerciseNameIdentity.key(for: item.exercise.name)
-            if !key.isEmpty, builtIn[key] == nil { builtIn[key] = item.exercise.name.fwbTitleCased }
-        }
-        return builtIn
-    }()
 
     init(approvedExercises: [ApprovedExercise]) {
         approvedByKey = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
-    }
-
-    func canonicalName(for name: String) -> String {
-        let key = ExerciseNameIdentity.key(for: name)
-        guard !key.isEmpty else { return "Exercise" }
-        return ExerciseNameIdentity.catalogCanonicalName(forKey: key)
-            ?? approvedByKey[key]?.name.fwbTitleCased
-            ?? Self.builtInNamesByKey[key]
-            ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
     }
 
     func imageURL(for name: String) -> URL? {
@@ -1048,19 +1053,19 @@ struct WorkoutExerciseHistoryScreen: View {
     var showsProgress = true
     var showsSessions = true
     var heroMedia: ExerciseMedia? = nil
+    var exerciseIdentity = ExerciseHistoryIdentity()
 
     var body: some View {
-        let key = ExerciseNameIdentity.key(for: exerciseName)
         let occurrences = sessions.compactMap { session -> WorkoutExerciseOccurrence? in
-            guard let exercise = session.exercises.first(where: {
-                ExerciseNameIdentity.key(for: $0.name) == key
+            guard let exercise = session.exercises(using: exerciseIdentity).first(where: {
+                exerciseIdentity.matches($0.name, exerciseName)
             }) else { return nil }
             return WorkoutExerciseOccurrence(session: session, exercise: exercise)
         }
         .sorted { $0.session.entryDate > $1.session.entryDate }
 
         WorkoutExerciseHistoryDetailView(result: WorkoutExerciseSearchResult(
-            name: exerciseName,
+            name: exerciseIdentity.canonicalName(for: exerciseName),
             code: occurrences.first?.exercise.code ?? "",
             occurrences: occurrences
         ), showsProgress: showsProgress, showsSessions: showsSessions, heroMedia: heroMedia)
@@ -1577,6 +1582,7 @@ private struct WorkoutLogTimelineEntry: Identifiable {
 
 private struct WorkoutLogTimelineRow: View {
     let entry: WorkoutLogTimelineEntry
+    let exerciseIdentity: ExerciseHistoryIdentity
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1595,7 +1601,7 @@ private struct WorkoutLogTimelineRow: View {
                          + (session.gymName.map { " · \($0)" } ?? ""))
                         .font(FWBFont.subheadline.weight(.semibold))
                         .foregroundStyle(Color.fwbHeading)
-                    Text("\(session.exercises.count) exercises · \(session.strengthSetCount) sets · \(Int(session.totalVolume.rounded()).formatted()) lb")
+                    Text("\(session.exercises(using: exerciseIdentity).count) exercises · \(session.strengthSetCount) sets · \(Int(session.totalVolume.rounded()).formatted()) lb")
                         .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
                 } else if let health = entry.health {
@@ -1817,6 +1823,7 @@ private struct WorkoutHistorySessionDeck: View {
     let clientEmail: String
     let deletingSessionID: String?
     let allowsDeletion: Bool
+    let exerciseIdentity: ExerciseHistoryIdentity
     let copyWorkout: (WorkoutHistorySession) -> Void
     let deleteWorkout: (WorkoutHistorySession) -> Void
 
@@ -1840,7 +1847,8 @@ private struct WorkoutHistorySessionDeck: View {
             }
             if sessions.indices.contains(safeIndex) {
                 WorkoutHistorySessionCard(session: sessions[safeIndex], clientEmail: clientEmail, deletingSessionID: deletingSessionID,
-                                          allowsDeletion: allowsDeletion, copyWorkout: copyWorkout, deleteWorkout: deleteWorkout)
+                                          allowsDeletion: allowsDeletion, exerciseIdentity: exerciseIdentity,
+                                          copyWorkout: copyWorkout, deleteWorkout: deleteWorkout)
                     .id(sessions[safeIndex].id)
                     .accessibilityIdentifier("workoutHistory.sessionCard")
             }
@@ -1884,6 +1892,7 @@ private struct WorkoutHistorySessionCard: View {
     let clientEmail: String
     let deletingSessionID: String?
     let allowsDeletion: Bool
+    let exerciseIdentity: ExerciseHistoryIdentity
     let copyWorkout: (WorkoutHistorySession) -> Void
     let deleteWorkout: (WorkoutHistorySession) -> Void
 
@@ -1894,9 +1903,10 @@ private struct WorkoutHistorySessionCard: View {
     }
 
     private var isComplete: Bool { session.records.contains { $0.completedAt != nil } }
+    private var exerciseCount: Int { session.exercises(using: exerciseIdentity).count }
     private var shareText: String {
         "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)\(session.gymName.map { " · \($0)" } ?? "") · \(WorkoutHistoryFormat.date(session.entryDate))\n"
-            + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
+            + "\(exerciseCount) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
             + FWBBrand.productName
     }
 
@@ -1930,7 +1940,7 @@ private struct WorkoutHistorySessionCard: View {
                     cardMetric("Distance", session.totalCardioDistance > 0 ? "\(WorkoutHistoryFormat.number(session.totalCardioDistance)) mi" : "—")
                     cardMetric("Calories", session.totalCardioCalories > 0 ? WorkoutHistoryFormat.number(session.totalCardioCalories) : "—")
                 } else {
-                    cardMetric("Exercises", "\(session.exercises.count)")
+                    cardMetric("Exercises", "\(exerciseCount)")
                     cardMetric("Volume", WorkoutHistoryFormat.weight(session.totalVolume))
                     cardMetric("Working sets", "\(session.strengthSetCount)")
                 }
@@ -2013,7 +2023,7 @@ private struct WorkoutHistorySessionCard: View {
 
     private var viewExercises: some View {
         NavigationLink {
-            WorkoutHistoryDetailView(session: session, clientEmail: clientEmail)
+            WorkoutHistoryDetailView(session: session, clientEmail: clientEmail, exerciseIdentity: exerciseIdentity)
         } label: {
             HStack(spacing: 6) {
                 Text("View Exercises").underline(color: Color.fwbLime)
@@ -2061,6 +2071,7 @@ struct WorkoutHistoryDetailView: View {
     let browsingSessions: [WorkoutHistorySession]
     let onCopy: ((WorkoutHistorySession) -> Void)?
     let onDelete: ((WorkoutHistorySession) -> Void)?
+    private let exerciseIdentity: ExerciseHistoryIdentity
     private let usesCoachCards: Bool
     private let correctionService: WorkoutHistoryCorrectionService
     @State private var currentSession: WorkoutHistorySession
@@ -2097,6 +2108,7 @@ struct WorkoutHistoryDetailView: View {
         session: WorkoutHistorySession,
         clientEmail: String? = nil,
         browsingSessions: [WorkoutHistorySession] = [],
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity(),
         onCopy: ((WorkoutHistorySession) -> Void)? = nil,
         onDelete: ((WorkoutHistorySession) -> Void)? = nil,
         usesCoachCards: Bool = false,
@@ -2105,6 +2117,7 @@ struct WorkoutHistoryDetailView: View {
         self.session = session
         self.clientEmail = clientEmail
         self.browsingSessions = browsingSessions
+        self.exerciseIdentity = exerciseIdentity
         self.onCopy = onCopy
         self.onDelete = onDelete
         self.usesCoachCards = usesCoachCards
@@ -2114,6 +2127,7 @@ struct WorkoutHistoryDetailView: View {
     }
 
     var body: some View {
+        let exercises = currentSession.exercises(using: exerciseIdentity)
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
@@ -2174,7 +2188,7 @@ struct WorkoutHistoryDetailView: View {
                         }
                     }
 
-                    historySection { WorkoutHistorySummary(session: currentSession) }
+                    historySection { WorkoutHistorySummary(session: currentSession, exerciseCount: exercises.count) }
 
                     if clientEmail != nil && !canEditSavedSession {
                         Text("This workout is still active. Correct its sets in Workouts before finishing.")
@@ -2182,7 +2196,7 @@ struct WorkoutHistoryDetailView: View {
                             .foregroundStyle(Color.fwbMuted)
                     }
 
-                    ForEach(currentSession.exercises) { exercise in
+                    ForEach(exercises) { exercise in
                         VStack(alignment: .leading, spacing: 14) {
                             if !usesCoachCards { FWBRule() }
                             historySection {
@@ -2210,7 +2224,11 @@ struct WorkoutHistoryDetailView: View {
             if onDelete != nil || squadShareOwner != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        if squadShareOwner != nil { ShareLink(item: shareText) { Text("Share summary") } }
+                        if squadShareOwner != nil {
+                            ShareLink(item: currentSession.savedWorkoutShareSummary(exerciseCount: exercises.count)) {
+                                Text("Share summary")
+                            }
+                        }
                         if onDelete != nil {
                             Button("Delete workout", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                         }
@@ -2316,8 +2334,6 @@ struct WorkoutHistoryDetailView: View {
         return gym
     }
 
-    private var shareText: String { currentSession.savedWorkoutShareSummary }
-
     private func renameWorkout() {
         guard let clientEmail, canRenameSavedSession else { return }
         let cleaned = workoutTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2348,8 +2364,12 @@ struct WorkoutHistoryDetailView: View {
 
 extension WorkoutHistorySession {
     var savedWorkoutShareSummary: String {
+        savedWorkoutShareSummary(exerciseCount: exercises.count)
+    }
+
+    fileprivate func savedWorkoutShareSummary(exerciseCount: Int) -> String {
         "\(workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(entryDate))\n"
-            + "\(exercises.count) exercises · \(strengthSetCount) sets · \(Int(totalVolume.rounded()).formatted()) lb\n\(FWBBrand.productName)"
+            + "\(exerciseCount) exercises · \(strengthSetCount) sets · \(Int(totalVolume.rounded()).formatted()) lb\n\(FWBBrand.productName)"
     }
 }
 
@@ -2514,6 +2534,7 @@ private struct WorkoutHistorySummary: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let session: WorkoutHistorySession
+    let exerciseCount: Int
 
     var body: some View {
         LazyVGrid(
@@ -2539,7 +2560,7 @@ private struct WorkoutHistorySummary: View {
                         : "—"
                 )
             } else {
-                WorkoutHistoryMetric(title: "Exercises", value: "\(session.exercises.count)")
+                WorkoutHistoryMetric(title: "Exercises", value: "\(exerciseCount)")
                 WorkoutHistoryMetric(title: "Sets", value: "\(session.totalSets)")
                 WorkoutHistoryMetric(title: "Reps", value: WorkoutHistoryFormat.number(session.totalReps))
                 WorkoutHistoryMetric(title: "Volume", value: WorkoutHistoryFormat.weight(session.totalVolume))
