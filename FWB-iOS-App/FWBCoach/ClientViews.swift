@@ -2588,7 +2588,7 @@ private struct DeleteAccountView: View {
                     .font(FWBFont.body)
                     .foregroundStyle(Color.fwbWarmWhite)
 
-                Text("You’ll be signed out when deletion is complete. This can’t be undone.")
+                Text("You’ll be signed out once your GRUNTR account is deleted. Account deletion can’t be undone. If you submitted a fitness questionnaire, we’ll check for any separately stored copy and email you after that check.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
 
@@ -2709,7 +2709,7 @@ struct PrivacyPolicyView: View {
                     privacyParagraph("GRUNTR uses Sentry to diagnose crashes, app errors, and slow screens. The app limits what it sends to diagnostic information, such as app version, error category, and sampled timing. It does not attach screenshots, session replays, or workout records.")
                     privacyParagraph("Some exercise demos load YouTube’s privacy-enhanced player. You can also open a demo in YouTube. Google’s privacy practices apply when you use its player or open a YouTube link.")
                     privacyParagraph("Community reports and blocks are private. GRUNTR uses the account identifiers, report reason, and details you supply to review reports, apply your blocks, and moderate Community content. A photo you choose to share in Community is reviewed before other members can see it.")
-                    privacyParagraph("Use Delete account in Settings to permanently remove your GRUNTR account and its associated records. Contact support for access, corrections, an export, or help with copies held by service providers. Records that must be kept for legal or security reasons are handled under the published privacy policy.")
+                    privacyParagraph("Use Delete account in Settings to permanently remove your GRUNTR account and its associated records. A private follow-up records your email while GRUNTR checks for questionnaire copies stored outside the app. Contact support for access, corrections, or an export. Records that must be kept for legal or security reasons are handled under the published privacy policy.")
 
                     Link(destination: AppConfiguration.supportURL) {
                         Label("Contact Support", systemImage: "envelope.fill")
