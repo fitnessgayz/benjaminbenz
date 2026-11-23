@@ -2603,8 +2603,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
                 : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
         }
-        let desiredWarmUps = isGeneratedWorkout ? (generatedWarmUpCount ?? 1)
-            : (isCustomWorkout && customWorkoutFormat == .single ? 0 : 1)
+        let desiredWarmUps = isGeneratedWorkout ? (generatedWarmUpCount ?? 1) : (addsAutomaticWarmUp ? 1 : 0)
         if desiredWarmUps > 0 {
             for exercise in exercises {
                 let existing = drafts.filter { matches($0, exercise) && $0.isWarmUp }
@@ -3290,6 +3289,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var isCustomWorkout: Bool {
         workout.format.lowercased() == "custom"
+    }
+
+    private var usesSingleSetCustomDefaults: Bool {
+        coachAccountID == nil && isCustomWorkout && !isGeneratedWorkout
+    }
+
+    private var addsAutomaticWarmUp: Bool {
+        !usesSingleSetCustomDefaults && (!isCustomWorkout || isGeneratedWorkout || customWorkoutFormat != .single)
     }
 
     private var generatedQuickWorkoutTitle: String {
@@ -4908,10 +4915,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             hasInvalidProgression: template?.hasInvalidProgression ?? false
         )
         exercises.append(exercise)
-        drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
-        if !(isCustomWorkout && !isGeneratedWorkout && customWorkoutFormat == .single) {
-            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
-        }
+        appendDefaultSets(for: exercise)
 
         guard isCustomWorkout else { return exercise }
         switch customWorkoutFormat {
@@ -4956,15 +4960,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             let currentSize = exercises.filter { groupAssignments[$0.id] == assignment }.count
             if currentSize < groupSize {
                 for _ in currentSize..<groupSize {
-                    let blank = Exercise(code: nextAddedExerciseCode(), name: "", prescription: "3 sets")
+                    let blank = Exercise(
+                        code: nextAddedExerciseCode(), name: "",
+                        prescription: usesSingleSetCustomDefaults ? "1 set" : "3 sets"
+                    )
                     exercises.append(blank)
                     groupAssignments[blank.id] = assignment
-                    drafts.append(contentsOf: (1...3).map { WorkoutSetDraft(exercise: blank, setNumber: $0) })
-                    drafts.append(WorkoutSetDraft(exercise: blank, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+                    appendDefaultSets(for: blank)
                 }
             }
         }
         return exercise
+    }
+
+    private func appendDefaultSets(for exercise: Exercise) {
+        let count = usesSingleSetCustomDefaults ? 1 : 3
+        drafts.append(contentsOf: (1...count).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) })
+        if addsAutomaticWarmUp {
+            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: WorkoutSetNumber.warmUp(1), setType: .warmUp))
+        }
     }
 
     private func offerHistoryCopy(for exercise: Exercise) {
