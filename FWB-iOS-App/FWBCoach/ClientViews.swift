@@ -70,7 +70,7 @@ struct ClientDashboardView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
+            let profileItem = ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: openProfile) {
                     FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
                         .accessibilityHidden(true)
@@ -79,6 +79,11 @@ struct ClientDashboardView: View {
                 }
                 .accessibilityLabel("Open your profile")
                 .accessibilityIdentifier("home.profile")
+            }
+            if #available(iOS 26, *) {
+                profileItem.sharedBackgroundVisibility(.hidden)
+            } else {
+                profileItem
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
