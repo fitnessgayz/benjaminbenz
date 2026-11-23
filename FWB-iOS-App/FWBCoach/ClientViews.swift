@@ -849,7 +849,7 @@ private struct CoachNoteSection: View {
         .accessibilityIdentifier("workout.coachNotes")
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)).allowsHitTesting(false) }
     }
 }
 
@@ -1416,6 +1416,8 @@ private struct WorkoutTrainingChoiceRow: View {
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
+
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: min(iconSize * 0.48, 27), weight: .semibold))
@@ -1444,10 +1446,12 @@ private struct WorkoutTrainingChoiceRow: View {
                     .accessibilityHidden(true)
             }
         }
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
+        .background(Color.fwbCard.opacity(0.5), in: shape)
+        .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
+        .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
 }
@@ -2041,7 +2045,7 @@ private struct WorkoutRoutineSection: View {
                     }
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
-                    .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
+                    .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)).allowsHitTesting(false) }
                     .onDrop(of: ["public.text"], isTargeted: nil) { _ in
                         guard let from = draggedIndex, from != exerciseIndex else { return false }
                         draggedIndex = nil
@@ -2551,7 +2555,7 @@ private struct SettingsRow: View {
         }
         .frame(minHeight: 53)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)).allowsHitTesting(false) }
     }
 }
 

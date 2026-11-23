@@ -230,7 +230,7 @@ struct WorkoutHistoryView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Divider().overlay(Color.fwbLine.opacity(0.6))
+                    FWBRule(color: Color.fwbLine.opacity(0.6))
                     manualHistory
                 case .exercises:
                     exerciseHistoryList
@@ -334,7 +334,7 @@ struct WorkoutHistoryView: View {
 
         if daily != nil || weekly != nil {
             VStack(alignment: .leading, spacing: 0) {
-                Divider().overlay(Color.fwbLine.opacity(0.6))
+                FWBRule(color: Color.fwbLine.opacity(0.6))
                     .padding(.bottom, 12)
                 Text("CHECK-INS")
                     .font(FWBFont.caption.weight(.bold))
@@ -358,7 +358,7 @@ struct WorkoutHistoryView: View {
                 }
 
                 if daily != nil, weekly != nil {
-                    Divider().overlay(Color.fwbLine)
+                    FWBRule()
                 }
 
                 if let weekly {
@@ -402,7 +402,7 @@ struct WorkoutHistoryView: View {
                             Spacer()
                         }
                         .frame(minHeight: 60)
-                        Divider().overlay(Color.fwbLine.opacity(0.6))
+                        FWBRule(color: Color.fwbLine.opacity(0.6))
                     }
                 }
                 .accessibilityLabel("Loading workout history")
@@ -419,11 +419,9 @@ struct WorkoutHistoryView: View {
     private var timelineEntries: [WorkoutLogTimelineEntry] {
         let saved = filteredSessions.compactMap { session -> WorkoutLogTimelineEntry? in
             guard let date = WorkoutHistoryFormat.dateValue(session.entryDate) else { return nil }
-            return WorkoutLogTimelineEntry(id: "saved-\(session.id)", date: date, session: session, health: nil)
+            return WorkoutLogTimelineEntry(session: session, date: date)
         }
-        let health = filteredImportedWorkouts.map {
-            WorkoutLogTimelineEntry(id: "health-\($0.id)", date: $0.startedAt, session: nil, health: $0)
-        }
+        let health = filteredImportedWorkouts.map(WorkoutLogTimelineEntry.init(health:))
         return (saved + health).sorted { $0.date > $1.date }
     }
 
@@ -449,30 +447,34 @@ struct WorkoutHistoryView: View {
                 calendar.dateInterval(of: .month, for: entry.date)?.start ?? entry.date
             }
             ForEach(grouped.keys.sorted(by: >), id: \.self) { month in
-                Text(month.formatted(.dateTime.month(.wide)).uppercased())
-                    .font(FWBFont.caption.weight(.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(Color.fwbMuted)
-                    .padding(.top, 4)
-                ForEach(grouped[month] ?? []) { entry in
-                    if let session = entry.session {
-                        NavigationLink {
-                            WorkoutHistoryDetailView(
-                                session: session, clientEmail: clientEmail,
-                                browsingSessions: filteredSessions,
-                                onCopy: copySession,
-                                onDelete: deleteWorkout
-                            )
-                        } label: {
-                            WorkoutLogTimelineRow(entry: entry)
+                SwiftUI.Section {
+                    ForEach(grouped[month] ?? []) { entry in
+                        if let session = entry.session {
+                            NavigationLink {
+                                WorkoutHistoryDetailView(
+                                    session: session, clientEmail: clientEmail,
+                                    browsingSessions: filteredSessions,
+                                    onCopy: copySession,
+                                    onDelete: deleteWorkout
+                                )
+                            } label: {
+                                WorkoutLogTimelineRow(entry: entry)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Button { selectedSection = .health } label: {
+                                WorkoutLogTimelineRow(entry: entry)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        Button { selectedSection = .health } label: {
-                            WorkoutLogTimelineRow(entry: entry)
-                        }
-                        .buttonStyle(.plain)
                     }
+                } header: {
+                    Text(month.formatted(.dateTime.month(.wide)).uppercased())
+                        .font(FWBFont.caption.weight(.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(Color.fwbMuted)
+                        .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
         }
@@ -675,7 +677,7 @@ struct WorkoutHistoryView: View {
                 } else {
                     ForEach(filteredImportedWorkouts) { workout in
                         AppleHealthWorkoutRow(workout: workout)
-                        Divider()
+                        FWBRule(color: Color.fwbLine.opacity(0.6))
                     }
                 }
 
@@ -1041,7 +1043,7 @@ private struct WorkoutExerciseSearchResultCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 8)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -1551,13 +1553,32 @@ private struct WorkoutExerciseOccurrenceSection: View {
     }
 }
 
-/// The calendar only marks saved FWB sessions. Apple Health workouts keep their
-/// own section below and continue to follow the optional date filter.
 private struct WorkoutLogTimelineEntry: Identifiable {
-    let id: String
+    enum ID: Hashable {
+        // Match the store's grouping when older records share a session
+        // UUID but have different dates or titles.
+        case saved(sessionID: UUID?, entryDate: String, title: String)
+        case health(UUID)
+    }
+
+    let id: ID
     let date: Date
     let session: WorkoutHistorySession?
     let health: AppleHealthImportedWorkout?
+
+    init(session: WorkoutHistorySession, date: Date) {
+        id = .saved(sessionID: session.sessionID, entryDate: session.entryDate, title: session.workoutTitle)
+        self.date = date
+        self.session = session
+        health = nil
+    }
+
+    init(health: AppleHealthImportedWorkout) {
+        id = .health(health.id)
+        date = health.startedAt
+        session = nil
+        self.health = health
+    }
 }
 
 private struct WorkoutLogTimelineRow: View {
@@ -1604,7 +1625,7 @@ private struct WorkoutLogTimelineRow: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -2095,7 +2116,7 @@ struct WorkoutHistoryDetailView: View {
         self.usesCoachCards = usesCoachCards
         self.correctionService = correctionService ?? SupabaseWorkoutHistoryCorrectionService()
         _currentSession = State(initialValue: session)
-        _currentIndex = State(initialValue: browsingSessions.firstIndex(where: { $0.id == session.id }) ?? 0)
+        _currentIndex = State(initialValue: browsingSessions.firstIndex(of: session) ?? 0)
     }
 
     var body: some View {
