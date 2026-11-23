@@ -58,7 +58,6 @@ struct FWBWatchApp: App {
 }
 
 struct FWBWatchHomeView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: FWBWatchStore
     @StateObject private var heartRate = WatchHeartRateStore.shared
     @State private var showSettings = false
@@ -68,42 +67,31 @@ struct FWBWatchHomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 10) {
-                        workoutActions
+            ScrollView {
+                VStack(spacing: 10) {
+                    workoutActions
 
-                        if let timer = store.timer, timer.phase != .idle {
-                            WatchRestTimerView(store: store).id("watch.rest")
-                        }
-
-                        if let workout = store.context.workout {
-                            Text("iPhone Workout").font(.headline).watchWrappedText()
-                            WatchSetEntryView(store: store, workout: workout).id(workout.setID)
-                        }
-                        if !store.pending.isEmpty {
-                            Label("\(store.pending.count) iPhone actions waiting to sync", systemImage: "arrow.triangle.2.circlepath")
-                                .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
-                        }
-
-                        if store.timer == nil || store.timer?.phase == .idle {
-                            WatchRestTimerView(store: store)
-                        }
-                        connectedActions
+                    NavigationLink(value: WatchWorkoutDestination.restTimer) {
+                        Label("Rest Timer", systemImage: "timer").watchWrappedText()
                     }
-                    .font(.footnote)
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 8)
-                }
-                .onChange(of: store.timer?.id) { _, _ in
-                    if let timer = store.timer, timer.phase != .idle, path.isEmpty {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            proxy.scrollTo("watch.rest", anchor: .top)
-                        }
+                    .buttonStyle(FWBWatchActionStyle(prominent: false))
+                    .accessibilityIdentifier("watch.homeRestTimer")
+
+                    if let workout = store.context.workout {
+                        Text("iPhone Workout").font(.headline).watchWrappedText()
+                        WatchSetEntryView(store: store, workout: workout).id(workout.setID)
                     }
+                    if !store.pending.isEmpty {
+                        Label("\(store.pending.count) iPhone actions waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                    }
+                    connectedActions
                 }
+                .font(.footnote)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 4)
+                .padding(.bottom, 8)
             }
             .navigationTitle("GRUNTR")
             .navigationDestination(for: WatchWorkoutDestination.self, destination: destination)
@@ -177,10 +165,6 @@ struct FWBWatchHomeView: View {
             .accessibilityIdentifier("watch.heartRate")
 
             Button("Refresh from iPhone") { store.reconnect() }
-            Button { showSettings = true } label: {
-                Label("Timer settings", systemImage: "gearshape").watchWrappedText()
-            }
-            .accessibilityIdentifier("watch.settings")
         }
     }
 
@@ -238,8 +222,17 @@ struct FWBWatchHomeView: View {
                 WatchSavedWorkoutDetail(workout: workout)
             }
         case .restTimer:
-            ScrollView { WatchRestTimerView(store: store) }
-                .navigationTitle("Rest Timer")
+            ScrollView {
+                VStack(spacing: 8) {
+                    WatchRestTimerView(store: store)
+                    Button { showSettings = true } label: {
+                        Label("Timer settings", systemImage: "gearshape").watchWrappedText()
+                    }
+                    .accessibilityIdentifier("watch.settings")
+                }
+                .padding(.horizontal, 4)
+            }
+            .navigationTitle("Rest Timer")
         }
     }
 }
