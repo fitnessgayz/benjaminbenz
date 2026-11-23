@@ -246,6 +246,7 @@ private struct ClientHomeWeekPlanner: View {
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var calendarMessage: String?
     @State private var activityTotals: ClientHomeActivityTotals?
+    @State private var achievementSnapshot: AchievementSnapshot?
     @State private var selectedMetric = 0
     @State private var lastRefreshAt: Date?
     @State private var historyChanged = false
@@ -406,6 +407,10 @@ private struct ClientHomeWeekPlanner: View {
                 .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
             }
 
+            if let achievementSnapshot {
+                homeWins(snapshot: achievementSnapshot)
+            }
+
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("YOUR WEEK")
@@ -561,6 +566,94 @@ private struct ClientHomeWeekPlanner: View {
         .background(Color.fwbLime.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 
+    private func homeWins(snapshot: AchievementSnapshot) -> some View {
+        let latestPR = snapshot.events.last { $0.kind == .pr }
+        let latestBadgeEvent = snapshot.events.last { $0.kind == .badge }
+        let latestBadge = snapshot.badges.first { $0.id == latestBadgeEvent?.badgeID }
+        let earnedCount = snapshot.badges.filter(\.unlocked).count
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("YOUR WINS")
+                    .font(FWBFont.caption.weight(.bold))
+                    .tracking(1)
+                    .foregroundStyle(Color.fwbHeading)
+                Spacer(minLength: 8)
+                NavigationLink("See all") {
+                    ClientBadgesView(clientEmail: clientEmail)
+                }
+                .font(FWBFont.caption.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityIdentifier("home.allAchievements")
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "trophy.fill")
+                    .font(FWBFont.title3)
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .frame(width: 40, height: 40)
+                    .background(Color.fwbWorkoutAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("LATEST PR")
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                    Text(latestPR?.title ?? "Your first personal record is ahead")
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let latestPR {
+                        Text("\(latestPR.detail) · \(achievementDate(latestPR.date))")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("home.latestPR")
+
+            Rectangle().fill(Color.fwbLine).frame(height: 1)
+
+            HStack(alignment: .top, spacing: 12) {
+                if let latestBadge {
+                    ClientAchievementArtwork(badgeID: latestBadge.id, size: 40)
+                } else {
+                    Image(systemName: "star.circle.fill")
+                        .font(FWBFont.title3)
+                        .foregroundStyle(Color.fwbWorkoutAccent)
+                        .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ACHIEVEMENTS · \(earnedCount) EARNED")
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                    Text(latestBadge?.title ?? "Your first badge is ahead")
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let latestBadgeEvent {
+                        Text("Earned \(achievementDate(latestBadgeEvent.date))")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("home.latestAchievement")
+        }
+        .padding(16)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+        .accessibilityIdentifier("home.wins")
+    }
+
+    private func achievementDate(_ dateKey: String) -> String {
+        dateFromKey(dateKey)?.formatted(.dateTime.month(.abbreviated).day()) ?? dateKey
+    }
+
     private func activityMetric(pose: AtariMascotPose, value: String, label: String, detail: String) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -607,13 +700,29 @@ private struct ClientHomeWeekPlanner: View {
 
     private func refresh(force: Bool = false) async {
         today = Calendar.current.startOfDay(for: Date())
-        guard !previewMode else { return }
+        if previewMode {
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+                achievementSnapshot = ClientAchievementEngine.evaluate(
+                    records: WorkoutHistoryAudit.sessions.flatMap(\.records),
+                    today: AchievementDisplay.today
+                )
+            }
+#endif
+            return
+        }
         if !force, !historyChanged, let lastRefreshAt,
            Date().timeIntervalSince(lastRefreshAt) < 60 { return }
         historyChanged = false
         lastRefreshAt = Date()
         async let totals: Void = loadActivityTotals()
         await history.reload(email: clientEmail)
+        achievementSnapshot = history.hasCompleteHistory
+            ? ClientAchievementEngine.evaluate(
+                records: history.sessions.flatMap(\.records),
+                today: AchievementDisplay.today
+            )
+            : nil
         await totals
         calendarMessage = nil
         do { try await WorkoutCloudSync.shared.syncSchedule(email: clientEmail) }
@@ -909,20 +1018,20 @@ struct WorkoutLibraryView: View {
                                         store.selectProgram(program.id)
                                         programSelected = true
                                     } label: {
-                                        WorkoutTrainingChoiceCard(
+                                        WorkoutIllustratedChoiceCard(
                                             title: "Trainer Program",
                                             description: "\(program.programTitle) · \(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
-                                            icon: "calendar"
+                                            coverImage: "PersonalTrainingCover"
                                         )
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityIdentifier("workout.selectProgram.\(program.id)")
                                 }
                             } else {
-                                WorkoutTrainingChoiceCard(
+                                WorkoutIllustratedChoiceCard(
                                     title: "Trainer Program",
                                     description: "Your trainer will add your workouts here.",
-                                    icon: "calendar"
+                                    coverImage: "PersonalTrainingCover"
                                 )
                             }
                         }
@@ -979,23 +1088,11 @@ struct WorkoutLibraryView: View {
                             previewMode: store.isPreview
                         )
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(FWBFont.title3)
-                                .foregroundStyle(Color.fwbWorkoutAccent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Workout calendar")
-                                    .font(FWBFont.subheadline.weight(.bold))
-                                    .foregroundStyle(Color.fwbHeading)
-                                Text("Plan sessions from your coach or saved workouts.")
-                                    .font(FWBFont.footnote)
-                                    .foregroundStyle(Color.fwbMuted)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        .fwbCard()
+                        WorkoutIllustratedChoiceCard(
+                            title: "Workout calendar",
+                            description: "Plan sessions from your coach or saved workouts.",
+                            coverImage: "WorkoutCalendarCover"
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.calendar")
@@ -1222,6 +1319,50 @@ private struct WorkoutMessageBadge: View {
                 ? "Messages, no unread messages"
                 : "Messages, \(unreadCount) unread"
         )
+    }
+}
+
+private struct WorkoutIllustratedChoiceCard: View {
+    let title: String
+    let description: String
+    let coverImage: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(coverImage)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .background(Color.fwbInkDeep)
+                .accessibilityHidden(true)
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbHeading)
+                    Text(description)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+        }
+        .background(Color.fwbCard.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+                .strokeBorder(Color.fwbLine, lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .accessibilityElement(children: .combine)
     }
 }
 
