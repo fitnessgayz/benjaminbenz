@@ -2126,10 +2126,12 @@ enum PreviousWorkoutResults {
     ) -> [Int: PreviousWorkoutResult] {
         let exerciseName = normalized(exercise.name)
         let exerciseCode = normalized(exercise.code)
+        let identity = ExerciseNameIdentity.key(for: exercise.name)
+        let catalogKey = ExerciseNameIdentity.catalogCanonicalName(forKey: identity) == nil ? nil : identity
         let matchingSessions = sessions.lazy.filter { session in
             session.entryDate < entryDate
                 && session.records.contains {
-                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode)
+                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode, catalogKey: catalogKey)
                         && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
         }
@@ -2140,7 +2142,7 @@ enum PreviousWorkoutResults {
         return Dictionary(
             previousSession.records
                 .filter {
-                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode)
+                    matches($0, exerciseName: exerciseName, exerciseCode: exerciseCode, catalogKey: catalogKey)
                         && WorkoutGym.matches($0.gymName, selectedGym: gymName)
                 }
                 .map { ($0.setNumber, PreviousWorkoutResult(record: $0)) },
@@ -2174,8 +2176,12 @@ enum PreviousWorkoutResults {
     private static func matches(
         _ record: WorkoutHistoryRecord,
         exerciseName: String,
-        exerciseCode: String
+        exerciseCode: String,
+        catalogKey: String?
     ) -> Bool {
+        if let catalogKey {
+            return ExerciseNameIdentity.key(for: record.exerciseName) == catalogKey
+        }
         if !exerciseName.isEmpty {
             return normalized(record.exerciseName) == exerciseName
         }

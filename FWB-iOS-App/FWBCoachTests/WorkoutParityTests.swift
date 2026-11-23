@@ -1458,6 +1458,10 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(personalRecord, oldRecord)
         XCTAssertEqual(personalRecord.exerciseName, retired.name)
         XCTAssertEqual(personalRecord.exerciseCode, savedExercise.code)
+        let session = WorkoutHistorySession(entryDate: oldRecord.entryDate, workoutTitle: oldRecord.workoutTitle,
+            records: [oldRecord, dumbbellRecord])
+        let previous = PreviousWorkoutResults.sets(for: selected, before: "9999-12-31", in: [session])
+        XCTAssertEqual(previous[oldRecord.setNumber], PreviousWorkoutResult(record: oldRecord))
     }
 
     func testReadableExerciseSearchAndExactSelectionKeepCatalogIdentity() {
