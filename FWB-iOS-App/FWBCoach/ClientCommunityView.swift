@@ -252,6 +252,11 @@ struct ClientCommunityView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await community.load() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+            guard let change = notification.object as? CommunityBlockChange, change.ownerID == account.id else { return }
+            community.applyBlockChange(change)
+            Task { await community.load() }
+        }
         .task(id: isSocialRoot && isSelected ? account.id : nil) {
             guard isSocialRoot, isSelected else { return }
             let accountID = account.id
@@ -454,6 +459,9 @@ struct ClientCommunityView: View {
                                 .font(FWBFont.caption)
                                 .foregroundStyle(Color.fwbMuted)
                         }
+                        if !event.isOwn {
+                            CommunityModerationMenu(ownerID: account.id, target: event.moderationTarget)
+                        }
                     }
                     if isWorkout {
                         CommunityWorkoutPostBody(event: event)
@@ -479,7 +487,7 @@ struct ClientCommunityView: View {
                             if isSocialRoot {
                                 CommunityWallCommentsButton(
                                     thread: CommunityWallCommentThread(
-                                        id: event.id, authorName: event.nickname, headline: event.displayHeadline
+                                        id: event.id, authorName: event.nickname, headline: event.displayHeadline, authorID: event.avatarOwnerID
                                     ),
                                     accountID: account.id,
                                     canPost: community.profile != nil || event.canGiveProps,
@@ -874,6 +882,11 @@ struct ClientCommunityView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("community.squadRequests")
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+            guard let change = notification.object as? CommunityBlockChange, change.ownerID == account.id else { return }
+            community.applyBlockChange(change)
+            Task { await community.loadSquadRequests() }
+        }
         .task {
             await community.loadSquadRequests()
             loadingSquadRequests = false
@@ -894,6 +907,11 @@ struct ClientCommunityView: View {
                 )
                 Text(community.peers[peer]?.displayName ?? "Community member")
                     .font(FWBFont.headline)
+                Spacer(minLength: 4)
+                CommunityModerationMenu(ownerID: account.id, target: CommunityModerationTarget(
+                    kind: .profile, contentID: peer.uuidString.lowercased(), memberID: peer,
+                    memberName: community.peers[peer]?.displayName ?? "Community member"
+                ))
             }
             Text(connection.status == "accepted" ? "In your Squad" : connection.requestedBy == account.id ? "Squad request sent" : "Squad request received")
                 .font(FWBFont.footnote)
@@ -1024,6 +1042,21 @@ struct CommunitySettingsView: View {
                     Divider()
                     profileSection
                 }
+                Divider()
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink {
+                        CommunityBlockedMembersView(ownerID: account.id)
+                    } label: {
+                        Label("Blocked members", systemImage: "hand.raised")
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .accessibilityIdentifier("community.moderation.blockedMembers")
+                    Link(destination: AppConfiguration.supportURL) {
+                        Label("Contact GRUNTR support", systemImage: "envelope")
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                }
+                .tint(Color.fwbLime)
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -1400,6 +1433,10 @@ struct ClientHomeCommunityPreview: View {
                             .font(FWBFont.caption.weight(.semibold))
                             .foregroundStyle(Color.fwbLime)
                         }
+                        if !previewMode, !event.isOwn {
+                            Spacer(minLength: 0)
+                            CommunityModerationMenu(ownerID: account.id, target: event.moderationTarget)
+                        }
                     }
                     .padding(.vertical, 4)
                     if event.id != recentWallEvents.last?.id {
@@ -1416,6 +1453,12 @@ struct ClientHomeCommunityPreview: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             if !previewMode { Task { await community.loadHomePreview() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+            guard !previewMode, let change = notification.object as? CommunityBlockChange,
+                  change.ownerID == account.id else { return }
+            community.applyBlockChange(change)
+            Task { await community.loadHomePreview() }
         }
     }
 }
@@ -1462,6 +1505,11 @@ struct ClientSharedWorkoutFeed: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunitySettingsChanged)) { _ in
             Task { await loadWorkouts() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+            guard let change = notification.object as? CommunityBlockChange, change.ownerID == viewer.id else { return }
+            community.applyBlockChange(change)
+            Task { await loadWorkouts() }
+        }
         .sheet(item: $selectedProfilePost) { post in
             if let authorID = post.workoutAuthorID {
                 CommunityWorkoutAuthorProfile(
@@ -1476,22 +1524,26 @@ struct ClientSharedWorkoutFeed: View {
 
     private func workoutPost(_ event: CommunityWallEvent) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if event.workoutAuthorID != nil {
-                Button { selectedProfilePost = event } label: {
-                    HStack(spacing: 12) {
-                        authorLabel(event)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 6) {
+                if event.workoutAuthorID != nil {
+                    Button { selectedProfilePost = event } label: {
+                        HStack(spacing: 12) {
+                            authorLabel(event)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("View \(event.nickname)’s profile")
+                } else {
+                    authorLabel(event)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("View \(event.nickname)’s profile")
-            } else {
-                authorLabel(event)
+                CommunityModerationMenu(ownerID: viewer.id, target: event.moderationTarget)
             }
             CommunityWorkoutPostBody(event: event)
             HStack(spacing: 8) {
@@ -1505,7 +1557,7 @@ struct ClientSharedWorkoutFeed: View {
                 }
                 CommunityWallCommentsButton(
                     thread: CommunityWallCommentThread(
-                        id: event.id, authorName: event.nickname, headline: event.displayHeadline
+                        id: event.id, authorName: event.nickname, headline: event.displayHeadline, authorID: event.avatarOwnerID
                     ),
                     accountID: viewer.id,
                     canPost: event.canGiveProps || event.isOwn,
@@ -1610,6 +1662,13 @@ private struct CommunityWorkoutAuthorProfile: View {
                             CommunityMemberAvatar(emojiID: profilePost.avatarID, photoPath: photoPath, size: 64)
                                 .background(Color.fwbSurfaceSoft, in: Circle())
                             Text(profilePost.nickname).font(.title2.bold())
+                            Spacer(minLength: 0)
+                            if let author = profilePost.avatarOwnerID, author != viewer.id {
+                                CommunityModerationMenu(ownerID: viewer.id, target: CommunityModerationTarget(
+                                    kind: .profile, contentID: author.uuidString.lowercased(), memberID: author,
+                                    memberName: profilePost.nickname
+                                ))
+                            }
                         }
                         if let author = profilePost.avatarOwnerID, author != viewer.id {
                             if let squadProgress, squadProgress.userID == author, squadProgress.hasSharedMilestones {
@@ -1623,12 +1682,18 @@ private struct CommunityWorkoutAuthorProfile: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(workouts) { event in
                         Divider()
-                        VStack(alignment: .leading, spacing: 6) {
-                            CommunityWorkoutPostBody(event: event)
-                            if let date = event.occurredDate {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption)
-                                    .foregroundStyle(Color.fwbMuted)
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                CommunityWorkoutPostBody(event: event)
+                                if let date = event.occurredDate {
+                                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(Color.fwbMuted)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if !event.isOwn {
+                                CommunityModerationMenu(ownerID: viewer.id, target: event.moderationTarget)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1646,6 +1711,11 @@ private struct CommunityWorkoutAuthorProfile: View {
                       update.userInfo?["member"] as? UUID == author else { return }
                 squadProgress = nil
                 squadProgressRevision = UUID()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+                guard let change = notification.object as? CommunityBlockChange, change.isBlocked,
+                      change.ownerID == viewer.id, change.memberID == profilePost.avatarOwnerID else { return }
+                dismiss()
             }
             .task(id: squadProgressRevision) { await reloadSquadProgress() }
             .onChange(of: scenePhase) { _, _ in squadProgressRevision = UUID() }
@@ -2326,6 +2396,10 @@ private struct CommunityWallEvent: Decodable, Identifiable {
 
     var id: String { eventID }
 
+    var moderationTarget: CommunityModerationTarget {
+        CommunityModerationTarget(kind: .post, contentID: eventID, memberID: avatarOwnerID, memberName: nickname)
+    }
+
     var displayHeadline: String {
         guard let title = workoutSummary?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else { return headline }
@@ -2592,6 +2666,7 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private(set) var props: [UUID: CommunityPropsSummary] = [:]
     @Published private(set) var publicProgress: [CommunityPublicProgress] = []
     @Published private(set) var wallEvents: [CommunityWallEvent] = []
+    private var locallyBlockedMembers: Set<UUID> = []
     @Published private(set) var wallMessage = ""
     @Published private(set) var wallBusy = false
     @Published private(set) var avatarPhotoPaths: [UUID: String] = [:]
@@ -2680,7 +2755,9 @@ private final class ClientCommunityStore: ObservableObject {
             let visibleRows = rows.filter { ($0.occurredDate ?? .distantPast) >= cutoff }
             let summaries = (try? await loadWallWorkoutSummaries(for: visibleRows)) ?? [:]
             guard authorized, !Task.isCancelled else { return }
-            wallEvents = visibleRows.map { event in
+            wallEvents = visibleRows.filter { event in
+                event.avatarOwnerID.map { !locallyBlockedMembers.contains($0) } ?? true
+            }.map { event in
                 var updated = event
                 updated.workoutSummary = summaries[event.id]
                 return updated
@@ -2714,6 +2791,18 @@ private final class ClientCommunityStore: ObservableObject {
     func loadHomePreview() async {
         guard authorized else { return }
         await loadWall()
+    }
+
+    func applyBlockChange(_ change: CommunityBlockChange) {
+        guard authorized, change.ownerID == account.id else { return }
+        if change.isBlocked {
+            locallyBlockedMembers.insert(change.memberID)
+            wallEvents.removeAll { $0.avatarOwnerID == change.memberID }
+            connections.removeAll { $0.peer(for: account.id) == change.memberID }
+            feedSquadRequests.removeValue(forKey: change.memberID)
+        } else {
+            locallyBlockedMembers.remove(change.memberID)
+        }
     }
 
     func loadProfileSharedActivity() async -> ClientProfileSharedActivity {
@@ -2771,7 +2860,7 @@ private final class ClientCommunityStore: ObservableObject {
             }
             let people = incoming.isEmpty ? [] : (try? await connectionPeerProfiles()) ?? []
             guard authorized, !Task.isCancelled else { return }
-            connections = incoming
+            connections = incoming.filter { !locallyBlockedMembers.contains($0.peer(for: account.id)) }
             peers = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
             message = ""
         } catch {
@@ -2911,7 +3000,7 @@ private final class ClientCommunityStore: ObservableObject {
                 .or("user_a.eq.\(id),user_b.eq.\(id)").execute().value
             let canCancel = await cancelCapability
             guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
-            connections = rows
+            connections = rows.filter { !locallyBlockedMembers.contains($0.peer(for: account.id)) }
             canCancelSquadRequests = canCancel
             feedRelationshipsKnown = true
             let peerRows = try await connectionPeerProfiles()

@@ -5,6 +5,7 @@ struct CommunityWallCommentThread: Identifiable {
     let id: String
     let authorName: String
     let headline: String
+    var authorID: UUID? = nil
 }
 
 struct CommunityWallPropsControl: View {
@@ -84,11 +85,13 @@ struct CommunityWallComments: View {
     @State private var draft = ""
     @State private var pendingDeletion: CommunityWallComment?
     let thread: CommunityWallCommentThread
+    let accountID: UUID
     let canPost: Bool
     let joinAccount: SignedInAccount?
 
     init(thread: CommunityWallCommentThread, accountID: UUID, canPost: Bool, joinAccount: SignedInAccount? = nil) {
         self.thread = thread
+        self.accountID = accountID
         self.canPost = canPost
         self.joinAccount = joinAccount
         _store = StateObject(wrappedValue: CommunityWallCommentStore(eventID: thread.id, accountID: accountID))
@@ -122,6 +125,15 @@ struct CommunityWallComments: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task { await store.load() }
+            .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
+                guard let change = notification.object as? CommunityBlockChange, change.ownerID == accountID else { return }
+                if change.isBlocked, thread.authorID == change.memberID {
+                    dismiss()
+                } else {
+                    store.applyBlockChange(change)
+                    Task { await store.load() }
+                }
+            }
             .alert("Delete comment?", isPresented: Binding(
                 get: { pendingDeletion != nil },
                 set: { if !$0 { pendingDeletion = nil } }
@@ -198,6 +210,11 @@ struct CommunityWallComments: View {
                 }
                 .accessibilityLabel("More options for your comment")
                 .disabled(store.isMutating)
+            } else {
+                CommunityModerationMenu(ownerID: accountID, target: CommunityModerationTarget(
+                    kind: .comment, contentID: comment.id.uuidString.lowercased(), memberID: comment.userID,
+                    memberName: comment.nickname
+                ))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,6 +291,7 @@ private final class CommunityWallCommentStore: ObservableObject {
     private let eventID: String
     private let accountID: UUID
     private let client = AppConfiguration.supabase
+    private var locallyBlockedMembers: Set<UUID> = []
 
     init(eventID: String, accountID: UUID) {
         self.eventID = eventID
@@ -332,14 +350,24 @@ private final class CommunityWallCommentStore: ObservableObject {
         }
     }
 
+    func applyBlockChange(_ change: CommunityBlockChange) {
+        guard isAuthorized, change.ownerID == accountID else { return }
+        if change.isBlocked {
+            locallyBlockedMembers.insert(change.memberID)
+            comments.removeAll { $0.userID == change.memberID }
+        } else {
+            locallyBlockedMembers.remove(change.memberID)
+        }
+    }
+
     private func refresh() async throws {
         let posts: [CommunityWallComment] = try await client.rpc(
             "community_wall_comments", params: ["p_event_id": eventID]
         ).execute().value
         guard isAuthorized, !Task.isCancelled else { return }
-        comments = posts
+        comments = posts.filter { !locallyBlockedMembers.contains($0.userID) }
         state = .loaded
-        let authors = Set(posts.map { $0.userID.uuidString.lowercased() })
+        let authors = Set(comments.map { $0.userID.uuidString.lowercased() })
         guard !authors.isEmpty else { photoPaths = [:]; return }
         let paths: [CommunityCommentAvatarPath] = (try? await client.rpc(
             "community_avatar_paths", params: ["p_user_ids": Array(authors).sorted()]
