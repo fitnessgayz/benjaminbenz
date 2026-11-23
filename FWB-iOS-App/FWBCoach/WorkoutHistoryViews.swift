@@ -2189,11 +2189,18 @@ struct WorkoutHistoryDetailView: View {
                     }
 
                     ForEach(currentSession.exercises) { exercise in
-                        if !usesCoachCards { FWBRule() }
-                        historySection {
-                            WorkoutHistoryExerciseCard(exercise: exercise, showsGym: sharedGymName == nil, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
-                                selectedSet = WorkoutHistoryEditSelection(record: record)
-                            })
+                        VStack(alignment: .leading, spacing: 14) {
+                            if !usesCoachCards { FWBRule() }
+                            historySection {
+                                WorkoutHistoryExerciseCard(
+                                    exercise: exercise,
+                                    showsGym: sharedGymName == nil,
+                                    groupsSets: !usesCoachCards,
+                                    onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
+                                        selectedSet = WorkoutHistoryEditSelection(record: record)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -2557,12 +2564,13 @@ private struct WorkoutHistorySummary: View {
 private struct WorkoutHistoryExerciseCard: View {
     let exercise: WorkoutHistoryExercise
     let showsGym: Bool
+    let groupsSets: Bool
     let onEdit: ((WorkoutHistoryRecord) -> Void)?
 
     private var gyms: Set<String> { Set(exercise.records.compactMap(\.gymName)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: groupsSets ? 10 : 6) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(exercise.name.isEmpty ? exercise.code.isEmpty ? "Exercise" : exercise.code.uppercased() : exercise.name.fwbTitleCased)
                     .font(.headline.weight(.bold))
@@ -2579,16 +2587,35 @@ private struct WorkoutHistoryExerciseCard: View {
                     .foregroundStyle(Color.fwbMuted)
             }
 
-            ForEach(Array(exercise.records.enumerated()), id: \.offset) { _, record in
-                FWBRule(color: Color.fwbLine.opacity(0.6))
-                WorkoutHistoryDetailSetRow(
-                    record: record,
-                    gymName: showsGym && gyms.count > 1 ? record.gymName : nil,
-                    onEdit: record.rowID != nil && record.updatedAt != nil ? onEdit : nil
+            if groupsSets {
+                VStack(alignment: .leading, spacing: 0) {
+                    setRows
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(
+                    Color.fwbSurface.opacity(0.7),
+                    in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
                 )
+            } else {
+                setRows
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var setRows: some View {
+        ForEach(Array(exercise.records.enumerated()), id: \.offset) { index, record in
+            if !groupsSets || index > 0 {
+                FWBRule(color: Color.fwbLine.opacity(groupsSets ? 0.35 : 0.6))
+            }
+            WorkoutHistoryDetailSetRow(
+                record: record,
+                gymName: showsGym && gyms.count > 1 ? record.gymName : nil,
+                onEdit: record.rowID != nil && record.updatedAt != nil ? onEdit : nil
+            )
+            .padding(.vertical, groupsSets ? 4 : 0)
+        }
     }
 
     private var exerciseSummary: String {
