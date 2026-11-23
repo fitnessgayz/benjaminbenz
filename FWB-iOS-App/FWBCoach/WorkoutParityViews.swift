@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct WorkoutExerciseMinimizeRequest: Equatable {
+    let id = UUID()
+    let exerciseCodes: Set<String>
+}
+
 /// The logger owns mutations, validation and persistence. These views render the
 /// same exercise deck and set sections for every workout format.
 struct WorkoutParityActions {
@@ -147,6 +152,7 @@ struct WorkoutParityGroupView: View {
     let validationDraftID: UUID?
     let queuedLogIDs: Set<UUID>
     let requestedOpenExerciseCode: String?
+    let exerciseMinimizeRequest: WorkoutExerciseMinimizeRequest?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
     let actions: WorkoutParityActions
@@ -242,6 +248,18 @@ struct WorkoutParityGroupView: View {
             guard !isClientLogger else { return }
             withAnimation(.easeOut(duration: 0.18)) { isCollapsed = complete }
         }
+        .onChange(of: exerciseMinimizeRequest) { _, request in
+            guard isClientLogger, let request else { return }
+            let codes = group.exercises.map(\.code).filter(request.exerciseCodes.contains)
+            guard !codes.isEmpty else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                if group.exercises.count == 1 {
+                    isCollapsed = true
+                } else {
+                    for code in codes { exerciseExpansionOverrides[code] = false }
+                }
+            }
+        }
         .onChange(of: requestedOpenExerciseCode) { _, code in
             guard let code, group.exercises.contains(where: { $0.code == code }) else { return }
             exerciseExpansionOverrides[code] = true
@@ -276,9 +294,10 @@ struct WorkoutParityGroupView: View {
         let media = mediaByCode[exercise.code]
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
+        let showsArtwork = !isClientLogger || showsSets || workingRows.isEmpty || workingRows.contains { !$0.isCompleted }
 
         let content = VStack(spacing: 0) {
-            if let media, media.hasStaticArtwork || (isClientLogger && media.motionURL != nil) {
+            if showsArtwork, let media, media.hasStaticArtwork || (isClientLogger && media.motionURL != nil) {
                 exerciseArtwork {
                     if isClientLogger, media.motionURL != nil {
                         ExerciseGuideArtwork(
@@ -294,7 +313,7 @@ struct WorkoutParityGroupView: View {
                         .accessibilityLabel("View \(exercise.name) demonstration")
                     }
                 }
-            } else if isClientLogger, !exercise.name.isEmpty {
+            } else if showsArtwork, isClientLogger, !exercise.name.isEmpty {
                 exerciseArtwork { exerciseFallbackArtwork(exercise, media: media) }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -1387,7 +1406,8 @@ private struct WorkoutParitySetRow: View {
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
-        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(WorkoutParityStyle.muted))
+        let placeholderColor = field == .weight(draft.id) ? WorkoutParityStyle.ink.opacity(0.25) : WorkoutParityStyle.muted
+        return TextField("", text: text, prompt: Text(placeholder).foregroundStyle(placeholderColor))
             .font(WorkoutParityStyle.heading(16))
             .keyboardType(decimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.center)

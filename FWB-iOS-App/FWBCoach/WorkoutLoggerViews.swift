@@ -1021,6 +1021,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var defaultGymName: String?
     @State private var hiddenGymNames: [String] = []
     @State private var requestedOpenExerciseCode: String?
+    @State private var exerciseMinimizeRequest: WorkoutExerciseMinimizeRequest?
     @State private var compactSetupSection: CompactSetupSection?
     @State private var exercises: [Exercise]
     // Display lookups follow library/history changes, never numeric keystrokes.
@@ -2497,6 +2498,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             validationDraftID: parityValidationDraftIDs[group.id],
             queuedLogIDs: Set(queuedParityLogIDs),
             requestedOpenExerciseCode: requestedOpenExerciseCode,
+            exerciseMinimizeRequest: exerciseMinimizeRequest,
             restTimer: restTimerStore,
             restingRound: coachAccountID != nil && parityRestGroup == group.id ? parityRestRound : nil,
             actions: WorkoutParityActions(
@@ -2926,8 +2928,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             let roundComplete = !roundRows.isEmpty && roundRows.allSatisfy(\.isCompleted)
             if roundComplete { parityCopies.removeValue(forKey: "\(group.id)|\(round)") }
             parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
+            let nextExerciseDrafts = coachAccountID == nil && rows.first?.isWarmUp == false
+                ? drafts.filter { !$0.isWarmUp }
+                : drafts
             let nextExercise = rows.count == 1
-                ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: drafts)
+                ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: nextExerciseDrafts)
                 : nil
             if let nextExercise, queuedParityLogIDs.isEmpty {
                 requestedOpenExerciseCode = nextExercise.code
@@ -2938,6 +2943,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             if coachAccountID == nil {
+                let loggedExerciseCodes = Set(rows.lazy.filter { !$0.isWarmUp }.map(\.exerciseCode))
+                let completedExerciseCodes = loggedExerciseCodes.filter { code in
+                    let workingSets = drafts.filter { $0.exerciseCode == code && !$0.isWarmUp }
+                    return !workingSets.isEmpty && workingSets.allSatisfy(\.isCompleted)
+                }
+                if !completedExerciseCodes.isEmpty {
+                    exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
+                }
                 if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }),
                    let seconds = effectiveRestSeconds(for: row.exerciseCode) {
                     clientRestExerciseCode = row.exerciseCode
