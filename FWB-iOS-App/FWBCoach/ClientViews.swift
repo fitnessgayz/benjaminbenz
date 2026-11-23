@@ -7,7 +7,6 @@ struct ClientDashboardView: View {
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
     @ObservedObject var messagingStore: MessagingInboxStore
-    @ObservedObject var profilePhotoStore: ProfilePhotoStore
     let openProfile: () -> Void
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
@@ -73,7 +72,8 @@ struct ClientDashboardView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: openProfile) {
-                    ProfilePhotoAvatar(data: profilePhotoStore.imageData, size: 36)
+                    FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
+                        .accessibilityHidden(true)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
