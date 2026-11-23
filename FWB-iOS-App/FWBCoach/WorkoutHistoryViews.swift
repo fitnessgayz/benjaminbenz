@@ -832,20 +832,14 @@ private struct WorkoutHistoryExerciseLookup {
     }()
 
     init(approvedExercises: [ApprovedExercise]) {
-        var approved: [String: ApprovedExercise] = [:]
-        for exercise in approvedExercises {
-            for label in [exercise.name] + exercise.aliases {
-                let key = ExerciseNameIdentity.key(for: label)
-                if !key.isEmpty, approved[key] == nil { approved[key] = exercise }
-            }
-        }
-        approvedByKey = approved
+        approvedByKey = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
     }
 
     func canonicalName(for name: String) -> String {
         let key = ExerciseNameIdentity.key(for: name)
         guard !key.isEmpty else { return "Exercise" }
-        return approvedByKey[key]?.name.fwbTitleCased
+        return ExerciseNameIdentity.catalogCanonicalName(forKey: key)
+            ?? approvedByKey[key]?.name.fwbTitleCased
             ?? Self.builtInNamesByKey[key]
             ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
     }

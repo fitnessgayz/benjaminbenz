@@ -95,6 +95,7 @@ struct WorkoutExerciseBrowseCatalog {
             if word == "one", index + 1 < words.count, ["arm", "leg"].contains(words[index + 1]) { return "single" }
             switch word {
             case "db", "dbs", "dumbell", "dumbells": return "dumbbell"
+            case "bb": return "barbell"
             case "kb", "kbs": return "kettlebell"
             default: return singularSearchWord(word)
             }
@@ -269,44 +270,48 @@ struct WorkoutExerciseBrowseCatalog {
     }
 
     init(names: [String], approvedExercises: [ApprovedExercise], recentNames: [String] = []) {
-        var approvedByName: [String: ApprovedExercise] = [:]
-        for approved in approvedExercises {
-            for name in [approved.name] + approved.aliases {
-                let key = ExerciseNameIdentity.key(for: name)
-                if !key.isEmpty && approvedByName[key] == nil { approvedByName[key] = approved }
-            }
+        let approvedByName = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
+        func canonicalKey(for name: String) -> String {
+            let key = ExerciseNameIdentity.key(for: name)
+            return approvedByName[key].map { ExerciseNameIdentity.key(for: $0.name) } ?? key
         }
 
         var recentRanks: [String: Int] = [:]
         var useCounts: [String: Int] = [:]
         for (index, name) in recentNames.enumerated() {
-            let key = ExerciseNameIdentity.key(for: name)
-            let canonicalKey = ExerciseNameIdentity.key(for: approvedByName[key]?.name ?? name)
-            if recentRanks[canonicalKey] == nil { recentRanks[canonicalKey] = index }
-            useCounts[canonicalKey, default: 0] += 1
+            let key = canonicalKey(for: name)
+            if recentRanks[key] == nil { recentRanks[key] = index }
+            useCounts[key, default: 0] += 1
         }
 
+        let namesByCanonicalKey = Dictionary(grouping: names, by: canonicalKey)
+        var seenKeys: Set<String> = []
         var knownEquipment: Set<String> = []
-        let builtEntries = names.map { name in
+        let builtEntries = names.compactMap { name -> Entry? in
+            let key = canonicalKey(for: name)
+            guard !key.isEmpty, seenKeys.insert(key).inserted else { return nil }
             let approved = approvedByName[ExerciseNameIdentity.key(for: name)]
-            let canonicalName = approved?.name ?? name
+            let catalogName = ExerciseNameIdentity.catalogCanonicalName(forKey: key)
+            let canonicalName = catalogName ?? approved?.name ?? name
+            let equipment = catalogName == nil ? (approved?.equipment ?? "") : "barbell"
             var seenMuscles: Set<String> = []
             let muscles = ([approved?.primaryMuscle].compactMap { $0 }
                 + (approved?.secondaryMuscles ?? [])).compactMap(Self.muscleName)
                 .filter { seenMuscles.insert($0).inserted }
-            if let equipment = approved?.equipment, !equipment.isEmpty { knownEquipment.insert(equipment) }
-            let fallback = ExerciseLibrary.category(for: name) ?? "Other"
-            return Entry(name: name,
+            if !equipment.isEmpty { knownEquipment.insert(equipment) }
+            let category = ExerciseLibrary.category(for: canonicalName) ?? ExerciseLibrary.category(for: name)
+            let fallback = category ?? "Other"
+            return Entry(name: canonicalName,
                 canonicalName: canonicalName,
                 displayName: Self.displayName(for: canonicalName),
-                category: ExerciseLibrary.category(for: name) ?? "Program & history",
+                category: category ?? "Program & history",
                 primaryMuscle: muscles.first ?? fallback,
                 muscles: muscles.isEmpty ? [fallback] : muscles,
-                equipment: approved?.equipment ?? "",
-                aliases: approved?.aliases ?? [],
+                equipment: equipment,
+                aliases: (approved?.aliases ?? []) + (namesByCanonicalKey[key] ?? []).filter { $0 != canonicalName },
                 substitutionGroup: approved?.substitutionGroup ?? "",
-                recentRank: recentRanks[ExerciseNameIdentity.key(for: canonicalName)],
-                useCount: useCounts[ExerciseNameIdentity.key(for: canonicalName), default: 0])
+                recentRank: recentRanks[key],
+                useCount: useCounts[key, default: 0])
         }
         entries = builtEntries
         searchTextByName = builtEntries.reduce(into: [:]) { index, entry in
@@ -447,23 +452,14 @@ struct WorkoutEntryReferenceData {
         before entryDate: String = "9999-12-31",
         excluding sessionID: UUID? = nil
     ) -> Self {
-        // Match canonicalName's precedence: the first approved name or alias,
-        // then the first bundled name. Normalize each catalog entry only once.
-        var canonicalNames: [String: String] = [:]
-        var muscleLabels: [String: String] = [:]
-        for exercise in approvedExercises {
-            for name in [exercise.name] + exercise.aliases {
-                let key = ExerciseNameIdentity.key(for: name)
-                if !key.isEmpty && canonicalNames[key] == nil {
-                    canonicalNames[key] = exercise.name.fwbTitleCased
-                    var seen = Set<String>()
-                    let muscles = ([exercise.primaryMuscle] + exercise.secondaryMuscles)
-                        .map { $0.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
-                    let label = muscles.map(\.fwbTitleCased).joined(separator: " · ")
-                    if !label.isEmpty { muscleLabels[key] = label }
-                }
-            }
+        let approvedByName = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
+        var canonicalNames = approvedByName.mapValues { $0.name.fwbTitleCased }
+        let muscleLabels = approvedByName.compactMapValues { exercise -> String? in
+            var seen = Set<String>()
+            let muscles = ([exercise.primaryMuscle] + exercise.secondaryMuscles)
+                .map { $0.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            return muscles.isEmpty ? nil : muscles.map(\.fwbTitleCased).joined(separator: " · ")
         }
         for name in ExerciseLibrary.names {
             let key = ExerciseNameIdentity.key(for: name)
@@ -480,7 +476,9 @@ struct WorkoutEntryReferenceData {
         ].flatMap { $0 }.map { name -> String in
             let key = ExerciseNameIdentity.key(for: name)
             guard !key.isEmpty else { return "Exercise" }
-            return canonicalNames[key] ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
+            return ExerciseNameIdentity.catalogCanonicalName(forKey: key)
+                ?? canonicalNames[key]
+                ?? name.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
         }
 
         let scopedHistory = WorkoutParityModel.history(atGym: gymName, sessions: history)

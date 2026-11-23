@@ -936,6 +936,9 @@ enum ExerciseNameIdentity {
         "asst": "assisted"
     ]
 
+    private static let inclineBarbellBenchPress = "Incline Barbell Bench Press"
+    private static let inclineBarbellBenchPressKey = "incline barbell bench press"
+
     static func displayKey(for name: String) -> String {
         name
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -950,11 +953,42 @@ enum ExerciseNameIdentity {
     }
 
     static func key(for name: String) -> String {
-        displayKey(for: name)
+        let tokens = displayKey(for: name)
             .split(separator: " ")
             .map(String.init)
             .map { tokenAliases[$0] ?? $0 }
             .joined(separator: " ")
+        switch tokens {
+        case "incline bench press", "incline bench press barbell", "barbell incline bench press":
+            return inclineBarbellBenchPressKey
+        default:
+            return tokens
+        }
+    }
+
+    static func catalogCanonicalName(forKey key: String) -> String? {
+        key == inclineBarbellBenchPressKey ? inclineBarbellBenchPress : nil
+    }
+
+    static func canonicalCatalogExercise(forKey key: String, in exercises: [ApprovedExercise]) -> ApprovedExercise? {
+        guard catalogCanonicalName(forKey: key) != nil else { return nil }
+        return exercises.first { displayKey(for: $0.name) == key }
+    }
+
+    static func catalogEntriesByName(_ exercises: [ApprovedExercise]) -> [String: ApprovedExercise] {
+        var entries: [String: ApprovedExercise] = [:]
+        for exercise in exercises {
+            for label in [exercise.name] + exercise.aliases {
+                let key = key(for: label)
+                if !key.isEmpty, entries[key] == nil {
+                    entries[key] = exercise
+                }
+            }
+        }
+        if let canonical = canonicalCatalogExercise(forKey: inclineBarbellBenchPressKey, in: exercises) {
+            entries[inclineBarbellBenchPressKey] = canonical
+        }
+        return entries
     }
 
     static func canonicalName(
@@ -963,6 +997,7 @@ enum ExerciseNameIdentity {
     ) -> String {
         let identity = key(for: name)
         guard !identity.isEmpty else { return "Exercise" }
+        if let canonical = catalogCanonicalName(forKey: identity) { return canonical }
 
         if let approved = approvedExercises.first(where: { exercise in
             key(for: exercise.name) == identity

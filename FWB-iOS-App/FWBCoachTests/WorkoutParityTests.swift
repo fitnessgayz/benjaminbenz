@@ -1391,6 +1391,75 @@ final class WorkoutParityTests: XCTestCase {
         }
     }
 
+    func testInclineBarbellBenchAliasesUseOnePickerEntryAndKeepEquipmentVariants() throws {
+        let old = approvedExercise("Incline bench press", primaryMuscle: "chest", equipment: "bench")
+        let barbell = approvedExercise("Incline Barbell Bench Press", primaryMuscle: "chest", equipment: "barbell")
+        let dumbbell = approvedExercise("Incline Dumbbell Press", primaryMuscle: "chest", equipment: "dumbbell")
+        let machine = approvedExercise("Incline Machine Chest Press", primaryMuscle: "chest", equipment: "machine")
+        let smith = approvedExercise("Smith Machine Incline Bench Press", primaryMuscle: "chest", equipment: "smith")
+        let ambiguous = approvedExercise("Incline Chest Press", primaryMuscle: "chest", equipment: "bench")
+        let alternate = "Incline Bench Press (Barbell)"
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: [old.name, alternate, barbell.name, dumbbell.name, machine.name, smith.name, ambiguous.name],
+            approvedExercises: [old, barbell, dumbbell, machine, smith, ambiguous],
+            recentNames: [old.name, barbell.name, alternate, dumbbell.name]
+        )
+
+        XCTAssertEqual(catalog.entries.count, 5)
+        let entry = try XCTUnwrap(catalog.exactMatch(for: old.name))
+        XCTAssertEqual(entry.canonicalName, barbell.name)
+        XCTAssertEqual(entry.displayName, alternate)
+        XCTAssertEqual(entry.equipment, "barbell")
+        XCTAssertEqual(entry.recentRank, 0)
+        XCTAssertEqual(entry.useCount, 3)
+        XCTAssertEqual(catalog.exactMatch(for: alternate)?.id, entry.id)
+        XCTAssertEqual(catalog.exactMatch(for: "Barbell Incline Bench Press")?.id, entry.id)
+        XCTAssertEqual(catalog.visible(query: "BB incline bench", category: "All", muscle: nil).map(\.id), [entry.id])
+        XCTAssertEqual(catalog.exactMatch(for: ambiguous.name)?.id, ambiguous.name)
+        XCTAssertEqual(catalog.visible(query: "incline bench press", category: "All", muscle: "Chest",
+            equipment: "barbell").map(\.id), [entry.id])
+        let offline = WorkoutExerciseBrowseCatalog(names: [old.name, alternate], approvedExercises: [old])
+        XCTAssertEqual(offline.entries.map(\.displayName), [alternate])
+        XCTAssertEqual(offline.entries.first?.equipment, "barbell")
+    }
+
+    func testExactDuplicatesAndApprovedAliasesShareOnePickerEntry() {
+        let curl = approvedExercise("Dumbbell Curl", aliases: ["Dumbbell Biceps Curl"],
+            primaryMuscle: "biceps", equipment: "dumbbell")
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: ["DB Curl", "Dumbbell-Curl", "Dumbbell Curl", "Dumbbell Biceps Curl", "Cable Curl", "Cable Curl"],
+            approvedExercises: [curl],
+            recentNames: ["DB Curl", "Dumbbell Biceps Curl", "Cable Curl"]
+        )
+
+        XCTAssertEqual(catalog.entries.map(\.name), ["Dumbbell Curl", "Cable Curl"])
+        XCTAssertEqual(catalog.exactMatch(for: "Dumbbell Biceps Curl")?.useCount, 2)
+        XCTAssertEqual(catalog.visible(query: "biceps curl", category: "All", muscle: nil).map(\.name), [curl.name])
+    }
+
+    func testInclineBarbellBenchKeepsCanonicalMediaAndLegacyRecord() throws {
+        var retired = approvedExercise("Incline bench press", primaryMuscle: "chest", equipment: "bench")
+        retired.imageURL = "https://example.com/old.webp"
+        var barbell = approvedExercise("Incline Barbell Bench Press", primaryMuscle: "chest", equipment: "barbell")
+        let origin = AppConfiguration.supabaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        barbell.imageURL = origin + "/storage/v1/object/public/exercise-images/anatomy/2026-11-23/incline-barbell-bench-press.webp"
+        barbell.motionURL = origin + "/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/incline-barbell-bench-press.webp"
+        let savedExercise = Exercise(code: "A3", name: retired.name)
+        let oldRecord = record(savedExercise, weight: 145, reps: 6)
+        let selected = Exercise(code: "A1", name: barbell.name)
+        let dumbbellRecord = record(Exercise(code: "A1", name: "Incline Dumbbell Press"), weight: 160, reps: 6)
+
+        XCTAssertEqual(ExerciseMedia.approvedMatch(for: retired.name, in: [retired, barbell])?.id, barbell.id)
+        XCTAssertEqual(ExerciseMedia.approvedMatch(for: retired.name, in: [retired])?.id, retired.id)
+        let media = ExerciseMedia.preview(for: savedExercise, approvedExercises: [retired, barbell])
+        XCTAssertEqual(media.primaryStaticArtwork, .catalogIllustration(try XCTUnwrap(URL(string: barbell.imageURL ?? ""))))
+        XCTAssertEqual(media.motionURL?.absoluteString, barbell.motionURL)
+        let personalRecord = try XCTUnwrap(WorkoutParityModel.personalRecord(for: selected, history: [oldRecord, dumbbellRecord]))
+        XCTAssertEqual(personalRecord, oldRecord)
+        XCTAssertEqual(personalRecord.exerciseName, retired.name)
+        XCTAssertEqual(personalRecord.exerciseCode, savedExercise.code)
+    }
+
     func testReadableExerciseSearchAndExactSelectionKeepCatalogIdentity() {
         let names = ["Incline Dumbbell Press", "Dumbbell Bench Press", "Bench Press", "Barbell Deadlift"]
         let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: [

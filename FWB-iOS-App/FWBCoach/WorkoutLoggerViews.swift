@@ -529,7 +529,8 @@ struct ExerciseMedia: Equatable {
 
     static func approvedMatch(for name: String, in exercises: [ApprovedExercise]) -> ApprovedExercise? {
         let key = ExerciseNameIdentity.key(for: name)
-        return exercises.first { ExerciseNameIdentity.key(for: $0.name) == key }
+        return ExerciseNameIdentity.canonicalCatalogExercise(forKey: key, in: exercises)
+            ?? exercises.first { ExerciseNameIdentity.key(for: $0.name) == key }
             ?? exercises.first { $0.aliases.contains { ExerciseNameIdentity.key(for: $0) == key } }
     }
 
@@ -4890,7 +4891,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         preferredAssignment: WorkoutGroupAssignment? = nil
     ) -> Exercise {
         let approvedExercise = approvedExercise(matching: name)
-        let resolvedName = (approvedExercise?.name ?? name).fwbTitleCased
+        let canonicalName = ExerciseNameIdentity.catalogCanonicalName(forKey: ExerciseNameIdentity.key(for: name))
+        let resolvedName = (canonicalName ?? approvedExercise?.name ?? name).fwbTitleCased
         let template = suggestedExercises.first {
             $0.name.caseInsensitiveCompare(resolvedName) == .orderedSame
                 || $0.name.caseInsensitiveCompare(name) == .orderedSame
@@ -5045,7 +5047,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         guard let exerciseIndex = exercises.firstIndex(where: { $0.id == exercise.id }) else { return }
 
         let approvedExercise = approvedExercise(matching: name)
-        let replacementName = (approvedExercise?.name ?? name)
+        let canonicalName = ExerciseNameIdentity.catalogCanonicalName(forKey: ExerciseNameIdentity.key(for: name))
+        let replacementName = (canonicalName ?? approvedExercise?.name ?? name)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .fwbTitleCased
         guard !replacementName.isEmpty else { return }
@@ -5087,12 +5090,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func approvedExercise(matching name: String) -> ApprovedExercise? {
         let normalizedName = ExerciseNameIdentity.key(for: name)
 
-        return exerciseLibraryStore.exercises.first { exercise in
-            ExerciseNameIdentity.key(for: exercise.name) == normalizedName
-                || exercise.aliases.contains {
-                    ExerciseNameIdentity.key(for: $0) == normalizedName
-                }
-        }
+        let exercises = exerciseLibraryStore.exercises
+        return ExerciseNameIdentity.canonicalCatalogExercise(forKey: normalizedName, in: exercises)
+            ?? exercises.first { exercise in
+                ExerciseNameIdentity.key(for: exercise.name) == normalizedName
+                    || exercise.aliases.contains { ExerciseNameIdentity.key(for: $0) == normalizedName }
+            }
     }
 
     private func libraryTemplate(from approvedExercise: ApprovedExercise?) -> Exercise? {
@@ -8910,9 +8913,8 @@ private struct ExercisePickerSheet: View {
     private var availableEntries: [WorkoutExerciseBrowseCatalog.Entry] {
         if case .chooseName = request.mode { return catalog.entries }
         guard let currentExerciseName else { return catalog.entries }
-        return catalog.entries.filter {
-            $0.name.caseInsensitiveCompare(currentExerciseName) != .orderedSame
-        }
+        let currentID = catalog.exactMatch(for: currentExerciseName)?.id
+        return catalog.entries.filter { $0.id != currentID }
     }
 
     private var categoryOptions: [String] {
@@ -8942,7 +8944,7 @@ private struct ExercisePickerSheet: View {
         var preferred: [WorkoutExerciseBrowseCatalog.Section] = []
         var remaining = entries
         if let currentExerciseName,
-           let current = catalog.entries.first(where: { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: currentExerciseName) }),
+           let current = catalog.exactMatch(for: currentExerciseName),
            !current.substitutionGroup.isEmpty {
             let alternatives = remaining.filter {
                 $0.substitutionGroup == current.substitutionGroup && $0.canonicalName != current.canonicalName
