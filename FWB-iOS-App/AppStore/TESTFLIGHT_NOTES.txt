@@ -1,5 +1,9 @@
 What to test in this update:
 
+- Open the illustrated Personal Training and Workout Calendar shortcuts from Workouts. In Home, check Latest PR and Achievements under Your Wins.
+- Open a weekly check-in notification and tap Open weekly check-in. If you have already submitted this week, your saved answers should appear.
+- Share a saved workout and check for the GRUNTR name. In Logs, delete one test workout and refresh to confirm the other workouts remain.
+
 - Hold the drag handle on a workout card and drop it above or below another card. A superset or circuit should move together, and logged sets should stay with their exercises. Finish every set in a card to confirm it collapses; tap the chevron to reopen and edit it.
 - Search the exercise library, reopen Workouts during a refresh, and check that the library loads quickly after relaunching the app.
 - On Workouts, confirm the coach-created option reads Trainer Program.
