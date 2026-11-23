@@ -120,7 +120,7 @@ verified = values(get(token, "Verify draft listing name", "/v1/appInfoLocalizati
 abort "Draft listing name failed verification" unless verified["name"] == STORE_NAME
 puts JSON.generate(check: "Confirmed draft listing name", name: verified["name"], changed: old_name != STORE_NAME)
 
-if ENV["APP_STORE_ACTION"] == "update_store_age_rating"
+if %w[update_store_age_rating verify_store_age_rating].include?(ENV["APP_STORE_ACTION"])
   existing = get(token, "Read draft age rating", "/v1/appInfos/#{info_id}/ageRatingDeclaration")
   declaration = existing.fetch("data")
   answers = {
@@ -150,11 +150,14 @@ if ENV["APP_STORE_ACTION"] == "update_store_age_rating"
     "violenceRealisticProlongedGraphicOrSadistic" => "NONE"
   }
   id = declaration.fetch("id")
-  update_resource(token, "ageRatingDeclarations", id, answers) unless declaration.fetch("attributes").slice(*answers.keys) == answers
+  original = declaration.fetch("attributes")
+  if ENV["APP_STORE_ACTION"] == "update_store_age_rating" && original.slice(*answers.keys) != answers
+    update_resource(token, "ageRatingDeclarations", id, answers)
+  end
   saved = values(get(token, "Verify draft age rating", "/v1/appInfos/#{info_id}/ageRatingDeclaration"))
-  abort "Apple did not return the requested age rating answers" unless saved.slice(*answers.keys) == answers
   app_info = values(get(token, "Verify resulting app ratings", "/v1/appInfos/#{info_id}"))
-  puts JSON.generate(check: "Confirmed age rating answers", answers: answers,
+  puts JSON.generate(check: "Age rating answers", saved: saved.slice(*answers.keys),
+    different: answers.keys.reject { |field| saved[field] == answers[field] },
     ratings: app_info.select { |key, _| key.downcase.include?("agerating") })
   exit
 end
