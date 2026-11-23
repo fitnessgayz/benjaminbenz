@@ -89,69 +89,6 @@ platform :ios do
     end
   end
 
-  desc "Verify or release an exact uploaded build to an existing external client group"
-  lane :release_uploaded_client_beta do
-    FWBRelease.require_private_client_qa!
-    FWBRelease.validate_source_commit!
-    action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta].include?(action)
-    build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    version = FWBRelease::MARKETING_VERSION
-
-    Dir.mktmpdir("fwb-client-beta-", ENV.fetch("RUNNER_TEMP")) do |directory|
-      key_path = FWBRelease.decode_secret!(
-        ENV, "ASC_PRIVATE_KEY_P8_BASE64", File.join(directory, "app-store-connect.p8")
-      )
-      api_key = app_store_connect_api_key(
-        key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
-        key_filepath: key_path, duration: 1200, in_house: false
-      )
-      app = Spaceship::ConnectAPI::App.find(FWBRelease::APP_ID)
-      UI.user_error!("Expected client App Store Connect app is missing.") unless app && app.id == "6818409888"
-      builds = Spaceship::ConnectAPI::Build.all(
-        app_id: app.id, version: version, build_number: build_number, platform: "IOS"
-      )
-      UI.user_error!("Expected exactly one iOS build #{version} (#{build_number}).") unless builds.one?
-      build = builds.first
-      detail = build.build_beta_detail
-      UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
-
-      groups = app.get_beta_groups.reject(&:is_internal_group)
-      assigned_groups = groups.select { |group| group.fetch_builds.any? { |candidate| candidate.id == build.id } }
-      allowed_groups = [FWBRelease::TESTFLIGHT_GROUP, FWBRelease::CLIENT_QA_GROUP]
-      candidates = groups.select { |group| allowed_groups.include?(group.name) }
-      tester_counts = candidates.to_h do |group|
-        [group.id, app.get_beta_testers(filter: { betaGroups: group.id }).size]
-      end
-      if action == "audit_beta_release"
-        candidates.each do |group|
-          UI.message("External group #{group.name}: #{tester_counts.fetch(group.id)} testers; public link: #{group.public_link_enabled.inspect}")
-        end
-        UI.message("Assigned external groups: #{assigned_groups.map(&:name).join(', ')}")
-      else
-        group = candidates.find { |candidate| candidate.name == ENV.fetch("CLIENT_BETA_GROUP") }
-        UI.user_error!("Choose an existing, private client beta group with testers.") unless group && group.public_link_enabled == false && tester_counts.fetch(group.id).positive?
-        UI.user_error!("This build is assigned to another external group.") unless (assigned_groups.map(&:id) - [group.id]).empty?
-        notes = ENV.fetch("CLIENT_BETA_NOTES").strip
-        UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
-        already_released = assigned_groups.any? &&
-          %w[IN_BETA_TESTING WAITING_FOR_BETA_REVIEW IN_BETA_REVIEW].include?(detail.external_build_state) &&
-          (detail.auto_notify_enabled || detail.did_notify)
-        unless already_released
-          options = FWBRelease.testflight_distribution_options(build_number: build_number, version: version)
-          upload_to_testflight(
-            api_key: api_key, app_identifier: FWBRelease::APP_ID, app_platform: "ios", distribute_only: true,
-            **options.merge(changelog: notes, groups: [group.id])
-          )
-        end
-        UI.user_error!("App Store Connect has not confirmed the group assignment.") unless group.fetch_builds.any? { |candidate| candidate.id == build.id }
-        detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
-        UI.success("Assigned #{version} (#{build_number}) to #{group.name} (#{tester_counts.fetch(group.id)} testers).")
-      end
-      UI.message("Build #{version} (#{build_number}): #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
-    end
-  end
-
   private_lane :client_build_numbers do |options|
     app = options.fetch(:app)
     # The BuildUploads endpoint includes reserved/processing/failed uploads that
