@@ -162,8 +162,10 @@ private struct ClientMotionDisabledKey: EnvironmentKey {
 
 private struct ClientTabDockScrollContext {
     let bottomClearance: CGFloat
+    let activePage: UUID?
     let isMinimized: Bool
-    let setMinimized: (Bool) -> Void
+    let setPageVisible: (UUID, Bool) -> Void
+    let setMinimized: (UUID, Bool) -> Void
 }
 
 private struct ClientTabDockScrollKey: EnvironmentKey {
@@ -206,6 +208,11 @@ extension EnvironmentValues {
         get { self[ClientTabDockScrollKey.self] }
         set { self[ClientTabDockScrollKey.self] = newValue }
     }
+
+    var clientTabDockBottomClearance: CGFloat {
+        guard let dock = clientTabDockScroll, dock.activePage != nil else { return 0 }
+        return dock.bottomClearance
+    }
 }
 
 struct ClientRootView: View {
@@ -244,7 +251,7 @@ struct ClientRootView: View {
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var isKeyboardVisible = false
-    @State private var visibleDockRoots: Set<ClientRootTab> = []
+    @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
     @State private var isDockMinimized = false
     @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
@@ -300,13 +307,6 @@ struct ClientRootView: View {
                 if visitedTabs.contains(tab) {
                     NavigationStack {
                         destination(for: tab)
-                            .environment(\.clientTabDockScroll, dockScrollContext(for: tab))
-                            .onAppear {
-                                if ClientRootTab.dockTabs.contains(tab) { visibleDockRoots.insert(tab) }
-                            }
-                            .onDisappear {
-                                visibleDockRoots.remove(tab)
-                            }
                             .navigationDestination(for: ActiveWorkoutSession.self) { session in
                                 WorkoutLoggingView(
                                     workout: session.workout,
@@ -361,6 +361,7 @@ struct ClientRootView: View {
                             }
                     }
                     .id(tab == .workouts ? workoutProgramOverviewRequest ?? workoutChoicesRequest : nil)
+                    .environment(\.clientTabDockScroll, dockScrollContext(for: tab))
                     .environment(\.clientNavigationTabID, tab.rawValue)
                     .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
                     .environment(\.openClientWorkout, openWorkout)
@@ -534,8 +535,8 @@ struct ClientRootView: View {
             isDockMinimized = false
             if tab == .today { Task { await refreshCheckIns() } }
         }
-        .onChange(of: usesFloatingDock) { _, floats in
-            if !floats { isDockMinimized = false }
+        .onChange(of: activeDockPage) { _, _ in
+            isDockMinimized = false
         }
         .onChange(of: dockPreferences.layout.visible) { visible in
             if !visible.contains(dockSelection) {
@@ -567,17 +568,29 @@ struct ClientRootView: View {
         !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
     }
 
-    private var usesFloatingDock: Bool {
-        showsDock && visibleDockRoots.contains(selectedTab)
+    private var activeDockPage: UUID? {
+        showsDock ? visibleDockPages[selectedTab]?.last : nil
     }
 
-    private func dockScrollContext(for tab: ClientRootTab) -> ClientTabDockScrollContext? {
-        guard tab == selectedTab, usesFloatingDock else { return nil }
-        return ClientTabDockScrollContext(
-            bottomClearance: ClientDockMetrics.bottomClearance(labelSize: dockLabelSize),
-            isMinimized: isDockMinimized,
-            setMinimized: { minimized in
-                guard tab == selectedTab, usesFloatingDock else { return }
+    private var usesFloatingDock: Bool { activeDockPage != nil }
+
+    private func dockScrollContext(for tab: ClientRootTab) -> ClientTabDockScrollContext {
+        ClientTabDockScrollContext(
+            bottomClearance: tab == selectedTab && !showsDock ? 0 : ClientDockMetrics.bottomClearance(labelSize: dockLabelSize),
+            activePage: visibleDockPages[tab]?.last,
+            isMinimized: tab == selectedTab && isDockMinimized,
+            setPageVisible: { page, visible in
+                var pages = visibleDockPages[tab, default: []]
+                pages.removeAll { $0 == page }
+                if visible { pages.append(page) }
+                if pages.isEmpty {
+                    visibleDockPages.removeValue(forKey: tab)
+                } else {
+                    visibleDockPages[tab] = pages
+                }
+            },
+            setMinimized: { page, minimized in
+                guard tab == selectedTab, activeDockPage == page else { return }
                 isDockMinimized = minimized
             }
         )
@@ -1234,49 +1247,64 @@ private enum ClientDockMetrics {
 }
 
 extension View {
-    func observesClientTabDockScroll(isEnabled: Bool = true) -> some View {
-        modifier(ClientTabDockScrollObserver(isEnabled: isEnabled))
+    func observesClientTabDockScroll(isEnabled: Bool = true, hasPinnedBottomControls: Bool = false) -> some View {
+        modifier(ClientTabDockScrollObserver(isEnabled: isEnabled, hasPinnedBottomControls: hasPinnedBottomControls))
+    }
+
+    func withoutClientTabDock() -> some View {
+        environment(\.clientTabDockScroll, nil)
     }
 }
 
 private struct ClientTabDockScrollObserver: ViewModifier {
     @Environment(\.clientTabDockScroll) private var dock
+    @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
+    @State private var pageID = UUID()
     @State private var isUserScrolling = false
     @State private var referenceOffset: CGFloat?
     let isEnabled: Bool
+    let hasPinnedBottomControls: Bool
 
     func body(content: Content) -> some View {
-        if isEnabled {
-            if #available(iOS 18, *) {
-                content
-                    .contentMargins(.bottom, dock?.bottomClearance ?? 0, for: .scrollContent)
-                    .onScrollPhaseChange { _, phase in
-                        // A fling can reverse as it settles at the edge. Only a
-                        // change in direction while dragging should toggle the dock.
-                        isUserScrolling = phase == .interacting
-                        referenceOffset = nil
-                    }
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        let offset = geometry.contentOffset.y + geometry.contentInsets.top
-                        let extent = geometry.contentSize.height - geometry.containerSize.height
-                            + geometry.contentInsets.top + geometry.contentInsets.bottom
-                        return min(max(0, offset), max(0, extent)).rounded()
-                    } action: { previous, current in
-                        updateDock(from: previous, to: current)
-                    }
-            } else {
-                content.contentMargins(.bottom, dock?.bottomClearance ?? 0, for: .scrollContent)
-            }
+        if isEnabled, dock != nil {
+            observedScroll(content: content)
+                .onAppear { dock?.setPageVisible(pageID, true) }
+                .onDisappear { dock?.setPageVisible(pageID, false) }
         } else {
             content
         }
     }
 
+    @ViewBuilder
+    private func observedScroll(content: Content) -> some View {
+        let clearance = !hasPinnedBottomControls && dock?.activePage == pageID ? dock?.bottomClearance ?? 0 : 0
+        if #available(iOS 18, *) {
+            content
+                .contentMargins(.bottom, clearance, for: .scrollContent)
+                .onScrollPhaseChange { _, phase in
+                    // A fling can reverse as it settles at the edge. Only a
+                    // change in direction while dragging should toggle the dock.
+                    isUserScrolling = phase == .interacting
+                    referenceOffset = nil
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                    let extent = geometry.contentSize.height - geometry.containerSize.height
+                        + geometry.contentInsets.top + geometry.contentInsets.bottom
+                    return min(max(0, offset), max(0, extent)).rounded()
+                } action: { previous, current in
+                    updateDock(from: previous, to: current)
+                }
+        } else {
+            content.contentMargins(.bottom, clearance, for: .scrollContent)
+        }
+    }
+
     private func updateDock(from previous: CGFloat, to current: CGFloat) {
-        guard let dock else { return }
+        guard isSelectedTab, let dock, dock.activePage == pageID else { return }
         if current <= 4, dock.isMinimized {
             referenceOffset = current
-            dock.setMinimized(false)
+            dock.setMinimized(pageID, false)
             return
         }
         guard isUserScrolling else { return }
@@ -1287,14 +1315,14 @@ private struct ClientTabDockScrollObserver: ViewModifier {
             referenceOffset = peak
             if peak - current >= 12 {
                 referenceOffset = current
-                dock.setMinimized(false)
+                dock.setMinimized(pageID, false)
             }
         } else {
             let low = min(reference, current)
             referenceOffset = low
             if current >= 28, current - low >= 18 {
                 referenceOffset = current
-                dock.setMinimized(true)
+                dock.setMinimized(pageID, true)
             }
         }
     }
@@ -1507,7 +1535,7 @@ struct ClientDockCustomizationView: View {
                         }
                     }
                     .frame(minHeight: 50)
-                    .listRowBackground(Color.fwbCard)
+                    .listRowBackground(Color.clear)
                     .accessibilityIdentifier("settings.tabs.shown.\(tab.rawValue)")
                 }
                 .onMove(perform: preferences.moveVisible)
@@ -1517,7 +1545,7 @@ struct ClientDockCustomizationView: View {
                 if preferences.layout.hidden.isEmpty {
                     Text("All tabs are shown")
                         .foregroundStyle(Color.fwbMuted)
-                        .listRowBackground(Color.fwbCard)
+                        .listRowBackground(Color.clear)
                 } else {
                     ForEach(preferences.layout.hidden) { tab in
                         HStack(spacing: 12) {
@@ -1530,7 +1558,7 @@ struct ClientDockCustomizationView: View {
                                 .accessibilityIdentifier("settings.tabs.show.\(tab.rawValue)")
                         }
                         .frame(minHeight: 50)
-                        .listRowBackground(Color.fwbCard)
+                        .listRowBackground(Color.clear)
                     }
                 }
             }
@@ -1545,7 +1573,7 @@ struct ClientDockCustomizationView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                .listRowBackground(Color.fwbCard)
+                .listRowBackground(Color.clear)
             }
 
             Button("Reset to default") { preferences.reset() }
@@ -1554,8 +1582,9 @@ struct ClientDockCustomizationView: View {
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("settings.tabs.reset")
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .environment(\.editMode, .constant(.active))
         .navigationTitle("Customize bottom tabs")

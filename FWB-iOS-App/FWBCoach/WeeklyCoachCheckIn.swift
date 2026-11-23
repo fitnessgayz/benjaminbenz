@@ -407,6 +407,7 @@ struct WeeklyCoachCheckInLink: View {
                         }
                     }
             }
+            .withoutClientTabDock()
             .tint(Color.fwbLime)
         }
     }
@@ -535,6 +536,7 @@ struct WeeklyCoachCheckInView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -591,6 +593,7 @@ struct WeeklyCoachCheckInView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .refreshable { await store.load() }
     }
 
@@ -618,6 +621,7 @@ private struct WeeklyReadinessContextCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            FWBRule()
             Label("LATEST DAILY READINESS", systemImage: "waveform.path.ecg")
                 .font(FWBFont.footnote.bold())
                 .tracking(1)
@@ -633,7 +637,6 @@ private struct WeeklyReadinessContextCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityElement(children: .combine)
     }
 
@@ -674,6 +677,7 @@ private struct WeeklyCheckInTextCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            FWBRule()
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(FWBFont.footnote.bold())
@@ -723,7 +727,6 @@ private struct WeeklyCheckInTextCard: View {
                 .foregroundStyle(Color.fwbMuted)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .fwbCard()
     }
 }
 
@@ -733,6 +736,7 @@ private struct WeeklySubmissionAnswer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            FWBRule()
             Text(title)
                 .font(FWBFont.footnote.bold())
                 .tracking(1)
@@ -744,7 +748,6 @@ private struct WeeklySubmissionAnswer: View {
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 }
 
@@ -753,6 +756,7 @@ private struct CoachResponseCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            FWBRule()
             Label(
                 checkIn.hasCoachResponse ? "COACH RESPONSE" : "AWAITING COACH RESPONSE",
                 systemImage: checkIn.hasCoachResponse ? "bubble.left.fill" : "clock.fill"
@@ -780,9 +784,6 @@ private struct CoachResponseCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(Color.fwbLime.opacity(0.08), in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLime, lineWidth: 1) }
         .accessibilityIdentifier("weeklyCheckIn.coachResponse")
     }
 }

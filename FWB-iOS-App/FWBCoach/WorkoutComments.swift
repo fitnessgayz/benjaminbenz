@@ -328,10 +328,11 @@ struct WorkoutCommentSummaryCard: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fwbCard()
+        .overlay(alignment: .bottom) { FWBRule() }
         .accessibilityIdentifier("workout.comments")
     }
 
@@ -352,6 +353,7 @@ struct WorkoutCommentSummaryCard: View {
 }
 
 struct WorkoutCommentsView: View {
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @ObservedObject var store: WorkoutCommentStore
     let context: WorkoutCommentContext
 
@@ -388,8 +390,8 @@ struct WorkoutCommentsView: View {
                         }
                     }
                     .padding(20)
-                    .padding(.bottom, 150)
                 }
+                .observesClientTabDockScroll(hasPinnedBottomControls: true)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: store.comments) { comments in
                     guard let lastID = comments.last?.id else { return }
@@ -401,6 +403,7 @@ struct WorkoutCommentsView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
+                .padding(.bottom, dockBottomClearance)
         }
         .navigationTitle("Comments")
         .navigationBarTitleDisplayMode(.inline)
@@ -424,7 +427,8 @@ struct WorkoutCommentsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { FWBRule() }
     }
 
     private var emptyState: some View {
@@ -441,7 +445,6 @@ struct WorkoutCommentsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 
     private var composer: some View {
@@ -515,7 +518,6 @@ struct WorkoutCommentsView: View {
         }
         .foregroundStyle(isError ? Color.fwbRed : Color.fwbLime)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 }
 
@@ -528,28 +530,24 @@ private struct WorkoutCommentRow: View {
                 Text(comment.authorRole == .coach ? "BENJAMIN · COACH" : "YOU")
                     .font(FWBFont.caption.weight(.black))
                     .tracking(0.8)
-                    .foregroundStyle(comment.authorRole == .coach ? Color.black : Color.fwbLime)
+                    .foregroundStyle(comment.authorRole == .coach ? Color.fwbGoldText : Color.fwbLime)
                 Spacer()
                 if let date = comment.createdDate {
                     Text(date.formatted(date: .abbreviated, time: .shortened))
                         .font(FWBFont.caption)
-                        .foregroundStyle(comment.authorRole == .coach ? Color.black.opacity(0.65) : Color.fwbMuted)
+                        .foregroundStyle(Color.fwbMuted)
                 }
             }
 
             Text(comment.body)
                 .font(FWBFont.body)
-                .foregroundStyle(comment.authorRole == .coach ? Color.black : Color.fwbWarmWhite)
+                .foregroundStyle(Color.fwbWarmWhite)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(comment.authorRole == .coach ? Color.fwbAccentFill : Color.fwbCard, in: Rectangle())
-        .overlay {
-            Rectangle()
-                .stroke(comment.authorRole == .coach ? Color.fwbAccentFill : Color.fwbLine, lineWidth: 1)
-        }
+        .overlay(alignment: .bottom) { FWBRule() }
         .accessibilityElement(children: .combine)
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Generates and previews a session without changing any workout or log.
 struct WorkoutGeneratorView: View {
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     let clientEmail: String
     let suggestedExercises: [Exercise]
     let plannedDate: Date?
@@ -95,12 +96,12 @@ struct WorkoutGeneratorView: View {
                     savedWorkouts
 
                     if !didLoad || isReloading {
-                        loadingCard
+                        loadingState
                     } else if library.isEmpty {
-                        unavailableCard
+                        unavailableState
                     } else {
-                        preferencesCard
-                        equipmentCard
+                        preferencesSection
+                        equipmentSection
                         if preferences.style == .strength {
                             WorkoutGenerationStructurePicker(
                                 format: Binding(get: { selectedFormat }, set: { selectedFormat = $0; preparedLaunch = nil }),
@@ -133,6 +134,7 @@ struct WorkoutGeneratorView: View {
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll(hasPinnedBottomControls: plan != nil)
             .onChange(of: generationVersion) { _ in
                 withAnimation {
                     scrollProxy.scrollTo("workout.generator.preview", anchor: .top)
@@ -169,6 +171,7 @@ struct WorkoutGeneratorView: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .background(Color.fwbBackground)
+                .padding(.bottom, dockBottomClearance)
             }
         }
         .navigationDestination(isPresented: Binding(
@@ -234,18 +237,17 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var loadingCard: some View {
+    private var loadingState: some View {
         HStack(spacing: 12) {
             ProgressView().tint(Color.fwbLime)
             Text("Loading exercises and recent workouts…")
                 .font(FWBFont.subheadline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("workout.generator.loading")
     }
 
-    private var unavailableCard: some View {
+    private var unavailableState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(libraryStore.errorMessage == nil ? "No approved exercises yet" : "Exercises couldn’t load", systemImage: "dumbbell")
                 .font(FWBFont.headline.weight(.bold))
@@ -256,7 +258,7 @@ struct WorkoutGeneratorView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
                 .accessibilityIdentifier("workout.generator.retry")
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("workout.generator.empty")
     }
 
@@ -272,7 +274,6 @@ struct WorkoutGeneratorView: View {
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.generator.retrySaved")
             }
-            .fwbCard()
         }
         let active = savedLaunches.filter { !$0.isArchived }
         let archived = savedLaunches.filter(\.isArchived)
@@ -298,7 +299,8 @@ struct WorkoutGeneratorView: View {
                 .foregroundStyle(Color.fwbWarmWhite)
         }
         .tint(Color.fwbLime)
-        .fwbCard()
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityIdentifier(identifier)
     }
 
@@ -347,6 +349,7 @@ struct WorkoutGeneratorView: View {
             .accessibilityLabel("Options for \(launch.title), \(launch.createdAt.formatted(date: .abbreviated, time: .omitted))")
             .accessibilityIdentifier("workout.generator.saved.options.\(launch.id.uuidString)")
         }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
     }
 
     private func setSavedWorkoutArchived(_ archived: Bool, launch: GeneratedWorkoutLaunch) {
@@ -383,7 +386,7 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var preferencesCard: some View {
+    private var preferencesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Today’s session")
                 .font(FWBFont.headline.weight(.bold))
@@ -465,7 +468,6 @@ struct WorkoutGeneratorView: View {
         .font(FWBFont.body)
         .pickerStyle(.menu)
         .tint(Color.fwbLime)
-        .fwbCard()
     }
 
     /// Stack controls at accessibility sizes so long focus labels remain readable on iPhone.
@@ -481,7 +483,7 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var equipmentCard: some View {
+    private var equipmentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available equipment")
                 .font(FWBFont.headline.weight(.bold))
@@ -520,7 +522,6 @@ struct WorkoutGeneratorView: View {
                 }
             }
         }
-        .fwbCard()
     }
 
     @ViewBuilder
@@ -563,7 +564,8 @@ struct WorkoutGeneratorView: View {
             circuitSizePicker(currentPlan)
 
             ForEach(Array(currentPlan.exercises.enumerated()), id: \.element.id) { index, exercise in
-                exerciseCard(exercise, number: index + 1, in: currentPlan)
+                FWBRule()
+                exerciseSection(exercise, number: index + 1, in: currentPlan)
             }
 
             ForEach(Array(currentPlan.notes.enumerated()), id: \.offset) { _, note in
@@ -597,7 +599,7 @@ struct WorkoutGeneratorView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
-            .fwbCard()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -606,7 +608,7 @@ struct WorkoutGeneratorView: View {
         return selectedFormat != .circuit || plan.exercises.count >= 3
     }
 
-    private func exerciseCard(
+    private func exerciseSection(
         _ generated: GeneratedWorkoutExercise,
         number: Int,
         in currentPlan: GeneratedWorkoutPlan
@@ -624,7 +626,7 @@ struct WorkoutGeneratorView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             WorkoutExercisePreviewCard(
-                exercise: exercise, approvedExercises: [generated.source]
+                exercise: exercise, approvedExercises: [generated.source], showsCard: false
             )
             HStack(spacing: 16) {
                 if let url = demoURL {
@@ -659,7 +661,6 @@ struct WorkoutGeneratorView: View {
             .foregroundStyle(Color.fwbLime)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("workout.generator.exercise.\(number)")
     }
 

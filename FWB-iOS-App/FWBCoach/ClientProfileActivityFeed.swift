@@ -38,9 +38,10 @@ struct ClientProfileActivityFeed: View {
                 }
             }
             ForEach(entries.prefix(visibleCount)) { entry in
+                FWBRule()
                 switch entry.content {
                 case .workout(let session):
-                    ProfileWorkoutActivityCard(
+                    ProfileWorkoutActivityEntry(
                         session: session, shared: session.sessionID.flatMap { sharedActivity.workouts[$0] },
                         account: account, shareSummary: shareSummary(for: session), onShareToSquad: shareAction(for: session)
                     )
@@ -189,7 +190,7 @@ enum ProfileWorkoutShareEligibility: Equatable {
     }
 }
 
-private struct ProfileWorkoutActivityCard: View {
+private struct ProfileWorkoutActivityEntry: View {
     let session: WorkoutHistorySession
     let shared: ClientProfileSharedPost?
     let account: SignedInAccount
@@ -197,7 +198,6 @@ private struct ProfileWorkoutActivityCard: View {
     let onShareToSquad: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showsAllExercises = false
 
     private var title: String { session.workoutTitle.fwbWorkoutDisplayTitle }
 
@@ -215,9 +215,7 @@ private struct ProfileWorkoutActivityCard: View {
                 if shared != nil {
                     Text("Shared")
                         .font(FWBFont.caption2.weight(.medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.fwbSurfaceSoft, in: Capsule())
+                        .foregroundStyle(Color.fwbMuted)
                 }
                 ProfileActivityDate(day: session.entryDate)
             }
@@ -263,7 +261,7 @@ private struct ProfileWorkoutActivityCard: View {
             if !exercises.isEmpty {
                 FWBRule()
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(exercises.prefix(showsAllExercises ? exercises.count : 2)) { exercise in
+                    ForEach(exercises) { exercise in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(exercise.name)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,18 +272,8 @@ private struct ProfileWorkoutActivityCard: View {
                         .font(FWBFont.footnote)
                         .accessibilityElement(children: .combine)
                     }
-                    if exercises.count > 2 {
-                        Button(showsAllExercises ? "Show Fewer Exercises" : "See \(exercises.count - 2) More Exercises") {
-                            showsAllExercises.toggle()
-                        }
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbHeading)
-                        .buttonStyle(.plain)
-                        .frame(minHeight: 44)
-                        .accessibilityAddTraits(showsAllExercises ? .isSelected : [])
-                        .accessibilityIdentifier("profile.activity.workout.exercises")
-                    }
                 }
+                .accessibilityIdentifier("profile.activity.workout.exercises")
             }
 
             if shared != nil || shareSummary != nil {
@@ -321,7 +309,7 @@ private struct ProfileWorkoutActivityCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.vertical, 3)
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

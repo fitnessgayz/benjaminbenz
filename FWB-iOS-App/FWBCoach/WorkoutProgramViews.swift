@@ -6,6 +6,7 @@ struct WorkoutProgramGeneratorView: View {
     var previewMode = false
     var onSaved: ((GeneratedWorkoutProgram) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @StateObject private var libraryStore = ExerciseLibraryStore()
     @State private var answers = WorkoutProgramAnswers()
     @State private var step = 0
@@ -54,12 +55,15 @@ struct WorkoutProgramGeneratorView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll(hasPinnedBottomControls: true)
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Generate Workout Plan")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) { navigationButtons }
+        .safeAreaInset(edge: .bottom) {
+            navigationButtons.padding(.bottom, dockBottomClearance)
+        }
         .sheet(item: $generatedProgram, onDismiss: finishSaving) { program in
             NavigationStack {
                 WorkoutProgramDetailView(
@@ -77,6 +81,7 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
+            .withoutClientTabDock()
         }
         .task { await loadLibrary() }
     }
@@ -198,7 +203,8 @@ struct WorkoutProgramGeneratorView: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .fwbCard()
+            .padding(.top, 12)
+            .overlay(alignment: .top) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         }
     }
 
@@ -218,7 +224,7 @@ struct WorkoutProgramGeneratorView: View {
                 .tint(Color.fwbAccentFill)
                 .accessibilityIdentifier("workout.program.acceptHealthTerms")
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var currentWeight: Decimal? {
@@ -356,7 +362,7 @@ struct WorkoutGenerationStructurePicker: View {
                 countMenu("Sets", value: $workingSetCount, options: 1...10)
             }
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func countMenu(_ title: String, value: Binding<Int>, options: ClosedRange<Int>) -> some View {
@@ -393,6 +399,7 @@ struct WorkoutGenerationStructurePicker: View {
 
 struct WorkoutProgramDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     let program: GeneratedWorkoutProgram
     let clientEmail: String
     var suggestedExercises: [Exercise] = []
@@ -445,11 +452,12 @@ struct WorkoutProgramDetailView: View {
                 }
                 weeklySchedule
                 ForEach(program.sessions) { session in
-                    sessionCard(session)
+                    sessionSection(session)
                 }
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll(hasPinnedBottomControls: !isSaved)
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .alert("Delete Workout Plan?", isPresented: $confirmsDeletion) {
@@ -497,6 +505,7 @@ struct WorkoutProgramDetailView: View {
                 }
                 .padding(FWBLayout.pagePadding)
                 .background(Color.fwbBackground)
+                .padding(.bottom, dockBottomClearance)
             }
         }
     }
@@ -518,11 +527,12 @@ struct WorkoutProgramDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         .accessibilityIdentifier("workout.program.schedule")
     }
 
-    private func sessionCard(_ session: GeneratedWorkoutProgram.Session) -> some View {
+    private func sessionSection(_ session: GeneratedWorkoutProgram.Session) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("\(session.dayTitle) · \(session.launch.title)").font(FWBFont.headline.weight(.bold))
             Text("\(session.launch.exercises.count) exercises · About \(session.launch.estimatedMinutes) min")
@@ -548,8 +558,9 @@ struct WorkoutProgramDetailView: View {
                     .foregroundStyle(Color.fwbMuted)
                     ForEach(Array(session.launch.workout.exercises.enumerated()), id: \.offset) { _, exercise in
                         WorkoutExercisePreviewCard(
-                            exercise: exercise, approvedExercises: previewExercises
+                            exercise: exercise, approvedExercises: previewExercises, showsCard: false
                         )
+                        Divider().overlay(Color.fwbLine.opacity(0.6))
                     }
                 }
                 .padding(.top, 10)
@@ -573,7 +584,8 @@ struct WorkoutProgramDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
     }
 }
 
@@ -602,13 +614,22 @@ struct SavedWorkoutPlansView: View {
                             previewMode: previewMode, initiallySaved: true
                         )
                     } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(program.title).font(FWBFont.headline.weight(.bold))
-                            Text("\(program.answers.daysPerWeek) Workouts Per Week · \(program.answers.focus.title)")
-                                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(program.title).font(FWBFont.headline.weight(.bold))
+                                Text("\(program.answers.daysPerWeek) Workouts Per Week · \(program.answers.focus.title)")
+                                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(FWBFont.caption.weight(.semibold))
+                                .foregroundStyle(Color.fwbLime)
+                                .accessibilityHidden(true)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fwbCard()
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.program.saved.\(program.id)")
@@ -619,6 +640,7 @@ struct SavedWorkoutPlansView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Your Workout Plans")
@@ -737,14 +759,20 @@ struct ExercisePreviewPrescriptionBadge: View {
 struct WorkoutExercisePreviewCard: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
+    var showsCard = true
 
     var body: some View {
         HStack(spacing: 6) {
             ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
             ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
         }
-        .padding(.horizontal, 6).padding(.vertical, 6)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+        .padding(.horizontal, showsCard ? 6 : 0)
+        .padding(.vertical, 6)
+        .background {
+            if showsCard { RoundedRectangle(cornerRadius: 10).fill(Color.fwbCard) }
+        }
+        .overlay {
+            if showsCard { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+        }
     }
 }

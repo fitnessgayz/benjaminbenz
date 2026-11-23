@@ -230,6 +230,7 @@ struct WorkoutHistoryView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    Divider().overlay(Color.fwbLine.opacity(0.6))
                     manualHistory
                 case .exercises:
                     exerciseHistoryList
@@ -240,6 +241,7 @@ struct WorkoutHistoryView: View {
             }
             .padding(16)
         }
+        .observesClientTabDockScroll()
         .refreshable {
             guard !isAudit else { return }
             async let historyLoad: Void = store.reload(email: clientEmail)
@@ -260,10 +262,6 @@ struct WorkoutHistoryView: View {
             Text("\(sessions.count) \(sessions.count == 1 ? "session" : "sessions")")
                 .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbWorkoutAccent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8)
-                .background(Color.fwbSurface, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.fwbAccentFill.opacity(0.35)) }
             Menu {
                 Button("Download CSV", systemImage: "square.and.arrow.down") { isExportingCSV = true }
                     .disabled(sessions.isEmpty)
@@ -336,6 +334,8 @@ struct WorkoutHistoryView: View {
 
         if daily != nil || weekly != nil {
             VStack(alignment: .leading, spacing: 0) {
+                Divider().overlay(Color.fwbLine.opacity(0.6))
+                    .padding(.bottom, 12)
                 Text("CHECK-INS")
                     .font(FWBFont.caption.weight(.bold))
                     .tracking(1)
@@ -379,9 +379,6 @@ struct WorkoutHistoryView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.fwbLine, lineWidth: 1) }
             .accessibilityIdentifier("logs.checkIns")
         }
     }
@@ -395,15 +392,17 @@ struct WorkoutHistoryView: View {
             case .idle, .loading:
                 VStack(spacing: 9) {
                     ForEach(0..<4, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.fwbSurface)
-                            .frame(height: 84)
-                            .overlay(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(Color.fwbLine)
-                                    .frame(width: 160, height: 12)
-                                    .padding(.leading, 70)
-                            }
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.fwbLine)
+                                .frame(width: 40, height: 12)
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.fwbLine)
+                                .frame(width: 160, height: 12)
+                            Spacer()
+                        }
+                        .frame(minHeight: 60)
+                        Divider().overlay(Color.fwbLine.opacity(0.6))
                     }
                 }
                 .accessibilityLabel("Loading workout history")
@@ -689,8 +688,7 @@ struct WorkoutHistoryView: View {
                 .foregroundStyle(Color.fwbLime)
                 .accessibilityIdentifier("workoutHistory.appleHealthSettings")
             }
-            .padding(16)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("workoutHistory.appleHealthWorkouts")
         }
     }
@@ -985,7 +983,7 @@ private struct WorkoutExerciseSearchEmptyState: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .fwbCard()
+        .padding(.vertical, 18)
     }
 }
 
@@ -1041,7 +1039,9 @@ private struct WorkoutExerciseSearchResultCard: View {
                 .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -1068,6 +1068,7 @@ struct WorkoutExerciseHistoryScreen: View {
             code: occurrences.first?.exercise.code ?? "",
             occurrences: occurrences
         ), showsProgress: showsProgress, showsSessions: showsSessions, heroMedia: heroMedia)
+        .withoutClientTabDock()
     }
 }
 
@@ -1156,7 +1157,7 @@ private struct WorkoutExerciseHistoryDetailView: View {
                         WorkoutHistoryMetric(title: "Best est. 1RM", value: bestEstimatedOneRepMax > 0 ? WorkoutHistoryFormat.weight(bestEstimatedOneRepMax) : "—")
                     }
                     .frame(maxWidth: .infinity)
-                    .fwbCard()
+                    FWBRule(color: Color.fwbLine.opacity(0.6))
 
                     ExerciseProgressChart(points: progressPoints)
 
@@ -1181,12 +1182,13 @@ private struct WorkoutExerciseHistoryDetailView: View {
                             message: "Saved sets for this exercise will appear here.")
                     }
                     ForEach(Array(filteredOccurrences.enumerated()), id: \.element.id) { index, occurrence in
-                        WorkoutExerciseOccurrenceCard(occurrence: occurrence, initiallyExpanded: index == 0)
+                        WorkoutExerciseOccurrenceSection(occurrence: occurrence, initiallyExpanded: index == 0)
                     }
                     }
                 }
                 .padding(16)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Exercise History")
         .navigationBarTitleDisplayMode(.inline)
@@ -1219,7 +1221,7 @@ private struct WorkoutExerciseHistoryDetailView: View {
                 .font(FWBFont.title3.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 18) {
                     ForEach(gymNames, id: \.self) { gym in
                         let gymSessions = result.occurrences.filter { gymLabel(for: $0) == gym }
                         let gymRecords = gymSessions.flatMap { $0.exercise.workingRecords }
@@ -1239,7 +1241,6 @@ private struct WorkoutExerciseHistoryDetailView: View {
                             }
                         }
                         .frame(width: 210, alignment: .leading)
-                        .fwbCard()
                     }
                 }
             }
@@ -1413,7 +1414,8 @@ private struct ExerciseProgressChart: View {
                     .foregroundStyle(Color.fwbMuted)
             }
         }
-        .fwbCard()
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .animation(.easeOut(duration: 0.18), value: metric)
     }
 
@@ -1454,7 +1456,7 @@ private struct ExerciseProgressChart: View {
     }
 }
 
-private struct WorkoutExerciseOccurrenceCard: View {
+private struct WorkoutExerciseOccurrenceSection: View {
     let occurrence: WorkoutExerciseOccurrence
     @State private var isExpanded: Bool
 
@@ -1544,7 +1546,8 @@ private struct WorkoutExerciseOccurrenceCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
     }
 }
 
@@ -1577,11 +1580,9 @@ private struct WorkoutLogTimelineRow: View {
                          + (session.gymName.map { " · \($0)" } ?? ""))
                         .font(FWBFont.subheadline.weight(.semibold))
                         .foregroundStyle(Color.fwbHeading)
-                        .lineLimit(1)
                     Text("\(session.exercises.count) exercises · \(session.strengthSetCount) sets · \(Int(session.totalVolume.rounded()).formatted()) lb")
                         .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(1)
                 } else if let health = entry.health {
                     HStack(spacing: 4) {
                         Image(systemName: "heart.fill").foregroundStyle(Color.pink)
@@ -1593,7 +1594,6 @@ private struct WorkoutLogTimelineRow: View {
                          + (health.activeCalories.map { " · \(Int($0.rounded())) kcal" } ?? ""))
                         .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -1601,9 +1601,10 @@ private struct WorkoutLogTimelineRow: View {
                 .font(FWBFont.caption.weight(.bold))
                 .foregroundStyle(Color.fwbLime)
         }
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .padding(.horizontal, 14)
-        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -1712,9 +1713,7 @@ private struct WorkoutLogCalendar: View {
                 }
             }
         }
-        .padding(10)
-        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+        .padding(.vertical, 4)
         .accessibilityIdentifier("workoutHistory.dateFilter")
     }
 
@@ -1828,15 +1827,6 @@ private struct WorkoutHistorySessionDeck: View {
                 WorkoutHistorySessionCard(session: sessions[safeIndex], clientEmail: clientEmail, deletingSessionID: deletingSessionID,
                                           allowsDeletion: allowsDeletion, copyWorkout: copyWorkout, deleteWorkout: deleteWorkout)
                     .id(sessions[safeIndex].id)
-                    .background {
-                        if sessions.count > 1 {
-                            RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
-                                .fill(Color.fwbSurface)
-                                .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).stroke(Color.fwbLine, lineWidth: 1) }
-                                .padding(.horizontal, 7)
-                                .offset(y: 7)
-                        }
-                    }
                     .accessibilityIdentifier("workoutHistory.sessionCard")
             }
             if sessions.count > 1 {
@@ -1974,7 +1964,6 @@ private struct WorkoutHistorySessionCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 
     private var dateLabel: some View {
@@ -2003,8 +1992,7 @@ private struct WorkoutHistorySessionCard: View {
                 .foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(10)
-        .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 0.5) }
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 
@@ -2050,6 +2038,7 @@ private struct WorkoutHistorySessionCard: View {
 }
 
 struct WorkoutHistoryDetailView: View {
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
     let session: WorkoutHistorySession
@@ -2057,6 +2046,7 @@ struct WorkoutHistoryDetailView: View {
     let browsingSessions: [WorkoutHistorySession]
     let onCopy: ((WorkoutHistorySession) -> Void)?
     let onDelete: ((WorkoutHistorySession) -> Void)?
+    private let usesCoachCards: Bool
     private let correctionService: WorkoutHistoryCorrectionService
     @State private var currentSession: WorkoutHistorySession
     @State private var currentIndex: Int
@@ -2094,6 +2084,7 @@ struct WorkoutHistoryDetailView: View {
         browsingSessions: [WorkoutHistorySession] = [],
         onCopy: ((WorkoutHistorySession) -> Void)? = nil,
         onDelete: ((WorkoutHistorySession) -> Void)? = nil,
+        usesCoachCards: Bool = false,
         correctionService: WorkoutHistoryCorrectionService? = nil
     ) {
         self.session = session
@@ -2101,6 +2092,7 @@ struct WorkoutHistoryDetailView: View {
         self.browsingSessions = browsingSessions
         self.onCopy = onCopy
         self.onDelete = onDelete
+        self.usesCoachCards = usesCoachCards
         self.correctionService = correctionService ?? SupabaseWorkoutHistoryCorrectionService()
         _currentSession = State(initialValue: session)
         _currentIndex = State(initialValue: browsingSessions.firstIndex(where: { $0.id == session.id }) ?? 0)
@@ -2167,7 +2159,7 @@ struct WorkoutHistoryDetailView: View {
                         }
                     }
 
-                    WorkoutHistorySummary(session: currentSession)
+                    historySection { WorkoutHistorySummary(session: currentSession) }
 
                     if clientEmail != nil && !canEditSavedSession {
                         Text("This workout is still active. Correct its sets in Workouts before finishing.")
@@ -2176,13 +2168,17 @@ struct WorkoutHistoryDetailView: View {
                     }
 
                     ForEach(currentSession.exercises) { exercise in
-                        WorkoutHistoryExerciseCard(exercise: exercise, showsGym: sharedGymName == nil, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
-                            selectedSet = WorkoutHistoryEditSelection(record: record)
-                        })
+                        if !usesCoachCards { FWBRule() }
+                        historySection {
+                            WorkoutHistoryExerciseCard(exercise: exercise, showsGym: sharedGymName == nil, onEdit: clientEmail == nil || !canEditSavedSession ? nil : { record in
+                                selectedSet = WorkoutHistoryEditSelection(record: record)
+                            })
+                        }
                     }
                 }
                 .padding(16)
             }
+            .observesClientTabDockScroll(hasPinnedBottomControls: clientEmail != nil && (onCopy != nil || squadShareOwner != nil))
         }
         .navigationTitle("Workout Log")
         .navigationBarTitleDisplayMode(.inline)
@@ -2205,7 +2201,7 @@ struct WorkoutHistoryDetailView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if clientEmail != nil {
+            if clientEmail != nil && (onCopy != nil || squadShareOwner != nil) {
                 HStack(spacing: 10) {
                     if let owner = squadShareOwner {
                         Button {
@@ -2235,6 +2231,7 @@ struct WorkoutHistoryDetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(Color.fwbBackground)
+                .padding(.bottom, dockBottomClearance)
             }
         }
         .confirmationDialog("Delete this workout?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
@@ -2282,6 +2279,12 @@ struct WorkoutHistoryDetailView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func historySection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if usesCoachCards { content().fwbCard() }
+        else { content() }
     }
 
     private var sharedGymName: String? {
@@ -2527,7 +2530,6 @@ private struct WorkoutHistorySummary: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .fwbCard()
     }
 }
 
@@ -2566,7 +2568,6 @@ private struct WorkoutHistoryExerciseCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 
     private var exerciseSummary: String {

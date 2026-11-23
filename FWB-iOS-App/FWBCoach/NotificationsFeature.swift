@@ -683,7 +683,7 @@ struct NotificationInboxView: View {
                             NotificationRow(notification: notification)
                         }
                         .buttonStyle(.plain)
-                        .listRowBackground(Color.fwbCard)
+                        .listRowBackground(Color.fwbBackground)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             if notification.isUnread {
                                 Button {
@@ -705,6 +705,7 @@ struct NotificationInboxView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
         .refreshable {
             await store.reload()
         }
@@ -814,9 +815,9 @@ private struct NotificationDetailView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
-                .padding(20)
+                .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Update")
         .navigationBarTitleDisplayMode(.inline)
@@ -848,12 +849,16 @@ struct NotificationPreferencesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionHeading(kicker: "STAY IN THE LOOP", title: "Notification Preferences")
-                    permissionCard
-                    categoryCard
-                    deliveryFoundationCard
+                    FWBRule()
+                    permissionSection
+                    FWBRule()
+                    categorySection
+                    FWBRule()
+                    deliveryFoundationSection
                 }
-                .padding(20)
+                .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
@@ -870,7 +875,7 @@ struct NotificationPreferencesView: View {
         }
     }
 
-    private var permissionCard: some View {
+    private var permissionSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: permissionIcon)
@@ -923,10 +928,9 @@ struct NotificationPreferencesView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
         }
-        .fwbCard()
     }
 
-    private var categoryCard: some View {
+    private var categorySection: some View {
         VStack(alignment: .leading, spacing: 15) {
             Label("WHAT YOU RECEIVE", systemImage: "slider.horizontal.3")
                 .font(FWBFont.footnote.bold())
@@ -974,10 +978,9 @@ struct NotificationPreferencesView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("notifications.preferenceSyncStatus")
         }
-        .fwbCard()
     }
 
-    private var deliveryFoundationCard: some View {
+    private var deliveryFoundationSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("REMOTE DELIVERY STATUS", systemImage: "antenna.radiowaves.left.and.right")
                 .font(FWBFont.footnote.bold())
@@ -999,7 +1002,6 @@ struct NotificationPreferencesView: View {
             .font(FWBFont.footnote)
             .foregroundStyle(Color.fwbWarmWhite)
         }
-        .fwbCard()
     }
 
     private var permissionIcon: String {

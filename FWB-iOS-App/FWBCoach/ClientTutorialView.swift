@@ -4,6 +4,7 @@ struct ClientTutorialView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @State private var selectedPage = 0
     @State private var showsLoggingGuide = false
 
@@ -35,7 +36,7 @@ struct ClientTutorialView: View {
 
                 TabView(selection: $selectedPage) {
                     ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
-                        ClientTutorialPageView(page: page)
+                        ClientTutorialPageView(page: page, isSelected: index == selectedPage)
                             .tag(index)
                             .padding(.horizontal, FWBLayout.pagePadding)
                     }
@@ -44,7 +45,7 @@ struct ClientTutorialView: View {
 
                 controls
                     .padding(.horizontal, FWBLayout.pagePadding)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 6 + dockBottomClearance)
             }
         }
         .font(FWBFont.body)
@@ -56,6 +57,7 @@ struct ClientTutorialView: View {
         .sheet(isPresented: $showsLoggingGuide) {
             NavigationStack {
                 HowToLogWorkoutView()
+                    .withoutClientTabDock()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showsLoggingGuide = false }
@@ -164,6 +166,7 @@ private struct ClientTutorialPageView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedDestination: ClientTutorialDestination?
     let page: ClientTutorialPage
+    let isSelected: Bool
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -172,6 +175,7 @@ private struct ClientTutorialPageView: View {
             ScrollView {
                 pageContent(compact: true)
             }
+            .observesClientTabDockScroll(isEnabled: isSelected, hasPinnedBottomControls: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $selectedDestination) { destination in
@@ -245,11 +249,6 @@ private struct ClientTutorialPageView: View {
                         }
                     }
                 }
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
-                        .stroke(Color.fwbLine, lineWidth: 1)
-                }
             }
         }
         .padding(.vertical, compact ? 2 : 8)
@@ -270,12 +269,7 @@ private struct ClientTutorialPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(compact ? 10 : 14)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.fwbLine, lineWidth: 1)
-        }
+        .padding(.vertical, compact ? 6 : 10)
     }
 }
 
@@ -375,7 +369,7 @@ private struct ClientTutorialPage {
         ),
         Self(
             icon: "number.square.fill",
-            title: "Follow the workout card",
+            title: "Follow the workout",
             message: "Use Previous as a reference for what you logged before. Enter weight and reps, or duration for timed sets. Supersets and circuits group exercises into rounds.",
             atariPose: .encouraging
         ),
@@ -530,6 +524,7 @@ struct HowToLogWorkoutView: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                 ForEach(Array(WorkoutLoggingGuideStep.all.enumerated()), id: \.element.id) { index, step in
+                    Divider()
                     VStack(alignment: .leading, spacing: 6) {
                         Label("\(index + 1). \(step.title)", systemImage: step.icon)
                             .font(.headline)
@@ -541,12 +536,12 @@ struct HowToLogWorkoutView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
                     .accessibilityIdentifier("workoutLoggingGuide.\(step.id.rawValue)")
                 }
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("How to Log a Workout")
         .navigationBarTitleDisplayMode(.inline)

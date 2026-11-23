@@ -50,6 +50,7 @@ struct ClientBadgesView: View {
                         )
                         .padding(16)
                     }
+                    .observesClientTabDockScroll()
                     .refreshable { await history.reload(email: clientEmail) }
                 } else {
                     VStack(spacing: 12) {
@@ -107,6 +108,7 @@ struct ClientProfileEarnedBadgesView: View {
                 if !isPreview {
                     NavigationLink {
                         ClientBadgesView(clientEmail: clientEmail, history: history)
+                            .withoutClientTabDock()
                     } label: {
                         Text("View all badges")
                             .font(FWBFont.subheadline.weight(.semibold))

@@ -76,37 +76,37 @@ private struct NutritionTargetsContent: View {
 
                     Text(plan.statusLabel)
                         .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .foregroundStyle(Color.fwbLime)
                 }
 
+                FWBRule()
                 LazyVGrid(columns: columns, spacing: 12) {
-                    NutritionTargetCard(title: "Calories", value: plan.calories)
-                    NutritionTargetCard(title: "Protein", value: plan.protein)
-                    NutritionTargetCard(title: "Carbs", value: plan.carbs)
-                    NutritionTargetCard(title: "Fat", value: plan.fat)
+                    NutritionTargetMetric(title: "Calories", value: plan.calories)
+                    NutritionTargetMetric(title: "Protein", value: plan.protein)
+                    NutritionTargetMetric(title: "Carbs", value: plan.carbs)
+                    NutritionTargetMetric(title: "Fat", value: plan.fat)
                 }
 
-                NutritionCalculatorCard(
+                FWBRule()
+                NutritionCalculatorSection(
                     store: store,
                     programID: programID,
                     plan: plan
                 )
             }
-            .padding(16)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .scrollDismissesKeyboard(.interactively)
     }
 }
 
-private struct NutritionTargetCard: View {
+private struct NutritionTargetMetric: View {
     let title: String
     let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(FWBFont.caption.weight(.semibold))
                 .foregroundStyle(Color.fwbMuted)
@@ -117,8 +117,8 @@ private struct NutritionTargetCard: View {
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(displayValue)")
     }
@@ -129,7 +129,7 @@ private struct NutritionTargetCard: View {
     }
 }
 
-private struct NutritionCalculatorCard: View {
+private struct NutritionCalculatorSection: View {
     private enum Field: Hashable {
         case age
         case heightFeet
@@ -306,7 +306,6 @@ private struct NutritionCalculatorCard: View {
                 .font(FWBFont.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .fwbCard()
     }
 
     private var columns: [GridItem] {
@@ -465,10 +464,11 @@ private extension View {
 }
 
 private struct NutritionTargetsPlaceholder: View {
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
         ScrollView {
@@ -479,20 +479,20 @@ private struct NutritionTargetsPlaceholder: View {
                         .font(FWBFont.title.weight(.bold))
                 }
 
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .frame(width: 110, height: 32)
-
+                FWBRule()
                 LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .frame(minHeight: 94)
-                    }
+                    NutritionTargetMetric(title: "Calories", value: "0 kcal")
+                    NutritionTargetMetric(title: "Protein", value: "0 g")
+                    NutritionTargetMetric(title: "Carbs", value: "0 g")
+                    NutritionTargetMetric(title: "Fat", value: "0 g")
                 }
             }
-            .padding(16)
-            .foregroundStyle(Color.fwbCard)
+            .padding(FWBLayout.pagePadding)
             .redacted(reason: .placeholder)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading nutrition targets")
         }
+        .observesClientTabDockScroll()
     }
 }
 

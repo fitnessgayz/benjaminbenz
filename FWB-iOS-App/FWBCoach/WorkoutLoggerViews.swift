@@ -1250,6 +1250,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     ForEach(parityGroups) { group in
                         parityGroupView(group)
+                            .padding(.horizontal, coachAccountID == nil ? -FWBLayout.pagePadding : 0)
                             .dropDestination(for: String.self) { groupIDs, _ in
                                 guard let sourceID = groupIDs.first else { return false }
                                 return moveParityGroup(from: sourceID, to: group.id)
@@ -1279,7 +1280,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .accessibilityIdentifier("workout.addExercise")
                         }
                     } else {
-                        if exercises.isEmpty { LoggerEmptyState() }
+                        if exercises.isEmpty {
+                            if coachAccountID == nil { LoggerEmptyState().padding(.vertical, 18) }
+                            else { LoggerEmptyState().fwbCard() }
+                        }
                         customExerciseActions
                     }
                     VStack(spacing: 10) {
@@ -2145,15 +2149,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .accessibilityIdentifier("workout.compactSetup.settings")
         }
         .frame(maxWidth: .infinity)
-        .padding(9)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
+        .padding(coachAccountID == nil ? 0 : 9)
+        .background {
+            if coachAccountID != nil {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(Color.fwbCard)
+                    .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
+            }
+        }
         .accessibilityIdentifier("workout.compactSetup")
         .sheet(item: $compactSetupSection) { section in
             NavigationStack {
                 Group {
                     if section == .settings {
                         WorkoutSettingsView(showsReminders: false)
+                            .withoutClientTabDock()
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
@@ -2263,11 +2273,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .frame(maxWidth: .infinity, minHeight: 390)
         }
         .buttonStyle(.plain)
-        .background(
-            LinearGradient(colors: [Color.fwbCard, Color.fwbBackground], startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
-        )
-        .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+        .background {
+            if coachAccountID != nil {
+                RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+                    .fill(LinearGradient(colors: [Color.fwbCard, Color.fwbBackground], startPoint: .top, endPoint: .bottom))
+                    .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
+            }
+        }
         .accessibilityIdentifier("workout.addFirstExercise")
     }
 
@@ -8759,7 +8771,6 @@ private struct LoggerEmptyState: View {
                 .foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity)
-        .fwbCard()
     }
 }
 

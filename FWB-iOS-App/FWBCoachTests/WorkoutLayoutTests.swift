@@ -298,6 +298,52 @@ final class WorkoutLayoutTests: XCTestCase {
 
 extension WorkoutLayoutTests {
     @MainActor
+    func testFloatingClientDockLeavesPinnedScreenActionsAboveIt() async throws {
+        let pinnedAction = DockFrameProbe()
+        let dock = DockFrameProbe()
+        let viewport = DockFrameProbe()
+        let dockHeight: CGFloat = 62
+        let dockInset: CGFloat = 8
+        let clearance = dockHeight + 2 * dockInset
+        let host = UIHostingController(rootView: ClientDockViewport(floats: true) {
+            NavigationStack {
+                ScrollView {
+                    VStack {
+                        ForEach(0..<18) { Text("Exercise \($0)").frame(height: 44) }
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Button("Copy workout") {}
+                        .frame(minHeight: 44)
+                        .background(pinnedAction)
+                        .padding(.bottom, clearance)
+                }
+                .background(viewport)
+                .navigationTitle("Workout Log")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        } dock: {
+            Color.clear.frame(height: dockHeight)
+                .background(dock)
+                .padding(.vertical, dockInset)
+        })
+
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(200))
+        window.layoutIfNeeded()
+        let container = try XCTUnwrap(host.view)
+        let dockFrame = try XCTUnwrap(dock.frame(in: container))
+        let pinnedFrame = try XCTUnwrap(pinnedAction.frame(in: container))
+        let viewportFrame = try XCTUnwrap(viewport.frame(in: container))
+
+        XCTAssertEqual(viewportFrame.maxY, container.safeAreaLayoutGuide.layoutFrame.maxY, accuracy: 2)
+        XCTAssertEqual(dockFrame.minY - pinnedFrame.maxY, dockInset, accuracy: 2)
+    }
+
+    @MainActor
     func testClientDockFloatsOverScrollViewportAndLeavesLastRowReachable() async throws {
         let viewport = DockFrameProbe()
         let lastRow = DockFrameProbe()

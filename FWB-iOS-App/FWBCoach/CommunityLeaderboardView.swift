@@ -43,7 +43,6 @@ struct CommunityLeaderboardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.weeklyLeaderboard")
         .task(id: account.id) { await load() }
     }
@@ -75,7 +74,8 @@ struct CommunityLeaderboardView: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
-        ForEach(Array(ranked.enumerated()), id: \.offset) { _, row in
+        ForEach(Array(ranked.enumerated()), id: \.offset) { index, row in
+            if index > 0 { Divider() }
             HStack(spacing: 10) {
                 Text(row.rank.formatted())
                     .font(FWBFont.headline.monospacedDigit())
@@ -95,8 +95,7 @@ struct CommunityLeaderboardView: View {
                     .foregroundStyle(Color.fwbLime)
                     .multilineTextAlignment(.trailing)
             }
-            .padding(10)
-            .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 5)
             .accessibilityElement(children: .combine)
         }
     }

@@ -21,6 +21,7 @@ struct AppleHealthImportSettingsView: View {
                 SectionHeading(kicker: "Your health", title: "Apple Health")
                 Text("View the last 30 days of information you choose to allow. Completed workouts from Apple Watch and apps that save to Apple Health appear in Logs.")
                     .foregroundStyle(Color.fwbMuted)
+                Divider()
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Information to view").font(FWBFont.headline)
                     ForEach(AppleHealthImportCategory.allCases) { category in
@@ -43,8 +44,9 @@ struct AppleHealthImportSettingsView: View {
                     Text("Your choices in Apple Health decide what \(FWBBrand.productName) can read. To change an existing permission, open Health → your profile → Apps → \(FWBBrand.productName).")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
-                .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
+                Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Automatic workout import", systemImage: "arrow.triangle.2.circlepath")
                         .font(FWBFont.headline)
@@ -65,10 +67,12 @@ struct AppleHealthImportSettingsView: View {
                     Text("Sharing with your FWB account and coach is a separate choice below.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
-                .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
+                Divider()
                 WorkoutDetectionNotificationSettingsView(health: store)
 
+                Divider()
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Share with FWB & your coach", systemImage: "person.2")
                         .font(FWBFont.headline)
@@ -93,8 +97,9 @@ struct AppleHealthImportSettingsView: View {
                             .disabled(store.isWorking || store.isUpdatingSharing || !store.sharingLoaded)
                     }
                 }
-                .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
+                Divider()
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(store.message).font(FWBFont.footnote)
@@ -116,13 +121,16 @@ struct AppleHealthImportSettingsView: View {
                 .accessibilityElement(children: .combine)
 
                 if let snapshot = store.snapshot {
+                    Divider()
                     AppleHealthSummaryView(snapshot: snapshot)
                 }
                 Button("Turn off viewing & clear preview", role: .destructive) { showClearConfirmation = true }
                     .disabled(store.isWorking || store.isUpdatingSharing || (store.selectedCategories.isEmpty && store.snapshot == nil))
                     .accessibilityIdentifier("appleHealth.clear")
-            }.padding()
+            }
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground)
         .tint(Color.fwbLime)
         .navigationTitle("Apple Health")
@@ -168,12 +176,15 @@ struct AppleHealthSummaryView: View {
                     }
                     Text("Sleep is total time asleep during this calendar day. Trends describe your records; they are not a readiness score.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-                }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if snapshot.daily.contains(where: { $0.steps != nil || $0.sleepMinutes != nil || $0.restingHeartRate != nil || $0.hrvMS != nil }) {
+                Divider()
                 AppleHealthDailyTrendView(days: snapshot.daily)
             }
             if !weights.isEmpty {
+                Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Body weight trend").font(FWBFont.headline)
@@ -198,9 +209,11 @@ struct AppleHealthSummaryView: View {
                     .frame(height: 150)
                     Text("Latest available weigh-in each day from Apple Health. Manual FWB measurements are kept separately.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-                }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !snapshot.daily.isEmpty {
+                Divider()
                 DisclosureGroup("Daily history · \(snapshot.daily.count) days") {
                     ForEach(snapshot.daily) { day in
                         VStack(alignment: .leading, spacing: 6) {
@@ -208,9 +221,10 @@ struct AppleHealthSummaryView: View {
                             Text(historyText(day)).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
-                }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                }
             }
             if !snapshot.workouts.isEmpty {
+                if latest != nil { Divider() }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Apple Health workouts · \(snapshot.workouts.count)").font(FWBFont.headline)
                     Text("Imported for viewing. Workouts already saved by FWB are excluded to prevent duplicates.")
@@ -221,7 +235,8 @@ struct AppleHealthSummaryView: View {
                             Divider()
                         }
                     }
-                }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -302,7 +317,8 @@ private struct AppleHealthDailyTrendView: View {
             }.chartXAxis(.hidden).frame(height: 150)
             Text("\(selected.rawValue) in \(selected.unit) · \(points.count) days with available readings")
                 .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-        }.padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -337,7 +353,7 @@ private struct WorkoutDetectionNotificationSettingsView: View {
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
         }
-        .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -363,8 +379,8 @@ struct AppleHealthDetectedWorkoutView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let workout {
                     Label("Apple Health workout", systemImage: "heart.fill").font(FWBFont.headline)
+                    Divider()
                     AppleHealthWorkoutRow(workout: workout)
-                        .padding().background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 20))
                     Text("This activity is available under Logs → Apple Health workouts. Sharing with your coach follows your Apple Health sharing settings.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 } else if !hasChecked || health.isWorking {

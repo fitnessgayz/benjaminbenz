@@ -26,7 +26,7 @@ struct LoginView: View {
             ScrollView {
                 VStack(spacing: 28) {
                     VStack(spacing: 12) {
-                        FWBMark(size: 60).accessibilityHidden(true)
+                        FWBMark(size: 60, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
                         Text(FWBBrand.productName)
                             .font(FWBFont.title2.weight(.black))
                             .lineLimit(1)
@@ -90,7 +90,6 @@ struct LoginView: View {
                     }
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.fwbWarmWhite)
-                    .fwbCard(backgroundOpacity: 0.4)
 
                     Button("Sign up") { isPresentingSignUp = true }
                         .buttonStyle(FWBSecondaryButtonStyle())
@@ -232,7 +231,7 @@ private struct ClientSignupRequestView: View {
             FasciaBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    FWBMark(size: 64)
+                    FWBMark(size: 64, assetName: "ApprovedGRUNTRIcon")
                     Text(isSubmitted ? "Request received" : "Sign up for \(FWBBrand.productName)")
                         .font(FWBFont.title2.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
@@ -392,6 +391,7 @@ struct PasswordChangeView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
+            .observesClientTabDockScroll()
             .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle(isRecovery ? "Reset password" : "Password")
@@ -428,7 +428,6 @@ private struct CredentialsLoginView: View {
     @FocusState private var focusedField: Field?
 
     private var gold: Color { .fwbBrandPrimary }
-    private var cardColor: Color { Color(red: 0.09, green: 0.09, blue: 0.10) }
     private var fieldColor: Color { Color(red: 0.045, green: 0.045, blue: 0.05) }
     private var supportingText: Color { Color(white: 0.73) }
     private var borderColor: Color { Color(white: 0.43) }
@@ -482,7 +481,7 @@ private struct CredentialsLoginView: View {
 
     private var brandHeader: some View {
         VStack(spacing: 7) {
-            FWBMark(size: 72).accessibilityHidden(true)
+            FWBMark(size: 72, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
 
             Text(FWBBrand.productName)
                 .font(.largeTitle.weight(.black))
@@ -588,13 +587,7 @@ private struct CredentialsLoginView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityIdentifier("login.reset")
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 22))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22).strokeBorder(borderColor, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
     }
 
     private func labeledField<Content: View>(

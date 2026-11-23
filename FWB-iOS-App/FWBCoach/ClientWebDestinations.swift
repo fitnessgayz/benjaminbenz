@@ -14,7 +14,9 @@ struct ClientQuestionnaireView: View {
                 DestinationHeading(kicker: "Client profile", title: "Fitness questionnaire", status: status)
                 Text("Review the fitness, health, lifestyle, and training details you shared with your coach.")
                     .foregroundStyle(Color.fwbMuted)
+                FWBRule()
                 QuarterlyGoalsPanel(clientEmail: account.email)
+                FWBRule()
                 switch loadState {
                 case .loading:
                     FWBLoadingState(
@@ -34,11 +36,12 @@ struct ClientQuestionnaireView: View {
                                 .foregroundStyle(Color.fwbMuted)
                             Button("Complete fitness questionnaire") { editor = QuestionnaireEditorDraft(record: nil) }
                                 .buttonStyle(FWBPrimaryButtonStyle())
-                        }.fwbCard()
+                        }
                     }
                 }
-            }.padding(16)
+            }.padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .font(FWBFont.sized(15))
         .background(Color.fwbBackground)
         .navigationTitle("PAR-Q")
@@ -71,9 +74,10 @@ struct ClientQuestionnaireView: View {
                 Text(record.respondentName?.nonempty ?? "Name not provided").font(FWBFont.sized(20).weight(.bold))
                 Text(record.respondentEmail?.nonempty ?? "Email not provided").foregroundStyle(Color.fwbMuted)
                 Text("Submitted \(destinationDate(record.submittedAt))").font(FWBFont.sized(13)).foregroundStyle(Color.fwbMuted)
-            }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+            }.frame(maxWidth: .infinity, alignment: .leading)
             ForEach(record.displayGroups) { group in
-                VStack(alignment: .leading, spacing: 16) {
+                FWBRule()
+                VStack(alignment: .leading, spacing: 14) {
                     Text(group.title).font(FWBFont.sized(18).weight(.bold))
                     ForEach(group.answers) { answer in
                         VStack(alignment: .leading, spacing: 5) {
@@ -81,7 +85,7 @@ struct ClientQuestionnaireView: View {
                             Text(answer.text).textSelection(.enabled)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }.fwbCard()
+                }
             }
             if record.displayGroups.isEmpty {
                 Text("This questionnaire is linked, but it does not contain any saved answers.").foregroundStyle(Color.fwbMuted)
@@ -126,7 +130,7 @@ struct ClientSessionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                DestinationHeading(kicker: "Sessions", title: "Sessions", status: snapshot?.countDisplay == "--" ? "No sessions yet" : snapshot?.countDisplay ?? "No sessions yet")
+                DestinationHeading(kicker: nil, title: "Sessions", status: snapshot?.countDisplay == "--" ? "No sessions yet" : snapshot?.countDisplay ?? "No sessions yet")
                 switch loadState {
                 case .loading:
                     FWBLoadingState(
@@ -139,8 +143,9 @@ struct ClientSessionsView: View {
                 case .loaded:
                     sessionContent
                 }
-            }.padding(16)
+            }.padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .font(FWBFont.sized(15))
         .background(Color.fwbBackground)
         .navigationTitle("Sessions")
@@ -153,36 +158,42 @@ struct ClientSessionsView: View {
 
     private var sessionContent: some View {
         VStack(alignment: .leading, spacing: 18) {
+            FWBRule()
             if let snapshot, snapshot.total > 0, snapshot.remaining <= 2 {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(snapshot.remaining == 0 ? "No sessions remaining" : "\(snapshot.remaining) coaching session\(snapshot.remaining == 1 ? "" : "s") remaining")
                         .font(FWBFont.sized(15).weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
                     Text(snapshot.remaining == 0
                          ? "Your current session package is complete. Contact Benjamin to renew."
                          : "Your session package is running low. Contact Benjamin to plan your next package.")
                         .font(FWBFont.sized(14))
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    .background(Color.fwbAccentFill.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+                        .foregroundStyle(Color.fwbMuted)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                FWBRule()
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Sessions used").foregroundStyle(Color.fwbMuted)
                 Text(snapshot?.countDisplay ?? "--").font(FWBFont.sized(32).weight(.bold)).monospacedDigit()
                 Text(snapshot?.countDescription ?? "Your coach will update your session count.")
                     .font(FWBFont.sized(13)).foregroundStyle(Color.fwbMuted)
-            }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+            }.frame(maxWidth: .infinity, alignment: .leading)
             if let url = snapshot?.sheetURL {
+                FWBRule()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Session sheet").font(FWBFont.sized(13)).foregroundStyle(Color.fwbMuted)
                     Link(destination: url) { Label("Open Google Sheet", systemImage: "arrow.up.right.square") }
                         .font(FWBFont.sized(15).weight(.semibold)).foregroundStyle(Color.fwbLime)
-                }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
+            FWBRule()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Session dates").font(FWBFont.sized(18).weight(.bold))
                 Text(snapshot?.dates.isEmpty == false ? "Session dates saved for this package." : "Session dates will appear here.")
                     .font(FWBFont.sized(14)).foregroundStyle(Color.fwbMuted)
                 SessionDateChips(dates: snapshot?.dates ?? [], emptyMessage: "No session dates yet.")
-            }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            FWBRule()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Package history").font(FWBFont.sized(12).weight(.semibold)).foregroundStyle(Color.fwbMuted)
                 Text("Archived packages").font(FWBFont.sized(18).weight(.bold))
@@ -193,6 +204,7 @@ struct ClientSessionsView: View {
                     Text("No archived packages yet.").foregroundStyle(Color.fwbMuted)
                 }
                 ForEach(archives) { archive in
+                    FWBRule()
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
@@ -205,9 +217,9 @@ struct ClientSessionsView: View {
                                 .font(FWBFont.sized(13).weight(.semibold))
                         }
                         SessionDateChips(dates: archive.dates, emptyMessage: "No dates archived for this package.")
-                    }.padding(12).background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
+                    }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -646,16 +658,16 @@ private func destinationDate(_ value: String?) -> String {
 }
 
 private struct DestinationHeading: View {
-    let kicker: String
+    let kicker: String?
     let title: String
     let status: String
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(kicker).font(FWBFont.sized(12).weight(.semibold)).foregroundStyle(Color.fwbMuted)
+            if let kicker {
+                Text(kicker).font(FWBFont.sized(12).weight(.semibold)).foregroundStyle(Color.fwbMuted)
+            }
             Text(title).font(FWBFont.sized(28).weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
             Text(status).font(FWBFont.sized(12).weight(.semibold)).foregroundStyle(Color.fwbMuted)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.fwbCard, in: Capsule())
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -667,7 +679,7 @@ private struct DestinationRetry: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(message).foregroundStyle(Color.fwbMuted)
             Button("Try again", action: retry).buttonStyle(FWBSecondaryButtonStyle())
-        }.fwbCard()
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

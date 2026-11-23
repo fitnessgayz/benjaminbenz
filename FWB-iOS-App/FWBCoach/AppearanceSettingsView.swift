@@ -60,6 +60,7 @@ struct AppearanceSettingsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionHeading(kicker: "DISPLAY", title: "Appearance")
 
+                    FWBRule()
                     VStack(alignment: .leading, spacing: 16) {
                         Label("COLOR MODE", systemImage: "circle.lefthalf.filled")
                             .font(FWBFont.footnote.bold())
@@ -84,10 +85,10 @@ struct AppearanceSettingsView: View {
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }
-                    .fwbCard()
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)

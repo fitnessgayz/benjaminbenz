@@ -105,7 +105,7 @@ struct CommunityWallComments: View {
                         Text(thread.headline).font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
+                    Divider()
                     threadContent
                 }
                 .padding(FWBLayout.pagePadding)
@@ -130,6 +130,7 @@ struct CommunityWallComments: View {
                 Button("Cancel", role: .cancel) { }
             }
         }
+        .withoutClientTabDock()
     }
 
     @ViewBuilder
@@ -152,6 +153,7 @@ struct CommunityWallComments: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             ForEach(store.comments) { comment in
+                if comment.id != store.comments.first?.id { Divider() }
                 commentRow(comment)
             }
             if !canPost, let joinAccount {

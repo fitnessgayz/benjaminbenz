@@ -150,9 +150,10 @@ extension Color {
 
 struct FWBMark: View {
     var size: CGFloat = 72
+    var assetName = "BrandMark"
 
     var body: some View {
-        Image("BrandMark")
+        Image(assetName)
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
@@ -377,9 +378,11 @@ struct FWBLoadingState: View {
 }
 
 struct FWBBrandPromise: View {
+    var markAssetName = "BrandMark"
+
     var body: some View {
         HStack(spacing: 10) {
-            FWBMark(size: 34)
+            FWBMark(size: 34, assetName: markAssetName)
             VStack(alignment: .leading, spacing: 2) {
                 Text(FWBBrand.productName)
                     .font(FWBFont.footnote.weight(.bold))

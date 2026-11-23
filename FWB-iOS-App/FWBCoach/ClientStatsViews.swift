@@ -861,7 +861,6 @@ struct ClientProfileInsightCard<Details: View>: View {
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                         .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
@@ -874,16 +873,14 @@ struct ClientProfileInsightCard<Details: View>: View {
             .accessibilityIdentifier("\(identifier).disclosure")
 
             if isExpanded {
-                FWBRule()
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                    .padding(.vertical, 12)
             }
+            FWBRule()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(Color.fwbWarmWhite)
-        .background(Color.fwbCard, in: cardShape)
-        .overlay { cardShape.strokeBorder(Color.fwbLine, lineWidth: 1).allowsHitTesting(false) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
@@ -901,9 +898,6 @@ struct ClientProfileInsightCard<Details: View>: View {
         }
     }
 
-    private var cardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-    }
 }
 
 @MainActor
@@ -1074,8 +1068,7 @@ struct ClientStatsSnapshotView: View {
                                     .foregroundStyle(Color.fwbMuted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                            .padding(.vertical, 6)
                         }
                     }
                 case .offline(let message), .failed(let message):
@@ -1095,8 +1088,9 @@ struct ClientStatsSnapshotView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.fwbLime)
             }
-            .padding(20)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground)
         .navigationTitle("Progress snapshot")
         .navigationBarTitleDisplayMode(.inline)
@@ -1107,7 +1101,12 @@ struct ClientStatsSnapshotView: View {
 @MainActor
 struct ClientStatsPreviewCard: View {
     let account: SignedInAccount
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var store = ClientStatsStore()
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     private struct MetricPreview: Identifiable {
         let metric: ClientStatsMetric
@@ -1153,19 +1152,15 @@ struct ClientStatsPreviewCard: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             case .loaded:
-                HStack(alignment: .top, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(latestMetrics) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.metric.shortTitle)
                                 .font(FWBFont.caption)
                                 .foregroundStyle(Color.fwbMuted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
                             Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
                                 .font(FWBFont.footnote.weight(.bold))
                                 .foregroundStyle(Color.fwbHeading)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1176,7 +1171,7 @@ struct ClientStatsPreviewCard: View {
                     .foregroundStyle(Color.fwbMuted)
             }
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task { await store.loadIfNeeded(email: account.email) }
     }
 }
@@ -1311,19 +1306,20 @@ struct ClientStatsView: View {
                         .font(FWBFont.footnote.weight(.semibold))
                         .foregroundStyle(statusColor(for: message))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
                 }
 
-                ClientDexaEntryCard { presentedSheet = .dexa }
+                FWBRule()
+                ClientDexaEntrySection { presentedSheet = .dexa }
+                FWBRule()
                 progressPhotosSection
+                FWBRule()
                 measurementChartSection
+                FWBRule()
                 measurementHistorySection
             }
-            .padding(16)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .refreshable {
             await store.reload(email: account.email)
         }
@@ -1355,9 +1351,7 @@ struct ClientStatsView: View {
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbLime)
                 }
-                .padding(12)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                .padding(.vertical, 8)
             }
 
             if store.photos.isEmpty {
@@ -1377,10 +1371,7 @@ struct ClientStatsView: View {
                         }
                         .foregroundStyle(Color.fwbLime)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 26)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                        .padding(.vertical, 16)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1446,9 +1437,7 @@ struct ClientStatsView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 190)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                .padding(.vertical, 16)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let latest = chartPoints.last {
@@ -1464,9 +1453,6 @@ struct ClientStatsView: View {
                     ClientMeasurementTrendChart(metric: selectedMetric, points: chartPoints)
                         .frame(height: 210)
                 }
-                .padding(18)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
             }
         }
     }
@@ -1480,7 +1466,6 @@ struct ClientStatsView: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(store.measurements.prefix(12).enumerated()), id: \.element.id) { index, entry in
@@ -1490,8 +1475,6 @@ struct ClientStatsView: View {
                         }
                     }
                 }
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
             }
         }
     }
@@ -1582,11 +1565,11 @@ private struct MeasurementHistoryRow: View {
                 Text(summary)
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
         }
-        .padding(16)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }

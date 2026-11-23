@@ -167,7 +167,7 @@ struct CardioWatchPlansView: View {
     @State private var didSchedule = false
 
     var body: some View {
-        Form {
+        List {
             Section {
                 Text("Create a cardio plan for Apple’s Workout app on your paired Watch. FWB strength sets stay in the FWB Watch app.")
                     .font(FWBFont.subheadline).foregroundStyle(.secondary)
@@ -175,6 +175,7 @@ struct CardioWatchPlansView: View {
                     Label(FWBCardioPlanError.unavailable.localizedDescription, systemImage: "applewatch.slash")
                 }
             }
+            .listRowBackground(Color.fwbBackground)
             Section("Cardio plan") {
                 Picker("Activity", selection: $draft.activity) {
                     ForEach(FWBCardioActivity.allCases) { Text($0.title).tag($0) }
@@ -201,11 +202,14 @@ struct CardioWatchPlansView: View {
                 .disabled(scheduler.isWorking || !scheduler.isSupported || didSchedule)
             }
             .disabled(scheduler.isWorking)
+            .listRowBackground(Color.fwbBackground)
             if !scheduler.errorMessage.isEmpty {
                 Section { Text(scheduler.errorMessage).foregroundStyle(.red).accessibilityIdentifier("cardioPlanError") }
+                    .listRowBackground(Color.fwbBackground)
             }
             if !scheduler.message.isEmpty {
                 Section { Text(scheduler.message).foregroundStyle(.secondary) }
+                    .listRowBackground(Color.fwbBackground)
             }
             Section("Scheduled workouts") {
                 if scheduler.scheduled.isEmpty { Text("No scheduled FWB cardio plans.").foregroundStyle(.secondary) }
@@ -224,7 +228,12 @@ struct CardioWatchPlansView: View {
                 }
                 Button("Refresh schedule") { Task { await scheduler.refresh() } }.disabled(scheduler.isWorking)
             }
+            .listRowBackground(Color.fwbBackground)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Cardio on Apple Watch")
         .task { await scheduler.refresh() }
         .onChange(of: draft) { _, _ in planID = UUID(); didSchedule = false }
@@ -255,7 +264,7 @@ struct AppleWorkoutFeaturesView: View {
     }
 
     var body: some View {
-        Form {
+        List {
             Section {
                 Toggle("Show active workout on Lock Screen", isOn: $features.workoutActivityEnabled)
                 if features.workoutActivityEnabled {
@@ -271,6 +280,7 @@ struct AppleWorkoutFeaturesView: View {
                     Text(features.liveActivityMessage).font(FWBFont.footnote).foregroundStyle(.secondary)
                 }
             } header: { Text("Live Activities") }
+            .listRowBackground(Color.fwbBackground)
             Section {
                 Toggle("Show today’s workout in widgets", isOn: $features.widgetEnabled)
                 if features.widgetEnabled, !workouts.isEmpty {
@@ -289,16 +299,23 @@ struct AppleWorkoutFeaturesView: View {
                 Text("When enabled, the workout you select or open today can appear wherever you add the FWB widget. Long-press the Home Screen, choose Edit, then Add Widget and search for FWB.")
                     .font(FWBFont.footnote).foregroundStyle(.secondary)
             } header: { Text("Home Screen") }
+            .listRowBackground(Color.fwbBackground)
             Section("Apple Watch") {
                 NavigationLink("Schedule a cardio plan") { CardioWatchPlansView() }
             }
+            .listRowBackground(Color.fwbBackground)
             Section("Siri and Shortcuts") {
                 Label("“Open my workout in \(FWBBrand.productName)”", systemImage: "dumbbell.fill")
                 Label("“Start a rest timer in \(FWBBrand.productName)”", systemImage: "timer")
                 Text("The rest shortcut opens FWB and starts a 90-second timer. Change its duration in the Shortcuts app. You can also assign it to the Action button on supported iPhones.")
                     .font(FWBFont.footnote).foregroundStyle(.secondary)
             }
+            .listRowBackground(Color.fwbBackground)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Apple workout features")
     }
 }

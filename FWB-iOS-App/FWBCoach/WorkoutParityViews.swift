@@ -187,23 +187,27 @@ struct WorkoutParityGroupView: View {
     private var highlightedRound: Int? {
         WorkoutParityModel.nextUnloggedRound(group: group, drafts: drafts)
     }
+
+    private var exerciseGutter: CGFloat { isClientLogger ? FWBLayout.pagePadding : 11 }
+    private var setGutter: CGFloat { isClientLogger ? FWBLayout.pagePadding : 10 }
+
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: isClientLogger ? 0 : 14) {
             if group.exercises.count > 1 {
-                VStack(spacing: 0) {
-                    groupHeading
-                    if !isCollapsed {
-                        VStack(spacing: 10) {
-                            ForEach(group.exercises) { exercise in
-                                exerciseLogCard(exercise)
+                coachCard(WorkoutParityStyle.cream) {
+                    VStack(spacing: 0) {
+                        groupHeading
+                        if !isCollapsed {
+                            VStack(spacing: isClientLogger ? 0 : 10) {
+                                ForEach(group.exercises) { exercise in
+                                    if isClientLogger && exercise.id != group.exercises.first?.id { separator }
+                                    exerciseLogCard(exercise)
+                                }
                             }
+                            .padding(isClientLogger ? 0 : 10)
                         }
-                        .padding(10)
                     }
                 }
-                .background(WorkoutParityStyle.cream)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
 
             if isCollapsed {
@@ -211,11 +215,9 @@ struct WorkoutParityGroupView: View {
                     collapsedSingleCard
                 }
                 if restTimer.isVisible && restingRound != nil {
-                    roundActionFooter
-                        .id("workout.rest.\(group.id)")
-                        .background(WorkoutParityStyle.paper)
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                    coachCard(WorkoutParityStyle.paper) {
+                        roundActionFooter.id("workout.rest.\(group.id)")
+                    }
                 }
             } else {
                 if group.exercises.count == 1 {
@@ -224,22 +226,20 @@ struct WorkoutParityGroupView: View {
                     }
                 }
 
-                VStack(spacing: 0) {
-                    roundActionFooter
-                        .id("workout.rest.\(group.id)")
+                coachCard(WorkoutParityStyle.paper) {
+                    roundActionFooter.id("workout.rest.\(group.id)")
                 }
-                .background(WorkoutParityStyle.paper)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
+            if isClientLogger { separator }
         }
         .foregroundStyle(WorkoutParityStyle.ink)
         .disabled(isSaving)
         .accessibilityIdentifier("workout.parity.group.\(group.id)")
         .onAppear {
-            if isComplete { isCollapsed = true }
+            if !isClientLogger && isComplete { isCollapsed = true }
         }
         .onChange(of: isComplete) { _, complete in
+            guard !isClientLogger else { return }
             withAnimation(.easeOut(duration: 0.18)) { isCollapsed = complete }
         }
         .onChange(of: requestedOpenExerciseCode) { _, code in
@@ -254,6 +254,18 @@ struct WorkoutParityGroupView: View {
         }
     }
 
+    @ViewBuilder
+    private func coachCard<Content: View>(_ fill: Color, @ViewBuilder content: () -> Content) -> some View {
+        if isClientLogger {
+            content()
+        } else {
+            content()
+                .background(fill)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+        }
+    }
+
     private func exerciseLogCard(_ exercise: Exercise) -> some View {
         let exerciseRows = groupDrafts
             .filter { $0.exerciseCode == exercise.code }
@@ -265,9 +277,9 @@ struct WorkoutParityGroupView: View {
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
 
-        return VStack(spacing: 0) {
+        let content = VStack(spacing: 0) {
             if let media, media.hasStaticArtwork || (isClientLogger && media.motionURL != nil) {
-                Group {
+                exerciseArtwork {
                     if isClientLogger, media.motionURL != nil {
                         ExerciseGuideArtwork(
                             media: media,
@@ -282,18 +294,8 @@ struct WorkoutParityGroupView: View {
                         .accessibilityLabel("View \(exercise.name) demonstration")
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 182)
-                .background(WorkoutParityStyle.cream)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 11)
-                .padding(.top, 11)
             } else if isClientLogger, !exercise.name.isEmpty {
-                exerciseFallbackArtwork(exercise, media: media)
-                    .background(WorkoutParityStyle.cream)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 11)
-                    .padding(.top, 11)
+                exerciseArtwork { exerciseFallbackArtwork(exercise, media: media) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
@@ -334,7 +336,8 @@ struct WorkoutParityGroupView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
             }
-            .padding(11)
+            .padding(.horizontal, exerciseGutter)
+            .padding(.vertical, 11)
 
             HStack(spacing: 8) {
                 if !exercise.name.isEmpty {
@@ -389,7 +392,7 @@ struct WorkoutParityGroupView: View {
                 }
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, exerciseGutter)
             .padding(.bottom, 9)
 
             if expandedExerciseNotes.contains(exercise.code),
@@ -400,7 +403,7 @@ struct WorkoutParityGroupView: View {
                     .frame(minHeight: 44, alignment: .topLeading)
                     .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, exerciseGutter)
                     .padding(.bottom, 10)
                     .accessibilityIdentifier("workout.parity.noteField.\(exercise.code)")
             }
@@ -434,7 +437,7 @@ struct WorkoutParityGroupView: View {
                         onReopen: { actions.reopenDraft(draft.id) },
                         onEdit: { actions.editDraft(draft.id) }
                     )
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, setGutter)
                     .padding(.vertical, 5)
                     .id("workout.parity.draft.\(draft.id)")
                     if validationDraftID == draft.id, let validationMessage, !validationMessage.isEmpty {
@@ -470,7 +473,8 @@ struct WorkoutParityGroupView: View {
                 }
                 .font(FWBFont.sized(13).weight(.bold))
                 .foregroundStyle(WorkoutParityStyle.emphasis)
-                .padding(12)
+                .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
+                .padding(.vertical, 12)
             } else {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) {
@@ -481,17 +485,34 @@ struct WorkoutParityGroupView: View {
                         .font(FWBFont.sized(13).weight(.bold))
                         .foregroundStyle(WorkoutParityStyle.emphasis)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
+                        .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
+                        .padding(.vertical, 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.parity.showSets.\(exercise.code)")
             }
         }
-        .background(WorkoutParityStyle.paper)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
-        .accessibilityIdentifier("workout.parity.exerciseCard.\(exercise.code)")
-        .id("workout.parity.exercise.\(exercise.id)")
+        return coachCard(WorkoutParityStyle.paper) { content }
+            .accessibilityIdentifier("workout.parity.exerciseCard.\(exercise.code)")
+            .id("workout.parity.exercise.\(exercise.id)")
+    }
+
+    @ViewBuilder
+    private func exerciseArtwork<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if isClientLogger {
+            content()
+                .frame(maxWidth: .infinity)
+                .aspectRatio(2, contentMode: .fit)
+                .clipped()
+        } else {
+            content()
+                .frame(maxWidth: .infinity)
+                .frame(height: 182)
+                .background(WorkoutParityStyle.cream)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 11)
+                .padding(.top, 11)
+        }
     }
 
     private func restDurationLabel(_ seconds: Int) -> String {
@@ -515,10 +536,13 @@ struct WorkoutParityGroupView: View {
         }
         .font(FWBFont.sized(12).weight(.semibold))
         .foregroundStyle(WorkoutParityStyle.ink)
-        .frame(maxWidth: .infinity, minHeight: 40)
+        .frame(maxWidth: .infinity, minHeight: isClientLogger ? 44 : 40)
         .padding(.horizontal, 5)
-        .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+        .contentShape(Rectangle())
+        .background(isClientLogger ? Color.clear : WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            if !isClientLogger { RoundedRectangle(cornerRadius: 11).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+        }
     }
 
     private var exerciseTableHeadings: some View {
@@ -536,7 +560,7 @@ struct WorkoutParityGroupView: View {
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
         .frame(minHeight: 34)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, setGutter)
     }
 
     private var roundActionFooter: some View {
@@ -607,14 +631,14 @@ struct WorkoutParityGroupView: View {
                 .lineLimit(2)
         }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
         .padding(.vertical, 9)
         .background(WorkoutParityStyle.cream)
         .overlay(alignment: .bottom) { separator }
     }
 
     private var collapsedSingleCard: some View {
-        HStack(spacing: 10) {
+        let content = HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 if isClientLogger, let exercise = group.exercises.first {
                     exerciseTitleButton(exercise)
@@ -632,11 +656,10 @@ struct WorkoutParityGroupView: View {
             }
             collapseButton
         }
-        .padding(12)
+        .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WorkoutParityStyle.paper)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).stroke(WorkoutParityStyle.line, lineWidth: 1) }
+        return coachCard(WorkoutParityStyle.paper) { content }
     }
 
     private var collapseButton: some View {

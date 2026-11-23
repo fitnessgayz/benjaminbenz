@@ -231,7 +231,7 @@ struct ClientCommunityView: View {
             }
             .padding(16)
         }
-        .observesClientTabDockScroll(isEnabled: isSocialRoot)
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle(isSocialRoot ? "Social" : "Community")
@@ -359,6 +359,7 @@ struct ClientCommunityView: View {
                     .foregroundStyle(Color.fwbInk)
             }
             ForEach(autoSharing.posts(for: account.id)) { post in
+                Divider()
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "checkmark.circle")
                         .foregroundStyle(Color.fwbLime)
@@ -372,7 +373,7 @@ struct ClientCommunityView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .fwbCard()
+                .padding(.vertical, 5)
                 .accessibilityIdentifier("community.anonymousActivitySummary")
             }
         }
@@ -400,8 +401,8 @@ struct ClientCommunityView: View {
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fwbCard()
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("community.achievements")
@@ -419,15 +420,7 @@ struct ClientCommunityView: View {
             }
             .font(FWBFont.headline)
             .foregroundStyle(Color.fwbInk)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Color.fwbLime, lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -435,11 +428,13 @@ struct ClientCommunityView: View {
     }
 
     private var wallContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Feed")
-                .font(FWBFont.title3.weight(.bold))
-                .foregroundStyle(Color.fwbHeading)
-            if !isSocialRoot { sharingOptionsLink }
+        VStack(alignment: .leading, spacing: 12) {
+            if !isSocialRoot {
+                Text("Feed")
+                    .font(FWBFont.title3.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                sharingOptionsLink
+            }
             if community.wallEvents.isEmpty && community.wallMessage.isEmpty
                 && autoSharing.posts(for: account.id).isEmpty {
                 Text("No shared wins in the past 3 days.")
@@ -448,6 +443,7 @@ struct ClientCommunityView: View {
             }
             ForEach(community.wallEvents) { event in
                 let isWorkout = event.eventType == "workout"
+                if event.id != community.wallEvents.first?.id { Divider() }
                 VStack(alignment: .leading, spacing: isWorkout ? 12 : 7) {
                     HStack(spacing: 6) {
                         wallAuthorWithSquadAction(event)
@@ -500,10 +496,7 @@ struct ClientCommunityView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.fwbSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.fwbLine, lineWidth: 1) }
+                .padding(.vertical, 4)
             }
             if !community.wallMessage.isEmpty {
                 Text(community.wallMessage)
@@ -512,10 +505,12 @@ struct ClientCommunityView: View {
                     .accessibilityIdentifier("community.wall.status")
             }
             if isSocialRoot {
+                if !community.wallEvents.isEmpty { Divider() }
                 NavigationLink {
                     ScrollView {
                         ClientSharedWorkoutFeed(account: account).padding(FWBLayout.pagePadding)
                     }
+                    .observesClientTabDockScroll()
                     .navigationTitle("Shared workouts")
                     .navigationBarTitleDisplayMode(.inline)
                     .background(Color.fwbBackground.ignoresSafeArea())
@@ -528,7 +523,6 @@ struct ClientCommunityView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.wall")
     }
 
@@ -626,6 +620,7 @@ struct ClientCommunityView: View {
 
     private var publicProgressContent: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Divider()
             Text("Shared progress")
                 .font(FWBFont.title3.weight(.bold)).foregroundStyle(Color.fwbHeading)
             Text("Clients who opt in appear here by nickname and avatar.")
@@ -652,7 +647,6 @@ struct ClientCommunityView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.sharedProgress")
     }
 
@@ -738,8 +732,9 @@ struct ClientCommunityView: View {
             if isSocialRoot {
                 NavigationLink {
                     ScrollView {
-                        connectionsContent.padding(16)
+                        connectionsContent.padding(FWBLayout.pagePadding)
                     }
+                    .observesClientTabDockScroll()
                     .background(Color.fwbBackground.ignoresSafeArea())
                     .navigationTitle("Squad")
                     .navigationBarTitleDisplayMode(.inline)
@@ -751,10 +746,12 @@ struct ClientCommunityView: View {
                 .accessibilityIdentifier("community.challenges.connections")
             }
             ForEach(community.dailySquadChallenges) { challenge in
-                squadChallengeCard(challenge, period: .daily)
+                Divider()
+                squadChallengeRow(challenge, period: .daily)
             }
             ForEach(community.challenges) { challenge in
-                squadChallengeCard(challenge, period: .weekly)
+                Divider()
+                squadChallengeRow(challenge, period: .weekly)
             }
             if let message = community.dailySquadMessage {
                 Text(message).font(.footnote).foregroundStyle(Color.fwbMuted)
@@ -762,11 +759,10 @@ struct ClientCommunityView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.challengesContent")
     }
 
-    private func squadChallengeCard(_ challenge: CommunityChallenge, period: SquadChallengePeriod) -> some View {
+    private func squadChallengeRow(_ challenge: CommunityChallenge, period: SquadChallengePeriod) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 CommunityMemberAvatar(emojiID: challenge.peerAvatarID, photoPath: nil, size: 28)
@@ -835,7 +831,8 @@ struct ClientCommunityView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
                 ForEach(community.connections) { connection in
-                    connectionCard(connection)
+                    Divider()
+                    connectionRow(connection)
                 }
             }
             if !community.message.isEmpty {
@@ -846,7 +843,6 @@ struct ClientCommunityView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.sectionContent")
     }
 
@@ -860,7 +856,8 @@ struct ClientCommunityView: View {
                                   message: "New requests will appear here.")
                 } else {
                     ForEach(community.connections) { connection in
-                        connectionCard(connection)
+                        if connection.id != community.connections.first?.id { Divider() }
+                        connectionRow(connection)
                     }
                     if !community.message.isEmpty {
                         Text(community.message).foregroundStyle(Color.fwbMuted)
@@ -868,8 +865,9 @@ struct ClientCommunityView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Squad Requests")
@@ -883,7 +881,7 @@ struct ClientCommunityView: View {
         .refreshable { await community.loadSquadRequests() }
     }
 
-    private func connectionCard(_ connection: CommunityConnection) -> some View {
+    private func connectionRow(_ connection: CommunityConnection) -> some View {
         let peer = connection.peer(for: account.id)
         let achievement = connection.status == "accepted" ? community.achievements[peer] : nil
         let props = community.props[peer]
@@ -979,9 +977,8 @@ struct ClientCommunityView: View {
                 .accessibilityIdentifier("community.\(item.rawValue.lowercased())")
             }
         }
-        .padding(4)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.fwbLine, lineWidth: 1) }
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
     }
 }
 
@@ -1019,15 +1016,18 @@ struct CommunitySettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 autoSharingSettings
                 if community.profile == nil {
-                    profileCard
-                    sharingCard
+                    profileSection
+                    Divider()
+                    sharingSection
                 } else {
-                    sharingCard
-                    profileCard
+                    sharingSection
+                    Divider()
+                    profileSection
                 }
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Community & sharing")
@@ -1091,11 +1091,11 @@ struct CommunitySettingsView: View {
                 }
             }
             .foregroundStyle(Color.fwbInk)
-            .fwbCard()
+            Divider()
         }
     }
 
-    private var profileCard: some View {
+    private var profileSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Community profile")
                 .font(FWBFont.title3.weight(.bold))
@@ -1158,7 +1158,6 @@ struct CommunitySettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.profileSettings")
     }
 
@@ -1240,7 +1239,7 @@ struct CommunitySettingsView: View {
         .accessibilityIdentifier("community.avatar.photoPreview")
     }
 
-    private var sharingCard: some View {
+    private var sharingSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Your sharing choices")
                 .font(FWBFont.title3.weight(.bold))
@@ -1300,7 +1299,6 @@ struct CommunitySettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("community.sharingChoices")
     }
 
@@ -1411,9 +1409,6 @@ struct ClientHomeCommunityPreview: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-        .overlay { RoundedRectangle(cornerRadius: FWBLayout.cardRadius).strokeBorder(Color.fwbLine) }
         .accessibilityIdentifier("home.community")
         .task { if !previewMode { await community.loadHomePreview() } }
         .onChange(of: isSelected) { _, selected in
@@ -1456,6 +1451,7 @@ struct ClientSharedWorkoutFeed: View {
                 }
             } else {
                 ForEach(workouts) { event in
+                    if event.id != workouts.first?.id { Divider() }
                     workoutPost(event)
                 }
             }
@@ -1518,7 +1514,6 @@ struct ClientSharedWorkoutFeed: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
     }
 
     private func authorLabel(_ event: CommunityWallEvent) -> some View {
@@ -1627,6 +1622,7 @@ private struct CommunityWorkoutAuthorProfile: View {
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(workouts) { event in
+                        Divider()
                         VStack(alignment: .leading, spacing: 6) {
                             CommunityWorkoutPostBody(event: event)
                             if let date = event.occurredDate {
@@ -1636,7 +1632,6 @@ private struct CommunityWorkoutAuthorProfile: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .fwbCard()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1658,6 +1653,7 @@ private struct CommunityWorkoutAuthorProfile: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .withoutClientTabDock()
     }
 
     private func reloadSquadProgress() async {
@@ -1754,7 +1750,6 @@ private struct CommunitySharedBadgeGrid: View {
                             }
                             .accessibilityElement(children: .combine)
                             .frame(maxWidth: .infinity, minHeight: 84)
-                            .fwbCard()
                         }
                     }.padding(FWBLayout.pagePadding)
                 } else {
@@ -3572,6 +3567,7 @@ private struct SquadWorkoutInbox: View {
     var body: some View {
         List {
             Text("A shared workout contains exercises only. Adding it starts a separate workout without the sender’s results.")
+                .listRowBackground(Color.fwbBackground)
             if let message { Text(message).accessibilityAddTraits(.updatesFrequently) }
             if !hasLoaded {
                 ProgressView("Loading shared workouts")
@@ -3584,8 +3580,13 @@ private struct SquadWorkoutInbox: View {
                     Button("Add to my workouts") { selection = item }
                         .disabled(isAdding || openClientWorkout == nil)
                 }
+                .listRowBackground(Color.fwbBackground)
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Shared workouts")
         .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }

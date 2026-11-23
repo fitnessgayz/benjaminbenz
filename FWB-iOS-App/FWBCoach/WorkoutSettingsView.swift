@@ -168,13 +168,20 @@ struct WorkoutSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     restTimerSettings
+                    Divider()
                     workoutTools
+                    Divider()
                     feedbackSettings
+                    Divider()
                     appleHealthSettings
-                    if showsReminders { reminderSettings }
+                    if showsReminders {
+                        Divider()
+                        reminderSettings
+                    }
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Workout Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -452,11 +459,9 @@ struct WorkoutSettingsView: View {
             Label(title, systemImage: icon)
                 .font(FWBFont.footnote.weight(.bold))
                 .foregroundStyle(Color.fwbHeading)
-                .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 10, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
         }
     }
 
