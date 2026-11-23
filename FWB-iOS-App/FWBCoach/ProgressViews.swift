@@ -191,7 +191,7 @@ private struct ProgressDashboardContent: View {
         }.count
 
         var summary = ProgressShareSummary(
-            kicker: "MY FWB PROGRESS",
+            kicker: "MY \(FWBBrand.productName) PROGRESS",
             headline: "PROGRESS\nIN MOTION.",
             message: "Consistency is the win. Keep showing up.",
             stats: [

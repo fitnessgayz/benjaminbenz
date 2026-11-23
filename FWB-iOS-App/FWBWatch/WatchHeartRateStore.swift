@@ -71,7 +71,7 @@ final class WatchHeartRateStore: NSObject, ObservableObject {
         self.builder = nil
         isRunning = false
         heartRate = nil
-        message = "Heart-rate tracking stopped. Finish and save your workout in FWB Training on iPhone."
+        message = "Heart-rate tracking stopped. Finish and save your workout in GRUNTR on iPhone."
         builder.endCollection(withEnd: Date()) { _, _ in builder.discardWorkout() }
     }
 }

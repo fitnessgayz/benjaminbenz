@@ -358,7 +358,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         if command.kind != .completeSet {
             pending.removeAll { $0.kind != .completeSet && $0.sessionID == command.sessionID }
         }
-        guard pending.count < 128 else { message = "Open FWB Training on iPhone to finish syncing your sets."; return }
+        guard pending.count < 128 else { message = "Open GRUNTR on iPhone to finish syncing your sets."; return }
         pending.append(command)
         persist()
         sendPending()

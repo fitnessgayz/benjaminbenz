@@ -7,6 +7,20 @@ private enum FWBWidgetTheme {
     static let deepInk = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
 }
 
+private struct FWBWidgetBrandMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("WidgetBrandMark")
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+            .accessibilityHidden(true)
+    }
+}
+
 @main
 struct FWBWidgetBundle: WidgetBundle {
     var body: some Widget {
@@ -60,7 +74,7 @@ struct FWBTodayWorkoutWidget: Widget {
         StaticConfiguration(kind: kind, provider: FWBTodayWorkoutProvider()) { entry in
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Image(systemName: "dumbbell.fill").foregroundStyle(FWBWidgetTheme.primary)
+                    FWBWidgetBrandMark(size: 20)
                     Text("GRUNTR").fontWeight(.black)
                     Spacer()
                 }
@@ -87,8 +101,7 @@ struct FWBRestTimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FWBRestActivityAttributes.self) { context in
             HStack(spacing: 16) {
-                Image(systemName: context.state.phase == .paused ? "pause.circle.fill" : "timer")
-                    .font(.largeTitle).foregroundStyle(FWBWidgetTheme.primary)
+                FWBWidgetBrandMark(size: 38)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("GRUNTR • \(status(context))").font(.headline)
                     if let exerciseName = context.state.exerciseName {
@@ -110,7 +123,13 @@ struct FWBRestTimerLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("GRUNTR", systemImage: "timer").font(.headline).foregroundStyle(FWBWidgetTheme.primary)
+                    Label {
+                        Text("GRUNTR")
+                    } icon: {
+                        FWBWidgetBrandMark(size: 18)
+                    }
+                    .font(.headline)
+                    .foregroundStyle(FWBWidgetTheme.primary)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     countdown(context).font(.title2.bold()).monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
@@ -158,12 +177,9 @@ struct FWBWorkoutLogLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FWBWorkoutLogActivityAttributes.self) { context in
             HStack(spacing: 12) {
-                Image(systemName: "dumbbell.fill")
-                    .font(.title2)
-                    .foregroundStyle(gold)
+                FWBWidgetBrandMark(size: 36)
                     .frame(width: 44, height: 44)
                     .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
                 summary(context)
                 Spacer(minLength: 4)
                 VStack(spacing: 4) {
@@ -181,7 +197,12 @@ struct FWBWorkoutLogLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("GRUNTR", systemImage: "dumbbell.fill").foregroundStyle(gold)
+                    Label {
+                        Text("GRUNTR")
+                    } icon: {
+                        FWBWidgetBrandMark(size: 18)
+                    }
+                    .foregroundStyle(gold)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
@@ -192,7 +213,7 @@ struct FWBWorkoutLogLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: "dumbbell.fill").foregroundStyle(gold)
+                FWBWidgetBrandMark(size: 17)
             } compactTrailing: {
                 if !context.isStale, let end = context.state.restingUntil {
                     Text(timerInterval: min(Date(), end)...end, countsDown: true, showsHours: false)
@@ -201,7 +222,7 @@ struct FWBWorkoutLogLiveActivity: Widget {
                     Image(systemName: "arrow.up.right").foregroundStyle(gold)
                 }
             } minimal: {
-                Image(systemName: "dumbbell.fill").foregroundStyle(gold)
+                FWBWidgetBrandMark(size: 17)
             }
             .widgetURL(destination(context.attributes.sessionID))
         }

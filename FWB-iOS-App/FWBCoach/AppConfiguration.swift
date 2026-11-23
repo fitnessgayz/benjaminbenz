@@ -9,7 +9,7 @@ enum AppConfiguration {
 
     static let clientWebPortalURL = URL(string: "https://benjaminbenz.com/client-dashboard.html")!
     static let passwordResetURL = URL(string: "fwb://auth/password-reset")!
-    static let supportURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=FWB%20Training%20support")!
+    static let supportURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=GRUNTR%20support")!
     static let accountDeletionURL = supabaseURL.appendingPathComponent("functions/v1/delete-account")
 
     static func isPasswordResetURL(_ url: URL) -> Bool {
