@@ -56,6 +56,7 @@ struct ClientDashboardView: View {
                                 message: "Your active training program will appear here after your coach publishes it.")
                         }.padding(16)
                     }
+                    .observesClientTabDockScroll()
                 }
             case .failed(let message):
                 VStack(spacing: 16) {
@@ -132,6 +133,7 @@ struct ClientDashboardView: View {
             }
             .padding(16)
         }
+        .observesClientTabDockScroll()
         .navigationDestination(for: Workout.self) { workout in
             WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
                 .navigationTitle("Workout Log")
@@ -869,6 +871,7 @@ struct WorkoutLibraryView: View {
     let messagingStore: MessagingInboxStore?
     let clientEmail: String
     let resumeSession: ActiveWorkoutSession?
+    private let observesTabDock: Bool
 
     init(
         store: ClientProgramStore,
@@ -877,12 +880,14 @@ struct WorkoutLibraryView: View {
         initiallySelected: Bool = false,
         homeDestination: HomeWorkoutDestination? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
-        exerciseLibraryStore: ExerciseLibraryStore? = nil
+        exerciseLibraryStore: ExerciseLibraryStore? = nil,
+        observesTabDock: Bool = false
     ) {
         self.store = store
         self.messagingStore = messagingStore
         self.clientEmail = clientEmail
         self.resumeSession = resumeSession
+        self.observesTabDock = observesTabDock
         _exerciseLibraryStore = StateObject(wrappedValue: exerciseLibraryStore ?? ExerciseLibraryStore())
         let startingSection: Section = switch homeDestination {
         case .personalTraining: .personalTraining
@@ -1016,6 +1021,7 @@ struct WorkoutLibraryView: View {
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll(isEnabled: observesTabDock)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: newlySavedProgramID) { _, id in
                 if id != nil { scrollProxy.scrollTo("workout.trainer.saved", anchor: .top) }

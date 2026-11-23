@@ -160,6 +160,16 @@ private struct ClientMotionDisabledKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct ClientTabDockScrollContext {
+    let bottomClearance: CGFloat
+    let isMinimized: Bool
+    let setMinimized: (Bool) -> Void
+}
+
+private struct ClientTabDockScrollKey: EnvironmentKey {
+    static let defaultValue: ClientTabDockScrollContext? = nil
+}
+
 extension EnvironmentValues {
     /// Retained tabs let an in-progress workout keep its state when another tab opens.
     var clientNavigationTabID: String {
@@ -190,6 +200,11 @@ extension EnvironmentValues {
     var clientMotionDisabled: Bool {
         get { self[ClientMotionDisabledKey.self] }
         set { self[ClientMotionDisabledKey.self] = newValue }
+    }
+
+    fileprivate var clientTabDockScroll: ClientTabDockScrollContext? {
+        get { self[ClientTabDockScrollKey.self] }
+        set { self[ClientTabDockScrollKey.self] = newValue }
     }
 }
 
@@ -229,6 +244,9 @@ struct ClientRootView: View {
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var isKeyboardVisible = false
+    @State private var visibleDockRoots: Set<ClientRootTab> = []
+    @State private var isDockMinimized = false
+    @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
     @State private var workoutChoicesRequest: UUID?
@@ -282,6 +300,13 @@ struct ClientRootView: View {
                 if visitedTabs.contains(tab) {
                     NavigationStack {
                         destination(for: tab)
+                            .environment(\.clientTabDockScroll, dockScrollContext(for: tab))
+                            .onAppear {
+                                if ClientRootTab.dockTabs.contains(tab) { visibleDockRoots.insert(tab) }
+                            }
+                            .onDisappear {
+                                visibleDockRoots.remove(tab)
+                            }
                             .navigationDestination(for: ActiveWorkoutSession.self) { session in
                                 WorkoutLoggingView(
                                     workout: session.workout,
@@ -351,6 +376,10 @@ struct ClientRootView: View {
                 }
             }
         }
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
     }
 
     var body: some View {
@@ -361,18 +390,21 @@ struct ClientRootView: View {
     }
 
     private var rootContent: some View {
-        ClientDockViewport {
+        ClientDockViewport(floats: usesFloatingDock) {
             navigationStacks
         } dock: {
-            if !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true {
+            if showsDock {
                 ClientNavigationDock(
                     tabs: dockPreferences.layout.visible,
                     selection: dockSelection,
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
+                    profilePhotoData: profilePhotoStore.imageData,
+                    isMinimized: usesFloatingDock && isDockMinimized,
+                    expand: { isDockMinimized = false },
                     select: selectTab
                 )
                 .padding(.horizontal, 20)
-                .padding(.vertical, 8)
+                .padding(.vertical, ClientDockMetrics.verticalInset)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -498,7 +530,13 @@ struct ClientRootView: View {
                 GymCheckInPromptView(store: gymCheckIn) { modal = nil }
             }
         }
-        .onChange(of: selectedTab) { tab in if tab == .today { Task { await refreshCheckIns() } } }
+        .onChange(of: selectedTab) { _, tab in
+            isDockMinimized = false
+            if tab == .today { Task { await refreshCheckIns() } }
+        }
+        .onChange(of: usesFloatingDock) { _, floats in
+            if !floats { isDockMinimized = false }
+        }
         .onChange(of: dockPreferences.layout.visible) { visible in
             if !visible.contains(dockSelection) {
                 selectTab(visible.first ?? .profile)
@@ -523,10 +561,26 @@ struct ClientRootView: View {
             workoutExerciseListAvailability[tab] = notification.userInfo?["available"] as? Bool ?? false
         }
         .environment(\.clientMotionDisabled, true)
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
+    }
+
+    private var showsDock: Bool {
+        !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
+    }
+
+    private var usesFloatingDock: Bool {
+        showsDock && visibleDockRoots.contains(selectedTab)
+    }
+
+    private func dockScrollContext(for tab: ClientRootTab) -> ClientTabDockScrollContext? {
+        guard tab == selectedTab, usesFloatingDock else { return nil }
+        return ClientTabDockScrollContext(
+            bottomClearance: ClientDockMetrics.bottomClearance(labelSize: dockLabelSize),
+            isMinimized: isDockMinimized,
+            setMinimized: { minimized in
+                guard tab == selectedTab, usesFloatingDock else { return }
+                isDockMinimized = minimized
+            }
+        )
     }
 
     @ViewBuilder
@@ -550,7 +604,7 @@ struct ClientRootView: View {
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil, homeDestination: homeWorkoutDestination,
                 resumeSession: activeWorkout.session,
-                exerciseLibraryStore: exerciseLibraryStore)
+                exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
@@ -862,6 +916,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
@@ -1159,6 +1214,92 @@ private enum ClientDockStyle {
     static let accentFill = Color.fwbAccentFill
 }
 
+private enum ClientDockMetrics {
+    static let verticalInset: CGFloat = 8
+    static let compactSize: CGFloat = 52
+    static let maximumWidth: CGFloat = 380
+    static let pillPadding: CGFloat = 4
+
+    static func itemHeight(labelSize: CGFloat) -> CGFloat {
+        max(54, 36 + labelSize * 1.2 + 7)
+    }
+
+    static func expandedHeight(labelSize: CGFloat) -> CGFloat {
+        itemHeight(labelSize: labelSize) + 2 * pillPadding
+    }
+
+    static func bottomClearance(labelSize: CGFloat) -> CGFloat {
+        expandedHeight(labelSize: labelSize) + 2 * verticalInset
+    }
+}
+
+extension View {
+    func observesClientTabDockScroll(isEnabled: Bool = true) -> some View {
+        modifier(ClientTabDockScrollObserver(isEnabled: isEnabled))
+    }
+}
+
+private struct ClientTabDockScrollObserver: ViewModifier {
+    @Environment(\.clientTabDockScroll) private var dock
+    @State private var isUserScrolling = false
+    @State private var referenceOffset: CGFloat?
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            if #available(iOS 18, *) {
+                content
+                    .contentMargins(.bottom, dock?.bottomClearance ?? 0, for: .scrollContent)
+                    .onScrollPhaseChange { _, phase in
+                        // A fling can reverse as it settles at the edge. Only a
+                        // change in direction while dragging should toggle the dock.
+                        isUserScrolling = phase == .interacting
+                        referenceOffset = nil
+                    }
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                        let extent = geometry.contentSize.height - geometry.containerSize.height
+                            + geometry.contentInsets.top + geometry.contentInsets.bottom
+                        return min(max(0, offset), max(0, extent)).rounded()
+                    } action: { previous, current in
+                        updateDock(from: previous, to: current)
+                    }
+            } else {
+                content.contentMargins(.bottom, dock?.bottomClearance ?? 0, for: .scrollContent)
+            }
+        } else {
+            content
+        }
+    }
+
+    private func updateDock(from previous: CGFloat, to current: CGFloat) {
+        guard let dock else { return }
+        if current <= 4, dock.isMinimized {
+            referenceOffset = current
+            dock.setMinimized(false)
+            return
+        }
+        guard isUserScrolling else { return }
+
+        let reference = referenceOffset ?? previous
+        if dock.isMinimized {
+            let peak = max(reference, current)
+            referenceOffset = peak
+            if peak - current >= 12 {
+                referenceOffset = current
+                dock.setMinimized(false)
+            }
+        } else {
+            let low = min(reference, current)
+            referenceOffset = low
+            if current >= 28, current - low >= 18 {
+                referenceOffset = current
+                dock.setMinimized(true)
+            }
+        }
+    }
+}
+
 struct ClientDockGlassBackground<S: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let shape: S
@@ -1197,15 +1338,16 @@ private struct ClientDockButtonStyle: ButtonStyle {
     }
 }
 
-/// The glass dock is a sibling of the retained NavigationStacks, not an inset
-/// their pushed screens must forward. The stacks are physically above the dock,
-/// including destinations with their own bottom controls and scroll views.
+/// Tab roots reserve clearance inside their scroll content. Deeper screens can
+/// keep their own bottom controls above the dock without forwarding an inset.
 struct ClientDockViewport<Content: View, Dock: View>: View {
+    var floats = false
     @ViewBuilder let content: () -> Content
     @ViewBuilder let dock: () -> Dock
 
     var body: some View {
-        VStack(spacing: 0) {
+        let layout = floats ? AnyLayout(ZStackLayout(alignment: .bottom)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             dock()
@@ -1216,20 +1358,46 @@ struct ClientDockViewport<Content: View, Dock: View>: View {
 }
 
 private struct ClientNavigationDock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     let tabs: [ClientRootTab]
     let selection: ClientRootTab
     let workoutExerciseListAvailable: Bool
+    var profilePhotoData: Data? = nil
+    var isMinimized = false
+    var expand: () -> Void = {}
     let select: (ClientRootTab) -> Void
 
-    private var itemHeight: CGFloat { max(54, 36 + labelSize * 1.2 + 7) }
-
     var body: some View {
-        expandedDock
-            .frame(maxWidth: 380)
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(FWBBrand.productName) sections")
+        let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight(labelSize: labelSize)
+        GeometryReader { geometry in
+            let width = isMinimized ? ClientDockMetrics.compactSize : min(geometry.size.width, ClientDockMetrics.maximumWidth)
+            ZStack {
+                if isMinimized {
+                    Button(action: expand) {
+                        tabIcon(.profile, isSelected: false, photoSize: 34)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(ClientDockButtonStyle())
+                    .accessibilityLabel("Show tabs")
+                    .accessibilityIdentifier("client.navigation.expand")
+                    .transition(.opacity)
+                } else {
+                    expandedDock.transition(.opacity)
+                }
+            }
+            .frame(width: width, height: height)
+            .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.74))
+            .clipShape(Capsule())
+            .overlay { Capsule().strokeBorder(ClientDockStyle.border).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+            .position(x: isMinimized ? width / 2 : geometry.size.width / 2, y: height / 2)
+        }
+        .frame(height: height)
+        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: isMinimized)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(FWBBrand.productName) sections")
     }
 
     private var expandedDock: some View {
@@ -1238,14 +1406,7 @@ private struct ClientNavigationDock: View {
                 tabButton(tab)
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
-        .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.94))
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().strokeBorder(ClientDockStyle.border)
-        }
-        .shadow(color: .black.opacity(0.09), radius: 14, y: 5)
+        .padding(ClientDockMetrics.pillPadding)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("client.navigation.dock")
     }
@@ -1258,14 +1419,7 @@ private struct ClientNavigationDock: View {
         } label: {
             VStack(spacing: 3) {
                 ZStack(alignment: .top) {
-                    Image(tab.iconAsset)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 23, height: 23)
-                        .foregroundStyle(isSelected ? Color.black : ClientDockStyle.inactive)
-                        .frame(width: 36, height: 36)
-                        .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
+                    tabIcon(tab, isSelected: isSelected, photoSize: 30)
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))
@@ -1277,10 +1431,11 @@ private struct ClientNavigationDock: View {
                     .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
                     .foregroundStyle(isSelected ? ClientDockStyle.accentFill : ClientDockStyle.inactive)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 2)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: itemHeight)
+            .frame(height: ClientDockMetrics.itemHeight(labelSize: labelSize))
             .contentShape(Rectangle())
         }
         .buttonStyle(ClientDockButtonStyle())
@@ -1290,6 +1445,27 @@ private struct ClientNavigationDock: View {
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
 
+    private func tabIcon(_ tab: ClientRootTab, isSelected: Bool, photoSize: CGFloat) -> some View {
+        Group {
+            if tab == .profile, let profilePhotoData, let photo = UIImage(data: profilePhotoData) {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: photoSize, height: photoSize)
+                    .clipShape(Circle())
+            } else {
+                Image(tab.iconAsset)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 23, height: 23)
+                    .foregroundStyle(isSelected ? Color.black : ClientDockStyle.inactive)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
+        .accessibilityHidden(true)
+    }
 }
 
 struct ClientDockCustomizationView: View {

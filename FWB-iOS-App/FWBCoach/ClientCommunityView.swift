@@ -231,6 +231,7 @@ struct ClientCommunityView: View {
             }
             .padding(16)
         }
+        .observesClientTabDockScroll(isEnabled: isSocialRoot)
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle(isSocialRoot ? "Social" : "Community")

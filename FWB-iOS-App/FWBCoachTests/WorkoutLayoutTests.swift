@@ -298,6 +298,54 @@ final class WorkoutLayoutTests: XCTestCase {
 
 extension WorkoutLayoutTests {
     @MainActor
+    func testClientDockFloatsOverScrollViewportAndLeavesLastRowReachable() async throws {
+        let viewport = DockFrameProbe()
+        let lastRow = DockFrameProbe()
+        let dock = DockFrameProbe()
+        let dockHeight: CGFloat = 62
+        let dockPadding: CGFloat = 8
+        let bottomClearance = dockHeight + 2 * dockPadding + 8
+        let host = UIHostingController(rootView: ClientDockViewport(floats: true) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(0..<24) { Text("Option \($0)").frame(height: 44) }
+                        Text("Last option")
+                            .frame(height: 44)
+                            .background(lastRow)
+                    }
+                }
+                .defaultScrollAnchor(.bottom)
+                .contentMargins(.bottom, bottomClearance, for: .scrollContent)
+                .background(viewport)
+                .navigationTitle("Workout")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        } dock: {
+            Color.clear
+                .frame(height: dockHeight)
+                .background(dock)
+                .padding(.vertical, dockPadding)
+        })
+
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(200))
+        window.layoutIfNeeded()
+        let container = try XCTUnwrap(host.view)
+        let viewportFrame = try XCTUnwrap(viewport.frame(in: container))
+        let lastRowFrame = try XCTUnwrap(lastRow.frame(in: container))
+        let dockFrame = try XCTUnwrap(dock.frame(in: container))
+
+        XCTAssertEqual(viewportFrame.maxY, container.safeAreaLayoutGuide.layoutFrame.maxY, accuracy: 2)
+        XCTAssertEqual(viewportFrame.maxY - dockFrame.maxY, dockPadding, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(lastRowFrame.minY, viewportFrame.minY)
+        XCTAssertLessThanOrEqual(lastRowFrame.maxY + dockPadding, dockFrame.minY)
+    }
+
+    @MainActor
     func testClientDockReservesViewportForNavigationAndPinnedControls() async throws {
         for (typeSize, dockHeight) in [(DynamicTypeSize.large, CGFloat(62)), (.accessibility3, 95)] {
             for showsDock in [true, false] {
