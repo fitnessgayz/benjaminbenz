@@ -131,13 +131,31 @@ if ENV["APP_STORE_ACTION"] == "update_store_age_rating"
     "contests" => "FREQUENT",
     "parentalControls" => false,
     "ageAssurance" => false,
-    "socialMediaAgeRestricted" => false
+    "socialMediaAgeRestricted" => false,
+    "advertising" => true,
+    "unrestrictedWebAccess" => false,
+    "gambling" => false,
+    "lootBox" => false,
+    "gamblingSimulated" => "NONE",
+    "profanityOrCrudeHumor" => "NONE",
+    "alcoholTobaccoOrDrugUseOrReferences" => "NONE",
+    "horrorOrFearThemes" => "NONE",
+    "matureOrSuggestiveThemes" => "NONE",
+    "medicalOrTreatmentInformation" => "NONE",
+    "sexualContentOrNudity" => "NONE",
+    "sexualContentGraphicAndNudity" => "NONE",
+    "gunsOrOtherWeapons" => "NONE",
+    "violenceCartoonOrFantasy" => "NONE",
+    "violenceRealistic" => "NONE",
+    "violenceRealisticProlongedGraphicOrSadistic" => "NONE"
   }
   id = declaration.fetch("id")
   update_resource(token, "ageRatingDeclarations", id, answers) unless declaration.fetch("attributes").slice(*answers.keys) == answers
   saved = values(get(token, "Verify draft age rating", "/v1/appInfos/#{info_id}/ageRatingDeclaration"))
   abort "Apple did not return the requested age rating answers" unless saved.slice(*answers.keys) == answers
-  puts JSON.generate(check: "Confirmed age rating answers", answers: answers, unanswered_fields: saved.select { |_, value| value.nil? }.keys)
+  app_info = values(get(token, "Verify resulting app ratings", "/v1/appInfos/#{info_id}"))
+  puts JSON.generate(check: "Confirmed age rating answers", answers: answers,
+    ratings: app_info.select { |key, _| key.downcase.include?("agerating") })
   exit
 end
 

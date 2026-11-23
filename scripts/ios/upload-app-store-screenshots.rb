@@ -100,6 +100,7 @@ class AppStoreConnect
       request.body = JSON.generate(data: data)
     end
     response = perform(uri, request)
+    return {} if response.code == "204"
     return JSON.parse(response.body) if response.is_a?(Net::HTTPSuccess)
 
     errors = (JSON.parse(response.body).fetch("errors", []) rescue [])
@@ -247,7 +248,7 @@ def reserve_or_resume(client, set_id, asset, image)
   when "COMPLETE"
     verify_identity(asset, image)
     puts JSON.generate(status: "already_complete", filename: image.filename, id: identifier)
-    return
+    return identifier
   when "AWAITING_UPLOAD"
     verify_identity(asset, image)
     upload_parts(client, asset, image)
@@ -260,6 +261,22 @@ def reserve_or_resume(client, set_id, asset, image)
 
   wait_until_complete(client, identifier, image)
   puts JSON.generate(status: "complete", filename: image.filename, id: identifier)
+  identifier
+end
+
+def put_current_screenshots_first(client, set_id, current_ids)
+  path = "/v1/appScreenshotSets/#{set_id}/relationships/appScreenshots"
+  previous = client.collection(path).map { |item| item.fetch("id") }
+  raise "A verified screenshot is missing from the target set" unless (current_ids - previous).empty?
+
+  desired = current_ids + (previous - current_ids)
+  return if previous == desired
+
+  client.request(Net::HTTP::Patch, path, data: desired.map { |id| { type: "appScreenshots", id: id } })
+  actual = client.collection(path).map { |item| item.fetch("id") }
+  raise "Could not verify the new screenshot order" unless actual == desired
+
+  puts JSON.generate(status: "current_screenshots_first", total: actual.size, current: current_ids.size)
 end
 
 def prepare(client, localization_id, images_by_platform)
@@ -329,9 +346,10 @@ def run(argv)
       type: "appScreenshotSets", attributes: { screenshotDisplayType: display },
       relationships: { appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: localization_id } } }
     }).fetch("data").fetch("id")
-    images.each do |image|
+    current_ids = images.map do |image|
       reserve_or_resume(client, set_id, existing.fetch(image.filename, []).first, image)
     end
+    put_current_screenshots_first(client, set_id, current_ids)
   end
 end
 
