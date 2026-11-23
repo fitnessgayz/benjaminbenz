@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 private enum FWBWidgetTheme {
-    static let primary = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
+    static let primary = Color(red: 1, green: 214 / 255, blue: 0)
     static let deepInk = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
 }
 
@@ -61,13 +61,13 @@ struct FWBTodayWorkoutWidget: Widget {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Image(systemName: "dumbbell.fill").foregroundStyle(FWBWidgetTheme.primary)
-                    Text("FWB Training").fontWeight(.black)
+                    Text("GRUNTR").fontWeight(.black)
                     Spacer()
                 }
                 Spacer(minLength: 0)
                 Text(entry.workoutTitle == nil ? "Your next workout" : "Today’s workout")
                     .font(.caption).foregroundStyle(.white.opacity(0.72))
-                Text(entry.workoutTitle ?? "Open FWB Training")
+                Text(entry.workoutTitle ?? "Open GRUNTR")
                     .font(.headline).lineLimit(3).privacySensitive(entry.workoutTitle != nil)
                 if !entry.isEnabled {
                     Text("Choose what to show in Settings.").font(.caption2).foregroundStyle(.white.opacity(0.72))
@@ -77,8 +77,8 @@ struct FWBTodayWorkoutWidget: Widget {
             .containerBackground(FWBWidgetTheme.deepInk, for: .widget)
             .widgetURL(FWBSystemRoute.workouts.url)
         }
-        .configurationDisplayName("FWB Training workout")
-        .description("Open your workouts or show today’s assigned workout after enabling it in FWB Training Settings.")
+        .configurationDisplayName("GRUNTR workout")
+        .description("Open your workouts or show today’s assigned workout after enabling it in GRUNTR Settings.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -90,7 +90,7 @@ struct FWBRestTimerLiveActivity: Widget {
                 Image(systemName: context.state.phase == .paused ? "pause.circle.fill" : "timer")
                     .font(.largeTitle).foregroundStyle(FWBWidgetTheme.primary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("FWB Training • \(status(context))").font(.headline)
+                    Text("GRUNTR • \(status(context))").font(.headline)
                     if let exerciseName = context.state.exerciseName {
                         Text(exerciseName).font(.caption).lineLimit(1).privacySensitive()
                     } else {
@@ -110,7 +110,7 @@ struct FWBRestTimerLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("FWB Training", systemImage: "timer").font(.headline).foregroundStyle(FWBWidgetTheme.primary)
+                    Label("GRUNTR", systemImage: "timer").font(.headline).foregroundStyle(FWBWidgetTheme.primary)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     countdown(context).font(.title2.bold()).monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
@@ -138,7 +138,7 @@ struct FWBRestTimerLiveActivity: Widget {
 
     private func status(_ context: ActivityViewContext<FWBRestActivityAttributes>) -> String {
         if context.state.phase == .complete || (context.isStale && context.state.phase == .running) { return "Rest complete" }
-        if context.isStale { return "Open FWB Training to resume" }
+        if context.isStale { return "Open GRUNTR to resume" }
         return context.state.phase == .paused ? "Rest paused" : "Rest timer"
     }
 

@@ -296,7 +296,7 @@ struct AppleWorkoutFeaturesView: View {
                     }.disabled(selectedWorkoutID == nil)
                     if !widgetSelectionMessage.isEmpty { Text(widgetSelectionMessage).font(FWBFont.footnote).foregroundStyle(.secondary) }
                 }
-                Text("When enabled, the workout you select or open today can appear wherever you add the FWB widget. Long-press the Home Screen, choose Edit, then Add Widget and search for FWB.")
+                Text("When enabled, the workout you select or open today can appear in the GRUNTR widget. Long-press the Home Screen, choose Edit, then Add Widget and search for GRUNTR.")
                     .font(FWBFont.footnote).foregroundStyle(.secondary)
             } header: { Text("Home Screen") }
             .listRowBackground(Color.fwbBackground)
