@@ -18,7 +18,6 @@ on:
         options:
           - upload
           - distribute
-          - audit_app_store
           - audit_testers
           - resend_pending
           - add_jim
@@ -207,31 +206,3 @@ jobs:
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
           TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
         run: bundle exec ruby ../scripts/ios/audit-client-testflight.rb
-
-  audit_app_store:
-    name: Inspect GRUNTR App Store readiness
-    if: >-
-      github.repository == 'fitnessgayz/fwb-ios' &&
-      github.event.repository.private == true &&
-      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.qa_action == 'audit_app_store'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
-        with:
-          ruby-version: '3.3.11'
-          bundler: '2.5.22'
-          bundler-cache: true
-          working-directory: FWB-iOS-App
-      - name: Read App Store listing status
-        working-directory: FWB-iOS-App
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
-        run: bundle exec ruby ../scripts/ios/audit-client-app-store.rb
