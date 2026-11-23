@@ -1251,14 +1251,20 @@ struct WorkoutLibraryView: View {
                 ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
                                             approvedExercises: exerciseLibraryStore.exercises)
             } label: {
-                WorkoutTrainingChoiceRow(title: "Explore Routines", icon: "square.grid.2x2")
+                WorkoutTrainingChoiceRow(
+                    title: "Explore Routines", icon: "square.grid.2x2",
+                    coverAsset: "WorkoutShortcutCover-explore"
+                )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.exploreRoutines")
             NavigationLink {
                 WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
             } label: {
-                WorkoutTrainingChoiceRow(title: "Previous Workout", icon: "clock.arrow.circlepath")
+                WorkoutTrainingChoiceRow(
+                    title: "Previous Workout", icon: "clock.arrow.circlepath",
+                    coverAsset: "WorkoutShortcutCover-previous"
+                )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.previousWorkout")
@@ -1291,7 +1297,8 @@ struct WorkoutLibraryView: View {
                 WorkoutTrainingChoiceRow(
                     title: "Start with GRUNTR Trainer",
                     description: "Build a weekly plan or create a workout for today.",
-                    icon: "sparkles"
+                    icon: "sparkles",
+                    coverAsset: "WorkoutShortcutCover-trainer"
                 )
             }
             .buttonStyle(.plain)
@@ -1301,7 +1308,8 @@ struct WorkoutLibraryView: View {
                 SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, previewMode: store.isPreview)
             } label: {
                 WorkoutTrainingChoiceRow(
-                    title: "Saved FWB Workout", description: "Open a program you’ve saved.", icon: "bookmark"
+                    title: "Saved FWB Workout", description: "Open a program you’ve saved.",
+                    icon: "bookmark", coverAsset: "WorkoutShortcutCover-saved"
                 )
             }
             .buttonStyle(.plain)
@@ -1412,12 +1420,35 @@ private struct WorkoutTrainingChoiceRow: View {
     let title: String
     var description: String? = nil
     let icon: String
+    var coverAsset: String? = nil
     var showsDisclosure = true
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
 
+        VStack(spacing: 0) {
+            if let coverAsset {
+                Color.fwbSurface
+                    .aspectRatio(3, contentMode: .fit)
+                    .overlay {
+                        Image(coverAsset)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+                    .accessibilityHidden(true)
+            }
+            choiceContent
+        }
+        .background(Color.fwbCard.opacity(0.5), in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var choiceContent: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: min(iconSize * 0.48, 27), weight: .semibold))
@@ -1449,10 +1480,6 @@ private struct WorkoutTrainingChoiceRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(Color.fwbCard.opacity(0.5), in: shape)
-        .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
-        .contentShape(shape)
-        .accessibilityElement(children: .combine)
     }
 }
 
