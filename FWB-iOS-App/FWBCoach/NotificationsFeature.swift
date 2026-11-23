@@ -559,7 +559,6 @@ struct NotificationInboxView: View {
 
     @ObservedObject var store: NotificationInboxStore
     var account: SignedInAccount? = nil
-    var weeklyCheckIn: WeeklyCoachCheckInStore? = nil
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @State private var filter: Filter = .all
 
@@ -669,15 +668,14 @@ struct NotificationInboxView: View {
                 Section {
                     ForEach(visibleNotifications) { notification in
                         NavigationLink {
-                            if let weeklyCheckIn, notification.id == store.localWeeklyReminder?.id,
-                               notification.userID == account?.id {
-                                WeeklyCoachCheckInView(store: weeklyCheckIn, onCompleted: onWeeklyCheckInCompleted)
-                                    .task { await store.markRead(notification.id) }
-                            } else if let account, notification.opensSquadRequests(for: account) {
+                            if let account, notification.opensSquadRequests(for: account) {
                                 ClientCommunityView(account: account, opensSquadRequests: true)
                                     .task { await store.markRead(notification.id) }
                             } else {
-                                NotificationDetailView(notification: notification, store: store)
+                                NotificationDetailView(
+                                    notification: notification, store: store, account: account,
+                                    onWeeklyCheckInCompleted: onWeeklyCheckInCompleted
+                                )
                             }
                         } label: {
                             NotificationRow(notification: notification)
@@ -766,6 +764,8 @@ private struct NotificationRow: View {
 private struct NotificationDetailView: View {
     let notification: ClientNotification
     @ObservedObject var store: NotificationInboxStore
+    let account: SignedInAccount?
+    let onWeeklyCheckInCompleted: (String) -> Void
 
     var body: some View {
         ZStack {
@@ -802,7 +802,20 @@ private struct NotificationDetailView: View {
                         .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if notification.kind == "monthly_report" {
+                    if notification.category == .weeklyCheckIn,
+                       let account, !account.isCoach, notification.userID == account.id {
+                        NavigationLink {
+                            NotificationWeeklyCheckInView(
+                                clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted
+                            )
+                        } label: {
+                            Label("Open weekly check-in", systemImage: "checklist")
+                                .font(FWBFont.headline.weight(.bold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("notifications.openWeeklyCheckIn")
+                    } else if notification.category == .monthlyReport {
                         NavigationLink {
                             MonthlyTrainingReportView(monthKey: notification.webURL
                                 .flatMap { URLComponents(string: $0)?.queryItems?.first(where: { $0.name == "report" })?.value })
@@ -830,6 +843,39 @@ private struct NotificationDetailView: View {
         }
         .task {
             await store.markRead(notification.id)
+        }
+    }
+}
+
+private struct NotificationWeeklyCheckInView: View {
+    @StateObject private var store: WeeklyCoachCheckInStore
+    let onCompleted: (String) -> Void
+
+    init(clientEmail: String, onCompleted: @escaping (String) -> Void) {
+        _store = StateObject(wrappedValue: WeeklyCoachCheckInStore(clientEmail: clientEmail))
+        self.onCompleted = onCompleted
+    }
+
+    var body: some View {
+        ZStack {
+            Color.fwbBackground.ignoresSafeArea()
+
+            switch store.state {
+            case .idle, .loading:
+                FWBLoadingState(title: "Loading weekly check-in", message: "Getting this week’s check-in.")
+            case .failed(let message):
+                FWBErrorState(message: message) {
+                    Task { await store.load() }
+                }
+            case .loaded:
+                WeeklyCoachCheckInView(store: store, onCompleted: onCompleted)
+            }
+        }
+        .navigationTitle("Weekly Check-In")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .task {
+            if store.state == .idle { await store.load() }
         }
     }
 }

@@ -15,6 +15,7 @@ struct ClientDashboardView: View {
     let resumeWorkout: (ActiveWorkoutSession) -> Void
     var showsCommunityPreview = true
     var highlightsNotificationButton = false
+    var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -105,7 +106,8 @@ struct ClientDashboardView: View {
             }
         }
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
-            NotificationInboxView(store: notificationStore, account: account)
+            NotificationInboxView(store: notificationStore, account: account,
+                onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
         }
         .refreshable {
             await store.reload()
@@ -2225,7 +2227,6 @@ struct AccountView: View {
     @ObservedObject var notificationStore: NotificationInboxStore
     @ObservedObject var dockPreferences: ClientDockPreferences
     private let profilePhotoStore: ProfilePhotoStore?
-    private let weeklyCheckIn: WeeklyCoachCheckInStore?
     private let onWeeklyCheckInCompleted: (String) -> Void
     @State private var isShowingFood: Bool
 
@@ -2237,7 +2238,6 @@ struct AccountView: View {
         initiallyShowFood: Bool = false,
         profilePhotoStore: ProfilePhotoStore? = nil,
         dockPreferences: ClientDockPreferences,
-        weeklyCheckIn: WeeklyCoachCheckInStore? = nil,
         onWeeklyCheckInCompleted: @escaping (String) -> Void = { _ in }
     ) {
         self.account = account
@@ -2246,7 +2246,6 @@ struct AccountView: View {
         self.notificationStore = notificationStore
         self.dockPreferences = dockPreferences
         self.profilePhotoStore = profilePhotoStore
-        self.weeklyCheckIn = weeklyCheckIn
         self.onWeeklyCheckInCompleted = onWeeklyCheckInCompleted
         _isShowingFood = State(initialValue: initiallyShowFood)
     }
@@ -2315,7 +2314,7 @@ struct AccountView: View {
                        let latest = notificationStore.inboxNotifications.first(where: \.isUnread) {
                         NavigationLink {
                             NotificationInboxView(store: notificationStore, account: account,
-                                weeklyCheckIn: weeklyCheckIn, onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
+                                onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
                         } label: {
                             SettingsUnreadUpdatesCard(notification: latest, unreadCount: notificationStore.unreadCount)
                         }

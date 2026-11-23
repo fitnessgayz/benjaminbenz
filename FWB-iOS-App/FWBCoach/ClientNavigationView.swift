@@ -501,7 +501,7 @@ struct ClientRootView: View {
             case .notifications:
                 NavigationStack {
                     NotificationInboxView(store: notificationStore, account: account,
-                        weeklyCheckIn: mondayCheckIn.checkIn, onWeeklyCheckInCompleted: completeMondayReminder)
+                        onWeeklyCheckInCompleted: completeMondayReminder)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { modal = nil }
@@ -611,7 +611,8 @@ struct ClientRootView: View {
                 activeWorkout: activeWorkout,
                 openWorkouts: openHomeNextWorkout,
                 resumeWorkout: { session in openWorkout(.resume(session)) },
-                showsCommunityPreview: false
+                showsCommunityPreview: false,
+                onWeeklyCheckInCompleted: completeMondayReminder
             )
         case .workouts:
             WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
@@ -683,7 +684,6 @@ struct ClientRootView: View {
             notificationStore: notificationStore,
             profilePhotoStore: profilePhotoStore,
             dockPreferences: dockPreferences,
-            weeklyCheckIn: mondayCheckIn.checkIn,
             onWeeklyCheckInCompleted: completeMondayReminder
         )
     }
