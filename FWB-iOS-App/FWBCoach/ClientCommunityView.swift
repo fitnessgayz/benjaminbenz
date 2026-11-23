@@ -1256,6 +1256,10 @@ struct CommunitySettingsView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
+            Text("You can see your photo as soon as you save. Other members can see it after GRUNTR approves it.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityIdentifier("community.avatar.photoReviewNotice")
             if profilePhoto.isLoading {
                 ProgressView("Loading your profile photo")
                     .font(FWBFont.caption)
