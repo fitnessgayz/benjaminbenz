@@ -1,5 +1,9 @@
 What to test in this update:
 
+- On Home, check the new illustrated Personal Training and Workout Calendar covers, then open Latest PR and Achievements below Last Workout.
+- Share a completed workout and confirm the message uses GRUNTR branding.
+- In Logs, delete one of multiple workouts saved on the same day. The selected workout should disappear while the others remain; refresh and check again.
+
 - Hold the drag handle on a workout card and drop it above or below another card. A superset or circuit should move together, and logged sets should stay with their exercises. Finish every set in a card to confirm it collapses; tap the chevron to reopen and edit it.
 - Search the exercise library, reopen Workouts during a refresh, and check that the library loads quickly after relaunching the app.
 - On Workouts, confirm the coach-created option reads Trainer Program.

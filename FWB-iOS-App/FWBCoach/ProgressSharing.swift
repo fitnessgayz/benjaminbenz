@@ -23,7 +23,7 @@ struct ProgressShareSummary {
             },
             weeklyCompleted: celebration.weeklyCompleted,
             weeklyGoal: celebration.weeklyGoal,
-            caption: "\(celebration.headline) \(celebration.workoutTitle) complete with FWB Training."
+            caption: "\(celebration.headline) \(celebration.workoutTitle) complete with \(FWBBrand.shareName)."
         )
         summary.badges = celebration.progress?.badges.filter(\.unlocked)
             .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
@@ -70,7 +70,7 @@ struct ProgressShareButton: View {
             selected = ProgressShareSummary(kicker: "MY TRAINING", headline: "PROGRESS IN MOTION.",
                 message: "Keep showing up, one day at a time.", stats: [],
                 weeklyCompleted: summary.weeklyCompleted, weeklyGoal: summary.weeklyGoal,
-                caption: "Building consistency with Fitness With Benjamin.")
+                caption: "Building consistency with \(FWBBrand.shareName).")
         }
         selected.stats = choices.workoutStats ? summary.stats.filter { $0.title != "WORKOUTS" } : []
         selected.badges = choices.badges ? summary.badges : []
@@ -201,7 +201,7 @@ struct ProgressShareButton: View {
             return
         }
 
-        let caption = "Shared with Fitness With Benjamin."
+        let caption = "Shared with \(FWBBrand.shareName)."
         activity = ProgressShareActivity(items: [image, caption])
     }
 }
@@ -344,14 +344,11 @@ private struct ProgressSocialCard: View {
                 Spacer(minLength: 0)
 
                 HStack {
-                    Text("FITNESS WITH BENJAMIN")
+                    Text(FWBBrand.shareName)
                         .font(FWBFont.sized(24).weight(.black))
                         .tracking(3)
-                        .foregroundStyle(warmWhite)
-                    Spacer()
-                    Text("FWB TRAINING")
-                        .font(FWBFont.sized(24).weight(.black))
                         .foregroundStyle(gold)
+                    Spacer()
                 }
             }
             .padding(48)

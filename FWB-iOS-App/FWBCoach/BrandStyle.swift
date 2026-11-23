@@ -3,6 +3,7 @@ import UIKit
 
 enum FWBBrand {
     static let productName = "FWB Training"
+    static let shareName = "GRUNTR"
     static let promise = "Train with intention. Feel your progress."
 }
 
