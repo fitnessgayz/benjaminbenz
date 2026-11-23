@@ -1831,7 +1831,7 @@ private struct WorkoutHistorySessionCard: View {
     private var shareText: String {
         "\(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)\(session.gymName.map { " · \($0)" } ?? "") · \(WorkoutHistoryFormat.date(session.entryDate))\n"
             + "\(session.exercises.count) exercises · \(session.strengthSetCount) working sets · \(WorkoutHistoryFormat.weight(session.totalVolume)) volume\n"
-            + "Fitness with Benjamin"
+            + FWBBrand.shareName
     }
 
     var body: some View {
@@ -2195,7 +2195,7 @@ struct WorkoutHistoryDetailView: View {
 
     private var shareText: String {
         "\(currentSession.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) · \(WorkoutHistoryFormat.date(currentSession.entryDate))\n"
-            + "\(currentSession.exercises.count) exercises · \(currentSession.strengthSetCount) sets · \(Int(currentSession.totalVolume.rounded()).formatted()) lb\nFitness with Benjamin"
+            + "\(currentSession.exercises.count) exercises · \(currentSession.strengthSetCount) sets · \(Int(currentSession.totalVolume.rounded()).formatted()) lb\n\(FWBBrand.shareName)"
     }
 
     private func renameWorkout() {
