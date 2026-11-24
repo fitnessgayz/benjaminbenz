@@ -1267,7 +1267,7 @@ enum ExerciseLibrary {
             "Lateral Raise", "Rear Delt Fly", "Dumbbell Reverse Fly", "Pull-Up", "Chin-Up", "Lat Pulldown",
             "Barbell Row", "One-Arm Dumbbell Row", "Seated Cable Row", "Face Pull",
             "Barbell Curl", "Dumbbell Curl", "Hammer Curl", "Cable Triceps Pushdown",
-            "Overhead Triceps Extension", "Assisted Dip"
+            "Overhead Triceps Extension", "Seated Dip Machine", "Assisted Dip"
         ])
         add("Lower Body", [
             "Back Squat", "Front Squat", "Goblet Squat", "Leg Press", "Split Squat",

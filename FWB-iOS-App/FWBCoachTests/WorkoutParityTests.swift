@@ -1954,3 +1954,12 @@ extension WorkoutParityTests {
         XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Bench Press", to: "Dumbbell Press", hasExistingValues: true), .unchangedMode)
     }
 }
+
+extension WorkoutParityTests {
+    func testSeatedDipMachineIsSelectableWithoutAssistanceSemantics() {
+        XCTAssertEqual(ExerciseLibrary.items.filter { $0.exercise.name == "Seated Dip Machine" }.count, 1)
+        XCTAssertNil(WorkoutAssistance.kind("Seated Dip Machine"))
+        XCTAssertNil(WorkoutAssistance.kind("Seated Dip"))
+        XCTAssertEqual(WorkoutAssistance.kind("Assisted Dip"), .dip)
+    }
+}
