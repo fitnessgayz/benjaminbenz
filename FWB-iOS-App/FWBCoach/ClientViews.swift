@@ -1259,8 +1259,7 @@ struct WorkoutLibraryView: View {
                             WorkoutTrainingChoiceRow(
                                 title: program.programTitle,
                                 description: "\(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
-                                icon: "calendar",
-                                coverAsset: "PersonalTrainingCover"
+                                icon: "calendar"
                             )
                         }
                         .buttonStyle(.plain)
@@ -1271,7 +1270,6 @@ struct WorkoutLibraryView: View {
                         title: "Personal Trainer Program",
                         description: "Your trainer will add your workouts here.",
                         icon: "calendar",
-                        coverAsset: "PersonalTrainingCover",
                         showsDisclosure: false
                     )
                 }
@@ -1341,8 +1339,7 @@ struct WorkoutLibraryView: View {
             WorkoutTrainingChoiceRow(
                 title: "Workout calendar",
                 description: "Plan sessions from your coach or saved workouts.",
-                icon: "calendar.badge.plus",
-                coverAsset: "WorkoutCalendarCover"
+                icon: "calendar.badge.plus"
             )
         }
         .buttonStyle(.plain)
@@ -1373,8 +1370,7 @@ struct WorkoutLibraryView: View {
                                             approvedExercises: exerciseLibraryStore.exercises)
             } label: {
                 WorkoutTrainingChoiceRow(
-                    title: "Explore Routines", icon: "square.grid.2x2",
-                    coverAsset: "WorkoutShortcutCover-explore"
+                    title: "Explore Routines", icon: "square.grid.2x2"
                 )
             }
             .buttonStyle(.plain)
@@ -1383,8 +1379,7 @@ struct WorkoutLibraryView: View {
                 WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
             } label: {
                 WorkoutTrainingChoiceRow(
-                    title: "Previous Workout", icon: "clock.arrow.circlepath",
-                    coverAsset: "WorkoutShortcutCover-previous"
+                    title: "Previous Workout", icon: "clock.arrow.circlepath"
                 )
             }
             .buttonStyle(.plain)
@@ -1405,8 +1400,7 @@ struct WorkoutLibraryView: View {
         } label: {
             WorkoutTrainingChoiceRow(
                 title: "Start Workout",
-                icon: "plus",
-                coverAsset: "WorkoutShortcutCover-start"
+                icon: "plus"
             )
         }
         .buttonStyle(.plain)
@@ -1421,8 +1415,7 @@ struct WorkoutLibraryView: View {
                 WorkoutTrainingChoiceRow(
                     title: "Start with GRUNTR Trainer",
                     description: "Build a weekly plan or create a workout for today.",
-                    icon: "sparkles",
-                    coverAsset: "WorkoutShortcutCover-trainer"
+                    icon: "sparkles"
                 )
             }
             .buttonStyle(.plain)
@@ -1433,7 +1426,7 @@ struct WorkoutLibraryView: View {
             } label: {
                 WorkoutTrainingChoiceRow(
                     title: "Saved FWB Workout", description: "Open a program you’ve saved.",
-                    icon: "bookmark", coverAsset: "WorkoutShortcutCover-saved"
+                    icon: "bookmark"
                 )
             }
             .buttonStyle(.plain)
@@ -1544,32 +1537,18 @@ private struct WorkoutTrainingChoiceRow: View {
     let title: String
     var description: String? = nil
     let icon: String
-    var coverAsset: String? = nil
     var showsDisclosure = true
     @ScaledMetric(relativeTo: .headline) private var iconSize = 36.0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
 
-        VStack(spacing: 0) {
-            if let coverAsset {
-                Color.fwbSurface
-                    .aspectRatio(3, contentMode: .fit)
-                    .overlay {
-                        Image(coverAsset)
-                            .resizable()
-                            .scaledToFill()
-                    }
-                    .clipped()
-                    .accessibilityHidden(true)
-            }
-            choiceContent
-        }
-        .background(Color.fwbCard.opacity(0.5), in: shape)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
-        .contentShape(shape)
-        .accessibilityElement(children: .combine)
+        choiceContent
+            .background(Color.fwbCard.opacity(0.5), in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
+            .contentShape(shape)
+            .accessibilityElement(children: .combine)
     }
 
     private var choiceContent: some View {
