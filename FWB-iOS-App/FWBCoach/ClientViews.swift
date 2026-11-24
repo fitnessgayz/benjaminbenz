@@ -1403,10 +1403,13 @@ struct WorkoutLibraryView: View {
             .navigationTitle("Log Workout")
             .navigationBarTitleDisplayMode(.inline)
         } label: {
-            Label("Start Workout", systemImage: "plus")
-                .frame(maxWidth: .infinity)
+            WorkoutTrainingChoiceRow(
+                title: "Start Workout",
+                icon: "plus",
+                coverAsset: "WorkoutShortcutCover-start"
+            )
         }
-        .buttonStyle(FWBPrimaryButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityIdentifier("workout.quickStart.custom")
     }
 
