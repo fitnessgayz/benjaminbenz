@@ -27,6 +27,7 @@ struct WorkoutParityActions {
     var setRestSeconds: (Exercise, Int?) -> Void
     var reorderExercises: () -> Void
     var replaceExercise: (Exercise) -> Void
+    var switchToAssisted: (Exercise, String) -> Void
     var switchWorkoutFormat: (CustomWorkoutFormat) -> Void
 }
 
@@ -807,6 +808,12 @@ struct WorkoutParityGroupView: View {
                 Button("Reorder exercises", systemImage: "arrow.up.arrow.down", action: actions.reorderExercises)
                     .disabled(!canReorderExercises)
                 Button("Replace exercise", systemImage: "arrow.left.arrow.right") { actions.replaceExercise(exercise) }
+                if let assisted = WorkoutAssistance.assistedAlternative(to: exercise.name) {
+                    Button("Switch to assisted", systemImage: "arrow.left.arrow.right") {
+                        actions.switchToAssisted(exercise, assisted)
+                    }
+                    .accessibilityHint("Keeps any existing sets and creates a separate assisted exercise if needed")
+                }
                 if isCustom {
                     ForEach(CustomWorkoutFormat.allCases.filter { $0 != workoutFormat }) { format in
                         Button("Switch workout to \(format.title)", systemImage: format.systemImage) {

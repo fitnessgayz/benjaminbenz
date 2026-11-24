@@ -472,6 +472,7 @@ struct WorkoutEntryReferenceData {
         let rawNames = [
             ExerciseSuggestionLibrary.merged([approvedExercises.map(\.name)]),
             ExerciseLibrary.names,
+            WorkoutAssistance.suggestedNames,
             suggestedExercises.map(\.name),
             exercises.map(\.name),
             historyNames
@@ -606,9 +607,34 @@ enum WorkoutAssistance {
         return gym
     }
 
+    static let suggestedNames = ["Assisted Dip", "Assisted Pull-Up"]
+
+    private static func normalized(_ name: String) -> String {
+        name.lowercased().split { !$0.isLetter }.joined(separator: " ")
+    }
+
+    static func assistedAlternative(to name: String) -> String? {
+        switch normalized(name) {
+        case "dip", "dips", "bodyweight dip", "bodyweight dips", "weighted dip", "weighted dips":
+            return suggestedNames[0]
+        case "pull up", "pull ups", "pullup", "pullups", "bodyweight pull up", "bodyweight pull ups",
+             "weighted pull up", "weighted pull ups":
+            return suggestedNames[1]
+        default: return nil
+        }
+    }
+
+    enum SwitchDisposition: Equatable { case unchangedMode, replaceBlank, keepOriginal }
+
+    static func switchDisposition(from current: String, to destination: String,
+                                  hasExistingValues: Bool) -> SwitchDisposition {
+        let originalKind = kind(current), newKind = kind(destination)
+        guard originalKind != newKind else { return .unchangedMode }
+        return hasExistingValues ? .keepOriginal : .replaceBlank
+    }
+
     static func kind(_ name: String) -> Kind? {
-        let key = name.lowercased().split { !$0.isLetter }.joined(separator: " ")
-        switch key {
+        switch normalized(name) {
         case "assisted dip", "assisted dips", "assisted machine dip", "assisted machine dips",
              "machine assisted dip", "machine assisted dips", "assisted dip machine", "assisted dips machine":
             return .dip

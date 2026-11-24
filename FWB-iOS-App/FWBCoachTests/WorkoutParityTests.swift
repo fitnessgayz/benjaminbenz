@@ -1939,3 +1939,18 @@ extension WorkoutParityTests {
         XCTAssertTrue(WorkoutAssistance.canUse(row(UUID(), day: "2026-11-07", assistance: 0)))
     }
 }
+
+extension WorkoutParityTests {
+    func testSwitchToAssistedCannotReinterpretExistingLoads() {
+        XCTAssertEqual(WorkoutAssistance.assistedAlternative(to: "Weighted Dip"), "Assisted Dip")
+        XCTAssertEqual(WorkoutAssistance.assistedAlternative(to: "Pull-Up"), "Assisted Pull-Up")
+        XCTAssertNil(WorkoutAssistance.assistedAlternative(to: "Unassisted Chin-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Unassisted Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Assisted"))
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Dip", to: "Assisted Dip", hasExistingValues: false), .replaceBlank)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Dip", to: "Assisted Dip", hasExistingValues: true), .keepOriginal)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Assisted Dip", to: "Weighted Dip", hasExistingValues: true), .keepOriginal)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Assisted Dip", to: "Assisted Dips", hasExistingValues: true), .unchangedMode)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Bench Press", to: "Dumbbell Press", hasExistingValues: true), .unchangedMode)
+    }
+}

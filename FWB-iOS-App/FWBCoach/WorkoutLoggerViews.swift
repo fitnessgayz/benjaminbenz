@@ -2555,6 +2555,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         ? .chooseName(exercise, search: "") : .substitute(exercise)
                     exerciseEditorRequest = ExerciseEditorRequest(mode: mode)
                 },
+                switchToAssisted: { exercise, name in
+                    _ = applyAssistanceTransition(from: exercise, to: name)
+                },
                 switchWorkoutFormat: updateCustomWorkoutFormat
             ),
             canCopyPR: group.exercises.contains { parityRecord(for: $0) != nil },
@@ -4898,11 +4901,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             pendingSlotAssignment = nil
         case .substitute(let exercise):
+            if applyAssistanceTransition(from: exercise, to: exerciseNames[0]) { return }
             substituteExercise(exercise, with: exerciseNames[0])
             if let replacement = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: replacement)
             }
         case .chooseName(let exercise, _):
+            if applyAssistanceTransition(from: exercise, to: exerciseNames[0]) { return }
             renameExercise(code: exercise.code, to: exerciseNames[0].fwbTitleCased)
             if let renamed = exercises.first(where: { $0.code == exercise.code }) {
                 offerHistoryCopy(for: renamed)
@@ -4943,11 +4948,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     ) -> Exercise {
         let approvedExercise = approvedExercise(matching: name)
         let canonicalName = ExerciseNameIdentity.catalogCanonicalName(forKey: ExerciseNameIdentity.key(for: name))
-        let resolvedName = (canonicalName ?? approvedExercise?.name ?? name).fwbTitleCased
+        let candidateName = canonicalName ?? approvedExercise?.name ?? name
+        let requestedKind = WorkoutAssistance.kind(name)
+        let resolvedName = (WorkoutAssistance.kind(candidateName) == requestedKind ? candidateName : name).fwbTitleCased
         let template = suggestedExercises.first {
             $0.name.caseInsensitiveCompare(resolvedName) == .orderedSame
                 || $0.name.caseInsensitiveCompare(name) == .orderedSame
-        } ?? libraryTemplate(from: approvedExercise) ?? ExerciseLibrary.exercise(named: resolvedName)
+        } ?? libraryTemplate(from: approvedExercise).flatMap {
+            WorkoutAssistance.kind($0.name) == requestedKind ? $0 : nil
+        } ?? ExerciseLibrary.exercise(named: resolvedName)
         let exercise = Exercise(
             code: code,
             name: resolvedName,
@@ -5102,15 +5111,72 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return "fwb.customWorkout.format.\(normalizedEmail)"
     }
 
+    /// Loads have opposite meanings in assisted versus regular exercises. A swap
+    /// must never move entered or completed sets from one mode to the other.
+    @discardableResult
+    private func applyAssistanceTransition(from source: Exercise, to rawName: String) -> Bool {
+        let requested = rawName.trimmingCharacters(in: .whitespacesAndNewlines).fwbTitleCased
+        guard !source.name.isEmpty, !requested.isEmpty,
+              let index = exercises.firstIndex(where: { $0.code == source.code }) else { return false }
+        let current = exercises[index]
+        let disposition = WorkoutAssistance.switchDisposition(from: current.name, to: requested,
+            hasExistingValues: drafts.contains { $0.exerciseCode == current.code && ($0.containsEntry || $0.isCompleted) })
+        guard disposition != .unchangedMode else { return false }
+        guard !isWorkoutEntryLocked else { return true }
+
+        let approved = approvedExercise(matching: requested)
+        // A broad catalog alias must not change the explicitly chosen load mode.
+        let expectedKind = WorkoutAssistance.kind(requested)
+        let templated = libraryTemplate(from: approved).flatMap {
+            WorkoutAssistance.kind($0.name) == expectedKind ? $0 : nil
+        }
+        if disposition == .keepOriginal, exercises.indices.contains(index + 1) {
+            let next = exercises[index + 1]
+            if next.name.caseInsensitiveCompare(templated?.name ?? requested) == .orderedSame,
+               groupAssignments[next.id] == nil,
+               !drafts.contains(where: { $0.exerciseCode == next.code && ($0.containsEntry || $0.isCompleted) }) {
+                requestedOpenExerciseCode = next.code
+                return true
+            }
+        }
+        let code = disposition == .keepOriginal ? nextAddedExerciseCode() : current.code
+        let exercise = Exercise(code: code, name: templated?.name ?? requested,
+            prescription: current.prescription, rest: current.rest,
+            instructions: templated?.instructions ?? [], video: templated?.video ?? "")
+        focusedField = nil
+        parityFocusedField = nil
+        if disposition == .keepOriginal {
+            // Separate straight-set card, even when the original is in a group.
+            // Do not reassign, rename, reset, or renumber the original group's rows.
+            exercises.insert(exercise, at: index + 1)
+            drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: 1))
+            parityMessage = "Kept your existing sets. Added \(exercise.name) as a separate exercise."
+        } else {
+            exercises[index] = exercise
+            for row in drafts.indices where drafts[row].exerciseCode == current.code {
+                drafts[row].exerciseName = exercise.name
+                drafts[row].progressionTarget = nil
+            }
+            substitutionOriginals.removeValue(forKey: current.code)
+            parityMessage = "Switched to \(exercise.name)."
+        }
+        requestedOpenExerciseCode = exercise.code
+        persistActiveWorkout()
+        return true
+    }
+
     private func substituteExercise(_ exercise: Exercise, with name: String) {
         guard let exerciseIndex = exercises.firstIndex(where: { $0.id == exercise.id }) else { return }
 
         let approvedExercise = approvedExercise(matching: name)
         let canonicalName = ExerciseNameIdentity.catalogCanonicalName(forKey: ExerciseNameIdentity.key(for: name))
-        let replacementName = (canonicalName ?? approvedExercise?.name ?? name)
+        let canonicalReplacement = canonicalName ?? approvedExercise?.name ?? name
+        let replacementName = (WorkoutAssistance.kind(canonicalReplacement) == WorkoutAssistance.kind(name)
+            ? canonicalReplacement : name)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .fwbTitleCased
         guard !replacementName.isEmpty else { return }
+        if applyAssistanceTransition(from: exercise, to: replacementName) { return }
 
         if let original = substitutionOriginals[exercise.code],
            original.name.caseInsensitiveCompare(replacementName) == .orderedSame {
@@ -5179,6 +5245,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         guard let original = substitutionOriginals[exercise.code],
               let exerciseIndex = exercises.firstIndex(where: { $0.id == exercise.id }) else { return }
 
+        if applyAssistanceTransition(from: exercise, to: original.name) { return }
         focusedField = nil
         withAnimation(.easeOut(duration: 0.18)) {
             exercises[exerciseIndex] = original
@@ -5205,6 +5272,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func renameExercise(code: String, to nextName: String) {
         guard let exerciseIndex = exercises.firstIndex(where: { $0.code == code }) else { return }
         let current = exercises[exerciseIndex]
+        if applyAssistanceTransition(from: current, to: nextName) { return }
         let changedIdentity = ExerciseNameIdentity.key(for: current.name) != ExerciseNameIdentity.key(for: nextName)
         let approved = approvedExercise(matching: nextName)
         let template = suggestedExercises.first { ExerciseNameIdentity.key(for: $0.name) == ExerciseNameIdentity.key(for: nextName) }
