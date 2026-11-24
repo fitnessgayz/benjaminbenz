@@ -1228,7 +1228,11 @@ final class WorkoutParityTests: XCTestCase {
                 ExerciseNameIdentity.canonicalName(for: $0, approvedExercises: approved)
             }
 
-        XCTAssertEqual(snapshot.suggestionNames, ExerciseSuggestionLibrary.merged([originalRawNames]))
+        let originalNames = ExerciseSuggestionLibrary.merged([originalRawNames])
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 != "Assisted Pull-Up" }, originalNames)
+        XCTAssertEqual(snapshot.suggestionNames, ExerciseSuggestionLibrary.merged([originalNames, ["Assisted Pull-Up"]]))
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 == "Assisted Dip" }.count, 1)
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 == "Assisted Pull-Up" }.count, 1)
         XCTAssertTrue(snapshot.suggestionNames.contains("Coach Press"))
         XCTAssertFalse(snapshot.suggestionNames.contains("Dumbbell Bench Press"))
         XCTAssertFalse(snapshot.suggestionNames.contains("Shared Alias"))
@@ -1957,7 +1961,12 @@ extension WorkoutParityTests {
 
 extension WorkoutParityTests {
     func testSeatedDipMachineIsSelectableWithoutAssistanceSemantics() {
-        XCTAssertEqual(ExerciseLibrary.items.filter { $0.exercise.name == "Seated Dip Machine" }.count, 1)
+        XCTAssertEqual(ExerciseLibrary.items.filter { $0.exercise.name == "Seated Dip Machine" }.map(\.exercise.code),
+                       ["LIB-SEATED-DIP-MACHINE"])
+        XCTAssertEqual(ExerciseLibrary.items.first { $0.exercise.name == "Assisted Dip" }?.exercise.code,
+                       "LIB-ASSISTED-DIP")
+        XCTAssertEqual(ExerciseLibrary.items.first { $0.exercise.name == "Pull-Up" }?.exercise.code,
+                       "LIB-PULL-UP")
         XCTAssertNil(WorkoutAssistance.kind("Seated Dip Machine"))
         XCTAssertNil(WorkoutAssistance.kind("Seated Dip"))
         XCTAssertEqual(WorkoutAssistance.kind("Assisted Dip"), .dip)
