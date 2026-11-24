@@ -1833,7 +1833,7 @@ struct WorkoutHistoryRecord: Codable, Equatable {
     }
 
     var volume: Double {
-        guard !isCardio, resolvedSetType.countsTowardWorkingMetrics else { return 0 }
+        guard !isCardio, resolvedSetType.countsTowardWorkingMetrics, WorkoutAssistance.kind(exerciseName) == nil else { return 0 }
         return weightUsed * (reps ?? 0)
     }
 
@@ -2485,7 +2485,7 @@ struct WorkoutSetDraft: Identifiable, Equatable {
     }
 
     var volume: Double {
-        guard setType.countsTowardWorkingMetrics else { return 0 }
+        guard setType.countsTowardWorkingMetrics, WorkoutAssistance.kind(exerciseName) == nil else { return 0 }
         return weightValue * repsValue
     }
 }

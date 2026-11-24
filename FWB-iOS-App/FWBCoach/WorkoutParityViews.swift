@@ -429,7 +429,7 @@ struct WorkoutParityGroupView: View {
 
             if showsSets {
                 separator
-                exerciseTableHeadings
+                exerciseTableHeadings(for: exercise)
                 separator
 
                 ForEach(exerciseRows) { draft in
@@ -444,10 +444,10 @@ struct WorkoutParityGroupView: View {
                         code: draft.isWarmUp ? "W\(warmUpNumber)" : "\(draft.setNumber)",
                         previous: draft.isWarmUp ? nil : guidance.previous,
                         weightPlaceholder: showsSetSuggestions ? guidance.weight : "",
-                        repsPlaceholder: showsSetSuggestions ? guidance.reps : "",
+                        repsPlaceholder: showsSetSuggestions && WorkoutAssistance.kind(exercise.name) == nil ? guidance.reps : "",
                         showsPersonalRecord: isClientLogger,
                         workingRecord: workingRecords[exercise.code],
-                        nextSetAdvice: draft.isWarmUp ? nil : nextSetWeightAdvice(for: draft, round: round),
+                        nextSetAdvice: draft.isWarmUp || WorkoutAssistance.kind(draft.exerciseName) != nil ? nil : nextSetWeightAdvice(for: draft, round: round),
                         focus: $focusedField,
                         showsColumnHeadings: false,
                         isQueued: queuedLogIDs.contains(draft.id),
@@ -564,12 +564,12 @@ struct WorkoutParityGroupView: View {
         }
     }
 
-    private var exerciseTableHeadings: some View {
+    private func exerciseTableHeadings(for exercise: Exercise) -> some View {
         HStack(spacing: 7) {
             Text("SET").frame(width: 30)
             Text(isClientLogger ? "PR" : "PREVIOUS")
                 .frame(width: isClientLogger ? WorkoutParityStyle.personalRecordWidth : 78)
-            Text("WEIGHT")
+            Text(WorkoutAssistance.kind(exercise.name) == nil ? "WEIGHT" : "ASSIST (LB)")
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity)
@@ -1243,6 +1243,7 @@ private struct WorkoutParitySetRow: View {
     let onReopen: () -> Void
     let onEdit: () -> Void
 
+    private var isAssisted: Bool { WorkoutAssistance.kind(draft.exerciseName) != nil }
     private var isTimedCardio: Bool { draft.exerciseCode == "CARDIO" && draft.setType == .timed }
     private var usesPersonalRecord: Bool { showsPersonalRecord && !isTimedCardio }
 
@@ -1262,8 +1263,8 @@ private struct WorkoutParitySetRow: View {
                 if isTimedCardio {
                     numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
                 } else {
-                    numericField("Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
-                        placeholder: weightPlaceholder)
+                    numericField(isAssisted ? "Assistance (lb)" : "Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
+                        placeholder: isAssisted ? "" : weightPlaceholder)
                 }
                 if draft.setType == .timed {
                     numericField("Seconds", text: $draft.duration, field: .duration(draft.id), decimal: false,
@@ -1332,7 +1333,7 @@ private struct WorkoutParitySetRow: View {
             Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
             Text(usesPersonalRecord ? "PR" : "PREVIOUS")
                 .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78, height: 28)
-            Text(isTimedCardio ? "MI" : "WEIGHT")
+            Text(isTimedCardio ? "MI" : isAssisted ? "ASSIST (LB)" : "WEIGHT")
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, minHeight: 28)
@@ -1346,7 +1347,7 @@ private struct WorkoutParitySetRow: View {
     private var exerciseMarker: some View {
         Button(action: onEdit) {
             VStack(spacing: 0) {
-                Text(markerText).font(WorkoutParityStyle.heading(11))
+                Text(markerText).font(WorkoutParityStyle.heading(11)).lineLimit(1).minimumScaleFactor(0.75)
                 Image(systemName: "ellipsis")
                     .font(FWBFont.sized(7).weight(.bold))
             }
@@ -1356,11 +1357,12 @@ private struct WorkoutParitySetRow: View {
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(WorkoutParityStyle.line, lineWidth: 1) }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(draft.setType.title) set \(code) options for \(draft.exerciseName)")
+        .accessibilityLabel("\(isAssisted ? "Assisted " : "")\(draft.setType.title) set \(code) options for \(draft.exerciseName)")
     }
 
     private var markerText: String {
-        switch draft.setType {
+        if isAssisted { return "A" + code }
+        return switch draft.setType {
         case .drop: "D"
         case .failure: "F"
         case .timed: "T"
@@ -1400,7 +1402,7 @@ private struct WorkoutParitySetRow: View {
         if usesPersonalRecord {
             guard value != "—" else { return "No personal record" }
             let unit = workingRecord?.reps == 1 ? "rep" : "reps"
-            return "Personal record, \(value) \(unit)"
+            return "Personal record, \(value) \(unit)\(isAssisted ? ", machine assistance" : "")"
         }
         return value == "—" ? "No previous set" : "Previous set, \(value)"
     }

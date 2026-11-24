@@ -1873,3 +1873,69 @@ private final class ExerciseLibraryURLProtocol: URLProtocol {
 
     override func stopLoading() {}
 }
+
+extension WorkoutParityTests {
+    func testAssistedExerciseRecognitionIsExplicit() {
+        XCTAssertEqual(WorkoutAssistance.kind("Machine Assisted Dip"), .dip)
+        XCTAssertEqual(WorkoutAssistance.kind("Assisted Pull-Up"), .pullUp)
+        XCTAssertNil(WorkoutAssistance.kind("Weighted Dip"))
+        XCTAssertNil(WorkoutAssistance.kind("Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Band-Assisted Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Assisted Chin-Up"))
+    }
+
+    func testAssistanceRecordsKeepComparableSameGymCompletedBaseline() {
+        func saved(_ date: String, _ name: String, _ load: Double, _ reps: Double,
+                   gym: String = "Downtown", completed: Bool = true) -> WorkoutHistoryRecord {
+            WorkoutHistoryRecord(entryDate: date, workoutTitle: "Training", exerciseCode: "A1",
+                                 exerciseName: name, gymName: gym, setNumber: 1, weightUsed: load, reps: reps,
+                                 notes: nil, completedAt: completed ? Date(timeIntervalSince1970: 1) : nil, setType: .working)
+        }
+        let first = saved("2026-11-01", "Assisted Pull-Up", 60, 8)
+        let less = saved("2026-11-03", "Assisted Pull-Ups", 50, 8)
+        let more = saved("2026-11-05", "Machine Assisted Pull-Up", 50, 9)
+        let incomparable = saved("2026-11-07", "Assisted Pull-Up", 55, 12)
+        let rows = [incomparable, less, first, more,
+                    saved("2026-11-02", "Pull-Up", 0, 20),
+                    saved("2026-11-04", "Assisted Dip", 0, 20),
+                    saved("2026-11-08", "Assisted Pull-Up", 0, 20, gym: "Uptown"),
+                    saved("2026-11-09", "Assisted Pull-Up", 0, 20, completed: false)]
+        XCTAssertEqual(WorkoutAssistance.record(for: .pullUp, in: rows, gym: "downtown"), more)
+        XCTAssertNil(WorkoutAssistance.record(for: .pullUp, in: rows, gym: nil))
+        XCTAssertTrue(WorkoutAssistance.improves(assistance: 0, reps: 9, over: more))
+        XCTAssertTrue(WorkoutAssistance.improves(assistance: 50, reps: 10, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 51, reps: 9, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 51, reps: 10, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 50, reps: 9, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: -1, reps: 20, over: more))
+        XCTAssertEqual(more.volume, 0)
+        XCTAssertGreaterThan(saved("2026-11-02", "Weighted Pull-Up", 25, 10).volume, 0)
+    }
+}
+
+extension WorkoutParityTests {
+    func testAssistedHomePRNeverPromotesHigherAssistance() {
+        func row(_ id: UUID, day: String, name: String = "Assisted Dip", assistance: Double,
+                 source: String = ContinuitySync.source, gym: String = "Downtown") -> WorkoutHistoryRecord {
+            WorkoutHistoryRecord(sessionID: id, setID: UUID(), entryDate: day, workoutTitle: "Training",
+                                 exerciseCode: "A1", exerciseName: name, gymName: gym, setNumber: 1,
+                                 weightUsed: assistance, reps: 8, notes: nil, source: source,
+                                 sourceVersion: ContinuitySync.sourceVersion, completedAt: .now, setType: .working)
+        }
+        let betterID = UUID()
+        let rows = [
+            row(UUID(), day: "2026-11-01", assistance: 0, source: "legacy"),
+            row(UUID(), day: "2026-11-02", assistance: 40),
+            row(betterID, day: "2026-11-03", name: "Assisted Dips", assistance: 35),
+            row(UUID(), day: "2026-11-04", assistance: 45),
+            row(UUID(), day: "2026-11-05", assistance: 20, gym: "Uptown"),
+            row(UUID(), day: "2026-11-06", name: "Dip", assistance: 0)
+        ]
+        let events = ClientAchievementEngine.evaluate(records: rows, today: "2026-11-07")
+            .events.filter { $0.kind == .pr }
+        XCTAssertEqual(events.count, 1)
+        XCTAssertTrue(events.first?.detail.contains("35 lb assistance") == true)
+        XCTAssertFalse(WorkoutAssistance.canUse(rows[0]))
+        XCTAssertTrue(WorkoutAssistance.canUse(row(UUID(), day: "2026-11-07", assistance: 0)))
+    }
+}

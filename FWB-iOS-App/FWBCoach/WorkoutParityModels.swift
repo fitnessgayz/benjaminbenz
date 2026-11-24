@@ -490,7 +490,10 @@ struct WorkoutEntryReferenceData {
         var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
             let key = ExerciseKey(exercise)
-            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .working,
+            let eligibleRecords = WorkoutAssistance.kind(exercise.name) == nil ? records : records.filter {
+                $0.entryDate <= entryDate && (sessionID == nil || $0.sessionID != sessionID)
+            }
+            workingRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: eligibleRecords, setType: .working,
                 gymName: gymName, exerciseIdentity: exerciseIdentity)
             timedRecords[key] = WorkoutParityModel.personalRecord(for: exercise, history: records, setType: .timed,
                 gymName: gymName, exerciseIdentity: exerciseIdentity)
@@ -592,6 +595,77 @@ struct WorkoutNextSetWeightAdvice: Equatable {
     let suggestedWeight: Double?
 }
 
+/// Existing set storage keeps assistance in the load field, disambiguated by the
+/// exact assisted exercise name. Never infer from generic strength-history aliases.
+enum WorkoutAssistance {
+    enum Kind: String { case dip, pullUp }
+
+    static func gym(_ name: String?) -> String? {
+        guard let gym = WorkoutGym.cleaned(name),
+              !["home", "outdoors"].contains(gym.lowercased()) else { return nil }
+        return gym
+    }
+
+    static func kind(_ name: String) -> Kind? {
+        let key = name.lowercased().split { !$0.isLetter }.joined(separator: " ")
+        switch key {
+        case "assisted dip", "assisted dips", "assisted machine dip", "assisted machine dips",
+             "machine assisted dip", "machine assisted dips", "assisted dip machine", "assisted dips machine":
+            return .dip
+        case "assisted pull up", "assisted pull ups", "assisted pullup", "assisted pullups",
+             "machine assisted pull up", "machine assisted pull ups", "assisted machine pull up",
+             "assisted machine pull ups", "assisted pull up machine", "assisted pull ups machine":
+            return .pullUp
+        default: return nil
+        }
+    }
+
+    static func improves(assistance: Double, reps: Double, over baseline: WorkoutHistoryRecord) -> Bool {
+        guard let baselineReps = baseline.reps,
+              assistance.isFinite, assistance >= 0, reps.isFinite, reps > 0 else { return false }
+        return assistance <= baseline.weightUsed && reps >= baselineReps
+            && (assistance < baseline.weightUsed || reps > baselineReps)
+    }
+
+    static func canUse(_ row: WorkoutHistoryRecord) -> Bool {
+        row.completedAt != nil && row.setType == .working && !row.isCardio && !row.isWarmUp
+            && row.weightUsed.isFinite && row.weightUsed >= 0
+            // Old importers could substitute a numeric zero for an absent load.
+            && (row.weightUsed > 0 || (row.source == ContinuitySync.source && row.sourceVersion >= ContinuitySync.sourceVersion))
+            && (row.reps.map { $0.isFinite && $0 > 0 } ?? false)
+    }
+
+    static func key(for row: WorkoutHistoryRecord) -> String? {
+        guard canUse(row), let kind = kind(row.exerciseName), let gym = gym(row.gymName) else { return nil }
+        let gymKey = gym.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        return "assistance:\(kind.rawValue):\(gymKey)"
+    }
+
+    static func record(for kind: Kind, in history: [WorkoutHistoryRecord], gym: String?, baseline: WorkoutHistoryRecord? = nil) -> WorkoutHistoryRecord? {
+        guard let gym = Self.gym(gym) else { return nil }
+        let ordered = history.filter {
+            Self.kind($0.exerciseName) == kind && canUse($0)
+                && WorkoutGym.matches($0.gymName, selectedGym: gym)
+        }.sorted {
+            if $0.entryDate != $1.entryDate { return $0.entryDate < $1.entryDate }
+            if $0.completedAt != $1.completedAt {
+                return ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast)
+            }
+            if $0.setNumber != $1.setNumber { return $0.setNumber < $1.setNumber }
+            return String(describing: $0.setID ?? $0.rowID) < String(describing: $1.setID ?? $1.rowID)
+        }
+        var best = baseline
+        for candidate in ordered {
+            if let current = best, let reps = candidate.reps {
+                if improves(assistance: candidate.weightUsed, reps: reps, over: current) { best = candidate }
+            } else {
+                best = candidate
+            }
+        }
+        return best
+    }
+}
+
 enum WorkoutParityModel {
     static func numberStringForDisplay(_ value: Double) -> String { numberString(value) }
 
@@ -599,7 +673,8 @@ enum WorkoutParityModel {
         if record.resolvedSetType == .timed, let duration = record.durationSeconds {
             return "\(numberString(duration)) sec · \(record.entryDate)"
         }
-        return "\(numberString(record.weightUsed)) lb × \(numberString(record.reps ?? 0)) reps · \(record.entryDate)"
+        let unit = WorkoutAssistance.kind(record.exerciseName) == nil ? "lb" : "lb assistance"
+        return "\(numberString(record.weightUsed)) \(unit) × \(numberString(record.reps ?? 0)) reps · \(record.entryDate)"
     }
 
     static func history(atGym gymName: String?, sessions: [WorkoutHistorySession]) -> [WorkoutHistorySession] {
@@ -636,7 +711,10 @@ enum WorkoutParityModel {
         var result: [WorkoutHistoryRecord] = []
         for (session, _) in eligible {
             for record in session.records.sorted(by: { $0.setNumber < $1.setNumber }) {
-                guard exerciseIdentity.key(for: record.exerciseName) == exerciseKey,
+                let assistance = WorkoutAssistance.kind(exercise.name)
+                let recordAssistance = WorkoutAssistance.kind(record.exerciseName)
+                guard (assistance == nil ? recordAssistance == nil && exerciseIdentity.key(for: record.exerciseName) == exerciseKey : assistance == recordAssistance),
+                      (assistance == nil || (WorkoutAssistance.gym(gymName) != nil && WorkoutAssistance.canUse(record))),
                       WorkoutGym.matches(record.gymName, selectedGym: gymName),
                       !record.isWarmUp, !record.isCardio else { continue }
                 if record.resolvedSetType == .timed {
@@ -908,11 +986,11 @@ enum WorkoutParityModel {
                 return "Distance must be 0 or higher."
             }
             if draft.exerciseCode != "CARDIO", !weight.isEmpty && !isNonnegativeNumber(weight) {
-                return "Weight must be 0 or higher."
+                return WorkoutAssistance.kind(draft.exerciseName) == nil ? "Weight must be 0 or higher." : "Assistance must be 0 or higher."
             }
         } else {
             guard isNonnegativeNumber(weight) else {
-                return "Enter weight (0 is allowed)."
+                return WorkoutAssistance.kind(draft.exerciseName) == nil ? "Enter weight (0 is allowed)." : "Enter machine assistance (0 is allowed)."
             }
             guard let value = Double(reps), value.isFinite,
                   draft.isWarmUp ? value >= 0 : value > 0 else {
@@ -940,8 +1018,12 @@ enum WorkoutParityModel {
         let exerciseKey = exerciseIdentity.key(for: exercise.name)
         guard !exerciseKey.isEmpty else { return nil }
         let timed = setType == .timed
+        if let kind = WorkoutAssistance.kind(exercise.name) {
+            return timed ? nil : WorkoutAssistance.record(for: kind, in: history, gym: gymName)
+        }
         return history.filter { record in
-            guard exerciseIdentity.key(for: record.exerciseName) == exerciseKey, !record.isCardio, !record.isWarmUp,
+            guard WorkoutAssistance.kind(record.exerciseName) == nil,
+                  exerciseIdentity.key(for: record.exerciseName) == exerciseKey, !record.isCardio, !record.isWarmUp,
                   WorkoutGym.matches(record.gymName, selectedGym: gymName) else { return false }
             if timed {
                 guard record.resolvedSetType == .timed, let duration = record.durationSeconds else { return false }

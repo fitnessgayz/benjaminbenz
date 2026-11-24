@@ -1300,7 +1300,7 @@ private struct ProgressSnapshot {
 
         let occurrences = sessions.flatMap { session in
             session.exercises(using: exerciseIdentity)
-                .filter { !$0.isCardio }
+                .filter { !$0.isCardio && WorkoutAssistance.kind($0.name) == nil }
                 .map { Occurrence(session: session, exercise: $0) }
         }
         let grouped = Dictionary(grouping: occurrences) { occurrence in

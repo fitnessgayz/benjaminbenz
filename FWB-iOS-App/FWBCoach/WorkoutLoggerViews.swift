@@ -2839,7 +2839,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         let rows = incomingRows.map { row -> WorkoutSetDraft in
-            guard !isHistoryCopy,
+            guard !isHistoryCopy, WorkoutAssistance.kind(row.exerciseName) == nil,
                   let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) })
             else { return row }
             let guidance = WorkoutSetFieldGuidance.make(
@@ -2885,6 +2885,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedDate = dateString
         let savedSessionID = sessionID
         let savedGymName = gymName
+        let assistancePRs: [String] = rows.compactMap { row in
+            guard !row.isWarmUp, row.setType == .working,
+                  WorkoutAssistance.kind(row.exerciseName) != nil,
+                  let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) }),
+                  let baseline = displayedPersonalRecord(for: exercise, setType: .working),
+                  let load = Double(row.weight.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let reps = Double(row.reps.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  WorkoutAssistance.improves(assistance: load, reps: reps, over: baseline) else { return nil }
+            // Do not repeat the same PR on another set in the active workout.
+            guard !savedDrafts.contains(where: { other in
+                guard other.id != row.id, !ids.contains(other.id), other.isCompleted, !other.isWarmUp,
+                      other.setType == .working, other.exerciseCode == row.exerciseCode,
+                      let previousLoad = Double(other.weight), let previousReps = Double(other.reps) else { return false }
+                return previousLoad <= load && previousReps >= reps
+            }) else { return nil }
+            return row.exerciseName
+        }
         Task { @MainActor in
             let result: OfflineWorkoutSaveResult
             if previewMode {
@@ -2932,7 +2949,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .filter { !$0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let roundComplete = !roundRows.isEmpty && roundRows.allSatisfy(\.isCompleted)
             if roundComplete { parityCopies.removeValue(forKey: "\(group.id)|\(round)") }
-            parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
+            if !previewMode, coachAccountID == nil, WorkoutGym.cleaned(gymName) == WorkoutGym.cleaned(savedGymName),
+               let name = assistancePRs.first {
+                parityMessage = "New assistance PR: \(name)"
+            } else {
+                parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
+            }
             let nextExerciseDrafts = coachAccountID == nil && rows.first?.isWarmUp == false
                 ? drafts.filter { !$0.isWarmUp }
                 : drafts
