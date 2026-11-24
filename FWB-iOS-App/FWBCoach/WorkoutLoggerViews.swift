@@ -178,89 +178,95 @@ private struct ExerciseMuscleThumbnail: View {
 enum ExerciseVideoPlayback {
     enum Destination: Equatable {
         case native(URL)
-        case web(URL)
+        case uploadedWebM(URL)
+        case external(URL)
     }
 
-    private static let nativeVideoExtensions: Set<String> = ["m3u8", "m4v", "mov", "mp4"]
     private static let youtubeHosts: Set<String> = [
-        "m.youtube.com",
-        "www.youtube.com",
-        "youtu.be",
-        "youtube.com",
-        "youtube-nocookie.com",
-        "www.youtube-nocookie.com"
+        "m.youtube.com", "www.youtube.com", "youtube.com",
+        "youtu.be", "www.youtu.be",
+        "youtube-nocookie.com", "www.youtube-nocookie.com"
     ]
 
-    static func destination(for url: URL) -> Destination {
-        if nativeVideoExtensions.contains(url.pathExtension.lowercased()) {
-            return .native(url)
+    static func destination(for url: URL) -> Destination? {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.user == nil, url.password == nil, let host = url.host?.lowercased() else { return nil }
+
+        if youtubeHosts.contains(host) {
+            return .external(externalYouTubeURL(for: url))
         }
-        return .web(youtubeEmbedURL(for: url) ?? url)
-    }
 
-    static func webRequest(
-        for url: URL,
-        bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "com.benjaminbenz.fwb"
-    ) -> URLRequest {
-        var request = URLRequest(url: url)
-        // WKWebView does not supply this automatically for a directly loaded
-        // YouTube player. YouTube requires the installed app's identity.
-        if youtubeEmbedURL(for: url) != nil {
-            request.setValue("https://\(bundleIdentifier.lowercased())", forHTTPHeaderField: "Referer")
+        if isFirstPartyUpload(url) {
+            return url.pathExtension.lowercased() == "webm" ? .uploadedWebM(url) : .native(url)
         }
-        return request
+
+        return .external(url)
     }
 
-    static func externalURL(for url: URL) -> URL {
-        guard let embed = youtubeEmbedURL(for: url) else { return url }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "www.youtube.com"
-        components.path = "/watch"
-        components.queryItems = [URLQueryItem(name: "v", value: embed.lastPathComponent)]
-        return components.url ?? url
+    private static func isFirstPartyUpload(_ url: URL) -> Bool {
+        guard let origin = AppConfiguration.supabaseURL.host?.lowercased(),
+              url.host?.lowercased() == origin, url.port == nil || url.port == 443 else { return false }
+        return ExerciseMediaURL.isUploadedExerciseVideo(url)
     }
 
-    static func youtubeEmbedURL(for url: URL) -> URL? {
-        guard let rawHost = url.host?.lowercased(), youtubeHosts.contains(rawHost) else { return nil }
+    static func uploadedWebMDocument(for url: URL) -> String? {
+        guard destination(for: url) == .uploadedWebM(url),
+              let host = AppConfiguration.supabaseURL.host?.lowercased() else { return nil }
+        let source = url.absoluteString
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        return """
+        <!doctype html>
+        <html><head>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src https://\(host):443; style-src 'unsafe-inline'">
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+        <style>html,body{margin:0;width:100%;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}</style>
+        </head><body>
+        <video controls autoplay loop playsinline preload="auto" src="\(source)"></video>
+        </body></html>
+        """
+    }
 
-        let host = rawHost.replacingOccurrences(of: "www.", with: "")
-        let pathParts = url.path.split(separator: "/").map(String.init)
+    static func allowsUploadedWebMNavigation(to url: URL?) -> Bool {
+        // The player is a local HTML document. Its media subresource is confined
+        // separately by the CSP, including when that media request redirects.
+        url?.absoluteString == "about:blank"
+    }
+
+    private static func externalYouTubeURL(for url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        let host = url.host?.lowercased() ?? ""
+        let pathParts = url.path.split(separator: "/")
         let videoID: String?
-
-        if host == "youtu.be" {
-            videoID = pathParts.first
-        } else if pathParts.first == "embed" || pathParts.first == "shorts" || pathParts.first == "live" {
-            videoID = pathParts.dropFirst().first
+        if host == "youtu.be" || host == "www.youtu.be" {
+            videoID = pathParts.first.map(String.init)
+        } else if let first = pathParts.first, ["embed", "shorts", "live", "v"].contains(first) {
+            videoID = pathParts.dropFirst().first.map(String.init)
         } else {
-            videoID = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?
-                .first(where: { $0.name == "v" })?
-                .value
+            videoID = components.queryItems?.first(where: { $0.name == "v" })?.value
         }
 
-        guard let videoID,
-              videoID.range(of: #"^[A-Za-z0-9_-]{6,}$"#, options: .regularExpression) != nil else { return nil }
-
-        var components = URLComponents()
         components.scheme = "https"
-        components.host = "www.youtube-nocookie.com"
-        components.path = "/embed/\(videoID)"
-        components.queryItems = [
-            URLQueryItem(name: "autoplay", value: "1"),
-            URLQueryItem(name: "loop", value: "1"),
-            URLQueryItem(name: "playlist", value: videoID),
-            URLQueryItem(name: "playsinline", value: "1"),
-            URLQueryItem(name: "rel", value: "0")
-        ]
-        return components.url
+        if let videoID,
+           videoID.range(of: #"^[A-Za-z0-9_-]{6,}$"#, options: .regularExpression) != nil {
+            let playbackParameters = (components.queryItems ?? []).filter {
+                ["t", "start", "list", "index"].contains($0.name)
+            }
+            components.host = "www.youtube.com"
+            components.port = nil
+            components.path = "/watch"
+            components.queryItems = [URLQueryItem(name: "v", value: videoID)] + playbackParameters
+        }
+        return components.url ?? url
     }
 }
 
 private struct ExerciseVideoRequest: Identifiable {
     let id = UUID()
     let exerciseName: String
-    let url: URL
+    let destination: ExerciseVideoPlayback.Destination
 }
 
 struct ExerciseVideoButton<Content: View>: View {
@@ -268,6 +274,7 @@ struct ExerciseVideoButton<Content: View>: View {
     let url: URL
     private let content: () -> Content
 
+    @Environment(\.openURL) private var openURL
     @State private var request: ExerciseVideoRequest?
 
     init(exerciseName: String, url: URL, @ViewBuilder content: @escaping () -> Content) {
@@ -277,14 +284,31 @@ struct ExerciseVideoButton<Content: View>: View {
     }
 
     var body: some View {
+        let destination = ExerciseVideoPlayback.destination(for: url)
         Button {
-            request = ExerciseVideoRequest(exerciseName: exerciseName, url: url)
+            switch destination {
+            case .external(let url):
+                openURL(url)
+            case .native, .uploadedWebM:
+                if let destination {
+                    request = ExerciseVideoRequest(exerciseName: exerciseName, destination: destination)
+                }
+            case nil:
+                break
+            }
         } label: {
             content()
         }
+        .disabled(destination == nil)
+        .accessibilityHint(Text(exerciseVideoHint(for: destination)))
         .sheet(item: $request) { request in
             ExerciseVideoPlayerSheet(request: request)
         }
+    }
+
+    private func exerciseVideoHint(for destination: ExerciseVideoPlayback.Destination?) -> String {
+        if case .external = destination { return "Opens outside GRUNTR" }
+        return ""
     }
 }
 
@@ -296,27 +320,13 @@ private struct ExerciseVideoPlayerSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                switch ExerciseVideoPlayback.destination(for: request.url) {
+                switch request.destination {
                 case .native(let url):
                     NativeExerciseVideoPlayer(url: url)
-                case .web(let url):
-                    VStack(spacing: 0) {
-                        EmbeddedExerciseVideoWebView(url: url)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Link(destination: ExerciseVideoPlayback.externalURL(for: request.url)) {
-                            Label(
-                                ExerciseVideoPlayback.youtubeEmbedURL(for: request.url) != nil
-                                    ? "Open In YouTube" : "Open In Browser",
-                                systemImage: "arrow.up.right.square"
-                            )
-                            .font(FWBFont.footnote.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .foregroundStyle(Color.fwbLime)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(Color.fwbBackground)
-                        .accessibilityIdentifier("exercise.video.openExternally")
-                    }
+                case .uploadedWebM(let url):
+                    UploadedExerciseWebMPlayer(url: url)
+                case .external:
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -361,22 +371,28 @@ private struct NativeExerciseVideoPlayer: View {
     }
 }
 
-private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
+private struct UploadedExerciseWebMPlayer: UIViewRepresentable {
     let url: URL
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedURL: URL?
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            ExerciseVideoPlayback.allowsUploadedWebMNavigation(to: navigationAction.request.url) ? .allow : .cancel
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsAirPlayForMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -397,26 +413,8 @@ private struct EmbeddedExerciseVideoWebView: UIViewRepresentable {
     }
 
     private func load(_ url: URL, in webView: WKWebView) {
-        guard url.pathExtension.lowercased() == "webm" else {
-            webView.load(ExerciseVideoPlayback.webRequest(for: url))
-            return
-        }
-
-        let source = url.absoluteString
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        let html = """
-        <!doctype html>
-        <html><head>
-        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-        <style>html,body{margin:0;width:100%;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}</style>
-        </head><body>
-        <video controls autoplay loop playsinline preload="auto" src="\(source)"></video>
-        </body></html>
-        """
-        webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+        guard let html = ExerciseVideoPlayback.uploadedWebMDocument(for: url) else { return }
+        webView.loadHTMLString(html, baseURL: nil)
     }
 }
 
