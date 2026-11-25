@@ -410,7 +410,7 @@ struct ClientRootView: View {
         }
         .safeAreaInset(edge: .top) {
             if let timer = companion.standaloneTimer, timer.isVisible {
-                RestTimerBanner(store: timer).padding(.horizontal, 12)
+                RestTimerCard(store: timer).padding(.horizontal, 12)
             }
         }
         .background(Color.fwbBackground.ignoresSafeArea())

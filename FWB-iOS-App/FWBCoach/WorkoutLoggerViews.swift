@@ -1554,10 +1554,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onLog: logFocusedStraightSet
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused {
-                VStack(spacing: 0) {
-                    WorkoutLoggerRestTimerPanel(store: restTimerStore)
-                    floatingWorkoutActionBar
-                }
+                floatingWorkoutActionBar
+            }
+        }
+        .overlay {
+            if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused
+                && focusedField == nil && parityFocusedField == nil {
+                WorkoutLoggerRestTimerPanel(store: restTimerStore)
             }
         }
         .task(id: dateString) { await refreshAutoShareFinish() }
@@ -6331,17 +6334,23 @@ private struct WorkoutExerciseNavigationSheet: View {
 
 private struct WorkoutLoggerRestTimerPanel: View {
     @ObservedObject var store: RestTimerStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
             if store.isVisible {
-                RestTimerBanner(store: store)
+                Color.black.opacity(0.18)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+
+                RestTimerCard(store: store)
                     .padding(.horizontal, FWBLayout.pagePadding)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
                     .accessibilityIdentifier("workout.restTimerPanel")
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: store.isVisible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.isVisible)
     }
 }
 

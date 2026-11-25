@@ -13,16 +13,19 @@ final class RestTimerNotificationTests: XCTestCase {
         store.start(seconds: 60, exerciseName: "Squat", hapticsEnabled: false)
         XCTAssertEqual(scheduler.plan?.deadline, start.addingTimeInterval(60))
         XCTAssertEqual(scheduler.plan?.exerciseName, "Squat")
+        XCTAssertEqual(store.countdownProgress, 1)
 
         now = now.addingTimeInterval(10.4)
         store.adjust(seconds: 15)
         XCTAssertEqual(scheduler.plan?.deadline, start.addingTimeInterval(75))
         XCTAssertEqual(store.remainingSeconds, 65)
         XCTAssertEqual(store.phase, .running)
+        XCTAssertEqual(store.countdownProgress, 1)
 
         store.adjust(seconds: -15)
         XCTAssertEqual(scheduler.plan?.deadline, start.addingTimeInterval(60))
         XCTAssertEqual(store.remainingSeconds, 50)
+        XCTAssertEqual(store.countdownProgress, 50.0 / 65.0, accuracy: 0.001)
     }
 
     func testPauseCancelsAndChangingPausedTimeDoesNotRestart() {
@@ -59,6 +62,7 @@ final class RestTimerNotificationTests: XCTestCase {
         store.adjust(seconds: -15)
         XCTAssertEqual(store.remainingSeconds, 0)
         XCTAssertEqual(store.phase, .complete)
+        XCTAssertEqual(store.countdownProgress, 0)
         XCTAssertNil(scheduler.plan)
     }
 
@@ -89,10 +93,11 @@ final class RestTimerNotificationTests: XCTestCase {
         now = now.addingTimeInterval(20)
         store.synchronizeClock()
 
-        store.addThirtySeconds()
+        store.adjust(seconds: 15)
         XCTAssertEqual(store.phase, .running)
-        XCTAssertEqual(store.remainingSeconds, 30)
-        XCTAssertEqual(scheduler.plan?.deadline, now.addingTimeInterval(30))
+        XCTAssertEqual(store.remainingSeconds, 15)
+        XCTAssertEqual(store.countdownProgress, 1)
+        XCTAssertEqual(scheduler.plan?.deadline, now.addingTimeInterval(15))
 
         store.dismiss()
         XCTAssertNil(scheduler.plan)

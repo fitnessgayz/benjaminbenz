@@ -194,6 +194,7 @@ final class RestTimerStore: ObservableObject {
     private var foregroundSubscription: AnyCancellable?
     private var hapticsEnabled = true
     private var endDate: Date?
+    private var countdownScaleSeconds = 1
     var companionSessionID: String?
     private var appleTimerID = UUID()
     private var appleDurationSeconds = 60
@@ -219,9 +220,14 @@ final class RestTimerStore: ObservableObject {
         String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
     }
 
+    var countdownProgress: Double {
+        Double(remainingSeconds) / Double(max(countdownScaleSeconds, remainingSeconds))
+    }
+
     func start(seconds: Int, exerciseName: String, hapticsEnabled: Bool) {
         countdownTask?.cancel()
         remainingSeconds = min(max(seconds, 1), 86_400)
+        countdownScaleSeconds = remainingSeconds
         appleTimerID = UUID()
         appleDurationSeconds = remainingSeconds
         self.exerciseName = exerciseName
@@ -276,6 +282,7 @@ final class RestTimerStore: ObservableObject {
             appleTimerID = UUID()
             appleDurationSeconds = seconds
             remainingSeconds = seconds
+            countdownScaleSeconds = seconds
             endDate = now().addingTimeInterval(TimeInterval(seconds))
             phase = .running
             scheduleNotification()
@@ -283,12 +290,9 @@ final class RestTimerStore: ObservableObject {
         case .idle:
             break
         }
+        countdownScaleSeconds = max(countdownScaleSeconds, remainingSeconds)
         WorkoutHaptics.selection(isEnabled: hapticsEnabled)
         publishAppleState()
-    }
-
-    func addThirtySeconds() {
-        adjust(seconds: 30)
     }
 
     func dismiss() {
@@ -338,6 +342,9 @@ final class RestTimerStore: ObservableObject {
 
     func applyWatchSnapshot(_ snapshot: FWBWatchRestSnapshot) {
         countdownTask?.cancel()
+        if snapshot.id != appleTimerID {
+            countdownScaleSeconds = max(snapshot.durationSeconds, 1)
+        }
         appleTimerID = snapshot.id
         appleDurationSeconds = snapshot.durationSeconds
         appleUpdatedAt = snapshot.updatedAt
@@ -345,6 +352,7 @@ final class RestTimerStore: ObservableObject {
         companionSessionID = snapshot.sessionID
         endDate = snapshot.deadline
         remainingSeconds = snapshot.remainingSeconds(at: now())
+        countdownScaleSeconds = max(countdownScaleSeconds, remainingSeconds)
         switch snapshot.phase {
         case .idle: phase = .idle
         case .running: phase = remainingSeconds > 0 ? .running : .complete
@@ -430,78 +438,140 @@ private enum WorkoutHaptics {
     }
 }
 
-struct RestTimerBanner: View {
+struct RestTimerCard: View {
     @ObservedObject var store: RestTimerStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .title2) private var ringDiameter: CGFloat = 88
+
+    private let cardShape = RoundedRectangle(cornerRadius: 20)
+
+    private var isComplete: Bool { store.phase == .complete }
+    private var isPaused: Bool { store.phase == .paused }
+
+    private var heading: LocalizedStringKey {
+        switch store.phase {
+        case .paused: "REST PAUSED"
+        case .complete: "REST COMPLETE"
+        case .idle, .running: "REST TIMER"
+        }
+    }
+
+    private var controlColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 6), count: dynamicTypeSize >= .xxLarge ? 2 : 4)
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: store.phase == .complete ? "checkmark.circle.fill" : "timer")
-                    .font(FWBFont.title3.weight(.bold))
-                    .foregroundStyle(store.phase == .complete ? Color.fwbLime : Color.fwbWarmWhite)
+        VStack(spacing: 12) {
+            Text(heading)
+                .font(FWBFont.footnote.bold())
+                .tracking(1.4)
+                .foregroundStyle(Color.fwbLime)
+                .multilineTextAlignment(.center)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.phase == .complete ? "REST COMPLETE" : "REST TIMER")
-                        .font(FWBFont.footnote.bold())
-                        .tracking(1)
-                        .foregroundStyle(Color.fwbLime)
-                    Text(store.exerciseName.fwbTitleCased)
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(1)
-                }
+            countdownRing
 
-                Spacer(minLength: 10)
-
-                Text(store.timeLabel)
-                    .font(.system(.title2, design: .monospaced).weight(.black))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .accessibilityLabel("Rest time remaining")
-                    .accessibilityValue(store.timeLabel)
-            }
-
-            HStack(spacing: 10) {
+            LazyVGrid(columns: controlColumns, spacing: 6) {
                 Button {
                     store.togglePause()
                 } label: {
-                    Label(store.phase == .paused ? "Resume" : "Pause", systemImage: store.phase == .paused ? "play.fill" : "pause.fill")
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                        .foregroundStyle(Color.fwbLime)
                 }
-                .disabled(store.phase == .complete)
+                .accessibilityLabel(isPaused ? "Resume" : "Pause")
+                .disabled(isComplete)
 
-                Button("+30 sec") {
-                    store.addThirtySeconds()
+                Button("−15") {
+                    store.adjust(seconds: -15)
                 }
+                .accessibilityLabel("Subtract 15 seconds")
+                .disabled(isComplete)
 
-                Button("Skip") {
+                Button("+15") {
+                    store.adjust(seconds: 15)
+                }
+                .accessibilityLabel("Add 15 seconds")
+
+                Button {
                     store.dismiss()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
                 }
-                .accessibilityLabel("Skip rest timer")
+                .buttonStyle(RestTimerControlButtonStyle(isPrimary: true))
+                .accessibilityLabel("Done with rest timer")
             }
             .font(FWBFont.footnote.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
             .buttonStyle(RestTimerControlButtonStyle())
         }
-        .padding(14)
-        .background(Color.fwbCard, in: Rectangle())
-        .overlay {
-            Rectangle()
-                .stroke(store.phase == .complete ? Color.fwbLime : Color.fwbLine, lineWidth: 1)
+        .padding(12)
+        .frame(maxWidth: 238)
+        .background {
+            if reduceTransparency {
+                cardShape.fill(Color.fwbCard)
+            } else {
+                cardShape.fill(.regularMaterial)
+                    .overlay { cardShape.fill(Color.fwbCard.opacity(0.52)) }
+            }
         }
-        .shadow(color: .black.opacity(0.35), radius: 12, y: -3)
+        .overlay {
+            cardShape.strokeBorder(
+                isComplete ? Color.fwbBrandPrimary.opacity(0.65) : Color.fwbWarmWhite.opacity(0.2),
+                lineWidth: 1
+            )
+            .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.30), radius: 18, y: 8)
         .accessibilityElement(children: .contain)
+    }
+
+    private var countdownRing: some View {
+        let diameter = min(ringDiameter, 166)
+
+        return ZStack {
+            Circle()
+                .strokeBorder(Color.fwbWarmWhite.opacity(0.19), lineWidth: 3)
+                .accessibilityHidden(true)
+
+            if store.countdownProgress > 0 {
+                Circle()
+                    .inset(by: 1.5)
+                    .trim(from: 0, to: store.countdownProgress)
+                    .stroke(Color.fwbBrandPrimary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .accessibilityHidden(true)
+            }
+
+            Text(store.timeLabel)
+                .font(.system(.title2, design: .monospaced).weight(.black))
+                .foregroundStyle(Color.fwbWarmWhite)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: diameter - 14)
+                .accessibilityLabel("Rest time remaining")
+                .accessibilityValue(store.timeLabel)
+        }
+        .frame(width: diameter, height: diameter)
     }
 }
 
 private struct RestTimerControlButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    var isPrimary = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 11)
+
         configuration.label
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .frame(minHeight: 36)
-            .background(Color.fwbSurface, in: Rectangle())
-            .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(isPrimary ? Color.fwbBrandPrimary : Color.fwbSurface, in: shape)
+            .overlay { shape.strokeBorder(Color.fwbWarmWhite.opacity(0.12), lineWidth: 1) }
+            .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
     }
 }

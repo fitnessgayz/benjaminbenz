@@ -89,14 +89,14 @@ platform :ios do
     end
   end
 
-  desc "Verify or release uploaded iOS build 1375.1.0 to FWB Client Beta"
+  desc "Verify or release an approved exact iOS build to FWB Client Beta"
   lane :release_uploaded_client_beta do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
     UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    UI.user_error!("This beta release is limited to build 1375.1.0.") unless build_number == "1375.1.0"
+    UI.user_error!("This build is not approved for the client beta release lane.") unless %w[1375.1.0 1378.1.0].include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
 
