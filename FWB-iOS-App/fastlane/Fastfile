@@ -179,18 +179,20 @@ platform :ios do
     notes = ENV.fetch("CLIENT_BETA_NOTES").strip
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
-    groups = app.get_beta_groups
-    qa_groups = groups.select { |group| group.name == FWBRelease::CLIENT_QA_GROUP && !group.is_internal_group }
-    UI.user_error!("Expected exactly one existing client QA group.") unless qa_groups.one?
-    roster = client.get("v1/betaGroups/#{qa_groups.first.id}/betaTesters")
-                   .all_pages.flat_map { |page| page.body.fetch("data") }
+    roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
+    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
     matches = roster.select do |tester|
-      attributes = tester.fetch("attributes")
-      %w[ben benjamin].include?(attributes["firstName"].to_s.strip.downcase) &&
-        %w[gonzales benz].include?(attributes["lastName"].to_s.strip.downcase)
+      OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    UI.user_error!("Could not uniquely identify Benjamin in the existing client QA roster (#{matches.size} matches).") unless matches.one?
-    tester_id = matches.first.fetch("id")
+    if matches.empty?
+      expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
+      matches = roster.select do |tester|
+        name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
+        expected_names.include?(name)
+      end
+    end
+    UI.user_error!("Could not uniquely identify Benjamin in the app's current TestFlight roster (#{matches.size} matches).") unless matches.one?
+    tester_id = matches.first.id
 
     individuals = "v1/builds/#{build.id}/individualTesters"
     assert_audience = lambda do |expected_testers|
