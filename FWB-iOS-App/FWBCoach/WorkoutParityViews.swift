@@ -1516,6 +1516,7 @@ private struct WorkoutParitySetRow: View {
                 ? "Reopen this set to edit reps in reserve."
                 : "Optional. Enter 0 to 5 reps in reserve.")
             .disabled(!draft.canEditRepsInReserve || isQueued)
+            .firstWorkoutTourAnchor(.repsInReserve(draft.id))
         }
     }
 

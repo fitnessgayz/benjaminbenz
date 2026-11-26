@@ -22,6 +22,29 @@ final class WorkoutParityTests: XCTestCase {
     private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
     private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")
 
+    func testFirstWorkoutTourTargetsTheMatchingLayoutAndOptionalIPadEffort() {
+        let working = WorkoutSetDraft(exercise: press, setNumber: 1, setType: .working)
+        let exercises = [press, row]
+        let phone = FirstWorkoutTourStep.steps(exercises: exercises, drafts: [working],
+                                              usesDuo: false, showsRepsInReserve: false).map(\.target)
+        let duo = FirstWorkoutTourStep.steps(exercises: exercises, drafts: [working],
+                                             usesDuo: true, showsRepsInReserve: true).map(\.target)
+
+        XCTAssertEqual(phone.first, .exercise(press.id))
+        XCTAssertTrue(phone.contains(.exercise(row.id)))
+        XCTAssertFalse(phone.contains(.repsInReserve(working.id)))
+        XCTAssertEqual(duo.first, .sidebarExercise(press.id))
+        XCTAssertEqual(Array(duo.suffix(2)), [.sidebarExercise(row.id), .finish])
+        XCTAssertTrue(duo.contains(.repsInReserve(working.id)))
+        XCTAssertEqual(FirstWorkoutTourTarget.repsInReserve(working.id).exerciseID(in: [working]), press.id)
+    }
+
+    func testEmptyDuoTourPointsToTheSidebarExercisePicker() {
+        let steps = FirstWorkoutTourStep.steps(exercises: [], drafts: [], usesDuo: true, showsRepsInReserve: true)
+        XCTAssertEqual(steps.map(\.target), [.sidebarAddExercise])
+        XCTAssertEqual(steps.first?.target.opensExercisePicker, true)
+    }
+
     func testNumericEntryAdvancesWeightToRepsThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutLogFocus.next(after: .weight(id)), .reps(id))

@@ -1511,8 +1511,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .task(id: firstWorkoutTourStep?.target) {
-                guard let target = firstWorkoutTourStep?.target, target != .finish else { return }
+            .task(id: firstWorkoutTourScrollTarget) {
+                guard let request = firstWorkoutTourScrollTarget else { return }
+                let target = request.target
+                if request.usesDuo, let id = target.exerciseID(in: drafts), id != duoEffectiveExerciseID {
+                    selectExerciseForFirstWorkoutTour(id)
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                }
+                if case let .sidebarExercise(id) = target {
+                    scrollProxy.scrollTo(FirstWorkoutTourTarget.exercise(id), anchor: .center)
+                    return
+                }
+                guard target != .finish, target != .sidebarAddExercise else { return }
                 scrollProxy.scrollTo(target, anchor: .center)
             }
 #if DEBUG
@@ -1562,7 +1573,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var duoExerciseSidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let tourTarget = firstWorkoutTourStep?.target
+
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("EXERCISES")
                     .font(FWBFont.sized(12).weight(.bold))
@@ -1575,59 +1588,67 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .padding(.top, 16)
             .padding(.bottom, 12)
 
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    ForEach(exerciseNavigationRows) { row in
-                        let selected = row.id == duoEffectiveExerciseID
-                        Button {
-                            duoSelectedExerciseID = row.id
-                            navigationTargetExerciseID = row.id
-                            if let exercise = exercises.first(where: { $0.id == row.id }) {
-                                requestedOpenExerciseCode = exercise.code
-                            }
-                            Task { @MainActor in
-                                await Task.yield()
-                                scrollRequest = WorkoutScrollRequest(target: row.target)
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(row.label)
-                                    .font(FWBFont.sized(11).weight(.bold))
-                                    .frame(width: 28, height: 28)
-                                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 7))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.title)
-                                        .font(FWBFont.sized(12).weight(.semibold))
-                                        .lineLimit(2)
-                                    if let group = row.group {
-                                        Text(group)
-                                            .font(FWBFont.sized(10))
-                                            .foregroundStyle(Color.fwbMuted)
-                                            .lineLimit(1)
-                                    }
+            ScrollViewReader { sidebarProxy in
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        ForEach(exerciseNavigationRows) { row in
+                            let selected = row.id == duoEffectiveExerciseID
+                            Button {
+                                duoSelectedExerciseID = row.id
+                                navigationTargetExerciseID = row.id
+                                if let exercise = exercises.first(where: { $0.id == row.id }) {
+                                    requestedOpenExerciseCode = exercise.code
                                 }
-                                Spacer(minLength: 2)
-                                Text("\(row.completed)/\(row.total)")
-                                    .font(FWBFont.sized(10))
-                                    .foregroundStyle(Color.fwbMuted)
+                                Task { @MainActor in
+                                    await Task.yield()
+                                    scrollRequest = WorkoutScrollRequest(target: row.target)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(row.label)
+                                        .font(FWBFont.sized(11).weight(.bold))
+                                        .frame(width: 28, height: 28)
+                                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 7))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(row.title)
+                                            .font(FWBFont.sized(12).weight(.semibold))
+                                            .lineLimit(2)
+                                        if let group = row.group {
+                                            Text(group)
+                                                .font(FWBFont.sized(10))
+                                                .foregroundStyle(Color.fwbMuted)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer(minLength: 2)
+                                    Text("\(row.completed)/\(row.total)")
+                                        .font(FWBFont.sized(10))
+                                        .foregroundStyle(Color.fwbMuted)
+                                }
+                                .foregroundStyle(Color.fwbWarmWhite)
+                                .padding(.horizontal, 9)
+                                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 11))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 11)
+                                        .stroke(selected ? Color.fwbBrandPrimary : Color.fwbLine,
+                                                lineWidth: selected ? 2 : 1)
+                                }
                             }
-                            .foregroundStyle(Color.fwbWarmWhite)
-                            .padding(.horizontal, 9)
-                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 11))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 11)
-                                    .stroke(selected ? Color.fwbBrandPrimary : Color.fwbLine,
-                                            lineWidth: selected ? 2 : 1)
-                            }
+                            .buttonStyle(.plain)
+                            .disabled(tourTarget != nil)
+                            .accessibilityLabel("\(row.title), \(row.completed) of \(row.total) sets complete")
+                            .accessibilityIdentifier("workout.duo.exercise.\(row.id)")
+                            .firstWorkoutTourAnchor(.sidebarExercise(row.id))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(row.title), \(row.completed) of \(row.total) sets complete")
-                        .accessibilityIdentifier("workout.duo.exercise.\(row.id)")
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 12)
+                .task(id: tourTarget) {
+                    guard case let .sidebarExercise(id)? = tourTarget else { return }
+                    sidebarProxy.scrollTo(FirstWorkoutTourTarget.sidebarExercise(id), anchor: .center)
+                }
             }
 
             VStack(spacing: 8) {
@@ -1636,16 +1657,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .frame(maxWidth: .infinity, minHeight: 42)
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(isWorkoutEntryLocked || previewMode)
+                .disabled(isWorkoutEntryLocked || previewMode || tourTarget != nil)
                 .accessibilityIdentifier("workout.duo.addExercise")
+                .firstWorkoutTourAnchor(.sidebarAddExercise)
 
                 Button { parityRequestFinish() } label: {
                     Label("Finish workout", systemImage: "checkmark")
                         .frame(maxWidth: .infinity, minHeight: 42)
                 }
                 .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
-                .disabled(isWorkoutEntryLocked || exercises.isEmpty)
+                .disabled(isWorkoutEntryLocked || exercises.isEmpty || tourTarget != nil)
                 .accessibilityIdentifier("workout.duo.finish")
+                .firstWorkoutTourAnchor(.finish)
             }
             .padding(10)
         }
@@ -2072,7 +2095,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var firstWorkoutTourSteps: [FirstWorkoutTourStep] {
         guard firstWorkoutTourIndex != nil else { return [] }
-        return FirstWorkoutTourStep.steps(exercises: exercises, drafts: drafts)
+        return FirstWorkoutTourStep.steps(exercises: exercises, drafts: drafts, usesDuo: usesDuoWorkoutLayout,
+                                          showsRepsInReserve: showsRepsInReserve)
+    }
+
+    private var firstWorkoutTourScrollTarget: FirstWorkoutTourScrollTarget? {
+        firstWorkoutTourStep.map { FirstWorkoutTourScrollTarget(target: $0.target, usesDuo: usesDuoWorkoutLayout) }
     }
 
     private var firstWorkoutTourStep: FirstWorkoutTourStep? {
@@ -2107,7 +2135,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func advanceFirstWorkoutTour(from step: FirstWorkoutTourStep, index: Int) {
-        if step.target == .addExercise {
+        if step.target.opensExercisePicker {
             presentExercisePicker()
         } else if index + 1 < firstWorkoutTourSteps.count {
             firstWorkoutTourIndex = index + 1
@@ -2117,11 +2145,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func finishFirstWorkoutTour(returnToStart: Bool = false) {
-        if returnToStart, case let .exercise(id)? = firstWorkoutTourSteps.first?.target {
+        if returnToStart, let id = firstWorkoutTourSteps.first?.target.exerciseID(in: drafts) {
+            if usesDuoWorkoutLayout { selectExerciseForFirstWorkoutTour(id) }
             scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(id)")
         }
         if !isFirstWorkoutTourAudit { UserDefaults.standard.set(true, forKey: firstWorkoutTourKey) }
         firstWorkoutTourIndex = nil
+    }
+
+    private func selectExerciseForFirstWorkoutTour(_ id: String) {
+        guard let exercise = exercises.first(where: { $0.id == id }) else { return }
+        duoSelectedExerciseID = id
+        requestedOpenExerciseCode = exercise.code
     }
 
     var body: some View {
