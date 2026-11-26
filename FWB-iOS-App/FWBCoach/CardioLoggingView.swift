@@ -1,9 +1,11 @@
 import SwiftUI
 
 enum HIITWorkoutLog {
-    static let title = "HIIT Workout"
     static let templateID = ContinuitySync.stableUUID(namespace: "fwb-quick-workout", name: "hiit")
-    static let exercise = Exercise(code: "CARDIO", name: "HIIT")
+
+    static func exercise(for summary: FWBHIITSummary) -> Exercise {
+        Exercise(code: "CARDIO", name: summary.plan.workoutType.exerciseName)
+    }
 
     static func draft(for summary: FWBHIITSummary) -> WorkoutSetDraft {
         let plan = summary.plan
@@ -14,7 +16,7 @@ enum HIITWorkoutLog {
         )
         return WorkoutSetDraft(
             id: ContinuitySync.stableUUID(namespace: "gruntr-hiit-cardio-set", name: summary.id.uuidString.lowercased()),
-            exercise: exercise, setNumber: 1, weight: "", reps: "", duration: String(summary.elapsedSeconds),
+            exercise: exercise(for: summary), setNumber: 1, weight: "", reps: "", duration: String(summary.elapsedSeconds),
             notes: notes, isCompleted: true, setType: .timed
         )
     }

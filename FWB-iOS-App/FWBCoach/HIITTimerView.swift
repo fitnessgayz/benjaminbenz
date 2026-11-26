@@ -22,6 +22,7 @@ struct HIITTimerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
     @AppStorage("restTimerHapticsEnabled") private var hapticsEnabled = true
+    @State private var workoutType = FWBHIITPlan.standard.workoutType
     @State private var work = FWBHIITPlan.standard.workSeconds
     @State private var rest = FWBHIITPlan.standard.restSeconds
     @State private var rounds = FWBHIITPlan.standard.rounds
@@ -39,7 +40,8 @@ struct HIITTimerView: View {
     private var plan: FWBHIITPlan {
         let movements = movementNames.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return FWBHIITPlan(workSeconds: work, restSeconds: rest, rounds: rounds, movements: movements)
+        return FWBHIITPlan(workSeconds: work, restSeconds: rest, rounds: rounds, movements: movements,
+                           workoutType: workoutType)
     }
 
     private var progress: FWBHIITProgress? { session?.progress(at: now) }
@@ -160,6 +162,19 @@ struct HIITTimerView: View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Set up your intervals").font(FWBFont.title2.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
+            LabeledContent {
+                Picker("Workout type", selection: $workoutType) {
+                    ForEach(FWBHIITWorkoutType.allCases) { type in
+                        Text(type.title).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("hiit.workoutType")
+            } label: {
+                Text("Workout type").font(FWBFont.subheadline.weight(.semibold))
+            }
+            .frame(minHeight: 44)
             numberField("Work", value: $work, range: FWBHIITPlan.workRange, step: 5, unit: "sec", identifier: "hiit.workSeconds")
             numberField("Rest", value: $rest, range: FWBHIITPlan.restRange, step: 5, unit: "sec", identifier: "hiit.restSeconds")
             numberField("Rounds", value: $rounds, range: FWBHIITPlan.roundRange, step: 1, identifier: "hiit.rounds")
@@ -320,6 +335,7 @@ struct HIITTimerView: View {
                 .foregroundStyle(Color.fwbGoldText)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("hiit.summary")
+            LabeledContent("Workout type", value: summary.plan.workoutType.title)
             LabeledContent("Elapsed time", value: Self.clock(summary.elapsedSeconds)).monospacedDigit()
             LabeledContent("Rounds completed", value: "\(summary.completedRounds) of \(summary.plan.rounds)")
             switch saveState {
@@ -381,6 +397,7 @@ struct HIITTimerView: View {
             let defaults = UserDefaults.standard
             if let data = defaults.data(forKey: "\(persistenceKey).plan"),
                let saved = try? JSONDecoder().decode(FWBHIITPlan.self, from: data), saved.isValid {
+                workoutType = saved.workoutType
                 work = saved.workSeconds
                 rest = saved.restSeconds
                 rounds = saved.rounds
@@ -444,11 +461,12 @@ struct HIITTimerView: View {
         dayFormat.calendar = Calendar(identifier: .gregorian)
         dayFormat.dateFormat = "yyyy-MM-dd"
         let entryDate = dayFormat.string(from: summary.startedAt)
+        let title = summary.plan.workoutType.workoutTitle
         Task {
             let result = await WorkoutOfflineSyncStore.shared.save(
                 email: clientEmail, sessionID: summary.id,
-                workoutTemplateID: HIITWorkoutLog.templateID, workoutTitle: HIITWorkoutLog.title,
-                entryDate: entryDate, exercises: [HIITWorkoutLog.exercise], drafts: [HIITWorkoutLog.draft(for: summary)],
+                workoutTemplateID: HIITWorkoutLog.templateID, workoutTitle: title,
+                entryDate: entryDate, exercises: [HIITWorkoutLog.exercise(for: summary)], drafts: [HIITWorkoutLog.draft(for: summary)],
                 baseRemoteUpdatedAt: nil, isFinished: true, workoutDurationSeconds: summary.elapsedSeconds,
                 loggedSetsOnly: true
             )
@@ -459,7 +477,7 @@ struct HIITTimerView: View {
                     ? "Workout saved on this device. It will sync when you’re back online."
                     : "Workout saved to Logs.")
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
-                await HealthKitWorkoutSyncStore.shared.saveHIITWorkoutIfAuthorized(summary, title: HIITWorkoutLog.title)
+                await HealthKitWorkoutSyncStore.shared.saveHIITWorkoutIfAuthorized(summary, title: title)
             case .invalid(let message):
                 persist(SaveFailure(sessionID: summary.id, message: message), suffix: "saveFailure")
                 saveState = .failed(message)

@@ -1,5 +1,32 @@
 import Foundation
 
+enum FWBHIITWorkoutType: String, CaseIterable, Codable, Identifiable {
+    case generalHIIT = "general"
+    case running
+    case jumpRope = "jump-rope"
+    case cycling
+    case rowing
+    case bodyweightCircuit = "bodyweight-circuit"
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .generalHIIT: "General HIIT"
+        case .running: "Running"
+        case .jumpRope: "Jump Rope"
+        case .cycling: "Cycling"
+        case .rowing: "Rowing"
+        case .bodyweightCircuit: "Bodyweight Circuit"
+        case .other: "Other"
+        }
+    }
+
+    var workoutTitle: String { self == .generalHIIT ? "HIIT Workout" : "\(title) HIIT" }
+    var exerciseName: String { self == .generalHIIT ? "HIIT" : title }
+}
+
 struct FWBHIITPlan: Codable, Equatable {
     static let standard = Self()
     static let workRange = 1...600
@@ -11,12 +38,30 @@ struct FWBHIITPlan: Codable, Equatable {
     var restSeconds: Int
     var rounds: Int
     var movements: [String]
+    var workoutType: FWBHIITWorkoutType
 
-    init(workSeconds: Int = 40, restSeconds: Int = 20, rounds: Int = 6, movements: [String] = []) {
+    private enum CodingKeys: String, CodingKey {
+        case workSeconds, restSeconds, rounds, movements, workoutType
+    }
+
+    init(workSeconds: Int = 40, restSeconds: Int = 20, rounds: Int = 6, movements: [String] = [],
+         workoutType: FWBHIITWorkoutType = .generalHIIT) {
         self.workSeconds = workSeconds
         self.restSeconds = restSeconds
         self.rounds = rounds
         self.movements = movements.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        self.workoutType = workoutType
+    }
+
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        workSeconds = try saved.decode(Int.self, forKey: .workSeconds)
+        restSeconds = try saved.decode(Int.self, forKey: .restSeconds)
+        rounds = try saved.decode(Int.self, forKey: .rounds)
+        movements = try saved.decode([String].self, forKey: .movements)
+        // Timers and Watch receipts created before the picker have no type.
+        let type = try? saved.decode(String.self, forKey: .workoutType)
+        workoutType = type.flatMap(FWBHIITWorkoutType.init(rawValue:)) ?? .generalHIIT
     }
 
     var isValid: Bool { totalSeconds > 0 }

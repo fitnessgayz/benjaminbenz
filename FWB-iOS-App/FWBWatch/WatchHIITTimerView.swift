@@ -281,6 +281,12 @@ struct WatchHIITTimerView: View {
 
     private var setup: some View {
         VStack(spacing: 8) {
+            Picker("Workout type", selection: $plan.workoutType) {
+                ForEach(FWBHIITWorkoutType.allCases) { type in
+                    Text(type.title).tag(type)
+                }
+            }
+            .accessibilityIdentifier("watch.hiit.workoutType")
             setting("Work", value: $plan.workSeconds, range: FWBHIITPlan.workRange, unit: "s", id: "work")
             setting("Rest", value: $plan.restSeconds, range: FWBHIITPlan.restRange, unit: "s", id: "rest")
             setting("Rounds", value: $plan.rounds, range: FWBHIITPlan.roundRange, unit: nil, id: "rounds")
@@ -375,6 +381,8 @@ struct WatchHIITTimerView: View {
             Text("HIIT Summary").font(.headline).watchWrappedText()
                 .accessibilityIdentifier("watch.hiit.summary")
             if let summary {
+                Text(summary.plan.workoutType.title).font(.caption).watchWrappedText()
+                    .accessibilityIdentifier("watch.hiit.summary.workoutType")
                 Text(watchHIITDurationLabel(summary.elapsedSeconds))
                     .font(.system(size: countdownSize, weight: .bold, design: .rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(.tint)

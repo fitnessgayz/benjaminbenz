@@ -1771,15 +1771,94 @@ struct WorkoutTrainingChoiceRow: View {
     }
 }
 
+private enum ExploreTrainingRoutineCategory: String, CaseIterable {
+    case benjamin
+    case trainingPrograms = "training-programs"
+    case sportsTraining = "sports-training"
+    case targeted
+    case atHome = "at-home"
+
+    var title: String {
+        switch self {
+        case .benjamin: "Benjamin’s Routine"
+        case .trainingPrograms: "Training Programs"
+        case .sportsTraining: "Sports Training"
+        case .targeted: "Targeted Routines"
+        case .atHome: "At-Home Routines"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .benjamin: "Intermediate and advanced sessions"
+        case .trainingPrograms: "Browse by level, goal, and equipment"
+        case .sportsTraining: "Warm-up, mobility, and strength by sport"
+        case .targeted: "Focus on arms, shoulders, abs, or glutes"
+        case .atHome: "Bodyweight and dumbbell workouts"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .benjamin: "person.fill"
+        case .trainingPrograms: "list.bullet.clipboard"
+        case .sportsTraining: "sportscourt"
+        case .targeted: "target"
+        case .atHome: "house"
+        }
+    }
+
+    var coverSlug: String {
+        switch self {
+        case .benjamin: "benjamin-full-body"
+        case .trainingPrograms: "upper-lower"
+        case .sportsTraining: "power-hypertrophy"
+        case .targeted: "abs-core"
+        case .atHome: "full-body"
+        }
+    }
+}
+
 private struct ExploreTrainingRoutinesView: View {
     let clientEmail: String
     let previewMode: Bool
     let approvedExercises: [ApprovedExercise]
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(ExploreTrainingRoutineCategory.allCases, id: \.self) { category in
+                    NavigationLink {
+                        ExploreTrainingCategoryView(
+                            category: category, clientEmail: clientEmail,
+                            previewMode: previewMode, approvedExercises: approvedExercises
+                        )
+                    } label: {
+                        WorkoutTrainingChoiceRow(title: category.title, description: category.description, icon: category.icon)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("explore.category.\(category.rawValue)")
+                }
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Explore Routines")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ExploreTrainingCategoryView: View {
+    let category: ExploreTrainingRoutineCategory
+    let clientEmail: String
+    let previewMode: Bool
+    let approvedExercises: [ApprovedExercise]
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var level: String?
     @State private var goal: String?
     @State private var equipment: String?
-    @State private var showsAllPrograms = false
 
     private var matchingPrograms: [ExploreRoutineProgram] {
         ExploreRoutinePrograms.programs.filter { program in
@@ -1787,8 +1866,6 @@ private struct ExploreTrainingRoutinesView: View {
                 && (equipment == nil || program.equipment == equipment)
         }
     }
-
-    private var hasFilters: Bool { level != nil || goal != nil || equipment != nil }
 
     private var coverColumns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize
@@ -1799,79 +1876,62 @@ private struct ExploreTrainingRoutinesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                sportsSection
-                NavigationLink {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            coveredWorkoutSection("Intermediate", routines: ExploreTrainingCatalog.benjaminIntermediate)
-                            coveredWorkoutSection("Advanced", routines: ExploreTrainingCatalog.benjaminAdvanced)
-                        }
-                        .padding(FWBLayout.pagePadding)
-                    }
-                    .observesClientTabDockScroll()
-                    .background(Color.fwbBackground.ignoresSafeArea())
-                    .navigationTitle("Benjamin’s Routine")
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    ExploreRoutineCoverTile(
-                        title: "Benjamin’s Routine",
-                        detail: "\(ExploreTrainingCatalog.benjaminIntermediate.count) sessions per level · Intermediate and advanced",
-                        coverSlug: "benjamin-full-body"
-                    )
-                }
-                .buttonStyle(.plain)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Programs").font(FWBFont.headline).accessibilityAddTraits(.isHeader)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            filterMenu("Level", options: ["Beginner", "Intermediate", "Advanced"], selection: $level)
-                            filterMenu("Goal", options: Set(ExploreRoutinePrograms.programs.map(\.goal)).sorted(), selection: $goal)
-                            filterMenu("Equipment", options: Set(ExploreRoutinePrograms.programs.map(\.equipment)).sorted(), selection: $equipment)
-                        }
-                    }
-                    .scrollIndicators(.hidden)
-                }
-                if matchingPrograms.isEmpty {
-                    Text("No programs match these filters.").foregroundStyle(Color.fwbMuted)
-                    Button("Clear filters") {
-                        level = nil
-                        goal = nil
-                        equipment = nil
-                    }
-                } else {
+                ExploreRoutineCover(slug: category.coverSlug)
+                    .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+
+                switch category {
+                case .benjamin:
+                    coveredWorkoutSection("Intermediate", routines: ExploreTrainingCatalog.benjaminIntermediate)
+                    coveredWorkoutSection("Advanced", routines: ExploreTrainingCatalog.benjaminAdvanced)
+                case .trainingPrograms:
+                    trainingProgramsSection
+                case .sportsTraining:
                     LazyVGrid(columns: coverColumns, alignment: .leading, spacing: 12) {
-                        ForEach(showsAllPrograms || hasFilters ? matchingPrograms : Array(matchingPrograms.prefix(3))) { program in
-                            programLink(program)
+                        ForEach(ExploreRoutinePrograms.sportPrograms) { program in
+                            programLink(program, sportIcon: sportIcon(for: program.id))
+                                .accessibilityIdentifier("explore.\(program.id)")
                         }
                     }
+                case .targeted:
+                    coveredWorkoutGrid(ExploreTrainingCatalog.targeted)
+                case .atHome:
+                    coveredWorkoutGrid(ExploreTrainingCatalog.atHomeCoveredRoutines)
                 }
-                if !hasFilters && matchingPrograms.count > 3 {
-                    Button(showsAllPrograms ? "Show fewer programs" : "Show all \(matchingPrograms.count) programs") {
-                        showsAllPrograms.toggle()
-                    }
-                    .buttonStyle(FWBSecondaryButtonStyle())
-                }
-                coveredWorkoutSection("Targeted Routines", routines: ExploreTrainingCatalog.targeted)
-                coveredWorkoutSection("At-home routines", routines: ExploreTrainingCatalog.atHomeCoveredRoutines)
             }
             .padding(FWBLayout.pagePadding)
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Explore Routines")
+        .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var sportsSection: some View {
-        Section {
+    @ViewBuilder
+    private var trainingProgramsSection: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                filterMenu("Level", options: ["Beginner", "Intermediate", "Advanced"], selection: $level)
+                filterMenu("Goal", options: Set(ExploreRoutinePrograms.programs.map(\.goal)).sorted(), selection: $goal)
+                filterMenu("Equipment", options: Set(ExploreRoutinePrograms.programs.map(\.equipment)).sorted(), selection: $equipment)
+            }
+        }
+        .scrollIndicators(.hidden)
+
+        let programs = matchingPrograms
+        if programs.isEmpty {
+            Text("No programs match these filters.").foregroundStyle(Color.fwbMuted)
+            Button("Clear filters") {
+                level = nil
+                goal = nil
+                equipment = nil
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+        } else {
             LazyVGrid(columns: coverColumns, alignment: .leading, spacing: 12) {
-                ForEach(ExploreRoutinePrograms.sportPrograms) { program in
-                    programLink(program, sportIcon: sportIcon(for: program.id))
-                        .accessibilityIdentifier("explore.\(program.id)")
+                ForEach(programs) { program in
+                    programLink(program)
                 }
             }
-        } header: {
-            Text("Sports Training").font(FWBFont.headline).accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -1927,13 +1987,17 @@ private struct ExploreTrainingRoutinesView: View {
 
     private func coveredWorkoutSection(_ title: String, routines: [ExploreTrainingCatalog.CoveredWorkout]) -> some View {
         Section {
-            LazyVGrid(columns: coverColumns, alignment: .leading, spacing: 12) {
-                ForEach(routines) { routine in
-                    routineLink(routine.workout, coverSlug: routine.coverSlug)
-                }
-            }
+            coveredWorkoutGrid(routines)
         } header: {
             Text(title).font(FWBFont.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func coveredWorkoutGrid(_ routines: [ExploreTrainingCatalog.CoveredWorkout]) -> some View {
+        LazyVGrid(columns: coverColumns, alignment: .leading, spacing: 12) {
+            ForEach(routines) { routine in
+                routineLink(routine.workout, coverSlug: routine.coverSlug)
+            }
         }
     }
 
@@ -1960,6 +2024,7 @@ private struct ExploreTrainingRoutinesView: View {
             .background(Color.fwbSurface, in: Capsule())
         }
         .accessibilityLabel("\(title), \(selection.wrappedValue ?? "any")")
+        .accessibilityIdentifier("explore.filter.\(title.lowercased())")
     }
 
     private func routineLink(_ workout: Workout, coverSlug: String? = nil, showsFocus: Bool = false) -> some View {

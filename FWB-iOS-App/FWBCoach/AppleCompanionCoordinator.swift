@@ -249,8 +249,8 @@ final class AppleCompanionCoordinator: ObservableObject {
                   summary.startedAt == workout.startedAt, summary.endedAt == finishedAt else { return nil }
             return OfflineWorkoutSession(
                 clientEmail: account.email, sessionID: summary.id, workoutTemplateID: HIITWorkoutLog.templateID,
-                entryDate: workout.entryDate, workoutTitle: HIITWorkoutLog.title, gymName: gym,
-                exercises: [HIITWorkoutLog.exercise], drafts: [HIITWorkoutLog.draft(for: summary)],
+                entryDate: workout.entryDate, workoutTitle: summary.plan.workoutType.workoutTitle, gymName: gym,
+                exercises: [HIITWorkoutLog.exercise(for: summary)], drafts: [HIITWorkoutLog.draft(for: summary)],
                 updatedAt: finishedAt, isFinished: true, workoutDurationSeconds: summary.elapsedSeconds,
                 loggedSetsOnly: true, isWatchImport: true
             )

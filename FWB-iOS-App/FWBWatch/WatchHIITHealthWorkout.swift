@@ -202,6 +202,11 @@ final class WatchHIITHealthWorkout: NSObject {
             if value.builder.endDate == nil {
                 try await value.builder.endCollection(at: min(stoppedAt, summary.endedAt))
             }
+            if summary.plan.workoutType != .generalHIIT {
+                try? await value.builder.addMetadata([
+                    "com.benjaminbenz.fwb.workoutTitle": summary.plan.workoutType.workoutTitle
+                ])
+            }
             let workout = try await value.builder.finishWorkout()
             release(value, discard: false)
             if let workout { return savedResult(for: workout) }

@@ -4,6 +4,27 @@ import XCTest
 final class HIITTimerTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_790_000_000)
 
+    func testWorkoutTypesAndLegacySessionDefault() throws {
+        XCTAssertEqual(FWBHIITWorkoutType.allCases.map(\.title),
+                       ["General HIIT", "Running", "Jump Rope", "Cycling", "Rowing", "Bodyweight Circuit", "Other"])
+        XCTAssertEqual(FWBHIITPlan.standard.workoutType, .generalHIIT)
+
+        let timer = FWBHIITSession(plan: .init(movements: ["Row"], workoutType: .rowing), startedAt: start)
+        let encoded = try JSONEncoder().encode(timer)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var plan = try XCTUnwrap(payload["plan"] as? [String: Any])
+        plan.removeValue(forKey: "workoutType")
+        payload["plan"] = plan
+        let legacy = try JSONDecoder().decode(FWBHIITSession.self, from: JSONSerialization.data(withJSONObject: payload))
+        XCTAssertEqual(legacy.id, timer.id)
+        XCTAssertEqual(legacy.plan.workoutType, .generalHIIT)
+        XCTAssertEqual(legacy.plan.movements, ["Row"])
+        XCTAssertEqual(legacy.plan.totalSeconds, timer.plan.totalSeconds)
+        let summary = try XCTUnwrap(legacy.summary(at: start + 340))
+        XCTAssertEqual(summary.plan.workoutType.workoutTitle, "HIIT Workout")
+        XCTAssertEqual(HIITWorkoutLog.exercise(for: summary).name, "HIIT")
+    }
+
     func testStandardPlanSkipsFinalRest() throws {
         let timer = FWBHIITSession(plan: .standard, startedAt: start)
         XCTAssertEqual(timer.plan.totalSeconds, 340)
@@ -61,6 +82,33 @@ final class HIITTimerTests: XCTestCase {
         XCTAssertFalse(FWBHIITPlan(workSeconds: Int.max).isValid)
         XCTAssertFalse(FWBHIITPlan(workSeconds: 600, rounds: 99,
                                   movements: ["A", "B"]).isValid)
+    }
+
+    @MainActor
+    func testSelectedWorkoutTypeSurvivesWatchRelayAndNamesTheCardioLog() throws {
+        let timer = FWBHIITSession(plan: .init(workSeconds: 5, restSeconds: 2, rounds: 2,
+                                                movements: ["Jump Rope"], workoutType: .jumpRope), startedAt: start)
+        let summary = try XCTUnwrap(timer.summary(at: start + 12))
+        let owner = SignedInAccount(id: UUID(), email: "hiit@example.invalid")
+        var watch = FWBWatchLocalWorkout.start(accountID: owner.id.uuidString.lowercased(), gym: "", format: .straight, at: start)
+        watch.id = summary.id
+        watch.finishedAt = summary.endedAt
+        watch.hiit = summary
+
+        let encoded = try XCTUnwrap(FWBWatchWire.encode(watch))
+        let received = try XCTUnwrap(FWBWatchWire.decode(FWBWatchLocalWorkout.self, from: encoded))
+        XCTAssertEqual(received.hiit?.plan.workoutType, .jumpRope)
+        let log = try XCTUnwrap(AppleCompanionCoordinator.finishedWorkoutSnapshot(received, account: owner, now: start + 20))
+        XCTAssertNil(log.saveValidationMessage)
+        XCTAssertEqual(log.workoutTitle, "Jump Rope HIIT")
+        XCTAssertEqual(log.stableSessionID, timer.id)
+        XCTAssertEqual(log.workoutDurationSeconds, 12)
+        let set = try XCTUnwrap(log.sets.first)
+        XCTAssertEqual(set.exerciseCode, "CARDIO")
+        XCTAssertEqual(set.exerciseName, "Jump Rope")
+        XCTAssertEqual(set.setType, .timed)
+        XCTAssertEqual(set.stableID, HIITWorkoutLog.draft(for: summary).id)
+        XCTAssertEqual(CardioLogCodec.parseDetails(set.notes).stations, "Jump Rope")
     }
 
     @MainActor

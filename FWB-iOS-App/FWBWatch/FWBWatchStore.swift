@@ -253,11 +253,12 @@ final class FWBWatchStore: NSObject, ObservableObject {
             return existing.workout.hiit == summary && (accountID == nil || existing.workout.accountID == accountID)
         }
         let duration = Double(summary.elapsedSeconds)
+        let type = summary.plan.workoutType
         let workout = FWBWatchLocalWorkout(
-            id: summary.id, accountID: accountID, title: "HIIT Workout", gym: "", format: .straight,
+            id: summary.id, accountID: accountID, title: type.workoutTitle, gym: "", format: .straight,
             startedAt: summary.startedAt, entryDate: FWBWatchLocalWorkout.localDate(for: summary.startedAt),
             finishedAt: summary.endedAt, exercises: [
-                FWBWatchLogExercise(name: "HIIT", groupIndex: 0, sets: [
+                FWBWatchLogExercise(name: type.exerciseName, groupIndex: 0, sets: [
                     FWBWatchLogSet(weight: 0, reps: 0, isLogged: true, durationSeconds: duration)
                 ])
             ], hiit: summary
