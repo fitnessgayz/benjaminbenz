@@ -3516,6 +3516,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if let invalid = WorkoutParityModel.finishWorkingDrafts(drafts).first(where: { !$0.isCompleted || $0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil }),
                let group = parityGroups.first(where: { $0.exercises.contains(where: { $0.code == invalid.exerciseCode }) }) {
                 parityValidation[group.id] = message
+                if usesDuoWorkoutLayout,
+                   let exercise = group.exercises.first(where: { $0.code == invalid.exerciseCode }) {
+                    duoSelectedExerciseID = exercise.id
+                    requestedOpenExerciseCode = exercise.code
+                }
                 scrollRequest = WorkoutScrollRequest(target: "workout.parity.\(group.id)")
             }
             return
