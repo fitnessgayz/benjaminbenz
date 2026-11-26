@@ -773,7 +773,7 @@ struct WorkoutParityGroupView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("View \(exercise.name) demonstration")
         .accessibilityIdentifier("workout.parity.exerciseArtwork.\(exercise.code)")
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, exerciseGutter)
         .padding(.top, 11)
     }
