@@ -1241,6 +1241,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
     @State private var duoSelectedExerciseID: String?
+    @State private var duoViewportWidth: CGFloat = 0
     @State private var seedLoadedDate: String?
     @State private var seedBaselineToken: String?
     @State private var seededCopyWasEdited = false
@@ -1642,7 +1643,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .padding(10)
         }
-        .frame(width: 250)
+        // Give long exercise names more room while reserving 460 points for set entry.
+        .frame(width: min(310, max(250, duoViewportWidth - 460)))
         .background(Color.fwbBackground)
         .overlay(alignment: .trailing) { Color.fwbLine.frame(width: 1) }
         .accessibilityIdentifier("workout.duo.sidebar")
@@ -1763,6 +1765,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var workoutWithReferenceData: some View {
         duoLayout.measuring(workoutContent)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { duoViewportWidth = $0 }
         .onChange(of: exercises) { _ in refreshEntryReferenceData() }
         .onChange(of: suggestedExercises) { _ in refreshEntryReferenceData() }
         .onChange(of: exerciseLibraryStore.exercises) { _ in refreshEntryReferenceData() }
