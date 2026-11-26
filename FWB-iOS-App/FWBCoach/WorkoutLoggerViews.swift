@@ -1119,6 +1119,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         scheduledWorkoutID: UUID? = nil,
         coachAccountID: UUID? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
+        initialWorkoutTitle: String? = nil,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
@@ -1179,8 +1180,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         _customWorkoutFormat = State(
             initialValue: previewFormat ?? (followsWorkoutFormat ? .single : Self.savedCustomWorkoutFormat(for: clientEmail))
         )
-        _customWorkoutTitle = State(initialValue: resumeSession?.snapshot.workoutTitle == workout.title
-            ? nil : resumeSession?.snapshot.workoutTitle)
+        let preferredTitle = resumeSession?.snapshot.workoutTitle ?? initialWorkoutTitle
+        _customWorkoutTitle = State(initialValue: preferredTitle == workout.title ? nil : preferredTitle)
     }
 
     private var workoutContent: some View {
@@ -1569,11 +1570,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
             restSecondsOverridesByExerciseCode = [:]
-            if !restoreActiveWorkout() {
+            let restoredActiveWorkout = restoreActiveWorkout()
+            if !restoredActiveWorkout {
                 if !previewMode { await loadSavedSets() }
             }
             guard !Task.isCancelled else { return }
-            prepareParitySession()
+            prepareParitySession(addMissingWarmUps: !restoredActiveWorkout)
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
             refreshProgressionRecommendations()
@@ -2605,14 +2607,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return true
     }
 
-    private func prepareParitySession() {
+    private func prepareParitySession(addMissingWarmUps: Bool = true) {
         if isCustomWorkout && groupAssignments.isEmpty {
             groupAssignments = customWorkoutFormat == .circuit
                 ? WorkoutRoundLayout.circuitAssignments(exercises: exercises)
                 : WorkoutSequencePlanner.customAssignments(for: customWorkoutFormat, exercises: exercises)
         }
         let desiredWarmUps = isGeneratedWorkout ? (generatedWarmUpCount ?? 1) : (addsAutomaticWarmUp ? 1 : 0)
-        if desiredWarmUps > 0 {
+        if addMissingWarmUps, desiredWarmUps > 0 {
             for exercise in exercises {
                 let existing = drafts.filter { matches($0, exercise) && $0.isWarmUp }
                 guard existing.count < desiredWarmUps else { continue }
@@ -8933,6 +8935,23 @@ private struct LoggerEmptyState: View {
 private struct ExercisePickerGroupContext {
     let existingGroupExercises: [String]
     let minimumCount: Int
+}
+
+struct PlannedRoutineExercisePicker: View {
+    let suggestions: [Exercise]
+    let approvedExercises: [ApprovedExercise]
+    let onAdd: ([String]) -> Void
+
+    var body: some View {
+        ExercisePickerSheet(
+            request: ExerciseEditorRequest(mode: .add(.currentGroup)),
+            suggestions: suggestions.map(\.name), suggestionMuscleLabels: [:],
+            approvedExercises: approvedExercises, recentNames: [],
+            groupFormat: .single, existingGroupExercises: [], minimumCount: 1, allowsFormatChange: false,
+            onFormatChange: { _ in ExercisePickerGroupContext(existingGroupExercises: [], minimumCount: 1) },
+            onSave: onAdd
+        )
+    }
 }
 
 private struct ExercisePickerSheet: View {

@@ -1366,6 +1366,17 @@ struct WorkoutLibraryView: View {
         VStack(alignment: .leading, spacing: 8) {
             workoutStartAction(suggestedExercises: suggestedExercises)
             NavigationLink {
+                PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                    exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+            } label: {
+                WorkoutTrainingChoiceRow(
+                    title: "Plan Your Routine", description: "Save an exercise list to start later.",
+                    icon: "list.bullet.clipboard"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.planYourRoutine")
+            NavigationLink {
                 ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
                                             approvedExercises: exerciseLibraryStore.exercises)
             } label: {
@@ -1533,7 +1544,7 @@ private struct WorkoutMessageBadge: View {
     }
 }
 
-private struct WorkoutTrainingChoiceRow: View {
+struct WorkoutTrainingChoiceRow: View {
     let title: String
     var description: String? = nil
     let icon: String

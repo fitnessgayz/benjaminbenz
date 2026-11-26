@@ -672,6 +672,251 @@ struct SavedWorkoutPlansView: View {
     }
 }
 
+struct PlannedRoutinesView: View {
+    let clientEmail: String
+    let suggestedExercises: [Exercise]
+    @ObservedObject var exerciseLibrary: ExerciseLibraryStore
+    let previewMode: Bool
+    @State private var routines: [GeneratedWorkoutLaunch] = []
+    @State private var errorMessage: String?
+    @State private var routineToDelete: GeneratedWorkoutLaunch?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                NavigationLink {
+                    editor(for: nil)
+                } label: {
+                    Label("New Routine", systemImage: "plus")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.plannedRoutines.new")
+
+                if let errorMessage {
+                    Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                if routines.isEmpty, errorMessage == nil {
+                    Text("Choose the exercises you want to do and save them for your next gym visit.")
+                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                }
+                ForEach(routines) { routine in
+                    NavigationLink {
+                        editor(for: routine)
+                    } label: {
+                        let count = routine.exercises.count
+                        WorkoutTrainingChoiceRow(title: routine.title,
+                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises")",
+                                                 icon: "list.bullet")
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Delete Routine", systemImage: "trash", role: .destructive) {
+                            routineToDelete = routine
+                        }
+                    }
+                }
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Plan Your Routine")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: load)
+        .task { await sync() }
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
+        .refreshable { await sync() }
+        .alert("Delete Routine?", isPresented: Binding(
+            get: { routineToDelete != nil }, set: { if !$0 { routineToDelete = nil } }
+        ), presenting: routineToDelete) { routine in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete(routine) }
+        } message: { routine in
+            Text("Remove \(routine.title) from your planned routines? Your workout history will be kept.")
+        }
+    }
+
+    private func editor(for routine: GeneratedWorkoutLaunch?) -> some View {
+        PlannedRoutineEditor(routine: routine, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                             exerciseLibrary: exerciseLibrary, previewMode: previewMode, onSave: save)
+    }
+
+    private func load() {
+        guard !previewMode else { return }
+        do {
+            routines = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+                .filter { $0.isPlannedRoutine && !$0.isArchived }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Your routines couldn’t load. Pull down to retry."
+        }
+    }
+
+    private func save(_ routine: GeneratedWorkoutLaunch) throws {
+        if !previewMode { try GeneratedWorkoutLaunchStore().save(routine, clientEmail: clientEmail) }
+        routines.removeAll { $0.id == routine.id }
+        routines.append(routine)
+        routines.sort { $0.createdAt > $1.createdAt }
+        errorMessage = nil
+        if !previewMode { Task { await sync() } }
+    }
+
+    private func delete(_ routine: GeneratedWorkoutLaunch) {
+        do {
+            if !previewMode { _ = try GeneratedWorkoutLaunchStore().delete(id: routine.id, clientEmail: clientEmail) }
+            routines.removeAll { $0.id == routine.id }
+            errorMessage = nil
+            if !previewMode { Task { await sync() } }
+        } catch {
+            errorMessage = "This routine couldn’t be deleted. Please try again."
+        }
+    }
+
+    private func sync() async {
+        guard !previewMode else { return }
+        load()
+        do { try await WorkoutCloudSync.shared.syncPlans(email: clientEmail) }
+        catch { errorMessage = "Cloud sync is unavailable. Saved routines are still available on this device." }
+    }
+}
+
+private struct PlannedRoutineEditor: View {
+    private struct ExerciseRow: Identifiable {
+        let id = UUID()
+        let name: String
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
+    @Environment(\.openClientWorkout) private var openClientWorkout
+    @ObservedObject var exerciseLibrary: ExerciseLibraryStore
+    let routine: GeneratedWorkoutLaunch?
+    let clientEmail: String
+    let suggestedExercises: [Exercise]
+    let previewMode: Bool
+    let onSave: (GeneratedWorkoutLaunch) throws -> Void
+
+    @State private var title: String
+    @State private var rows: [ExerciseRow]
+    @State private var draftID: UUID
+    @State private var createdAt: Date
+    @State private var showsPicker = false
+    @State private var showsActiveWorkout = false
+    @State private var errorMessage: String?
+    @State private var workoutToStart: Workout?
+
+    init(routine: GeneratedWorkoutLaunch?, clientEmail: String, suggestedExercises: [Exercise],
+         exerciseLibrary: ExerciseLibraryStore, previewMode: Bool, onSave: @escaping (GeneratedWorkoutLaunch) throws -> Void) {
+        self.routine = routine
+        self.clientEmail = clientEmail
+        self.suggestedExercises = suggestedExercises
+        self.exerciseLibrary = exerciseLibrary
+        self.previewMode = previewMode
+        self.onSave = onSave
+        _title = State(initialValue: routine?.title ?? "")
+        _rows = State(initialValue: routine?.exercises.map { ExerciseRow(name: $0.exercise.name) } ?? [])
+        _draftID = State(initialValue: routine?.id ?? UUID())
+        _createdAt = State(initialValue: routine?.createdAt ?? Date())
+    }
+
+    private var cleanedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var titleIsTooLong: Bool { cleanedTitle.unicodeScalars.count > GeneratedWorkoutLaunch.maximumRoutineTitleLength }
+    private var canSave: Bool { !cleanedTitle.isEmpty && !titleIsTooLong && !rows.isEmpty }
+    private var hasChanges: Bool {
+        cleanedTitle != routine?.title || rows.map(\.name) != routine?.exercises.map { $0.exercise.name }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Routine name", text: $title)
+                    .textInputAutocapitalization(.words)
+                    .accessibilityIdentifier("workout.plannedRoutine.name")
+                if titleIsTooLong {
+                    Text("Use \(GeneratedWorkoutLaunch.maximumRoutineTitleLength) characters or fewer.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+            }
+
+            Section("Exercises") {
+                ForEach(rows) { row in
+                    Text(row.name).accessibilityIdentifier("workout.plannedRoutine.exercise")
+                }
+                .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { rows.remove(atOffsets: $0) }
+
+                Button { showsPicker = true } label: {
+                    Label("Add Exercises", systemImage: "plus.circle")
+                }
+                .accessibilityIdentifier("workout.plannedRoutine.addExercises")
+            }
+
+            if let errorMessage {
+                Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+            if let routine, !hasChanges {
+                Button { start(routine) } label: {
+                    Label("Start Workout", systemImage: "play.fill")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.plannedRoutine.start")
+                .listRowBackground(Color.clear)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle(routine == nil ? "New Routine" : "Routine")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !rows.isEmpty { EditButton() }
+                Button("Save", action: save)
+                    .disabled(!canSave || !hasChanges)
+                    .accessibilityIdentifier("workout.plannedRoutine.save")
+            }
+        }
+        .sheet(isPresented: $showsPicker) {
+            PlannedRoutineExercisePicker(suggestions: suggestedExercises, approvedExercises: exerciseLibrary.exercises) { names in
+                rows.append(contentsOf: names.map { ExerciseRow(name: $0) })
+            }
+        }
+        .alert("Workout in Progress", isPresented: $showsActiveWorkout) {
+            if let session = activeWorkoutStore?.session, let openClientWorkout {
+                Button("Resume Workout") { openClientWorkout(.resume(session)) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Finish your current workout before starting this routine.")
+        }
+        .navigationDestination(item: $workoutToStart) { workout in
+            WorkoutLoggingView(workout: workout, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                               previewMode: previewMode, previewFormat: .single, isGeneratedWorkout: true,
+                               generatedWarmUpCount: 0, initialWorkoutTitle: routine?.title) { EmptyView() }
+                .navigationTitle("Log Workout")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func save() {
+        guard let updated = GeneratedWorkoutLaunch(routineTitle: cleanedTitle, exerciseNames: rows.map(\.name),
+                                                   createdAt: createdAt, id: draftID) else { return }
+        do {
+            try onSave(updated)
+            dismiss()
+        } catch {
+            errorMessage = "This routine couldn’t be saved. Please try again."
+        }
+    }
+
+    private func start(_ routine: GeneratedWorkoutLaunch) {
+        guard activeWorkoutStore?.session == nil else {
+            showsActiveWorkout = true
+            return
+        }
+        workoutToStart = routine.newRoutineWorkout()
+    }
+}
+
 /// Compact form photos match the trainer workout rows and open the exercise guide.
 struct ExerciseBrandedPreview: View {
     let exercise: Exercise

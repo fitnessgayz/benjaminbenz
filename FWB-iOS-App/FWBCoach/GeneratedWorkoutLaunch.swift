@@ -1,7 +1,8 @@
 import Foundation
 
-/// A generated plan has its own log identity and remains reachable after relaunch.
+/// A saved workout plan remains reachable after relaunch.
 struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
+    static let maximumRoutineTitleLength = 80
     let id: UUID
     let title: String
     let createdAt: Date
@@ -11,10 +12,12 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     let circuitSize: Int?
     let warmUpCount: Int?
     let workingSetCount: Int?
+    private let plannedRoutine: Bool?
     // Optional keeps launch files written before archiving readable.
     var archivedAt: Date? = nil
 
     var isArchived: Bool { archivedAt != nil }
+    var isPlannedRoutine: Bool { plannedRoutine == true }
 
     init(
         plan: GeneratedWorkoutPlan,
@@ -28,6 +31,7 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     ) {
         self.id = id
         title = plan.title
+        plannedRoutine = nil
         self.createdAt = createdAt
         estimatedMinutes = plan.estimatedMinutes + cardioPlacement.minutes
         formatRaw = format.rawValue
@@ -69,11 +73,50 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         }
     }
 
+    init?(
+        routineTitle: String,
+        exerciseNames: [String],
+        createdAt: Date = Date(),
+        id: UUID = UUID()
+    ) {
+        let title = routineTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let names = exerciseNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !title.isEmpty, title.unicodeScalars.count <= Self.maximumRoutineTitleLength,
+              !names.isEmpty else { return nil }
+
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        estimatedMinutes = 0
+        formatRaw = CustomWorkoutFormat.single.rawValue
+        circuitSize = nil
+        warmUpCount = 0
+        workingSetCount = 1
+        plannedRoutine = true
+        exercises = names.enumerated().map { index, name in
+            let exercise = Exercise(
+                code: Self.exerciseCode(index: index, format: .single),
+                name: name,
+                prescription: "1 set"
+            )
+            return OfflineWorkoutSession.ExerciseSnapshot(exercise, assignment: nil)
+        }
+    }
+
     var format: CustomWorkoutFormat {
         CustomWorkoutFormat(rawValue: formatRaw ?? "") ?? .single
     }
 
     var workout: Workout {
+        makeWorkout(id: id)
+    }
+
+    func newRoutineWorkout() -> Workout {
+        makeWorkout(id: UUID())
+    }
+
+    private func makeWorkout(id: UUID) -> Workout {
         Workout(
             id: id,
             title: "Custom workout · \(title) · \(id.uuidString.lowercased())",

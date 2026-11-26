@@ -56,6 +56,7 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
             from: JSONSerialization.data(withJSONObject: oldJSON))
         XCTAssertNil(legacy.warmUpCount)
         XCTAssertNil(legacy.workingSetCount)
+        XCTAssertFalse(legacy.isPlannedRoutine)
     }
 
     func testCalendarCanScheduleCopiedLogAndBlankCustomWorkout() throws {
@@ -235,6 +236,65 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         )
         XCTAssertEqual(first.workout.title.fwbWorkoutDisplayTitle, plan.title)
         XCTAssertEqual(first.workout.format, "custom")
+    }
+
+    func testPlannedRoutineRoundTripPreservesOrderAndUsesFreshLogIdentity() throws {
+        let routine = try XCTUnwrap(GeneratedWorkoutLaunch(
+            routineTitle: "  Strength day  ",
+            exerciseNames: [" Squat ", "Cable Row", "Squat"],
+            createdAt: Date(timeIntervalSince1970: 100)
+        ))
+        let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: JSONEncoder().encode(routine))
+        XCTAssertEqual(restored, routine)
+        XCTAssertTrue(restored.isPlannedRoutine)
+        XCTAssertEqual(restored.title, "Strength day")
+        XCTAssertEqual(restored.format, .single)
+        XCTAssertEqual(restored.warmUpCount, 0)
+        XCTAssertEqual(restored.workingSetCount, 1)
+
+        let first = restored.newRoutineWorkout()
+        let second = restored.newRoutineWorkout()
+        XCTAssertEqual(first.exercises.map(\.name), ["Squat", "Cable Row", "Squat"])
+        XCTAssertEqual(first.exercises.map(\.code), ["CW01", "CW02", "CW03"])
+        XCTAssertEqual(first.exercises.map(\.prescription), ["1 set", "1 set", "1 set"])
+        XCTAssertEqual(first.exercises, second.exercises)
+        XCTAssertEqual(first.title.fwbWorkoutDisplayTitle, "Strength day")
+        XCTAssertEqual(second.title.fwbWorkoutDisplayTitle, "Strength day")
+        XCTAssertNotEqual(first.id, restored.id)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertNotEqual(
+            OfflineWorkoutSession.id(clientEmail: "client@example.com", entryDate: "2026-09-25", workoutTitle: first.title),
+            OfflineWorkoutSession.id(clientEmail: "client@example.com", entryDate: "2026-09-25", workoutTitle: second.title)
+        )
+    }
+
+    func testPlannedRoutineRequiresTitleAndExercise() {
+        XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "  ", exerciseNames: ["Squat"]))
+        XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "Strength day", exerciseNames: ["  "]))
+        XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: String(repeating: "a", count: 81), exerciseNames: ["Squat"]))
+    }
+
+    func testUpdatingAPlannedRoutinePreservesItsIdentityAndAccountScope() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GeneratedWorkoutLaunchStore(directory: directory)
+        let routine = try XCTUnwrap(GeneratedWorkoutLaunch(
+            routineTitle: "Strength day", exerciseNames: ["Squat", "Cable Row"]
+        ))
+        try store.save(routine, clientEmail: " CLIENT@example.com ")
+        XCTAssertEqual(try store.load(clientEmail: "client@example.com"), [routine])
+
+        let updated = try XCTUnwrap(GeneratedWorkoutLaunch(
+            routineTitle: "Legs first",
+            exerciseNames: ["Leg Press", "Cable Row", "Squat"],
+            createdAt: routine.createdAt,
+            id: routine.id
+        ))
+        try store.save(updated, clientEmail: "client@example.com")
+
+        let reopened = GeneratedWorkoutLaunchStore(directory: directory)
+        XCTAssertEqual(try reopened.load(clientEmail: "client@example.com"), [updated])
+        XCTAssertTrue(try reopened.load(clientEmail: "other@example.com").isEmpty)
     }
 
     func testRoundTripPreservesDateIdentityAndPrescription() throws {

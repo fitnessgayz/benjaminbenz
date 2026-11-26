@@ -360,6 +360,7 @@ struct WorkoutGeneratorView: View {
                 }
             } else {
                 savedLaunches = try GeneratedWorkoutLaunchStore().setArchived(archived, id: launch.id, clientEmail: clientEmail)
+                    .filter { !$0.isPlannedRoutine }
             }
             savedLaunchError = nil
             if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
@@ -376,6 +377,7 @@ struct WorkoutGeneratorView: View {
                 savedLaunches.removeAll { $0.id == launch.id }
             } else {
                 savedLaunches = try GeneratedWorkoutLaunchStore().delete(id: launch.id, clientEmail: clientEmail)
+                    .filter { !$0.isPlannedRoutine }
             }
             if preparedLaunch?.id == launch.id { preparedLaunch = nil }
             if selectedLaunch?.id == launch.id { selectedLaunch = nil }
@@ -749,6 +751,7 @@ struct WorkoutGeneratorView: View {
         guard !isPreview else { return }
         do {
             savedLaunches = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+                .filter { !$0.isPlannedRoutine }
                 .sorted { $0.createdAt > $1.createdAt }
             savedLaunchError = nil
         } catch {
