@@ -150,7 +150,7 @@ enum WorkoutSequencePlanner {
         return labels
     }
 
-    private static func groupLetter(_ number: Int) -> String {
+    static func groupLetter(_ number: Int) -> String {
         var number = max(number, 1)
         var letter = ""
         while number > 0 {

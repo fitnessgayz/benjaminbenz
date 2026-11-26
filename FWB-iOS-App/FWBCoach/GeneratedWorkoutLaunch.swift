@@ -76,6 +76,7 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     init?(
         routineTitle: String,
         exerciseNames: [String],
+        format: CustomWorkoutFormat = .single,
         createdAt: Date = Date(),
         id: UUID = UUID()
     ) {
@@ -83,24 +84,29 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
         let names = exerciseNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !title.isEmpty, title.unicodeScalars.count <= Self.maximumRoutineTitleLength,
-              !names.isEmpty else { return nil }
+              names.count >= WorkoutSequencePlanner.requiredCustomGroupSize(for: format) else { return nil }
 
         self.id = id
         self.title = title
         self.createdAt = createdAt
         estimatedMinutes = 0
-        formatRaw = CustomWorkoutFormat.single.rawValue
-        circuitSize = nil
+        formatRaw = format.rawValue
+        circuitSize = format == .circuit ? names.count : nil
         warmUpCount = 0
         workingSetCount = 1
         plannedRoutine = true
-        exercises = names.enumerated().map { index, name in
-            let exercise = Exercise(
-                code: Self.exerciseCode(index: index, format: .single),
+        let plannedExercises = names.enumerated().map { index, name in
+            Exercise(
+                code: Self.exerciseCode(index: index, format: format),
                 name: name,
                 prescription: "1 set"
             )
-            return OfflineWorkoutSession.ExerciseSnapshot(exercise, assignment: nil)
+        }
+        let assignments = WorkoutSequencePlanner.inferredAssignments(for: Workout(
+            id: id, title: title, format: format.rawValue, exercises: plannedExercises
+        ))
+        exercises = plannedExercises.map { exercise in
+            OfflineWorkoutSession.ExerciseSnapshot(exercise, assignment: assignments[exercise.id])
         }
     }
 
@@ -129,11 +135,14 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     private static func exerciseCode(index: Int, format: CustomWorkoutFormat) -> String {
         switch format {
         case .single:
-            String(format: "CW%02d", index + 1)
+            return String(format: "CW%02d", index + 1)
         case .superset:
-            "\(String(UnicodeScalar(65 + (index / 2))!))\((index % 2) + 1)"
+            let groupIndex = index / 2
+            let group = WorkoutSequencePlanner.groupLetter(groupIndex + 1)
+            let prefix = groupIndex < 26 ? group : "S\(group)"
+            return "\(prefix)\((index % 2) + 1)"
         case .circuit:
-            "C\(index + 1)"
+            return "C\(index + 1)"
         }
     }
 }

@@ -705,7 +705,7 @@ struct PlannedRoutinesView: View {
                     } label: {
                         let count = routine.exercises.count
                         WorkoutTrainingChoiceRow(title: routine.title,
-                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises")",
+                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
                                                  icon: "list.bullet")
                     }
                     .buttonStyle(.plain)
@@ -797,6 +797,7 @@ private struct PlannedRoutineEditor: View {
     let onSave: (GeneratedWorkoutLaunch) throws -> Void
 
     @State private var title: String
+    @State private var format: CustomWorkoutFormat
     @State private var rows: [ExerciseRow]
     @State private var draftID: UUID
     @State private var createdAt: Date
@@ -814,6 +815,7 @@ private struct PlannedRoutineEditor: View {
         self.previewMode = previewMode
         self.onSave = onSave
         _title = State(initialValue: routine?.title ?? "")
+        _format = State(initialValue: routine?.format ?? .single)
         _rows = State(initialValue: routine?.exercises.map { ExerciseRow(name: $0.exercise.name) } ?? [])
         _draftID = State(initialValue: routine?.id ?? UUID())
         _createdAt = State(initialValue: routine?.createdAt ?? Date())
@@ -821,9 +823,13 @@ private struct PlannedRoutineEditor: View {
 
     private var cleanedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var titleIsTooLong: Bool { cleanedTitle.unicodeScalars.count > GeneratedWorkoutLaunch.maximumRoutineTitleLength }
-    private var canSave: Bool { !cleanedTitle.isEmpty && !titleIsTooLong && !rows.isEmpty }
+    private var minimumExerciseCount: Int { WorkoutSequencePlanner.requiredCustomGroupSize(for: format) }
+    private var canSave: Bool {
+        !cleanedTitle.isEmpty && !titleIsTooLong && rows.count >= minimumExerciseCount
+    }
     private var hasChanges: Bool {
-        cleanedTitle != routine?.title || rows.map(\.name) != routine?.exercises.map { $0.exercise.name }
+        cleanedTitle != routine?.title || format != routine?.format ||
+            rows.map(\.name) != routine?.exercises.map { $0.exercise.name }
     }
 
     var body: some View {
@@ -836,9 +842,17 @@ private struct PlannedRoutineEditor: View {
                     Text("Use \(GeneratedWorkoutLaunch.maximumRoutineTitleLength) characters or fewer.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                 }
+                Picker("Workout Format", selection: $format) {
+                    ForEach(CustomWorkoutFormat.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(Color.fwbLime)
+                .accessibilityIdentifier("workout.plannedRoutine.format")
             }
 
-            Section("Exercises") {
+            Section {
                 ForEach(rows) { row in
                     Text(row.name).accessibilityIdentifier("workout.plannedRoutine.exercise")
                 }
@@ -849,6 +863,12 @@ private struct PlannedRoutineEditor: View {
                     Label("Add Exercises", systemImage: "plus.circle")
                 }
                 .accessibilityIdentifier("workout.plannedRoutine.addExercises")
+            } header: {
+                Text("Exercises")
+            } footer: {
+                if format != .single && rows.count < minimumExerciseCount {
+                    Text("Add at least \(minimumExerciseCount) exercises for this format.")
+                }
             }
 
             if let errorMessage {
@@ -890,8 +910,9 @@ private struct PlannedRoutineEditor: View {
         }
         .navigationDestination(item: $workoutToStart) { workout in
             WorkoutLoggingView(workout: workout, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                               previewMode: previewMode, previewFormat: .single, isGeneratedWorkout: true,
-                               generatedWarmUpCount: 0, initialWorkoutTitle: routine?.title) { EmptyView() }
+                               previewMode: previewMode, previewFormat: routine?.format, isGeneratedWorkout: true,
+                               generatedWarmUpCount: routine?.warmUpCount, generatedWorkingSetCount: routine?.workingSetCount,
+                               initialWorkoutTitle: routine?.title) { EmptyView() }
                 .navigationTitle("Log Workout")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -899,7 +920,7 @@ private struct PlannedRoutineEditor: View {
 
     private func save() {
         guard let updated = GeneratedWorkoutLaunch(routineTitle: cleanedTitle, exerciseNames: rows.map(\.name),
-                                                   createdAt: createdAt, id: draftID) else { return }
+                                                   format: format, createdAt: createdAt, id: draftID) else { return }
         do {
             try onSave(updated)
             dismiss()

@@ -9088,6 +9088,7 @@ struct PlannedRoutineExercisePicker: View {
             suggestions: suggestions.map(\.name), suggestionMuscleLabels: [:],
             approvedExercises: approvedExercises, recentNames: [],
             groupFormat: .single, existingGroupExercises: [], minimumCount: 1, allowsFormatChange: false,
+            isPlanningRoutine: true,
             onFormatChange: { _ in ExercisePickerGroupContext(existingGroupExercises: [], minimumCount: 1) },
             onSave: onAdd
         )
@@ -9104,6 +9105,7 @@ private struct ExercisePickerSheet: View {
     let approvedExercises: [ApprovedExercise]
     let recentNames: [String]
     let allowsFormatChange: Bool
+    let isPlanningRoutine: Bool
     let onAddCardio: ((String) -> Void)?
     let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
@@ -9126,7 +9128,7 @@ private struct ExercisePickerSheet: View {
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
-         allowsFormatChange: Bool, onAddCardio: ((String) -> Void)? = nil,
+         allowsFormatChange: Bool, isPlanningRoutine: Bool = false, onAddCardio: ((String) -> Void)? = nil,
          onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
@@ -9135,6 +9137,7 @@ private struct ExercisePickerSheet: View {
         self.approvedExercises = approvedExercises
         self.recentNames = recentNames
         self.allowsFormatChange = allowsFormatChange
+        self.isPlanningRoutine = isPlanningRoutine
         self.onAddCardio = onAddCardio
         self.onFormatChange = onFormatChange
         self.onSave = onSave
@@ -9521,9 +9524,10 @@ private struct ExercisePickerSheet: View {
                 .accessibilityHint("Choose Straight Sets, Superset, or Circuit")
                 .accessibilityIdentifier("workout.exercisePicker.formatMenu")
             } else {
-                Text(request.title)
+                Text(isPlanningRoutine ? "Exercise Library" : request.title)
                     .font(FWBFont.headline.weight(.semibold))
                     .foregroundStyle(Color.fwbWarmWhite)
+                    .accessibilityAddTraits(.isHeader)
             }
         }
         .padding(.horizontal, FWBLayout.pagePadding)
@@ -9793,7 +9797,7 @@ private struct ExercisePickerSheet: View {
             Button {
                 saveSelectedExercises()
             } label: {
-                Text(groupFormat == .single ? "Done" : "Add")
+                Text(groupFormat == .single && !isPlanningRoutine ? "Done" : "Add")
                     .font(FWBFont.footnote.weight(.bold))
                     .foregroundStyle(canSave ? Color.black : Color.fwbMuted)
                     .frame(width: 54, height: 52)
@@ -9801,13 +9805,14 @@ private struct ExercisePickerSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
-            .accessibilityLabel(groupFormat == .single ? "Done adding exercises" : "Add exercise")
+            .accessibilityLabel(isPlanningRoutine ? "Add selected exercises" : (groupFormat == .single ? "Done adding exercises" : "Add exercise"))
             .accessibilityIdentifier("workout.exercisePicker.save")
         }
         .accessibilityIdentifier("workout.exercisePicker.groupedSelection")
     }
 
     private var instructionText: String {
+        if isPlanningRoutine { return "Browse or search the exercise library to add exercises to your routine." }
         switch request.mode {
         case .add:
             return isGroupedAdd

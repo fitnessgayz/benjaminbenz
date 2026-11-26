@@ -272,6 +272,30 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "  ", exerciseNames: ["Squat"]))
         XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "Strength day", exerciseNames: ["  "]))
         XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: String(repeating: "a", count: 81), exerciseNames: ["Squat"]))
+        XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "Superset", exerciseNames: ["Squat"], format: .superset))
+        XCTAssertNil(GeneratedWorkoutLaunch(routineTitle: "Circuit", exerciseNames: ["Squat", "Row"], format: .circuit))
+    }
+
+    func testPlannedRoutineFormatSurvivesSavingAndOpensInLoggerOrder() throws {
+        let names = ["Squat", "Cable Row", "Bench Press", "Leg Press", "Calf Raise"]
+        for format in [CustomWorkoutFormat.superset, .circuit] {
+            let routine = try XCTUnwrap(GeneratedWorkoutLaunch(
+                routineTitle: "Strength day", exerciseNames: names, format: format
+            ))
+            let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: JSONEncoder().encode(routine))
+            let workout = restored.newRoutineWorkout()
+            let assignments = WorkoutSequencePlanner.inferredAssignments(for: workout)
+            let sections = WorkoutSequencePlanner.sections(exercises: workout.exercises, assignments: assignments)
+            let expectedGroups = format == .circuit ? [names] : [Array(names[0..<2]), Array(names[2..<4]), [names[4]]]
+
+            XCTAssertEqual(restored.format, format)
+            XCTAssertEqual(workout.format, format.rawValue)
+            XCTAssertEqual(workout.exercises.map(\.name), names)
+            XCTAssertEqual(sections.map { $0.exercises.map(\.name) }, expectedGroups)
+            XCTAssertEqual(restored.exercises.map(\.groupID), workout.exercises.map { assignments[$0.id]?.id })
+            XCTAssertEqual(restored.workingSetCount, 1)
+            XCTAssertEqual(restored.warmUpCount, 0)
+        }
     }
 
     func testUpdatingAPlannedRoutinePreservesItsIdentityAndAccountScope() throws {
