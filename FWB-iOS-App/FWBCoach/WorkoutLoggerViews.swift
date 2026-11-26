@@ -1091,7 +1091,7 @@ private struct WorkoutStatusBarScrollGuard: UIViewRepresentable {
 }
 
 @MainActor
-private enum WorkoutScreenAwake {
+enum WorkoutScreenAwake {
     private static var owners = Set<UUID>()
     private static var previousIdleTimerValue = false
 

@@ -1408,31 +1408,61 @@ struct WorkoutLibraryView: View {
     }
 
     private func routineShortcuts(suggestedExercises: [Exercise]) -> some View {
-        workoutShortcutLayout {
-            workoutStartAction(suggestedExercises: suggestedExercises)
+        VStack(spacing: 10) {
+            workoutShortcutLayout {
+                workoutStartAction(suggestedExercises: suggestedExercises)
+                NavigationLink {
+                    PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                        exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+                } label: {
+                    WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.planYourRoutine")
+                NavigationLink {
+                    ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
+                                                approvedExercises: exerciseLibraryStore.exercises)
+                } label: {
+                    WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.exploreRoutines")
+                NavigationLink {
+                    WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
+                } label: {
+                    WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.previousWorkout")
+            }
             NavigationLink {
-                PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                    exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+                HIITTimerView(clientEmail: clientEmail, previewMode: store.isPreview)
+                    .id(clientEmail)
             } label: {
-                WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
+                HStack(spacing: 12) {
+                    Image(systemName: "timer")
+                        .font(FWBFont.body.weight(.semibold))
+                        .foregroundStyle(Color.fwbGoldText)
+                        .frame(width: 34, height: 34)
+                        .background(Color.fwbGoldText.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
+                    Text("HIIT Timer")
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHidden(true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .background(Color.fwbCard.opacity(0.65), in: RoundedRectangle(cornerRadius: 17))
+                .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine, lineWidth: 1) }
+                .contentShape(.rect(cornerRadius: 17))
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.planYourRoutine")
-            NavigationLink {
-                ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
-                                            approvedExercises: exerciseLibraryStore.exercises)
-            } label: {
-                WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.exploreRoutines")
-            NavigationLink {
-                WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
-            } label: {
-                WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.previousWorkout")
+            .accessibilityIdentifier("workout.hiitTimer")
         }
     }
 
