@@ -296,32 +296,28 @@ struct WorkoutParityGroupView: View {
         let media = mediaByCode[exercise.code]
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
-        let showsArtwork = !isClientLogger || showsSets || workingRows.isEmpty || workingRows.contains { !$0.isCompleted }
 
         let content = VStack(spacing: 0) {
-            if showsArtwork, let media, media.hasStaticArtwork || (isClientLogger && media.motionURL != nil) {
-                exerciseArtwork {
-                    if isClientLogger, media.motionURL != nil {
-                        ExerciseGuideArtwork(
-                            media: media,
-                            workoutCard: .init(exerciseName: exercise.name) { actions.showMedia(exercise) }
-                        )
-                        .id(media.motionURL)
-                    } else {
-                        Button { actions.showMedia(exercise) } label: {
-                            ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("View \(exercise.name) demonstration")
-                    }
+            if !isClientLogger, let media, media.hasStaticArtwork {
+                Button { actions.showMedia(exercise) } label: {
+                    ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true)
                 }
-            } else if showsArtwork, isClientLogger, !exercise.name.isEmpty {
-                exerciseArtwork { exerciseFallbackArtwork(exercise, media: media) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View \(exercise.name) demonstration")
+                .frame(maxWidth: .infinity)
+                .frame(height: 182)
+                .background(WorkoutParityStyle.cream)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 11)
+                .padding(.top, 11)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
+                        if isClientLogger && !exercise.name.isEmpty {
+                            exerciseThumbnail(exercise, media: media)
+                        }
                         Text(labels[exercise.code] ?? "1")
                             .font(WorkoutParityStyle.heading(12))
                             .foregroundStyle(WorkoutParityStyle.emphasis)
@@ -519,24 +515,6 @@ struct WorkoutParityGroupView: View {
             .id("workout.parity.exercise.\(exercise.id)")
     }
 
-    @ViewBuilder
-    private func exerciseArtwork<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if isClientLogger {
-            content()
-                .frame(maxWidth: .infinity)
-                .aspectRatio(2, contentMode: .fit)
-                .clipped()
-        } else {
-            content()
-                .frame(maxWidth: .infinity)
-                .frame(height: 182)
-                .background(WorkoutParityStyle.cream)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 11)
-                .padding(.top, 11)
-        }
-    }
-
     private func restDurationLabel(_ seconds: Int) -> String {
         seconds < 60 ? "\(seconds)s" : seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s"
     }
@@ -661,6 +639,9 @@ struct WorkoutParityGroupView: View {
 
     private var collapsedSingleCard: some View {
         let content = HStack(spacing: 10) {
+            if isClientLogger, let exercise = group.exercises.first, !exercise.name.isEmpty {
+                exerciseThumbnail(exercise, media: mediaByCode[exercise.code])
+            }
             VStack(alignment: .leading, spacing: 3) {
                 if isClientLogger, let exercise = group.exercises.first {
                     exerciseTitleButton(exercise)
@@ -769,17 +750,33 @@ struct WorkoutParityGroupView: View {
             : "workout.parity.exerciseDetails.\(exercise.code)")
     }
 
+    private func exerciseThumbnail(_ exercise: Exercise, media: ExerciseMedia?) -> some View {
+        let size: CGFloat = 48
+        return Button {
+            focusedField = nil
+            actions.showMedia(exercise)
+        } label: {
+            ExerciseCompactThumbnailArtwork(exerciseName: exercise.name, media: media)
+                .frame(width: size, height: size)
+                .background(WorkoutParityStyle.cream)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View \(exercise.name) demonstration")
+        .accessibilityIdentifier("workout.parity.exerciseArtwork.\(exercise.code)")
+    }
+
     @ViewBuilder
-    private func exerciseFallbackArtwork(_ exercise: Exercise, media: ExerciseMedia?, size: CGFloat? = nil) -> some View {
-        let anatomy = ExerciseMuscleHighlight.assetName(for: exercise.name, primaryMuscle: media?.primaryMuscle)
-        if let asset = anatomy ?? (size == nil ? "Muscle-full_body" : nil) {
+    private func exerciseFallbackArtwork(_ exercise: Exercise, media: ExerciseMedia?, size: CGFloat) -> some View {
+        if let asset = ExerciseMuscleHighlight.assetName(for: exercise.name, primaryMuscle: media?.primaryMuscle) {
             Image(asset)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
-                .frame(maxWidth: size == nil ? .infinity : nil)
-                .clipShape(RoundedRectangle(cornerRadius: size == nil ? 12 : 9))
-                .accessibilityLabel(anatomy == nil ? "General exercise anatomy" : "\(exercise.name) highlighted muscles")
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .accessibilityLabel("\(exercise.name) highlighted muscles")
         } else {
             ExerciseMuscleBadge(
                 target: WorkoutMuscleTarget(

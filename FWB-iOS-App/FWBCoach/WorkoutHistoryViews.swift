@@ -467,6 +467,7 @@ struct WorkoutHistoryView: View {
                                 WorkoutHistoryDetailView(
                                     session: session, clientEmail: clientEmail,
                                     browsingSessions: filteredSessions,
+                                    analysisHistoryStore: store,
                                     exerciseIdentity: exerciseIdentity,
                                     onCopy: copySession,
                                     onDelete: deleteWorkout,
@@ -2085,6 +2086,8 @@ struct WorkoutHistoryDetailView: View {
     private let usesCoachCards: Bool
     private let previewMode: Bool
     private let correctionService: WorkoutHistoryCorrectionService
+    private let analysisHistoryStore: WorkoutHistoryStore?
+    @StateObject private var fallbackAnalysisHistoryStore = WorkoutHistoryStore()
     @State private var currentSession: WorkoutHistorySession
     @State private var currentIndex: Int
     @State private var selectedSet: WorkoutHistoryEditSelection?
@@ -2124,6 +2127,29 @@ struct WorkoutHistoryDetailView: View {
             (previewMode || squadShareOwner != nil)
     }
 
+    private var canAnalyzeWorkout: Bool {
+        clientEmail != nil && !usesCoachCards && canEditSavedSession &&
+            (previewMode || squadShareOwner != nil) && WorkoutAnalysis.canAnalyze(currentSession)
+    }
+
+    private func loadWorkoutAnalysis() async -> WorkoutAnalysis? {
+        guard canAnalyzeWorkout, let clientEmail else { return nil }
+        let session = currentSession
+        #if DEBUG
+        if previewMode {
+            return WorkoutAnalysis(session: session, exerciseIdentity: exerciseIdentity,
+                                   history: WorkoutHistoryAudit.sessions, historyComplete: true)
+        }
+        #endif
+        let store = analysisHistoryStore ?? fallbackAnalysisHistoryStore
+        if analysisHistoryStore == nil, !store.hasCompleteHistory {
+            await store.reload(email: clientEmail)
+        }
+        guard canAnalyzeWorkout, currentSession.id == session.id else { return nil }
+        return WorkoutAnalysis(session: session, exerciseIdentity: exerciseIdentity, history: store.sessions,
+                               historyComplete: store.hasCompleteHistory)
+    }
+
     private var canRepeatWorkout: Bool {
         canUseWorkoutActions && currentSession.records.contains {
             (!$0.isCardio || $0.resolvedSetType == .timed) &&
@@ -2139,6 +2165,7 @@ struct WorkoutHistoryDetailView: View {
         session: WorkoutHistorySession,
         clientEmail: String? = nil,
         browsingSessions: [WorkoutHistorySession] = [],
+        analysisHistoryStore: WorkoutHistoryStore? = nil,
         exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity(),
         onCopy: ((WorkoutHistorySession) -> Void)? = nil,
         onDelete: ((WorkoutHistorySession) -> Void)? = nil,
@@ -2149,6 +2176,7 @@ struct WorkoutHistoryDetailView: View {
         self.session = session
         self.clientEmail = clientEmail
         self.browsingSessions = browsingSessions
+        self.analysisHistoryStore = analysisHistoryStore
         self.exerciseIdentity = exerciseIdentity
         self.onCopy = onCopy
         self.onDelete = onDelete
@@ -2222,6 +2250,10 @@ struct WorkoutHistoryDetailView: View {
                     }
 
                     historySection { WorkoutHistorySummary(session: currentSession, exerciseCount: exercises.count) }
+
+                    if canAnalyzeWorkout {
+                        WorkoutAnalysisButton(identifier: "workoutHistory.analyze", makeAnalysis: loadWorkoutAnalysis)
+                    }
 
                     if clientEmail != nil && !canEditSavedSession {
                         Text("This workout is still active. Correct its sets in Workouts before finishing.")
@@ -3267,7 +3299,7 @@ enum WorkoutHistoryAudit {
 }
 #endif
 
-private enum WorkoutHistoryFormat {
+enum WorkoutHistoryFormat {
     private static let databaseDate: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)

@@ -122,6 +122,10 @@ enum ExerciseMuscleHighlight {
         return UIImage(named: asset) != nil ? asset : nil
     }
 
+    static func thumbnailFallbackAsset(for name: String, primaryMuscle: String?) -> String {
+        assetName(for: name, primaryMuscle: primaryMuscle) ?? "Muscle-full_body"
+    }
+
     static func inferredPrimaryMuscle(for name: String) -> String? {
         let lower = name.lowercased()
         let rules: [(String, String)] = [
@@ -576,25 +580,65 @@ struct ExerciseMedia: Equatable {
 struct ExercisePrimaryArtwork: View {
     let media: ExerciseMedia
     var prefersFullSizePhoto = false
+    var prefersFirstPose = false
+    var fallbackAnatomyAsset: String? = nil
 
     var body: some View {
         switch media.primaryStaticArtwork {
         case .illustration(let asset):
-            Image(asset)
-                .resizable()
-                .scaledToFit()
-                .accessibilityIdentifier("exercise.illustration.\(asset)")
+            ExerciseBundledArtwork(asset: asset, prefersFirstPose: prefersFirstPose,
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
         case .catalogIllustration(let url):
             ExerciseBrandedArtwork(urls: [url], isBranded: false,
                                    preservesPhotoAspectRatio: prefersFullSizePhoto,
-                                   illustrationFallbackAsset: media.anatomyAssetName)
+                                   illustrationFallbackAsset: media.anatomyAssetName,
+                                   prefersFirstPose: prefersFirstPose,
+                                   isCatalogIllustration: true,
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
                 .id(url)
         case .photo, .none:
             let urls = prefersFullSizePhoto ? [media.imageURL].compactMap { $0 } + media.thumbnailURLs : media.thumbnailURLs
             ExerciseBrandedArtwork(urls: urls,
                                    isBranded: media.cropsThumbnailToPhotoPanels,
-                                   preservesPhotoAspectRatio: prefersFullSizePhoto)
+                                   preservesPhotoAspectRatio: prefersFullSizePhoto,
+                                   prefersFirstPose: prefersFirstPose,
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
         }
+    }
+}
+
+struct ExerciseCompactThumbnailArtwork: View {
+    let exerciseName: String
+    let media: ExerciseMedia?
+
+    var body: some View {
+        let anatomy = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: exerciseName, primaryMuscle: media?.primaryMuscle)
+        if let media, media.hasStaticArtwork {
+            ExercisePrimaryArtwork(media: media, prefersFirstPose: true, fallbackAnatomyAsset: anatomy)
+                .id(media.thumbnailURLs)
+        } else {
+            Image(anatomy).resizable().scaledToFit()
+        }
+    }
+}
+
+private struct ExerciseBundledArtwork: View {
+    let asset: String
+    let prefersFirstPose: Bool
+    var fallbackAnatomyAsset: String? = nil
+
+    var body: some View {
+        Group {
+            if prefersFirstPose, let image = UIImage(named: asset), let pixels = image.cgImage,
+               let crop = ExercisePhotoPanelBounds.illustrationFirstPose(in: pixels, reviewedPair: true) {
+                ExerciseUIImageView(image: image, normalizedCropRect: crop)
+            } else if let fallbackAnatomyAsset, UIImage(named: asset) == nil {
+                Image(fallbackAnatomyAsset).resizable().scaledToFit()
+            } else {
+                Image(asset).resizable().scaledToFit()
+            }
+        }
+        .accessibilityIdentifier("exercise.illustration.\(asset)")
     }
 }
 
@@ -2091,7 +2135,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $completionCelebration) { celebration in
-            WorkoutCelebrationView(celebration: celebration) {
+            WorkoutCelebrationView(celebration: celebration, showsAnalysis: coachAccountID == nil) {
                 if !embedded {
                     dismiss()
                 }
@@ -3504,10 +3548,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func parityFinishPreview() {
         restTimerStore.dismiss()
-        parityFinishedAt = Date()
+        let finishedAt = Date()
+        parityFinishedAt = finishedAt
         activeWorkoutStore?.clear(sessionID: sessionID)
         parityMessage = "Preview workout finished. No account or workout history was changed."
-        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workoutLogTitle, entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal, sessionID: sessionID, recordAwards: false)
+        let analysis = WorkoutAnalysis.fromSavedDrafts(workoutTitle: workoutLogTitle, entryDate: dateString, sessionID: sessionID,
+            drafts: drafts, durationSeconds: max(1, Int(finishedAt.timeIntervalSince(startedAt))), gymName: gymName,
+            completedAt: finishedAt, history: parityHistory, historyComplete: true, exerciseIdentity: entryReferenceData.exerciseIdentity)
+        completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workoutLogTitle,
+            entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal,
+            sessionID: sessionID, recordAwards: false, analysis: analysis)
     }
 
     private func parityReset() {
@@ -4829,22 +4879,32 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let persistenceTokenAtSave = draftPersistenceToken
         let sharing = intent == .finish && canOfferAutoShare ? autoShareFinishDecision : nil
         let finishingSessionID = sessionID
+        let savedTitle = workoutLogTitle
+        let savedDate = dateString
+        let savedDrafts = drafts
+        let savedGym = gymName
+        let savedStartedAt = startedAt
+        let finishingAt = Date()
+        let savedDuration = intent == .finish ? max(1, Int(finishingAt.timeIntervalSince(savedStartedAt))) : nil
+        let analysisHistory = intent == .finish && coachAccountID == nil ? achievementHistoryStore.sessions : []
+        let analysisHistoryComplete = achievementHistoryStore.hasCompleteHistory
+        let analysisIdentity = entryReferenceData.exerciseIdentity
         activeSaveIntent = exerciseID == nil ? intent : nil
         activeExerciseSaveID = exerciseID
         Task {
             let result = await offlineSyncStore.save(
                 email: clientEmail,
-                sessionID: sessionID,
+                sessionID: finishingSessionID,
                 workoutTemplateID: workout.id,
-                workoutTitle: workoutLogTitle,
-                gymName: gymName,
-                entryDate: dateString,
+                workoutTitle: savedTitle,
+                gymName: savedGym,
+                entryDate: savedDate,
                 exercises: exercises,
-                drafts: drafts,
+                drafts: savedDrafts,
                 groupAssignments: groupAssignments,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: intent == .finish,
-                workoutDurationSeconds: intent == .finish ? max(1, Int(Date().timeIntervalSince(startedAt))) : nil,
+                workoutDurationSeconds: savedDuration,
                 difficultyRating: difficultyRating,
                 energyBefore: parityEnergyBefore,
                 energyAfter: parityEnergyAfter,
@@ -4878,17 +4938,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 activeWorkoutStore?.clear(sessionID: finishingSessionID, finished: true)
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
+                let analysis = coachAccountID == nil ? WorkoutAnalysis.fromSavedDrafts(
+                    workoutTitle: savedTitle, entryDate: savedDate, sessionID: finishingSessionID, drafts: savedDrafts,
+                    durationSeconds: savedDuration, gymName: savedGym, completedAt: finishingAt,
+                    history: analysisHistory, historyComplete: analysisHistoryComplete, exerciseIdentity: analysisIdentity
+                ) : nil
                 let celebration = WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail,
-                    workoutTitle: workoutLogTitle,
-                    entryDate: dateString,
-                    startedAt: startedAt,
-                    drafts: drafts,
+                    workoutTitle: savedTitle,
+                    entryDate: savedDate,
+                    startedAt: savedStartedAt,
+                    drafts: savedDrafts,
                     history: achievementHistoryStore.sessions,
                     weeklyGoal: weeklyWorkoutGoal,
-                    sessionID: sessionID,
+                    sessionID: finishingSessionID,
                     historyIsComplete: achievementHistoryStore.hasCompleteHistory && offlineSyncStore.state == .synced,
-                    syncPending: result == .queued
+                    syncPending: result == .queued,
+                    analysis: analysis
                 )
                 completionCelebration = celebration
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
@@ -7256,7 +7322,7 @@ private final class ExerciseMotionRedirectPolicy: NSObject, URLSessionTaskDelega
 /// Finds the two photograph panels from their pixel bounds rather than choosing
 /// a template by its border color. Unknown artwork remains uncropped.
 enum ExercisePhotoPanelBounds {
-    static func normalizedCropRect(in image: CGImage) -> CGRect? {
+    static func normalizedCropRect(in image: CGImage, firstPoseOnly: Bool = false) -> CGRect? {
         let width = image.width
         let height = image.height
         guard width >= 40, height >= 40 else { return nil }
@@ -7299,10 +7365,53 @@ enum ExercisePhotoPanelBounds {
         }
         guard let vertical = largestSpan(in: rows, maximumGap: max(2, Int(CGFloat(height) * 0.03))),
               vertical.count >= Int(CGFloat(height) * 0.55) else { return nil }
+        let midpoint = horizontal.lowerBound + horizontal.count / 2
+        let searchMargin = Int(Double(horizontal.count) * 0.15)
+        let separator = firstPoseOnly
+            ? (midpoint - searchMargin...midpoint + searchMargin)
+                .filter { !columns[$0] }
+                .min { abs($0 - midpoint) < abs($1 - midpoint) }
+            : nil
+        let visibleWidth = (separator ?? horizontal.upperBound) - horizontal.lowerBound
         return CGRect(x: CGFloat(horizontal.lowerBound) / CGFloat(width),
                       y: CGFloat(vertical.lowerBound) / CGFloat(height),
-                      width: CGFloat(horizontal.count) / CGFloat(width),
+                      width: CGFloat(visibleWidth) / CGFloat(width),
                       height: CGFloat(vertical.count) / CGFloat(height))
+    }
+
+    /// Reviewed bundled illustrations use two equal panels. Catalog artwork also
+    /// needs a clear gutter, so wide single-pose artwork still renders whole.
+    static func illustrationFirstPose(in image: CGImage, reviewedPair: Bool = false) -> CGRect? {
+        guard image.width >= 40, image.height >= 40,
+              (1.93...2.08).contains(Double(image.width) / Double(image.height)) else { return nil }
+        let half = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        if reviewedPair { return half }
+
+        let width = 80
+        let height = 40
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let decoded = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            return true
+        }
+        guard decoded else { return nil }
+        func occupied(_ columns: Range<Int>) -> Int {
+            (4..<(height - 4)).reduce(0) { count, y in
+                count + columns.reduce(0) { rowCount, x in
+                    let offset = (y * width + x) * 4
+                    let visible = pixels[offset + 3] > 192 && min(pixels[offset], pixels[offset + 1], pixels[offset + 2]) < 195
+                    return rowCount + (visible ? 1 : 0)
+                }
+            }
+        }
+        let midpoint = width / 2
+        guard occupied(4..<(midpoint - 3)) > 30, occupied((midpoint + 3)..<(width - 4)) > 30,
+              occupied((midpoint - 1)..<(midpoint + 1)) < 9 else { return nil }
+        return half
     }
 
     private static func largestSpan(in values: [Bool], maximumGap: Int) -> Range<Int>? {
@@ -7336,10 +7445,15 @@ struct ExerciseBrandedArtwork: View {
     let isBranded: Bool
     var preservesPhotoAspectRatio = false
     var illustrationFallbackAsset: String? = nil
+    var prefersFirstPose = false
+    var isCatalogIllustration = false
+    var fallbackAnatomyAsset: String? = nil
 
-    private static func photoPanelCrop(for image: UIImage?, isBranded: Bool) -> CGRect? {
-        guard isBranded, let cgImage = image?.cgImage else { return nil }
-        return ExercisePhotoPanelBounds.normalizedCropRect(in: cgImage)
+    private func photoPanelCrop(for image: UIImage?) -> CGRect? {
+        guard let pixels = image?.cgImage else { return nil }
+        if isBranded { return ExercisePhotoPanelBounds.normalizedCropRect(in: pixels, firstPoseOnly: prefersFirstPose) }
+        if isCatalogIllustration && prefersFirstPose { return ExercisePhotoPanelBounds.illustrationFirstPose(in: pixels) }
+        return nil
     }
 
     var body: some View {
@@ -7349,9 +7463,10 @@ struct ExerciseBrandedArtwork: View {
                 if let image = loader.image {
                     ExerciseUIImageView(image: image, normalizedCropRect: cropRect, contentMode: .scaleAspectFit)
                 } else if let illustrationFallbackAsset {
-                    Image(illustrationFallbackAsset)
-                        .resizable()
-                        .scaledToFit()
+                    ExerciseBundledArtwork(asset: illustrationFallbackAsset, prefersFirstPose: prefersFirstPose,
+                                           fallbackAnatomyAsset: fallbackAnatomyAsset)
+                } else if let fallbackAnatomyAsset {
+                    Image(fallbackAnatomyAsset).resizable().scaledToFit()
                 } else if loader.isLoading {
                     ProgressView().tint(Color.fwbLime)
                 } else {
@@ -7366,7 +7481,7 @@ struct ExerciseBrandedArtwork: View {
         .task(id: urls) {
             await loader.load(urls: urls, animated: false)
             guard !Task.isCancelled else { return }
-            cropRect = Self.photoPanelCrop(for: loader.image, isBranded: isBranded)
+            cropRect = photoPanelCrop(for: loader.image)
             if let image = loader.image, image.size.height > 0 {
                 let crop = cropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
                 photoAspectRatio = (image.size.width * crop.width) / (image.size.height * crop.height)
@@ -7538,14 +7653,8 @@ struct ExerciseMediaViewer: View {
 }
 
 struct ExerciseGuideArtwork: View {
-    struct WorkoutCardPresentation {
-        let exerciseName: String
-        let openGuide: () -> Void
-    }
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.clientNavigationTabIsSelected) private var isClientTabSelected
     @State private var clip: ExerciseMotionClip?
     @State private var startedAt: Date?
     @State private var elapsed: TimeInterval = 0
@@ -7553,19 +7662,12 @@ struct ExerciseGuideArtwork: View {
     @State private var loadFailed = false
 
     let media: ExerciseMedia
-    var workoutCard: WorkoutCardPresentation? = nil
 
     private var motionAction: String { startedAt == nil ? "Play motion" : "Pause motion" }
     private var motionIcon: String { startedAt == nil ? "play.fill" : "pause.fill" }
 
     var body: some View {
-        Group {
-            if let workoutCard {
-                workoutCardArtwork(workoutCard)
-            } else {
-                guideArtwork
-            }
-        }
+        guideArtwork
         .task(id: isLoading) {
             guard isLoading, let url = media.motionURL else { return }
             let loaded = await ExerciseMotionClip.load(from: url)
@@ -7580,9 +7682,6 @@ struct ExerciseGuideArtwork: View {
         }
         .onChange(of: reduceMotion) { _, enabled in
             if enabled { stopPlayback() }
-        }
-        .onChange(of: isClientTabSelected) { _, selected in
-            if workoutCard != nil, !selected { stopPlayback() }
         }
         .onDisappear { stopPlayback() }
     }
@@ -7615,51 +7714,6 @@ struct ExerciseGuideArtwork: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
-        }
-    }
-
-    private func workoutCardArtwork(_ card: WorkoutCardPresentation) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            Button {
-                stopPlayback()
-                card.openGuide()
-            } label: {
-                artwork
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .accessibilityHidden(true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("View \(card.exerciseName) demonstration")
-
-            HStack(alignment: .bottom, spacing: 8) {
-                if loadFailed {
-                    Text("Motion couldn’t load")
-                        .font(FWBFont.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(7)
-                        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
-                }
-
-                Button(action: togglePlayback) {
-                    Group {
-                        if isLoading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: motionIcon)
-                                .font(FWBFont.body.weight(.semibold))
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.85), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isLoading)
-                .accessibilityLabel(isLoading ? "Loading \(card.exerciseName) motion" : "\(motionAction) for \(card.exerciseName)")
-                .accessibilityIdentifier("workout.exercise.motion.toggle")
-            }
-            .padding(8)
         }
     }
 

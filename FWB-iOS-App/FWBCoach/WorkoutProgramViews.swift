@@ -962,6 +962,7 @@ struct ExerciseBrandedPreview: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
     var showsName = false
+    var usesCompactThumbnail = false
     @State private var guide: ExerciseMediaViewerRequest?
     private var media: ExerciseMedia { .preview(for: exercise, approvedExercises: approvedExercises) }
 
@@ -970,17 +971,25 @@ struct ExerciseBrandedPreview: View {
             guide = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: media)
         } label: {
             HStack(spacing: 6) {
-                ZStack(alignment: .bottomTrailing) {
-                    ExercisePrimaryArtwork(media: media)
-                    .frame(width: 76, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Image(systemName: "info")
-                        .font(FWBFont.sized(7).weight(.heavy))
-                        .foregroundStyle(Color.fwbBrandPrimary)
-                        .frame(width: 15, height: 15)
-                        .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
-                        .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
-                        .padding(2)
+                Group {
+                    if usesCompactThumbnail {
+                        ExerciseCompactThumbnailArtwork(exerciseName: exercise.name, media: media)
+                    } else {
+                        ExercisePrimaryArtwork(media: media)
+                    }
+                }
+                .frame(width: usesCompactThumbnail ? 48 : 76, height: usesCompactThumbnail ? 48 : 50)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    if !usesCompactThumbnail {
+                        Image(systemName: "info")
+                            .font(FWBFont.sized(7).weight(.heavy))
+                            .foregroundStyle(Color.fwbBrandPrimary)
+                            .frame(width: 15, height: 15)
+                            .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
+                            .padding(2)
+                    }
                 }
                 if showsName {
                     Text(exercise.name.fwbTitleCased)

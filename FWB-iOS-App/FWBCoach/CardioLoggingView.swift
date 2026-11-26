@@ -791,35 +791,44 @@ struct CardioLoggingView<WorkoutSelector: View>: View {
     private func finishWorkout(difficultyRating: Int?) {
         focusedField = nil
         isFinishing = true
+        let savedDate = dateString
+        let savedSessionID = sessionID
+        let savedDraft = cardioDraft
+        let savedExercise = cardioExercise
+        let savedCalories = Double(CardioLogCodec.parseNotes(savedDraft.notes).calories)
+        let savedDistance = Double(savedDraft.reps)
 
         Task {
             let result = await offlineSyncStore.save(
                 email: clientEmail,
-                sessionID: sessionID,
+                sessionID: savedSessionID,
                 workoutTemplateID: ContinuitySync.stableUUID(namespace: "fwb-quick-workout", name: "cardio"),
                 workoutTitle: workoutTitle,
-                entryDate: dateString,
-                exercises: [cardioExercise],
-                drafts: [cardioDraft],
+                entryDate: savedDate,
+                exercises: [savedExercise],
+                drafts: [savedDraft],
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: true,
                 difficultyRating: difficultyRating
             )
             isFinishing = false
             guard result == .synced || result == .queued else { return }
-            completionCelebration = WorkoutPraiseEvaluator.cardio(
+            var celebration = WorkoutPraiseEvaluator.cardio(
                 clientEmail: clientEmail,
-                cardioType: normalizedCardioType,
-                entryDate: dateString,
-                durationMinutes: Double(duration) ?? 0,
-                distanceMiles: Double(distance),
-                calories: Double(calories),
+                cardioType: savedDraft.exerciseName,
+                entryDate: savedDate,
+                durationMinutes: savedDraft.weightValue,
+                distanceMiles: savedDistance,
+                calories: savedCalories,
                 history: achievementHistoryStore.sessions,
                 weeklyGoal: weeklyWorkoutGoal,
-                sessionID: sessionID,
+                sessionID: savedSessionID,
                 historyIsComplete: achievementHistoryStore.hasCompleteHistory && offlineSyncStore.state == .synced,
                 syncPending: result == .queued
             )
+            celebration.analysis = WorkoutAnalysis.fromSavedDrafts(workoutTitle: savedDraft.exerciseName,
+                entryDate: savedDate, sessionID: savedSessionID, drafts: [savedDraft])
+            completionCelebration = celebration
             WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
 
             await HealthKitWorkoutSyncStore.shared.saveCardioWorkoutIfAuthorized(

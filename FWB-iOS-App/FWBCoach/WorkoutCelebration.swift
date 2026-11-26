@@ -23,6 +23,7 @@ struct WorkoutCelebration: Identifiable {
     var earnedXP = 0
     var leveledUp = false
     var awardsPendingSync = false
+    var analysis: WorkoutAnalysis? = nil
 }
 
 struct WorkoutCelebrationMetric: Identifiable {
@@ -30,6 +31,287 @@ struct WorkoutCelebrationMetric: Identifiable {
     let value: String
 
     var id: String { title }
+}
+
+struct WorkoutAnalysisExercise: Identifiable {
+    let id: String
+    let name: String
+    let metrics: [WorkoutCelebrationMetric]
+    let comparison: WorkoutAnalysisComparison?
+}
+
+struct WorkoutAnalysisComparison {
+    struct Result {
+        let entryDate: String
+        let weight: Double
+        let reps: Int
+    }
+
+    let current: Result?
+    let previous: Result?
+    let next: WorkoutProgressionRecommendation
+}
+
+struct WorkoutAnalysis: Identifiable {
+    let id = UUID()
+    let workoutTitle: String
+    let entryDate: String
+    let metrics: [WorkoutCelebrationMetric]
+    let highlights: [String]
+    let exercises: [WorkoutAnalysisExercise]
+
+    static func canAnalyze(_ session: WorkoutHistorySession) -> Bool {
+        guard !session.records.isEmpty else { return false }
+        if session.records.contains(where: { $0.completedAt != nil }) { return true }
+        return session.sessionID == nil && session.records.allSatisfy {
+            !$0.hasSessionIdentity || $0.sourceVersion == 0
+        }
+    }
+
+    static func fromSavedDrafts(
+        workoutTitle: String, entryDate: String, sessionID: UUID?,
+        drafts: [WorkoutSetDraft], durationSeconds: Int? = nil, gymName: String? = nil,
+        completedAt: Date = Date(), history: [WorkoutHistorySession] = [], historyComplete: Bool = false,
+        exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
+    ) -> Self {
+        let records = drafts.enumerated().compactMap { index, draft -> WorkoutHistoryRecord? in
+            guard draft.isCompleted, draft.containsEntry else { return nil }
+            let timed = draft.setType == .timed
+            let isCardio = draft.exerciseCode.caseInsensitiveCompare("CARDIO") == .orderedSame
+            let effort = draft.validatedEffortValue
+            return WorkoutHistoryRecord(sessionID: sessionID, setID: draft.id,
+                entryDate: entryDate, workoutTitle: workoutTitle, exerciseCode: draft.exerciseCode,
+                exerciseName: draft.exerciseName, gymName: gymName, exerciseOrder: index, setNumber: draft.setNumber,
+                weightUsed: timed && isCardio ? draft.durationValue / 60 : draft.weightValue,
+                reps: timed && !isCardio ? nil : Double(draft.reps), notes: draft.notes, completedAt: completedAt,
+                effortScale: effort == nil ? nil : draft.effortScale, effortValue: effort,
+                setType: draft.setType, durationSeconds: timed ? draft.durationValue : nil,
+                workoutDurationSeconds: durationSeconds.map(Double.init), progressionTarget: draft.progressionTarget)
+        }
+        let session = WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: records)
+        return Self(session: session, exerciseIdentity: exerciseIdentity, history: history, historyComplete: historyComplete)
+    }
+
+    init(session: WorkoutHistorySession, exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity(),
+         history: [WorkoutHistorySession] = [], historyComplete: Bool = false, now: Date = Date()) {
+        workoutTitle = session.workoutTitle
+        entryDate = session.entryDate
+        let priorSessions = Self.priorSessions(to: session, in: history)
+        let workoutExercises = session.exercises(using: exerciseIdentity)
+        let breakdown = workoutExercises.compactMap { exercise -> WorkoutAnalysisExercise? in
+            let cardio = Self.cardioMetrics(exercise.records)
+            let lifted = Self.strengthMetrics(exercise.records)
+            let metrics = lifted + cardio
+            guard !metrics.isEmpty else { return nil }
+            let comparison = Self.compare(exercise, session: session, priorSessions: priorSessions,
+                                          historyComplete: historyComplete, identity: exerciseIdentity, now: now)
+            return WorkoutAnalysisExercise(id: exercise.id, name: exercise.name, metrics: metrics, comparison: comparison)
+        }
+        if session.isCardioOnly, breakdown.count == 1, let activity = breakdown.first {
+            metrics = activity.metrics
+            exercises = []
+            highlights = []
+            return
+        }
+
+        var overview: [WorkoutCelebrationMetric] = []
+        if !breakdown.isEmpty {
+            overview.append(.init(title: "Exercises", value: breakdown.count.formatted()))
+        }
+        if let seconds = Self.positive(session.workoutDurationSeconds) {
+            overview.append(.init(title: "Duration", value: Self.duration(seconds)))
+        }
+        overview += Self.strengthMetrics(session.records)
+        overview += Self.cardioMetrics(session.records, groupsActivities: true)
+        metrics = overview
+        exercises = breakdown
+
+        let loadedExercises = workoutExercises.compactMap { exercise -> (String, Double)? in
+            let volume = Self.sum(Self.strengthRecords(exercise.records).map(\.volume))
+            return volume > 0 ? (exercise.name, volume) : nil
+        }
+        if loadedExercises.count > 1, let mostVolume = loadedExercises.max(by: { $0.1 < $1.1 }),
+           loadedExercises.filter({ $0.1 == mostVolume.1 }).count == 1 {
+            highlights = ["\(mostVolume.0) had the most volume at \(Self.number(mostVolume.1)) lb."]
+        } else {
+            highlights = []
+        }
+    }
+
+    private static func completionTime(_ session: WorkoutHistorySession) -> Date? {
+        session.records.compactMap(\.completedAt).max()
+    }
+
+    private static func priorSessions(to session: WorkoutHistorySession, in history: [WorkoutHistorySession]) -> [WorkoutHistorySession] {
+        let completedAt = completionTime(session)
+        return history.filter {
+            guard $0.id != session.id else { return false }
+            if $0.entryDate != session.entryDate { return $0.entryDate < session.entryDate }
+            guard let earlierTime = completionTime($0), let completedAt else { return false }
+            return earlierTime < completedAt
+        }.sorted {
+            if $0.entryDate != $1.entryDate { return $0.entryDate > $1.entryDate }
+            return (completionTime($0) ?? .distantPast) > (completionTime($1) ?? .distantPast)
+        }
+    }
+
+    private static func compare(
+        _ exercise: WorkoutHistoryExercise, session: WorkoutHistorySession, priorSessions: [WorkoutHistorySession],
+        historyComplete: Bool, identity: ExerciseHistoryIdentity, now: Date
+    ) -> WorkoutAnalysisComparison? {
+        guard WorkoutProgression.supportsExercise(exercise.name), WorkoutAssistance.kind(exercise.name) == nil else { return nil }
+        let currentRows = strengthRecords(exercise.records)
+        guard currentRows.contains(where: { $0.resolvedSetType == .working }) else { return nil }
+        let currentGym = WorkoutGym.cleaned(session.gymName)
+        let currentAtGym = currentRows.filter { sameGym($0.gymName, currentGym) }
+        let currentTargets = recordedTargets(currentAtGym)
+        let current = strongestResult(currentTargets, entryDate: session.entryDate)
+
+        // Unfinished or incompatible rows still block progression when they are the latest evidence.
+        let prior = priorSessions.compactMap { previous -> (session: WorkoutHistorySession, rows: [WorkoutHistoryRecord])? in
+            let rows = strengthRecords(previous.records).filter {
+                identity.matches(exercise.name, $0.exerciseName) && sameGym($0.gymName, currentGym) && !$0.isWarmUp
+            }
+            return rows.isEmpty ? nil : (previous, rows)
+        }
+        let previous = prior.lazy.filter { canAnalyze($0.session) }.compactMap {
+            strongestResult(recordedTargets($0.rows), entryDate: $0.session.entryDate)
+        }.first
+
+        let recommendation: WorkoutProgressionRecommendation
+        if !hasDistinctWorkingSets(currentAtGym) {
+            recommendation = .init(kind: "unavailable",
+                reason: "This workout recorded the exercise in more than one place. Review those sets before choosing targets.", targets: [])
+        } else if let config = currentAtGym.first(where: { $0.resolvedSetType == .working && $0.progressionTarget != nil })?.progressionTarget {
+            if !config.enabled {
+                recommendation = .init(kind: "disabled", reason: "Progression suggestions are off for this exercise.", targets: [])
+            } else if config.unit != "lb" || WorkoutProgression.normalizedConfig(config) == nil {
+                recommendation = .init(kind: "unavailable", reason: "Review this exercise’s planned targets before progressing.", targets: [])
+            } else {
+                recommendation = progressionRecommendation(config: config, current: currentAtGym,
+                    prior: prior.map(\.rows), repeatTargets: currentTargets, historyComplete: historyComplete, now: now)
+            }
+        } else {
+            recommendation = .init(kind: "hold", reason: currentTargets.isEmpty
+                ? "Log a working set with weight and reps to get a target."
+                : "No progression plan was recorded. Repeat the working weights and reps you logged.", targets: currentTargets)
+        }
+        return WorkoutAnalysisComparison(current: current, previous: previous, next: recommendation)
+    }
+
+    private static func sameGym(_ recordGym: String?, _ currentGym: String?) -> Bool {
+        if currentGym == nil { return WorkoutGym.cleaned(recordGym) == nil }
+        return WorkoutGym.matches(recordGym, selectedGym: currentGym)
+    }
+
+    private static func hasDistinctWorkingSets(_ records: [WorkoutHistoryRecord]) -> Bool {
+        let rows = records.filter { $0.resolvedSetType == .working }
+        return Set(rows.map(\.exerciseCode)).count <= 1 && Set(rows.map(\.setNumber)).count == rows.count
+    }
+
+    private static func recordedTargets(_ records: [WorkoutHistoryRecord]) -> [WorkoutProgressionTarget] {
+        records.sorted { $0.setNumber < $1.setNumber }.compactMap { row in
+            guard row.hasKnownSetType, row.resolvedSetType == .working, (1..<1000).contains(row.setNumber),
+                  row.completedAt != nil || row.sessionID == nil && (!row.hasSessionIdentity || row.sourceVersion == 0),
+                  row.progressionTarget?.unit != "kg", row.weightUsed.isFinite, row.weightUsed > 0,
+                  let value = row.reps, let reps = Int(exactly: value), (1...1000).contains(reps) else { return nil }
+            return WorkoutProgressionTarget(setNumber: row.setNumber, weight: row.weightUsed, reps: reps)
+        }
+    }
+
+    private static func strongestResult(
+        _ targets: [WorkoutProgressionTarget], entryDate: String
+    ) -> WorkoutAnalysisComparison.Result? {
+        let target = targets.max { left, right in
+            left.weight == right.weight ? left.reps < right.reps : left.weight < right.weight
+        }
+        return target.map { .init(entryDate: entryDate, weight: $0.weight, reps: $0.reps) }
+    }
+
+    private static func progressionRecommendation(
+        config: WorkoutProgressionConfig, current: [WorkoutHistoryRecord], prior: [[WorkoutHistoryRecord]],
+        repeatTargets: [WorkoutProgressionTarget], historyComplete: Bool, now: Date
+    ) -> WorkoutProgressionRecommendation {
+        let name = String(config.exerciseKey.dropFirst(5))
+        let relevantCurrent = current.filter { !$0.isWarmUp }
+        let inputs = (relevantCurrent + prior.flatMap { $0 }).map { WorkoutProgressionHistoryInput($0, matchingExerciseName: name) }
+        let recommendation = WorkoutProgression.recommend(config: config, inputs: inputs, now: now,
+                                                          historyComplete: historyComplete, requiresRecordedEffort: true)
+        guard recommendation.kind == "increase" || recommendation.kind == "reps" else {
+            return .init(kind: "hold", reason: recommendation.reason, targets: repeatTargets)
+        }
+        // Historical entry dates define precedence in Analyze. A late sync or edit
+        // must not let the engine substitute older evidence for a more recent log.
+        let newest = relevantCurrent.compactMap(\.completedAt).max()
+        let priorTimes = prior.map { $0.compactMap(\.completedAt).max() }
+        let ranked = ([newest] + priorTimes).compactMap { $0 }
+        guard newest != nil, zip(ranked, ranked.dropFirst()).allSatisfy({ $0.0 > $0.1 }),
+              recommendation.kind != "increase" || prior.prefix(config.requiredSessions - 1).allSatisfy({ rows in
+                  hasDistinctWorkingSets(rows) && rows.allSatisfy { $0.completedAt != nil }
+              }) else {
+            return .init(kind: "hold", reason: "Repeat your recorded targets until recent sessions can be compared reliably.",
+                         targets: repeatTargets)
+        }
+        return recommendation
+    }
+
+    private static func strengthRecords(_ records: [WorkoutHistoryRecord]) -> [WorkoutHistoryRecord] {
+        records.filter { !$0.isCardio && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame }
+    }
+
+    private static func strengthMetrics(_ records: [WorkoutHistoryRecord]) -> [WorkoutCelebrationMetric] {
+        let strength = strengthRecords(records)
+        let working = strength.filter(\.countsTowardWorkingMetrics)
+        var metrics: [WorkoutCelebrationMetric] = []
+        if !working.isEmpty { metrics.append(.init(title: "Working sets", value: working.count.formatted())) }
+        let reps = sum(working.map { $0.reps ?? 0 })
+        if reps > 0 { metrics.append(.init(title: "Reps", value: number(reps))) }
+        let volume = sum(working.map(\.volume))
+        if volume > 0 { metrics.append(.init(title: "Volume", value: "\(number(volume)) lb")) }
+        let timed = sum(strength.filter { $0.resolvedSetType == .timed }.map { $0.durationSeconds ?? 0 })
+        if timed > 0 { metrics.append(.init(title: "Timed work", value: duration(timed))) }
+        return metrics
+    }
+
+    private static func cardioMetrics(_ records: [WorkoutHistoryRecord], groupsActivities: Bool = false) -> [WorkoutCelebrationMetric] {
+        let cardio = records.filter(\.isCardio)
+        var metrics: [WorkoutCelebrationMetric] = []
+        let seconds = sum(cardio.map { $0.weightUsed * 60 })
+        if seconds > 0 { metrics.append(.init(title: groupsActivities ? "Cardio time" : "Duration", value: duration(seconds))) }
+        let distance = sum(cardio.map { $0.reps ?? 0 })
+        if distance > 0 { metrics.append(.init(title: "Distance", value: "\(number(distance)) mi")) }
+        let calories = cardio.compactMap { Double($0.cardioDetails.calories) }.filter { $0.isFinite && $0 >= 0 }
+        if !calories.isEmpty { metrics.append(.init(title: "Calories", value: number(sum(calories)))) }
+        if !groupsActivities, seconds > 0, distance > 0,
+           cardio.allSatisfy({ positive($0.weightUsed) != nil && positive($0.reps) != nil }),
+           let pace = Int(exactly: (seconds / distance).rounded()), pace > 0 {
+            let paceSeconds = String(format: "%02d", pace % 60)
+            metrics.append(.init(title: "Average pace", value: "\(pace / 60):\(paceSeconds) /mi"))
+        }
+        return metrics
+    }
+
+    private static func positive(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return value
+    }
+
+    private static func sum(_ values: [Double]) -> Double {
+        let total = values.compactMap { positive($0) }.reduce(0, +)
+        return total.isFinite ? total : 0
+    }
+
+    private static func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    private static func duration(_ seconds: Double) -> String {
+        guard let rounded = Int(exactly: seconds.rounded()) else { return "\(number(seconds / 60)) min" }
+        let minutes = rounded / 60
+        let remainder = rounded % 60
+        if minutes == 0 { return "\(number(seconds)) sec" }
+        return remainder == 0 ? "\(minutes.formatted()) min" : "\(minutes.formatted()) min \(remainder) sec"
+    }
 }
 
 struct WorkoutPraiseAchievement: Identifiable, Hashable {
@@ -69,7 +351,7 @@ enum WorkoutPraiseEvaluator {
         clientEmail: String, workoutTitle: String, entryDate: String, startedAt: Date,
         drafts: [WorkoutSetDraft], history: [WorkoutHistorySession], weeklyGoal: Int,
         sessionID: UUID? = nil, historyIsComplete: Bool = true,
-        syncPending: Bool = false, recordAwards: Bool = true
+        syncPending: Bool = false, recordAwards: Bool = true, analysis: WorkoutAnalysis? = nil
     ) -> WorkoutCelebration {
         let finishedAt = history.flatMap(\.records).filter { sessionID != nil && $0.sessionID == sessionID }
             .compactMap(\.completedAt).min() ?? Date()
@@ -83,12 +365,14 @@ enum WorkoutPraiseEvaluator {
                 durationSeconds: draft.setType == .timed ? draft.durationValue : nil)
         }
         let duration = max(Int(Date().timeIntervalSince(startedAt) / 60), 1)
-        return celebration(clientEmail: clientEmail, workoutTitle: workoutTitle, entryDate: entryDate,
+        var result = celebration(clientEmail: clientEmail, workoutTitle: workoutTitle, entryDate: entryDate,
             sessionID: sessionID, records: records, history: history, weeklyGoal: weeklyGoal,
             metrics: [WorkoutCelebrationMetric(title: "TIME", value: "\(duration) min"),
                       WorkoutCelebrationMetric(title: "SETS", value: "\(completed.count)"),
                       WorkoutCelebrationMetric(title: "VOLUME", value: format(completed.reduce(0) { $0 + $1.volume }, suffix: " lb"))],
             historyIsComplete: historyIsComplete, syncPending: syncPending, recordAwards: recordAwards)
+        result.analysis = analysis
+        return result
     }
 
     static func cardio(
@@ -462,12 +746,207 @@ struct WorkoutDifficultyPromptView: View {
     }
 }
 
+struct WorkoutAnalysisButton: View {
+    let identifier: String
+    let makeAnalysis: () async -> WorkoutAnalysis?
+    @State private var analysis: WorkoutAnalysis?
+    @State private var isAnalyzing = false
+
+    var body: some View {
+        Button {
+            isAnalyzing = true
+        } label: {
+            Group {
+                if isAnalyzing {
+                    ProgressView()
+                        .accessibilityLabel("Loading workout analysis")
+                } else {
+                    Label("Analyze Workout", systemImage: "chart.bar.xaxis")
+                }
+            }
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .background(Color.fwbCard, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.fwbLime, lineWidth: 1) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .disabled(isAnalyzing)
+        .task(id: isAnalyzing) {
+            guard isAnalyzing else { return }
+            let result = await makeAnalysis()
+            guard !Task.isCancelled else { return }
+            analysis = result
+            isAnalyzing = false
+        }
+        .sheet(item: $analysis) { analysis in
+            WorkoutAnalysisView(analysis: analysis)
+                .presentationDetents([.large])
+        }
+    }
+}
+
+private struct WorkoutAnalysisView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let analysis: WorkoutAnalysis
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(analysis.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                        .font(FWBFont.title2.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(WorkoutHistoryFormat.date(analysis.entryDate))
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                    if analysis.metrics.isEmpty {
+                        Text("There aren’t any recorded metrics to analyze for this workout.")
+                            .foregroundStyle(Color.fwbMuted)
+                    } else {
+                        metricGrid(analysis.metrics)
+                        ForEach(analysis.highlights, id: \.self) { highlight in
+                            Label(highlight, systemImage: "chart.bar.fill")
+                                .font(FWBFont.subheadline)
+                                .foregroundStyle(Color.fwbLime)
+                        }
+                    }
+                    ForEach(analysis.exercises) { exercise in
+                        FWBRule()
+                        Text(exercise.name.fwbTitleCased)
+                            .font(FWBFont.headline.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                        if let comparison = exercise.comparison {
+                            exerciseComparison(comparison)
+                        }
+                        metricGrid(exercise.metrics)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+            }
+            .foregroundStyle(Color.fwbWarmWhite)
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .navigationTitle("Workout Analysis")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("workoutAnalysis.done")
+                }
+            }
+            .accessibilityIdentifier("workoutAnalysis.summary")
+        }
+    }
+
+    private func exerciseComparison(_ comparison: WorkoutAnalysisComparison) -> some View {
+        let results = [
+            comparison.previous.map {
+                WorkoutCelebrationMetric(title: "Previous · \(WorkoutHistoryFormat.date($0.entryDate))",
+                                         value: "\(load($0.weight)) × \($0.reps) reps")
+            },
+            comparison.current.map {
+                WorkoutCelebrationMetric(title: "Top set this workout", value: "\(load($0.weight)) × \($0.reps) reps")
+            }
+        ].compactMap { $0 }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            if !results.isEmpty { metricGrid(results) }
+            if let current = comparison.current, let previous = comparison.previous {
+                Text(workoutChange(current, from: previous))
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+            } else if comparison.previous == nil {
+                Text("No comparable previous working set.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+
+            if !comparison.next.targets.isEmpty {
+                Text("Next targets from this workout")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .padding(.top, 4)
+            }
+            let targets = comparison.next.targets
+            if let first = targets.first, targets.count > 1,
+               targets.allSatisfy({ $0.weight == first.weight && $0.reps == first.reps }) {
+                comparisonLine("\(targets.count) sets", "\(load(first.weight)) × \(first.reps) reps")
+            } else {
+                ForEach(targets, id: \.setNumber) { target in
+                    comparisonLine("Set \(target.setNumber)", "\(load(target.weight)) × \(target.reps) reps")
+                }
+            }
+            Text(comparison.next.reason)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func workoutChange(_ current: WorkoutAnalysisComparison.Result,
+                               from previous: WorkoutAnalysisComparison.Result) -> String {
+        var changes: [String] = []
+        let weightDifference = current.weight - previous.weight
+        if weightDifference != 0 {
+            changes.append("\(load(abs(weightDifference))) \(weightDifference > 0 ? "heavier" : "lighter")")
+        }
+        let repDifference = current.reps - previous.reps
+        if repDifference != 0 {
+            let unit = abs(repDifference) == 1 ? "rep" : "reps"
+            changes.append("\(abs(repDifference)) \(unit) \(repDifference > 0 ? "more" : "fewer")")
+        }
+        return changes.isEmpty ? "Same weight and reps." : changes.joined(separator: " · ")
+    }
+
+    private func comparisonLine(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            Text(value)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func load(_ weight: Double) -> String {
+        "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb"
+    }
+
+    private func metricGrid(_ metrics: [WorkoutCelebrationMetric]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
+                  alignment: .leading, spacing: 12) {
+            ForEach(metrics) { metric in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(metric.title)
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                    Text(metric.value)
+                        .font(FWBFont.headline.weight(.bold))
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
 struct WorkoutCelebrationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     let celebration: WorkoutCelebration
+    var showsAnalysis = true
     var onContinue: () -> Void = {}
 
     @State private var isAnimated = false
@@ -490,6 +969,9 @@ struct WorkoutCelebrationView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     celebrationHero
                     summaryCard
+                    if showsAnalysis, let analysis = celebration.analysis {
+                        WorkoutAnalysisButton(identifier: "celebration.analyze") { analysis }
+                    }
                     if let progress = celebration.progress {
                         if celebration.earnedXP > 0 {
                             Label("+\(celebration.earnedXP) XP earned", systemImage: "sparkles")

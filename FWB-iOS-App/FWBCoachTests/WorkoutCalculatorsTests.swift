@@ -796,6 +796,59 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertEqual(crop.maxY, 346 / 400.0, accuracy: 0.002)
     }
 
+    func testCompactArtworkKeepsOnlyTheFirstRecognizedPhotoPanel() throws {
+        let first = CGRect(x: 30, y: 54, width: 208, height: 292)
+        let second = CGRect(x: 246, y: 54, width: 214, height: 292)
+        let pair = try photoBoundsFixture(background: .white, panels: [first, second])
+        let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: pair, firstPoseOnly: true))
+
+        XCTAssertEqual(crop.minX, first.minX / 800, accuracy: 0.002)
+        XCTAssertGreaterThanOrEqual(crop.maxX, first.maxX / 800)
+        XCTAssertLessThanOrEqual(crop.maxX, second.minX / 800)
+
+        let single = try photoBoundsFixture(background: .white, panels: [first.union(second)])
+        XCTAssertEqual(ExercisePhotoPanelBounds.normalizedCropRect(in: single, firstPoseOnly: true),
+                       ExercisePhotoPanelBounds.normalizedCropRect(in: single))
+    }
+
+    func testCompactAnatomyCropsReviewedPairsAndLeavesSinglePosesIntact() throws {
+        let startPose = CGRect(x: 70, y: 40, width: 260, height: 320)
+        let endPose = CGRect(x: 450, y: 40, width: 260, height: 320)
+        let pair = try photoBoundsFixture(background: .white, panels: [startPose, endPose])
+        let singleWide = try photoBoundsFixture(background: .white, panels: [startPose.union(endPose)])
+        let singleSquare = try photoBoundsFixture(background: .white, panels: [startPose], size: CGSize(width: 400, height: 400))
+        let reviewedAsset = try XCTUnwrap(UIImage(named: "ExerciseAnatomy-56-hip-thrust-machine")?.cgImage)
+        let firstHalf = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+
+        XCTAssertEqual(ExercisePhotoPanelBounds.illustrationFirstPose(in: pair), firstHalf)
+        XCTAssertEqual(ExercisePhotoPanelBounds.illustrationFirstPose(in: reviewedAsset, reviewedPair: true), firstHalf)
+        XCTAssertNil(ExercisePhotoPanelBounds.illustrationFirstPose(in: singleWide))
+        XCTAssertNil(ExercisePhotoPanelBounds.illustrationFirstPose(in: singleSquare, reviewedPair: true))
+    }
+
+    func testCompactThumbnailUsesKnownMuscleAndBundledDefaultForUnknownExercises() {
+        XCTAssertEqual(ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Custom Exercise", primaryMuscle: " glutes "),
+                       "Muscle-glutes")
+        XCTAssertEqual(ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Seated Cable Row - Overhand", primaryMuscle: nil),
+                       "Muscle-back")
+        let generic = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Custom Exercise", primaryMuscle: nil)
+        XCTAssertEqual(generic, "Muscle-full_body")
+        XCTAssertNotNil(UIImage(named: generic))
+    }
+
+    @MainActor
+    func testUnroutableThumbnailLeavesMuscleArtworkAvailable() async throws {
+        let invalidURL = try XCTUnwrap(URL(string: "invalid-workout-artwork://thumbnail"))
+        let loader = ExerciseRemoteImageLoader()
+        await loader.load(urls: [invalidURL], animated: false)
+
+        XCTAssertNil(loader.image)
+        XCTAssertFalse(loader.isLoading)
+        let fallback = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Cable Row", primaryMuscle: "back")
+        XCTAssertEqual(fallback, "Muscle-back")
+        XCTAssertNotNil(UIImage(named: fallback))
+    }
+
     func testPhotoBoundsKeepFullHeightPosesWithoutCroppingTheirEnds() throws {
         let first = CGRect(x: 24, y: 0, width: 252, height: 400)
         let second = CGRect(x: 284, y: 0, width: 266, height: 400)

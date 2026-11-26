@@ -2284,7 +2284,8 @@ private struct WorkoutRoutineSection: View {
                                 return NSItemProvider(object: "\(workout.id):\(exerciseIndex)" as NSString)
                             }
                             .accessibilityLabel("Reorder \(exercise.name)")
-                        ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
+                        ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises,
+                                               showsName: true, usesCompactThumbnail: true)
                         ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
                         Menu {
                             Button("Edit exercise") { editor = WorkoutPreviewEditRequest(index: exerciseIndex, exercise: exercise, substitution: false) }

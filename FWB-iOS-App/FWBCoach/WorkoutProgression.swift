@@ -74,13 +74,18 @@ struct WorkoutProgressionHistoryInput: Decodable {
         case setType = "set_type", completedAt = "completed_at", entryDate = "entry_date", progressionTarget = "progression_target"
     }
 
-    init(_ row: WorkoutHistoryRecord) {
+    init(_ row: WorkoutHistoryRecord, matchingExerciseName: String? = nil) {
         sessionID = row.sessionID?.uuidString.lowercased(); knownIdentity = row.hasSessionIdentity; knownSetType = row.hasKnownSetType
-        exerciseName = row.exerciseName; exerciseCode = row.exerciseCode; setNumber = row.setNumber
+        exerciseName = matchingExerciseName ?? row.exerciseName; exerciseCode = row.exerciseCode; setNumber = row.setNumber
         weightUsed = row.weightUsed; reps = row.reps; effortScale = row.effortScale?.rawValue
         effortValue = row.effortValue; setType = row.setType?.rawValue
         completedAt = row.completedAt.map { ISO8601DateFormatter().string(from: $0) }
-        entryDate = row.entryDate; progressionTarget = row.progressionTarget
+        entryDate = row.entryDate
+        var target = row.progressionTarget
+        if let matchingExerciseName, let saved = target, saved.exerciseKey == WorkoutProgression.exerciseKey(row.exerciseName) {
+            target?.exerciseKey = WorkoutProgression.exerciseKey(matchingExerciseName)
+        }
+        progressionTarget = target
     }
 }
 
@@ -114,6 +119,8 @@ enum WorkoutProgression {
         let bodyweight = matches(#"\b(bodyweight|push[ -]?ups?|pull[ -]?ups?|chin[ -]?ups?|dips?|plank|dead bug|bird dog|burpee|jumping jack|mountain climber|inverted row|glute bridge|leg raise|knee raise|ab wheel|bear crawl)\b"#, name)
         return bodyweight && !matches(#"\b(weighted|dumbbell|barbell|cable|machine)\b"#, name)
     }
+    static func supportsExercise(_ name: String) -> Bool { !unsupported(name) }
+
     static func defaultConfig(for exercise: Exercise, plannedSets: Int? = nil) -> WorkoutProgressionConfig? {
         guard !exercise.hasInvalidProgression else { return nil }
         if var configured = exercise.progression {
@@ -175,11 +182,12 @@ enum WorkoutProgression {
     }
     static func recommend(config: WorkoutProgressionConfig, history: [WorkoutHistoryRecord], now: Date = Date(),
                           excludedSessionID: UUID? = nil, historyComplete: Bool = true) -> WorkoutProgressionRecommendation {
-        recommend(config: config, inputs: history.filter { exerciseKey($0.exerciseName) == config.exerciseKey }.map(WorkoutProgressionHistoryInput.init), now: now,
+        recommend(config: config, inputs: history.filter { exerciseKey($0.exerciseName) == config.exerciseKey }.map { WorkoutProgressionHistoryInput($0) }, now: now,
             excludedSessionID: excludedSessionID?.uuidString.lowercased(), historyComplete: historyComplete)
     }
     static func recommend(config: WorkoutProgressionConfig, inputs: [WorkoutProgressionHistoryInput], now: Date,
-                          excludedSessionID: String? = nil, historyComplete: Bool = true) -> WorkoutProgressionRecommendation {
+                          excludedSessionID: String? = nil, historyComplete: Bool = true,
+                          requiresRecordedEffort: Bool = false) -> WorkoutProgressionRecommendation {
         guard normalizedConfig(config) != nil else {
             return result("unavailable", "Set a valid rep range, working-set count, effort target, and weight increment first.")
         }
@@ -242,7 +250,7 @@ enum WorkoutProgression {
             let legacy = complete && config.unit == "lb" && rows.allSatisfy { $0.progressionTarget == nil }
             let fresh = now.timeIntervalSince(session.time) <= maxAge
             let effortMet = rows.allSatisfy { row in
-                guard let recordedEffort = rir(row) else { return true }
+                guard let recordedEffort = rir(row) else { return !requiresRecordedEffort }
                 return recordedEffort >= config.targetRIR
             }
             let upper = comparable && fresh && effortMet && rows.allSatisfy { ($0.reps ?? 0) >= Double(config.repMax) }
