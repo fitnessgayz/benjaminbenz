@@ -195,17 +195,27 @@ platform :ios do
     tester_id = matches.first.id
 
     individuals = "v1/builds/#{build.id}/individualTesters"
-    assert_audience = lambda do |expected_testers|
-      if app.get_beta_groups.any? { |group| group.fetch_builds.any? { |entry| entry.id == build.id } }
-        UI.user_error!("The build is already assigned to a TestFlight group.")
+    assert_audience = lambda do |report = false|
+      assigned_groups = app.get_beta_groups.select { |group| group.fetch_builds.any? { |entry| entry.id == build.id } }
+      internal_access = false
+      group_ids = assigned_groups.flat_map do |group|
+        members = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map { |page| page.body.fetch("data") }
+        ids = members.map { |tester| tester.fetch("id") }.uniq
+        if report
+          UI.message("Existing group #{group.name}: #{ids.size} tester records, Benjamin included: #{ids.include?(tester_id)}, internal: #{group.is_internal_group}.")
+        end
+        UI.user_error!("Existing TestFlight group #{group.name} gives access beyond Benjamin.") if
+          group.public_link_enabled || (ids - [tester_id]).any?
+        internal_access ||= group.is_internal_group && ids.include?(tester_id)
+        ids
       end
       assigned_ids = client.get(individuals).all_pages.flat_map do |page|
         page.body.fetch("data").map { |tester| tester.fetch("id") }
       end
-      UI.user_error!("The build has unexpected individual testers.") unless (assigned_ids - expected_testers).empty?
-      assigned_ids
+      UI.user_error!("The build has unexpected individual testers.") unless (assigned_ids - [tester_id]).empty?
+      [(assigned_ids + group_ids).uniq, internal_access]
     end
-    already_assigned = assert_audience.call([tester_id]).include?(tester_id)
+    existing_audience, internal_access = assert_audience.call(true)
 
     localized_notes = build.get_beta_build_localizations.find { |entry| entry.locale == "en-US" }
     if localized_notes
@@ -213,25 +223,27 @@ platform :ios do
     else
       Spaceship::ConnectAPI.post_beta_build_localizations(build_id: build.id, attributes: { locale: "en-US", whatsNew: notes })
     end
-    unless already_assigned
+    unless existing_audience.include?(tester_id)
       client.post("v1/builds/#{build.id}/relationships/individualTesters", { data: [{ type: "betaTesters", id: tester_id }] })
     end
-    UI.user_error!("App Store Connect has not confirmed Benjamin's assignment.") unless assert_audience.call([tester_id]) == [tester_id]
+    UI.user_error!("App Store Connect has not confirmed Benjamin's assignment.") unless assert_audience.call.first == [tester_id]
 
     detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
-    Spaceship::ConnectAPI.patch_build_beta_details(build_beta_details_id: detail.id, attributes: { autoNotifyEnabled: true }) unless detail.auto_notify_enabled
-    build.post_beta_app_review_submission if detail.ready_for_beta_submission?
-    detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
-    if %w[READY_FOR_BETA_TESTING BETA_APPROVED].include?(detail.external_build_state) && !detail.did_notify
-      UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call([tester_id]) == [tester_id]
-      client.post("v1/buildBetaNotifications", { data: { type: "buildBetaNotifications", relationships: {
-        build: { data: { type: "builds", id: build.id } }
-      } } })
+    unless internal_access
+      Spaceship::ConnectAPI.patch_build_beta_details(build_beta_details_id: detail.id, attributes: { autoNotifyEnabled: true }) unless detail.auto_notify_enabled
+      build.post_beta_app_review_submission if detail.ready_for_beta_submission?
       detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+      if %w[READY_FOR_BETA_TESTING BETA_APPROVED].include?(detail.external_build_state) && !detail.did_notify
+        UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call.first == [tester_id]
+        client.post("v1/buildBetaNotifications", { data: { type: "buildBetaNotifications", relationships: {
+          build: { data: { type: "builds", id: build.id } }
+        } } })
+        detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+      end
     end
-    UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call([tester_id]) == [tester_id]
-    UI.success("Assigned GRUNTR #{options.fetch(:version)} (#{build.version}) individually to Benjamin.")
-    UI.message("App Store Connect build ID: #{build.id}; external state: #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
+    UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call.first == [tester_id]
+    UI.success("Verified GRUNTR #{options.fetch(:version)} (#{build.version}) is assigned only to Benjamin.")
+    UI.message("App Store Connect build ID: #{build.id}; internal state: #{detail.internal_build_state}; external state: #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
   end
 
   private_lane :client_build_numbers do |options|
