@@ -105,9 +105,21 @@ struct FWBWatchHomeView: View {
         }
         .onAppear { hiitTimer.restore(for: store.context.accountID) }
         .onChange(of: store.context.accountID) { _, accountID in hiitTimer.restore(for: accountID) }
-        .task(id: scenePhase == .active ? hiitTimer.activeSessionID : nil) {
-            guard scenePhase == .active, let sessionID = hiitTimer.activeSessionID else { return }
-            await hiitTimer.trackIntervals(sessionID: sessionID) { scenePhase == .active && store.hapticsEnabled }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { hiitTimer.restore(for: store.context.accountID) }
+        }
+        .task(id: scenePhase == .active && hiitTimer.tracksAppleWorkout ? hiitTimer.session?.id : nil) {
+            if scenePhase == .active { await hiitTimer.recoverAppleWorkout() }
+        }
+        .task(id: scenePhase == .active || hiitTimer.tracksAppleWorkout ? hiitTimer.activeSessionID : nil) {
+            guard scenePhase == .active || hiitTimer.tracksAppleWorkout, let sessionID = hiitTimer.activeSessionID else { return }
+            await hiitTimer.trackIntervals(sessionID: sessionID) {
+                (scenePhase == .active || hiitTimer.tracksAppleWorkout) && store.hapticsEnabled
+            }
+        }
+        .task(id: hiitTimer.finishedSessionID) {
+            guard let sessionID = hiitTimer.finishedSessionID else { return }
+            await hiitTimer.saveCompletedWorkout(sessionID: sessionID, to: store)
         }
     }
 

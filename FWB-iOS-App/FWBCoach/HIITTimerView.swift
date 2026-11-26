@@ -2,6 +2,18 @@ import SwiftUI
 import UIKit
 
 struct HIITTimerView: View {
+    private enum SaveState: Equatable {
+        case pending
+        case saving
+        case saved(String)
+        case failed(String)
+    }
+
+    private struct SaveFailure: Codable {
+        let sessionID: UUID
+        let message: String
+    }
+
     let clientEmail: String
     var previewMode = false
 
@@ -10,7 +22,6 @@ struct HIITTimerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
     @AppStorage("restTimerHapticsEnabled") private var hapticsEnabled = true
-    @AppStorage("workoutKeepScreenAwake") private var keepScreenAwake = false
     @State private var work = FWBHIITPlan.standard.workSeconds
     @State private var rest = FWBHIITPlan.standard.restSeconds
     @State private var rounds = FWBHIITPlan.standard.rounds
@@ -20,9 +31,8 @@ struct HIITTimerView: View {
     @State private var isLoaded = false
     @State private var isConfirmingEnd = false
     @State private var isConfirmingDiscard = false
-    @State private var isSaving = false
-    @State private var saveStatus: String?
-    @State private var saveError: String?
+    @State private var saveState = SaveState.pending
+    @State private var isVisible = false
     @State private var screenAwakeOwner = UUID()
     @FocusState private var isEditing: Bool
 
@@ -35,7 +45,12 @@ struct HIITTimerView: View {
     private var progress: FWBHIITProgress? { session?.progress(at: now) }
     private var shouldTick: Bool {
         guard let progress else { return false }
-        return scenePhase == .active && isSelectedTab && progress.phase != .finished && !progress.isPaused
+        return scenePhase == .active && isVisible && isSelectedTab && progress.phase != .finished && !progress.isPaused
+    }
+
+    private var completedSummary: FWBHIITSummary? {
+        guard isLoaded, progress?.phase == .finished else { return nil }
+        return session?.summary(at: now)
     }
 
     private var persistenceKey: String {
@@ -52,11 +67,9 @@ struct HIITTimerView: View {
                     if !isLoaded {
                         ProgressView("Loading timer")
                             .frame(maxWidth: .infinity, minHeight: 100)
-                    } else if let saveStatus {
-                        savedView(saveStatus)
                     } else if let session, let progress {
                         if progress.phase == .finished {
-                            if let summary = session.summary(at: now) {
+                            if let summary = completedSummary {
                                 summaryView(summary)
                             } else {
                                 emptySessionView
@@ -97,8 +110,12 @@ struct HIITTimerView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("HIIT Timer")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(isSaving)
+        .navigationBarBackButtonHidden(saveState == .saving)
         .task { restore() }
+        .onAppear {
+            isVisible = true
+            now = Date()
+        }
         .task(id: shouldTick) {
             guard shouldTick else { return }
             while !Task.isCancelled {
@@ -113,10 +130,15 @@ struct HIITTimerView: View {
         .onChange(of: isSelectedTab) { _, selected in
             if selected { now = Date() }
         }
-        .onChange(of: shouldTick && keepScreenAwake, initial: true) { _, active in
+        .onChange(of: completedSummary?.id, initial: true) { _, _ in
+            guard saveState == .pending, let summary = completedSummary else { return }
+            save(summary)
+        }
+        .onChange(of: shouldTick, initial: true) { _, active in
             WorkoutScreenAwake.update(for: screenAwakeOwner, isActive: active)
         }
         .onDisappear {
+            isVisible = false
             WorkoutScreenAwake.update(for: screenAwakeOwner, isActive: false)
         }
         .onChange(of: plan) { _, value in
@@ -125,7 +147,7 @@ struct HIITTimerView: View {
         .confirmationDialog("End this HIIT workout?", isPresented: $isConfirmingEnd, titleVisibility: .visible) {
             Button("End Workout", role: .destructive) { update { $0.end(at: $1) } }
         } message: {
-            Text("You can save the time and rounds you completed.")
+            Text("The time and rounds you completed will be saved to Logs.")
         }
         .confirmationDialog("Discard this workout?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
             Button("Discard Workout", role: .destructive) { clearSession() }
@@ -300,18 +322,25 @@ struct HIITTimerView: View {
                 .accessibilityIdentifier("hiit.summary")
             LabeledContent("Elapsed time", value: Self.clock(summary.elapsedSeconds)).monospacedDigit()
             LabeledContent("Rounds completed", value: "\(summary.completedRounds) of \(summary.plan.rounds)")
-            if let saveError {
-                Text(saveError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            switch saveState {
+            case .pending, .saving:
+                ProgressView("Saving workout…")
+                    .accessibilityIdentifier("hiit.saving")
+            case .saved(let status):
+                Label(status, systemImage: "checkmark.circle.fill")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbGoldText)
+                    .accessibilityIdentifier("hiit.saved")
+                Button("Done") { dismiss() }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+            case .failed(let message):
+                Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                Button("Retry Save") { save(summary) }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("hiit.retrySave")
+                Button("Discard Workout", role: .destructive) { isConfirmingDiscard = true }
+                    .buttonStyle(FWBSecondaryButtonStyle())
             }
-            Button { save(summary) } label: {
-                Label(isSaving ? "Saving…" : "Save to Logs", systemImage: "checkmark")
-            }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(isSaving)
-            .accessibilityIdentifier("hiit.save")
-            Button("Discard Workout", role: .destructive) { isConfirmingDiscard = true }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .disabled(isSaving)
         }
         .frame(maxWidth: 480)
     }
@@ -322,18 +351,6 @@ struct HIITTimerView: View {
             Button("Back to Timer Setup") { clearSession() }
                 .buttonStyle(FWBPrimaryButtonStyle())
         }
-    }
-
-    private func savedView(_ status: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(status, systemImage: "checkmark.circle.fill")
-                .font(FWBFont.headline)
-                .foregroundStyle(Color.fwbGoldText)
-                .accessibilityIdentifier("hiit.saved")
-            Button("Done") { dismiss() }
-                .buttonStyle(FWBPrimaryButtonStyle())
-        }
-        .frame(maxWidth: 480)
     }
 
     private func tick() {
@@ -372,6 +389,10 @@ struct HIITTimerView: View {
             if let data = defaults.data(forKey: "\(persistenceKey).active"),
                let saved = try? JSONDecoder().decode(FWBHIITSession.self, from: data), saved.plan.isValid {
                 session = saved
+                if let data = defaults.data(forKey: "\(persistenceKey).saveFailure"),
+                   let failure = try? JSONDecoder().decode(SaveFailure.self, from: data), failure.sessionID == saved.id {
+                    saveState = .failed(failure.message)
+                }
             }
         }
         now = Date()
@@ -389,20 +410,35 @@ struct HIITTimerView: View {
     }
 
     private func clearSession() {
+        if let session { removePersistedSession(session.id) }
         session = nil
-        saveError = nil
-        persist(session, suffix: "active")
+        saveState = .pending
+    }
+
+    private func removePersistedSession(_ id: UUID) {
+        guard !previewMode,
+              let data = UserDefaults.standard.data(forKey: "\(persistenceKey).active"),
+              let saved = try? JSONDecoder().decode(FWBHIITSession.self, from: data), saved.id == id else { return }
+        persist(nil as FWBHIITSession?, suffix: "active")
+        persist(nil as SaveFailure?, suffix: "saveFailure")
     }
 
     private func save(_ summary: FWBHIITSummary) {
-        guard !isSaving, summary.id == session?.id else { return }
+        guard var session, summary.id == session.id else { return }
+        switch saveState {
+        case .pending, .failed: break
+        case .saving, .saved: return
+        }
         if previewMode {
-            clearSession()
-            saveStatus = "Workout saved in preview."
+            saveState = .saved("Workout completed in preview.")
             return
         }
-        isSaving = true
-        saveError = nil
+        saveState = .saving
+        if session.endedAt == nil {
+            session.end(at: now)
+            self.session = session
+            persist(session, suffix: "active")
+        }
         let dayFormat = DateFormatter()
         dayFormat.locale = Locale(identifier: "en_US_POSIX")
         dayFormat.calendar = Calendar(identifier: .gregorian)
@@ -416,14 +452,17 @@ struct HIITTimerView: View {
                 baseRemoteUpdatedAt: nil, isFinished: true, workoutDurationSeconds: summary.elapsedSeconds,
                 loggedSetsOnly: true
             )
-            isSaving = false
             switch result {
             case .synced, .queued:
-                clearSession()
-                saveStatus = result == .queued ? "Workout saved on this device. It will sync when you’re back online." : "Workout saved to Logs."
+                removePersistedSession(summary.id)
+                saveState = .saved(result == .queued
+                    ? "Workout saved on this device. It will sync when you’re back online."
+                    : "Workout saved to Logs.")
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
+                await HealthKitWorkoutSyncStore.shared.saveHIITWorkoutIfAuthorized(summary, title: HIITWorkoutLog.title)
             case .invalid(let message):
-                saveError = message
+                persist(SaveFailure(sessionID: summary.id, message: message), suffix: "saveFailure")
+                saveState = .failed(message)
             }
         }
     }

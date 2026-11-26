@@ -3,20 +3,36 @@ import WatchKit
 
 @MainActor
 final class WatchHIITTimerStore: ObservableObject {
+    enum SaveState: Equatable {
+        case saving
+        case saved(activeCalories: Int?)
+        case failed(String)
+    }
+
     @Published private(set) var session: FWBHIITSession?
-    private(set) var startedForAccountID: String?
+    @Published private(set) var saveState: SaveState?
+    @Published private(set) var isStarting = false
+    @Published private(set) var tracksAppleWorkout = false
+    @Published private(set) var appleWorkoutMessage: String?
+    private var startedForAccountID: String?
     private var currentAccountID: String?
     private var didRestore = false
     private let defaults = UserDefaults.standard
-    private let isAudit = ProcessInfo.processInfo.arguments.contains("--watch-audit")
+    private let appleWorkout = WatchHIITHealthWorkout.shared
+    let isAudit = ProcessInfo.processInfo.arguments.contains("--watch-audit")
 
     var homeTitle: String {
         guard let session else { return "HIIT Timer" }
-        return session.progress().phase == .finished ? "Save HIIT Workout" : "Resume HIIT"
+        return session.progress().phase == .finished ? "View HIIT Summary" : "Resume HIIT"
     }
 
     var activeSessionID: UUID? {
-        guard let session, session.endedAt == nil, !session.progress().isPaused else { return nil }
+        guard !isStarting, let session, session.endedAt == nil, !session.progress().isPaused else { return nil }
+        return session.id
+    }
+
+    var finishedSessionID: UUID? {
+        guard let session, session.endedAt != nil else { return nil }
         return session.id
     }
 
@@ -25,51 +41,132 @@ final class WatchHIITTimerStore: ObservableObject {
             finalizeElapsedSession()
             return
         }
+        if didRestore, let session, tracksAppleWorkout {
+            appleWorkout.discard(sessionID: session.id)
+            setAppleTracking(false, sessionID: session.id)
+        }
         didRestore = true
         currentAccountID = accountID
         startedForAccountID = accountID
+        saveState = nil
+        appleWorkoutMessage = nil
         session = storedSession(for: accountID)
         if accountID != nil, session == nil, let unlinked = storedSession(for: nil) {
             startedForAccountID = nil
             session = unlinked
         }
+        tracksAppleWorkout = session.map { defaults.bool(forKey: appleTrackingKey($0.id)) } ?? false
         finalizeElapsedSession()
     }
 
-    func start(_ plan: FWBHIITPlan, haptics: Bool) {
-        guard session == nil, plan.isValid else { return }
-        startedForAccountID = currentAccountID
-        replaceSession(FWBHIITSession(plan: plan))
+    func start(_ plan: FWBHIITPlan, withAppleWorkout: Bool, haptics: Bool) async {
+        guard session == nil, !isStarting, plan.isValid else { return }
+        isStarting = true
+        defer { isStarting = false }
+        appleWorkoutMessage = nil
+        saveState = nil
+        let accountID = currentAccountID
+        let heartRate = WatchHeartRateStore.shared
+        let shouldTrack = withAppleWorkout && !isAudit
+        let authorized = shouldTrack && !heartRate.isRunning && !heartRate.isWorking
+        let canTrack = authorized ? await appleWorkout.requestAuthorization() : false
+        guard currentAccountID == accountID else { return }
+        let newSession = FWBHIITSession(plan: plan)
+        startedForAccountID = accountID
+        if canTrack {
+            setAppleTracking(true, sessionID: newSession.id)
+        }
+        replaceSession(newSession)
+        if canTrack {
+            let didStart = await appleWorkout.start(sessionID: newSession.id, startedAt: newSession.startedAt)
+            guard session?.id == newSession.id else {
+                appleWorkout.discard(sessionID: newSession.id)
+                return
+            }
+            setAppleTracking(didStart, sessionID: newSession.id)
+            if !didStart { appleWorkoutMessage = "Apple Workout tracking was unavailable." }
+        } else if shouldTrack {
+            appleWorkoutMessage = "Apple Workout tracking was unavailable."
+        }
         if haptics { WKInterfaceDevice.current().play(.start) }
     }
 
+    func recoverAppleWorkout() async {
+        guard let session, session.endedAt == nil, tracksAppleWorkout, !isStarting else { return }
+        let sessionID = session.id
+        let recovered = await appleWorkout.recover(sessionID: sessionID)
+        guard self.session?.id == sessionID else { return }
+        if recovered, self.session?.progress().isPaused == true {
+            appleWorkout.pause(sessionID: sessionID)
+        }
+    }
+
     func pauseOrResume(sessionID: UUID) {
-        guard var session, session.id == sessionID else { return }
-        if session.progress().isPaused { session.resume() }
-        else { session.pause() }
+        guard var session, session.id == sessionID, !isStarting else { return }
+        if session.progress().isPaused {
+            session.resume()
+            if tracksAppleWorkout { appleWorkout.resume(sessionID: sessionID) }
+        } else {
+            session.pause()
+            if tracksAppleWorkout { appleWorkout.pause(sessionID: sessionID) }
+        }
         replaceSession(session)
     }
 
     func end(sessionID: UUID) {
-        guard var session, session.id == sessionID else { return }
+        guard var session, session.id == sessionID, !isStarting else { return }
         session.end()
         replaceSession(session)
     }
 
-    func clear(sessionID: UUID) {
-        guard session?.id == sessionID else { return }
+    func closeSummary(sessionID: UUID) {
+        guard session?.id == sessionID, finishedSessionID == sessionID else { return }
+        if saveState == nil { appleWorkout.discard(sessionID: sessionID) }
+        setAppleTracking(false, sessionID: sessionID)
         replaceSession(nil)
+        saveState = nil
+        appleWorkoutMessage = nil
         startedForAccountID = currentAccountID
+    }
+
+    func saveCompletedWorkout(sessionID: UUID, to store: FWBWatchStore) async {
+        guard session?.id == sessionID else { return }
+        guard let summary = session?.summary() else {
+            if tracksAppleWorkout {
+                appleWorkout.discard(sessionID: sessionID)
+                setAppleTracking(false, sessionID: sessionID)
+            }
+            return
+        }
+        if case .saved = saveState { return }
+        guard saveState != .saving else { return }
+        let accountID = startedForAccountID
+        saveState = .saving
+
+        let logged = store.saveHIIT(summary, startedFor: accountID)
+        let logError = store.localWorkoutMessage
+        let trackWithApple = tracksAppleWorkout
+        let appleResult = trackWithApple ? await appleWorkout.finish(summary) : nil
+        guard session?.id == sessionID else { return }
+        if trackWithApple {
+            appleWorkoutMessage = appleResult == nil
+                ? "Apple Workout couldn’t be saved." : "Saved to Apple Health."
+        }
+        guard logged else {
+            saveState = .failed(logError ?? "Couldn’t save this workout. Try again.")
+            return
+        }
+        if !isAudit { defaults.removeObject(forKey: storageKey(for: accountID)) }
+        setAppleTracking(false, sessionID: sessionID)
+        saveState = .saved(activeCalories: appleResult?.activeCalories)
     }
 
     func trackIntervals(sessionID: UUID, shouldPlay: () -> Bool) async {
         guard let startingSession = session, startingSession.id == sessionID else { return }
         var lastInterval = startingSession.progress().intervalIndex
-        // When the app returns to the foreground, restore the current interval
-        // without replaying cues that occurred while the screen was inactive.
         finalizeElapsedSession()
         while !Task.isCancelled, activeSessionID == sessionID {
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let session, session.id == sessionID, session.endedAt == nil else { return }
             let progress = session.progress()
             if progress.phase == .finished {
@@ -79,9 +176,7 @@ final class WatchHIITTimerStore: ObservableObject {
             }
             if progress.intervalIndex != lastInterval {
                 lastInterval = progress.intervalIndex
-                if !progress.isPaused, shouldPlay() {
-                    WKInterfaceDevice.current().play(progress.phase == .work ? .start : .stop)
-                }
+                if shouldPlay() { WKInterfaceDevice.current().play(progress.phase == .work ? .start : .stop) }
             }
         }
     }
@@ -108,6 +203,18 @@ final class WatchHIITTimerStore: ObservableObject {
         }
     }
 
+    private func setAppleTracking(_ enabled: Bool, sessionID: UUID) {
+        tracksAppleWorkout = enabled
+        guard !isAudit else { return }
+        let key = appleTrackingKey(sessionID)
+        if enabled { defaults.set(true, forKey: key) }
+        else { defaults.removeObject(forKey: key) }
+    }
+
+    private func appleTrackingKey(_ sessionID: UUID) -> String {
+        "fwb.watch.hiit.appleWorkout." + sessionID.uuidString
+    }
+
     private func storageKey(for accountID: String?) -> String {
         "fwb.watch.hiit.session.v1." + (accountID.map { "account.\($0)" } ?? "device")
     }
@@ -121,8 +228,8 @@ struct WatchHIITTimerView: View {
     @ScaledMetric(relativeTo: .title) private var countdownSize: CGFloat = 42
     @State private var plan = FWBHIITPlan.standard
     @State private var showMovements = false
-    @State private var discardSessionID: UUID?
-    @State private var saveError: String?
+    @AppStorage("watchHIITTrackAppleWorkout") private var trackAppleWorkout = false
+    @State private var endSessionID: UUID?
 
     var body: some View {
         ScrollView {
@@ -157,22 +264,18 @@ struct WatchHIITTimerView: View {
         .onChange(of: store.context.accountID) { _, _ in
             plan = .standard
             showMovements = false
-            discardSessionID = nil
-            saveError = nil
+            endSessionID = nil
         }
         .confirmationDialog(
-            "Discard this HIIT workout?",
+            "End and save this HIIT workout?",
             isPresented: Binding(
-                get: { discardSessionID != nil },
-                set: { if !$0 { discardSessionID = nil } }
+                get: { endSessionID != nil },
+                set: { if !$0 { endSessionID = nil } }
             ),
             titleVisibility: .visible,
-            presenting: discardSessionID
+            presenting: endSessionID
         ) { sessionID in
-            Button("Discard HIIT Workout", role: .destructive) {
-                timer.clear(sessionID: sessionID)
-                dismiss()
-            }
+            Button("End Workout") { timer.end(sessionID: sessionID) }
         }
     }
 
@@ -195,14 +298,25 @@ struct WatchHIITTimerView: View {
                     .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
             }
 
+            if !timer.isAudit {
+                Toggle(isOn: $trackAppleWorkout) {
+                    Text("Track with Apple Workout").font(.caption).watchWrappedText()
+                }
+                if trackAppleWorkout {
+                    Text("Apple Watch records active calories and saves them with the workout in Apple Health.")
+                        .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                }
+            }
             Button {
-                saveError = nil
-                timer.start(plan, haptics: scenePhase == .active && store.hapticsEnabled)
+                Task {
+                    await timer.start(plan, withAppleWorkout: trackAppleWorkout,
+                                      haptics: scenePhase == .active && store.hapticsEnabled)
+                }
             } label: {
-                Label("Start HIIT", systemImage: "play.fill").watchWrappedText()
+                Label(timer.isStarting ? "Starting…" : "Start HIIT", systemImage: "play.fill").watchWrappedText()
             }
             .buttonStyle(FWBWatchActionStyle())
-            .disabled(!plan.isValid)
+            .disabled(!plan.isValid || timer.isStarting)
             .accessibilityIdentifier("watch.hiit.start")
         }
     }
@@ -244,9 +358,14 @@ struct WatchHIITTimerView: View {
             }
             Button(progress.isPaused ? "Resume" : "Pause") { timer.pauseOrResume(sessionID: session.id) }
                 .buttonStyle(FWBWatchActionStyle())
+                .disabled(timer.isStarting)
                 .accessibilityIdentifier("watch.hiit.pauseResume")
-            Button("End") { timer.end(sessionID: session.id) }
+            if let message = timer.appleWorkoutMessage {
+                Text(message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+            }
+            Button("End") { endSessionID = session.id }
                 .buttonStyle(FWBWatchActionStyle(prominent: false))
+                .disabled(timer.isStarting)
                 .accessibilityIdentifier("watch.hiit.end")
         }
     }
@@ -262,31 +381,39 @@ struct WatchHIITTimerView: View {
                     .accessibilityLabel(Text("\(summary.elapsedSeconds) seconds elapsed"))
                 Text("\(summary.completedRounds) of \(summary.plan.rounds) rounds completed")
                     .font(.caption).watchWrappedText()
-                Button("Save Workout") {
-                    guard timer.session?.id == sessionID else { return }
-                    if store.saveHIIT(summary, startedFor: timer.startedForAccountID) {
-                        timer.clear(sessionID: sessionID)
-                        dismiss()
-                    } else {
-                        saveError = store.localWorkoutMessage ?? "Couldn’t save this workout. Try again."
+                switch timer.saveState {
+                case .saved(let calories):
+                    if let calories {
+                        Text("\(calories) active kcal").font(.caption)
                     }
+                    Text("Workout saved").font(.caption.weight(.semibold)).watchWrappedText()
+                        .accessibilityIdentifier("watch.hiit.saved")
+                    doneButton(sessionID: sessionID)
+                case .failed(let message):
+                    Text(message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                    Button("Retry Save") {
+                        Task { await timer.saveCompletedWorkout(sessionID: sessionID, to: store) }
+                    }
+                    .buttonStyle(FWBWatchActionStyle())
+                case .saving, nil:
+                    ProgressView("Saving Workout…").font(.caption).watchWrappedText()
                 }
-                .buttonStyle(FWBWatchActionStyle())
-                .accessibilityIdentifier("watch.hiit.save")
-                Button("Discard") { discardSessionID = sessionID }
-                    .buttonStyle(FWBWatchActionStyle(prominent: false))
-                if let saveError {
-                    Text(saveError).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                if let message = timer.appleWorkoutMessage {
+                    Text(message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
                 }
             } else {
                 Text("No time was logged.").font(.caption).foregroundStyle(.secondary).watchWrappedText()
-                Button("Done") {
-                    timer.clear(sessionID: sessionID)
-                    dismiss()
-                }
-                .buttonStyle(FWBWatchActionStyle())
+                doneButton(sessionID: sessionID)
             }
         }
+    }
+
+    private func doneButton(sessionID: UUID) -> some View {
+        Button("Done") {
+            timer.closeSummary(sessionID: sessionID)
+            dismiss()
+        }
+        .buttonStyle(FWBWatchActionStyle())
     }
 }
 

@@ -15,7 +15,8 @@ final class WatchHeartRateStore: NSObject, ObservableObject {
     private var builder: HKLiveWorkoutBuilder?
 
     func start() async {
-        guard !isWorking, !isRunning, HKHealthStore.isHealthDataAvailable() else { return }
+        guard !isWorking, !isRunning, !WatchHIITHealthWorkout.shared.isRecording,
+              HKHealthStore.isHealthDataAvailable() else { return }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -53,7 +54,8 @@ final class WatchHeartRateStore: NSObject, ObservableObject {
         guard session == nil else { return }
         healthStore.recoverActiveWorkoutSession { [weak self] session, _ in
             Task { @MainActor in
-                guard let self, let session, self.session == nil else { return }
+                guard let self, let session, self.session == nil,
+                      session.workoutConfiguration.activityType == .traditionalStrengthTraining else { return }
                 self.session = session
                 self.builder = session.associatedWorkoutBuilder()
                 session.delegate = self
