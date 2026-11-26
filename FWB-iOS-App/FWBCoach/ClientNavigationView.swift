@@ -6,6 +6,7 @@ import Supabase
 enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     case today = "home"
     case workouts
+    case spotter
     case logs
     case progress
     case community
@@ -20,9 +21,9 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     static var macros: Self { .nutrition }
     static var account: Self { .notifications }
 
-    static let dockTabs: [Self] = [
-        .today, .workouts, .community, .profile
-    ]
+    static let dockTabs: [Self] = SpotterReview.isEnabled
+        ? [.today, .workouts, .spotter, .community, .profile]
+        : [.today, .workouts, .community, .profile]
 
     var id: String { rawValue }
 
@@ -30,6 +31,7 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .today: return "Home"
         case .workouts: return "Workout"
+        case .spotter: return "Spotter"
         case .logs: return "Logs"
         case .progress: return "Progress"
         case .community: return "Social"
@@ -42,10 +44,11 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         }
     }
 
-    var iconAsset: String {
+    private var iconAsset: String? {
         switch self {
         case .today: return "ClassicDockHome"
         case .workouts: return "ClassicDockWorkout"
+        case .spotter: return nil
         case .logs: return "NavLogs"
         case .progress: return "NavProgress"
         case .community: return "ClassicDockSocial"
@@ -55,6 +58,35 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         case .questionnaire: return "NavQuestionnaire"
         case .sessions: return "NavSessions"
         case .notifications: return "NavSettings"
+        }
+    }
+
+    @ViewBuilder
+    var dockGlyph: some View {
+        if let iconAsset {
+            Image(iconAsset).renderingMode(.template).resizable().scaledToFit()
+        } else {
+            SpotterRadarMark().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+        }
+    }
+}
+
+private struct SpotterRadarMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2 - 1.6
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+
+        func ring(_ scale: CGFloat) -> CGRect {
+            let r = radius * scale
+            return CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
+        }
+
+        return Path { path in
+            path.addEllipse(in: ring(1))
+            path.addEllipse(in: ring(0.55))
+            path.addEllipse(in: ring(0.065))
+            path.move(to: center)
+            path.addLine(to: CGPoint(x: center.x + 0.7 * radius, y: center.y - 0.7 * radius))
         }
     }
 }
@@ -70,8 +102,11 @@ struct ClientDockLayout: Codable, Equatable {
         var seen = Set<ClientRootTab>()
         self.visible = visible.filter { allowed.contains($0) && seen.insert($0).inserted }
         self.hidden = hidden.filter { $0 != .profile && allowed.contains($0) && seen.insert($0).inserted }
-        for tab in ClientRootTab.dockTabs where !seen.contains(tab) {
+        for tab in ClientRootTab.dockTabs where tab != .spotter && !seen.contains(tab) {
             self.visible.append(tab)
+        }
+        if allowed.contains(.spotter), !seen.contains(.spotter) {
+            self.visible.insert(.spotter, at: preferredSpotterIndex)
         }
         if !self.visible.contains(.profile) {
             self.visible.append(.profile)
@@ -87,7 +122,16 @@ struct ClientDockLayout: Codable, Equatable {
     mutating func show(_ tab: ClientRootTab) {
         guard let index = hidden.firstIndex(of: tab) else { return }
         hidden.remove(at: index)
-        visible.insert(tab, at: visible.firstIndex(of: .profile) ?? visible.endIndex)
+        let destination = tab == .spotter ? preferredSpotterIndex : visible.firstIndex(of: .profile) ?? visible.endIndex
+        visible.insert(tab, at: destination)
+    }
+
+    private var preferredSpotterIndex: Int {
+        let workout = visible.firstIndex(of: .workouts)
+        let social = visible.firstIndex(of: .community)
+        if let workout, let social { return min(workout, social) + 1 }
+        if let workout { return workout + 1 }
+        return social ?? visible.firstIndex(of: .profile) ?? visible.endIndex
     }
 
     mutating func moveVisible(from offsets: IndexSet, to destination: Int) {
@@ -258,6 +302,7 @@ struct ClientRootView: View {
     @State private var tabsShowingRoot: Set<ClientRootTab> = []
     @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
     @State private var isKeyboardVisible = false
+    @State private var hidesDockForSpotter = false
     @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
     @State private var isDockMinimized = false
     @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
@@ -388,6 +433,7 @@ struct ClientRootView: View {
             }
         }
         .transaction { transaction in
+            guard selectedTab != .spotter else { return }
             transaction.animation = nil
             transaction.disablesAnimations = true
         }
@@ -395,6 +441,7 @@ struct ClientRootView: View {
 
     var body: some View {
         rootContent
+            .onPreferenceChange(SpotterReviewDockHiddenKey.self) { hidesDockForSpotter = $0 }
             .onChange(of: exerciseLibraryStore.exercises) { _, _ in publishWatchLibrary() }
             .onChange(of: programStore.availablePrograms) { _, _ in publishWatchLibrary() }
             .onReceive(watchLibraryNotifications) { _ in publishWatchLibrary() }
@@ -577,6 +624,7 @@ struct ClientRootView: View {
 
     private var showsDock: Bool {
         !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
+            && !(selectedTab == .spotter && hidesDockForSpotter)
     }
 
     private var activeDockPage: UUID? {
@@ -630,6 +678,10 @@ struct ClientRootView: View {
                 initiallySelected: workoutProgramOverviewRequest != nil, homeDestination: homeWorkoutDestination,
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
+        case .spotter:
+            if SpotterReview.isEnabled {
+                SpotterReviewView()
+            }
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
@@ -1563,10 +1615,7 @@ private struct ClientNavigationDock: View {
                     .frame(width: photoSize, height: photoSize)
                     .clipShape(Circle())
             } else {
-                Image(tab.iconAsset)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
+                tab.dockGlyph
                     .frame(width: 23, height: 23)
                     .foregroundStyle(isSelected ? Color.black : ClientDockStyle.inactive)
             }
@@ -1675,10 +1724,7 @@ struct ClientDockCustomizationView: View {
     }
 
     private func tabIcon(_ tab: ClientRootTab) -> some View {
-        Image(tab.iconAsset)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
+        tab.dockGlyph
             .foregroundStyle(Color.fwbLime)
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
