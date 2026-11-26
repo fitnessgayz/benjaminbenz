@@ -332,8 +332,10 @@ struct WorkoutParityGroupView: View {
                             .padding(.vertical, 2)
                             .overlay { RoundedRectangle(cornerRadius: 5).stroke(WorkoutParityStyle.emphasis) }
                         exerciseTitleButton(exercise)
+                            .firstWorkoutTourAnchor(.exercise(exercise.id))
                         if isClientLogger {
                             exerciseOptionsMenu(exercise)
+                                .firstWorkoutTourAnchor(.options(exercise.id))
                         }
                     }
                     if let media {
@@ -369,6 +371,7 @@ struct WorkoutParityGroupView: View {
                     }
                     .accessibilityHint("View form photos and instructions without logging a set")
                     .accessibilityIdentifier("workout.parity.guide.\(exercise.code)")
+                    .firstWorkoutTourAnchor(.guide(exercise.id))
                 }
                 Menu {
                     if restOverrideCodes.contains(exercise.code) {
@@ -385,6 +388,7 @@ struct WorkoutParityGroupView: View {
                     )
                 }
                 .accessibilityIdentifier("workout.parity.rest.\(exercise.code)")
+                .firstWorkoutTourAnchor(.rest(exercise.id))
 
                 Button {
                     if !expandedExerciseNotes.insert(exercise.code).inserted {
@@ -394,6 +398,7 @@ struct WorkoutParityGroupView: View {
                     restNoteControlLabel("Note", icon: "note.text.badge.plus")
                 }
                 .accessibilityIdentifier("workout.parity.note.\(exercise.code)")
+                .firstWorkoutTourAnchor(.note(exercise.id))
                 Spacer(minLength: 0)
                 if showsSets {
                     Button {
@@ -497,6 +502,7 @@ struct WorkoutParityGroupView: View {
                     }
                     .disabled(exercise.name.isEmpty)
                     .accessibilityIdentifier("workout.parity.exerciseHistory.\(exercise.code)")
+                    .firstWorkoutTourAnchor(.history(exercise.id))
                 }
                 .font(FWBFont.sized(13).weight(.bold))
                 .foregroundStyle(WorkoutParityStyle.emphasis)
@@ -1327,6 +1333,7 @@ private struct WorkoutParitySetRow: View {
                 .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" :
                     isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
                 .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
+                .firstWorkoutTourAnchor(.logSet(draft.id))
             }
             if showsRepsInReserve && !showsRIRColumn {
                 HStack(spacing: 7) {
@@ -1378,6 +1385,7 @@ private struct WorkoutParitySetRow: View {
         .accessibilityAction(named: "Set options", onEdit)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workout.parity.row.\(draft.id)")
+        .firstWorkoutTourAnchor(.set(draft.id))
     }
 
     @ViewBuilder

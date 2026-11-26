@@ -150,6 +150,7 @@
 		FB1000000000000000000002 /* ErrorReportingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000002 /* ErrorReportingTests.swift */; };
 		FB1000000000000000000003 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = FB8000000000000000000001 /* Sentry */; };
 		FB57510C1B463324D70C52FB /* ClientTutorialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C4C3B3F493ECB8F1870DA4B /* ClientTutorialView.swift */; };
+		6BC63E89F4DF4CBDA5BB15F2 /* FirstWorkoutTour.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BE0CD4C23404755A95E6B06 /* FirstWorkoutTour.swift */; };
 		FC1000000000000000000001 /* WorkoutParityModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000001 /* WorkoutParityModels.swift */; };
 		FC1000000000000000000002 /* WorkoutParityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000002 /* WorkoutParityViews.swift */; };
 		FC1000000000000000000003 /* WorkoutParityAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000003 /* WorkoutParityAudit.swift */; };
@@ -245,6 +246,7 @@
 		332553E45CCA8F717BEC8A45 /* ClientAchievementAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientAchievementAudit.swift; sourceTree = "<group>"; };
 		36F814E60BC1D9790DA392CA /* FWBWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FWBWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3C4C3B3F493ECB8F1870DA4B /* ClientTutorialView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClientTutorialView.swift; sourceTree = "<group>"; };
+		7BE0CD4C23404755A95E6B06 /* FirstWorkoutTour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstWorkoutTour.swift; sourceTree = "<group>"; };
 		3F9B17763A82AC6CDC34A7F2 /* RememberedProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RememberedProfileStore.swift; sourceTree = "<group>"; };
 		437E087D5C66C6FC6FFEAA16 /* FWBActivityModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWBActivityModels.swift; sourceTree = "<group>"; };
 		46BDC5C4346AB5B2BCDB823B /* GeneratedWorkoutLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedWorkoutLaunchTests.swift; sourceTree = "<group>"; };
@@ -569,6 +571,7 @@
 				A20000000000000000000010 /* PrivacyInfo.xcprivacy */,
 				F20000000000000000000008 /* FWBCoach.entitlements */,
 				3C4C3B3F493ECB8F1870DA4B /* ClientTutorialView.swift */,
+				7BE0CD4C23404755A95E6B06 /* FirstWorkoutTour.swift */,
 			);
 			path = FWBCoach;
 			sourceTree = "<group>";
@@ -932,6 +935,7 @@
 				F10000000000000000000010 /* NotificationsFeature.swift in Sources */,
 				F10000000000000000000011 /* NotificationAppDelegate.swift in Sources */,
 				FB57510C1B463324D70C52FB /* ClientTutorialView.swift in Sources */,
+				6BC63E89F4DF4CBDA5BB15F2 /* FirstWorkoutTour.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

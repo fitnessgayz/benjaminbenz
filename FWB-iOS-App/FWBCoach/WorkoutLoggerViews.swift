@@ -1202,6 +1202,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
     @State private var activeWorkoutOwner = UUID()
     @State private var loggerIsVisible = false
+    @State private var firstWorkoutTourIndex: Int?
+    @State private var offeredFirstWorkoutTour = false
     @State private var entryDate = Date()
     @State private var gymName = ""
     @State private var recentGymNames: [String] = []
@@ -1509,6 +1511,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .task(id: firstWorkoutTourStep?.target) {
+                guard let target = firstWorkoutTourStep?.target, target != .finish else { return }
+                scrollProxy.scrollTo(target, anchor: .center)
+            }
 #if DEBUG
             .task {
                 if previewMode && ProcessInfo.processInfo.arguments.contains("--workout-empty-card-finish-audit") {
@@ -1827,9 +1833,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading || firstWorkoutTourStep != nil)
                     .accessibilityLabel("Finish Later")
                     .accessibilityIdentifier("workout.finishLater")
+                    .accessibilityHidden(firstWorkoutTourStep != nil)
                 }
             }
         }
@@ -1877,6 +1884,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused && !usesDuoWorkoutLayout {
                 floatingWorkoutActionBar
+                    .accessibilityHidden(firstWorkoutTourStep != nil)
+                    .allowsHitTesting(firstWorkoutTourStep == nil)
             }
         }
         .overlay {
@@ -2033,8 +2042,90 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    private var canShowFirstWorkoutTour: Bool {
+        coachAccountID == nil && loggerIsVisible && clientNavigationTabIsSelected && didLoadSession
+            && parityFinishedAt == nil && exerciseEditorRequest == nil
+            && focusedField == nil && parityFocusedField == nil && !gymNameFocused
+    }
+
+    private var canOfferFirstWorkoutTour: Bool {
+        guard canShowFirstWorkoutTour, !offeredFirstWorkoutTour, seedSession == nil, resumeSession == nil,
+              isCustomWorkout || exercises.contains(where: { !$0.name.isEmpty }) else { return false }
+#if DEBUG
+        if isFirstWorkoutTourAudit { return true }
+#endif
+        return !previewMode && achievementHistoryStore.hasCompleteHistory && achievementHistoryStore.sessions.isEmpty
+            && !drafts.contains(where: \.isCompleted)
+    }
+
+    private var isFirstWorkoutTourAudit: Bool {
+#if DEBUG
+        previewMode && ProcessInfo.processInfo.arguments.contains("--first-workout-tour-audit")
+#else
+        false
+#endif
+    }
+
+    private var firstWorkoutTourKey: String {
+        "firstWorkoutTour.seen.\(clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+
+    private var firstWorkoutTourSteps: [FirstWorkoutTourStep] {
+        guard firstWorkoutTourIndex != nil else { return [] }
+        return FirstWorkoutTourStep.steps(exercises: exercises, drafts: drafts)
+    }
+
+    private var firstWorkoutTourStep: FirstWorkoutTourStep? {
+        guard canShowFirstWorkoutTour, let index = firstWorkoutTourIndex else { return nil }
+        let steps = firstWorkoutTourSteps
+        return steps.indices.contains(index) ? steps[index] : nil
+    }
+
+    private var workoutWithFirstWorkoutTour: some View {
+        let step = firstWorkoutTourStep
+
+        return workoutWithLifecycle
+            .environment(\.firstWorkoutTourTarget, step?.target)
+            .accessibilityHidden(step != nil)
+            .overlayPreferenceValue(FirstWorkoutTourAnchorKey.self) { anchor in
+                if let step, let index = firstWorkoutTourIndex {
+                    FirstWorkoutTourOverlay(
+                        step: step, number: index + 1, total: firstWorkoutTourSteps.count, anchor: anchor,
+                        onBack: { firstWorkoutTourIndex = max(0, index - 1) },
+                        onNext: { advanceFirstWorkoutTour(from: step, index: index) },
+                        onSkip: { finishFirstWorkoutTour() }
+                    )
+                }
+            }
+            .task(id: canOfferFirstWorkoutTour) {
+                guard canOfferFirstWorkoutTour else { return }
+                offeredFirstWorkoutTour = true
+                if isFirstWorkoutTourAudit || !UserDefaults.standard.bool(forKey: firstWorkoutTourKey) {
+                    firstWorkoutTourIndex = 0
+                }
+            }
+    }
+
+    private func advanceFirstWorkoutTour(from step: FirstWorkoutTourStep, index: Int) {
+        if step.target == .addExercise {
+            presentExercisePicker()
+        } else if index + 1 < firstWorkoutTourSteps.count {
+            firstWorkoutTourIndex = index + 1
+        } else {
+            finishFirstWorkoutTour(returnToStart: true)
+        }
+    }
+
+    private func finishFirstWorkoutTour(returnToStart: Bool = false) {
+        if returnToStart, case let .exercise(id)? = firstWorkoutTourSteps.first?.target {
+            scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(id)")
+        }
+        if !isFirstWorkoutTourAudit { UserDefaults.standard.set(true, forKey: firstWorkoutTourKey) }
+        firstWorkoutTourIndex = nil
+    }
+
     var body: some View {
-        workoutWithLifecycle
+        workoutWithFirstWorkoutTour
         .sheet(isPresented: $isEditingWorkoutTitle) {
             NavigationStack {
                 Form {
@@ -2617,6 +2708,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             .multilineTextAlignment(.center)
+            .firstWorkoutTourAnchor(.addExercise)
             .frame(maxWidth: .infinity, minHeight: 390)
         }
         .buttonStyle(.plain)
@@ -10578,6 +10670,7 @@ private struct EmptyWorkoutSetGrid: View {
 
 private struct CompactWorkoutFooter: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
     @ScaledMetric(relativeTo: .body) private var controlHeight: CGFloat = 46
 
     let isFinishing: Bool
@@ -10627,6 +10720,8 @@ private struct CompactWorkoutFooter: View {
         .accessibilityLabel("Discard Workout")
         .accessibilityIdentifier("workout.discard")
         .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
+        .disabled(firstWorkoutTourTarget != nil)
+        .accessibilityHidden(firstWorkoutTourTarget != nil)
     }
 
     private var finishButton: some View {
@@ -10645,13 +10740,16 @@ private struct CompactWorkoutFooter: View {
             .frame(minWidth: 44, minHeight: max(44, controlHeight))
         }
         .buttonStyle(CompactWorkoutFooterButtonStyle(discard: false))
-        .disabled(isFinishDisabled)
+        .disabled(isFinishDisabled || firstWorkoutTourTarget != nil)
         .accessibilityIdentifier("workout.finish")
+        .firstWorkoutTourAnchor(.finish)
+        .accessibilityHidden(firstWorkoutTourTarget != nil)
     }
 }
 
 private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
 
     let discard: Bool
 
@@ -10666,7 +10764,8 @@ private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
                 }
             }
             .contentShape(shape)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.84 : 1) : 0.55)
+            .opacity(isEnabled || (!discard && firstWorkoutTourTarget == .finish)
+                ? (configuration.isPressed ? 0.84 : 1) : 0.55)
     }
 }
 
