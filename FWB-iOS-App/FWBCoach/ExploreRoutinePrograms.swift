@@ -245,3 +245,161 @@ enum ExploreRoutinePrograms {
         program(.advanced, .gym, .power, 6),
     ]
 }
+
+extension ExploreRoutinePrograms {
+    private typealias SportExercise = (name: String, prescription: String, rest: Int, cue: String)
+    private typealias SportSession = (focus: String, exercises: [SportExercise])
+
+    private static func timed(
+        _ name: String, _ seconds: Int, sets: Int = 2, rest: Int = 15, perSide: Bool = false, cue: String
+    ) -> SportExercise {
+        let unit = perSide ? "sec/side" : "seconds"
+        return (name, "\(seconds) \(unit) x \(sets) \(sets == 1 ? "set" : "sets")", rest, cue)
+    }
+
+    private static func reps(
+        _ name: String, _ target: String, sets: Int = 2, rest: Int = 20, perSide: Bool = false, cue: String
+    ) -> SportExercise {
+        let prescription = perSide ? "\(sets) x \(target) reps per side" : "\(target) reps x \(sets) sets"
+        return (name, prescription, rest, cue)
+    }
+
+    private static func sportProgram(
+        _ slug: String, _ title: String, goal: String, strengthEquipment: String,
+        warmup: SportSession, mobility: SportSession, strength: SportSession
+    ) -> ExploreRoutineProgram {
+        let sessions = [("warm-up", "Warm-up", warmup), ("mobility", "Mobility", mobility), ("strength", "Strength", strength)]
+        let routines = sessions.map { key, label, session in
+            let exercises = session.exercises.enumerated().map { index, exercise in
+                Exercise(code: "SP-\(index + 1)", name: exercise.name, prescription: exercise.prescription,
+                         rest: "\(exercise.rest)s", instructions: [exercise.cue])
+            }
+            return Workout(
+                id: ContinuitySync.stableUUID(namespace: "fwb-explore-sport-routine-v1", name: "\(slug)-\(key)"),
+                title: "\(title) \(label)", focus: session.focus, format: "single", exercises: exercises
+            )
+        }
+        return ExploreRoutineProgram(
+            id: "sport-\(slug)", title: title, level: "All levels", equipment: strengthEquipment,
+            goal: goal, detail: "Warm-up and mobility use bodyweight. Strength uses \(strengthEquipment.lowercased()).",
+            featured: false, routines: routines
+        )
+    }
+
+    static let sportPrograms: [ExploreRoutineProgram] = [
+        sportProgram("pickleball", "Pickleball", goal: "Quick court movement", strengthEquipment: "Dumbbells and a bench", warmup: (
+            "About 8 min · Short steps, lateral movement, and paddle prep",
+            [
+                timed("Brisk March", 45, cue: "Build the pace gradually with easy arm swings."),
+                timed("Arm Circles", 30, cue: "Start with small circles. Reverse direction halfway through."),
+                timed("Lateral Shuffle", 30, cue: "Use quick, short side steps and change direction without crossing your feet."),
+                reps("Reverse Lunge", "6", perSide: true, cue: "Step back lightly and return to a balanced ready stance."),
+                timed("Pickleball Split Step", 25, cue: "Make a small hop and land quietly, then take a short step left or right.")
+            ]
+        ), mobility: (
+            "About 9 min · Ankles, hips, trunk rotation, and wrists",
+            [
+                reps("Half-Kneeling Ankle Rock", "8", perSide: true, cue: "Rock the front knee over your toes while keeping your heel down."),
+                reps("90/90 Hip Switch", "6", perSide: true, cue: "Switch sides slowly and use your hands for support if needed."),
+                reps("Side-Lying Open Book", "6", perSide: true, cue: "Keep your knees stacked while turning through your upper back."),
+                timed("Wrist Flexor Stretch", 20, perSide: true, cue: "With your palm up, gently lower your fingers with your other hand."),
+                timed("Standing Calf Stretch", 25, perSide: true, cue: "Keep the rear heel down and both feet pointing forward.")
+            ]
+        ), strength: (
+            "About 24 min · Lateral leg strength, pulling, and grip",
+            [
+                reps("Goblet Squat", "8–12", sets: 3, rest: 75, cue: "Hold a dumbbell close to your chest and keep pressure through both feet."),
+                reps("Lateral Lunge", "6–8", rest: 60, perSide: true, cue: "Sit your hips back over the stepping leg, then push through that foot to return."),
+                reps("One-Arm Dumbbell Row", "8–12", sets: 3, rest: 60, perSide: true, cue: "Use a bench for support and pull your elbow toward your back pocket."),
+                reps("Single-Leg Calf Raise", "12–15", rest: 45, perSide: true, cue: "Use a wall for balance. Rise smoothly and lower slowly."),
+                timed("Suitcase Carry", 30, rest: 45, perSide: true, cue: "Carry one dumbbell at your side and walk without leaning toward it.")
+            ]
+        )),
+        sportProgram("tennis", "Tennis", goal: "Footwork and rotation", strengthEquipment: "Dumbbells, a bench, and a cable station", warmup: (
+            "About 9 min · Court movement and racket-swing prep",
+            [
+                timed("Easy Jog", 60, cue: "Jog easily at first and gradually build pace."),
+                timed("Arm Circles", 30, sets: 1, cue: "Keep the elbows soft and gradually increase the circle size."),
+                timed("Lateral Shuffle", 35, cue: "Alternate directions and return to a balanced stance after each short burst."),
+                reps("Walking Lunge With Rotation", "6", perSide: true, cue: "Move forward with a controlled stride and gently turn toward your front leg."),
+                timed("Tennis Shadow Swings", 35, cue: "Rehearse relaxed forehands and backhands before adding light service motions.")
+            ]
+        ), mobility: (
+            "About 10 min · Hip, upper-back, and overhead range",
+            [
+                reps("World's Greatest Stretch", "4", rest: 15, perSide: true, cue: "Rotate slowly from a long lunge while keeping your front foot planted."),
+                reps("Side-Lying Open Book", "6", rest: 15, perSide: true, cue: "Follow your top hand with your eyes as your chest opens."),
+                reps("Wall Slide", "8", cue: "Slide your arms up the wall without arching your lower back."),
+                timed("Doorway Pec Stretch", 25, perSide: true, cue: "Step gently forward with your forearm supported on the doorway."),
+                timed("Supine Hamstring Stretch", 25, perSide: true, cue: "Support the back of your thigh and straighten your knee into a comfortable stretch.")
+            ]
+        ), strength: (
+            "About 26 min · Split-stance strength and controlled rotation",
+            [
+                reps("Two Dumbbell Bulgarian Split Squat", "8–10", sets: 3, rest: 75, perSide: true, cue: "Rest the rear foot on a stable low bench and hold a dumbbell in each hand."),
+                reps("One-Arm Dumbbell Row", "8–12", sets: 3, rest: 60, perSide: true, cue: "Brace your free hand on your thigh or a stable surface and keep your torso steady."),
+                reps("Cable Woodchop", "8–10", rest: 60, perSide: true, cue: "Move the handle diagonally across your body and control the return."),
+                reps("Dumbbell Reverse Fly", "10–12", rest: 45, cue: "Hinge at your hips and lift light dumbbells out to the sides without shrugging."),
+                timed("Side Plank", 25, rest: 30, perSide: true, cue: "Stack your shoulder over your elbow and keep your hips lifted. Bend the lower knee if needed.")
+            ]
+        )),
+        sportProgram("basketball", "Basketball", goal: "Agility and landing", strengthEquipment: "Dumbbells and a low step", warmup: (
+            "About 8 min · Defensive slides and landing prep",
+            [
+                timed("Easy Jog", 45, cue: "Start at an easy pace and finish each interval in a balanced stance."),
+                timed("High Knees", 25, cue: "Start with a march, then raise the cadence while keeping your torso tall."),
+                timed("Lateral Shuffle", 30, cue: "Take low defensive slides and keep your feet from crossing."),
+                reps("Bodyweight Squat", "8", cue: "Sit between your hips and stand tall without bouncing."),
+                reps("Snap-Down Landing Drill", "5", rest: 30, cue: "Rise onto your toes, then drop into a shallow squat and settle quietly without jumping.")
+            ]
+        ), mobility: (
+            "About 9 min · Ankle and hip movement for a lower stance",
+            [
+                reps("Half-Kneeling Ankle Rock", "10", perSide: true, cue: "Drive your knee forward without lifting the front heel."),
+                reps("90/90 Hip Switch", "6", perSide: true, cue: "Rotate at the hips with a tall torso and keep the motion smooth."),
+                reps("Adductor Rock-Back", "8", rest: 15, perSide: true, cue: "Kneel with one leg extended sideways and sit your hips back until you feel your inner thigh."),
+                timed("Half-Kneeling Hip Flexor Stretch", 25, perSide: true, cue: "Tuck your pelvis gently and shift forward without arching your back."),
+                timed("Standing Calf Stretch", 25, perSide: true, cue: "Keep the rear heel grounded and relax into the stretch.")
+            ]
+        ), strength: (
+            "About 25 min · Single-leg control and lower-body strength",
+            [
+                reps("Goblet Squat", "8–10", sets: 3, rest: 75, cue: "Keep your knees tracking over your toes as you descend and stand."),
+                reps("Dumbbell Step Up", "6–8", sets: 3, rest: 75, perSide: true, cue: "Use a low stable step and hold dumbbells at your sides. Drive through the foot on the step."),
+                reps("Dumbbell Romanian Deadlift", "8–10", sets: 3, rest: 75, cue: "Push your hips back with soft knees and keep the dumbbells close to your legs."),
+                reps("Single-Leg Calf Raise", "12–15", rest: 45, perSide: true, cue: "Pause briefly at the top and lower your heel slowly."),
+                reps("Dead Bug", "6–8", rest: 30, perSide: true, cue: "Lower opposite limbs without lifting your lower back from the floor.")
+            ]
+        )),
+        sportProgram("volleyball", "Volleyball", goal: "Jump and overhead prep", strengthEquipment: "Dumbbells and a cable station", warmup: (
+            "About 8 min · Block footwork, approach steps, and shoulder prep",
+            [
+                timed("Jumping Jack", 35, cue: "Start with step jacks and progress to light jumps if comfortable."),
+                timed("Arm Circles", 30, cue: "Start small, then build to larger circles. Switch directions halfway."),
+                timed("Lateral Shuffle", 35, cue: "Shuffle along an imaginary net and square your shoulders before changing directions."),
+                reps("Wall Slide", "8", rest: 15, cue: "Reach smoothly overhead with your ribs down and shoulders relaxed."),
+                timed("Volleyball Approach Footwork", 30, rest: 25, cue: "Rehearse your usual approach with an easy arm swing before adding speed.")
+            ]
+        ), mobility: (
+            "About 10 min · Overhead reach, upper back, hips, and ankles",
+            [
+                reps("Wall Slide", "8", cue: "Raise your arms only as far as you can keep your ribs down."),
+                reps("Side-Lying Open Book", "6", perSide: true, cue: "Keep both knees together while rotating your chest."),
+                timed("Child's Pose Lat Stretch", 30, cue: "Reach both hands forward and breathe slowly into your back."),
+                reps("Half-Kneeling Ankle Rock", "8", perSide: true, cue: "Rock over the front toes without losing heel contact."),
+                timed("Half-Kneeling Hip Flexor Stretch", 25, perSide: true, cue: "Gently tuck your pelvis and move into a comfortable stretch.")
+            ]
+        ), strength: (
+            "About 26 min · Jump support, calves, and controlled overhead work",
+            [
+                reps("Goblet Squat", "8–10", sets: 3, rest: 75, cue: "Squat smoothly, keeping your knees and feet tracking in the same direction."),
+                reps("Dumbbell Reverse Lunge", "8–10", sets: 3, rest: 75, perSide: true, cue: "Hold dumbbells at your sides, step back and return under control."),
+                reps("Standing Dumbbell Shoulder Press", "8–10", rest: 60, cue: "Use a comfortable grip and press without leaning back."),
+                reps("Face Pull", "10–15", rest: 45, cue: "Pull the cable rope toward your face with control, keeping your shoulders relaxed."),
+                reps("Single-Leg Calf Raise", "12–15", rest: 45, perSide: true, cue: "Push through your forefoot and lower slowly.")
+            ]
+        ))
+    ]
+
+    static let sportRoutineIDs = Set(sportPrograms.flatMap(\.routines).map(\.id))
+}

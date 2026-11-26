@@ -466,6 +466,44 @@ private struct DockFrameProbe: UIViewRepresentable {
 }
 
 extension WorkoutLayoutTests {
+    func testExploreSportRoutinesKeepUniqueIdentitiesAndLoggerSetTypes() throws {
+        let programs = ExploreRoutinePrograms.sportPrograms
+        XCTAssertEqual(programs.map(\.title), ["Pickleball", "Tennis", "Basketball", "Volleyball"])
+        XCTAssertEqual(Set(programs.map(\.id)).count, programs.count)
+
+        let routines = programs.flatMap(\.routines)
+        XCTAssertEqual(Set(routines.map(\.id)).count, routines.count)
+        XCTAssertEqual(Set(routines.map(\.title)).count, routines.count)
+        XCTAssertTrue(Set(routines.map(\.id)).isDisjoint(with: ExploreRoutinePrograms.programs.flatMap(\.routines).map(\.id)))
+
+        for program in programs {
+            XCTAssertEqual(program.routines.map(\.title), ["Warm-up", "Mobility", "Strength"].map { "\(program.title) \($0)" })
+            for workout in program.routines {
+                // Explore launches "single" prescriptions through the generated logger path.
+                XCTAssertEqual(workout.format, "single")
+                XCTAssertFalse(workout.exercises.isEmpty, workout.title)
+                XCTAssertEqual(Set(workout.exercises.map(\.id)).count, workout.exercises.count, workout.title)
+                for exercise in workout.exercises {
+                    let isTimedTarget = exercise.prescription.contains("seconds") || exercise.prescription.contains("sec/side")
+                    XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise),
+                                   isTimedTarget ? .timed : .working,
+                                   "\(workout.title): \(exercise.name) · \(exercise.prescription)")
+                }
+            }
+        }
+
+        func setType(in title: String, for name: String) throws -> WorkoutSetType {
+            let workout = try XCTUnwrap(routines.first { $0.title == title }, title)
+            let exercise = try XCTUnwrap(workout.exercises.first { $0.name == name }, name)
+            return GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise)
+        }
+
+        XCTAssertEqual(try setType(in: "Pickleball Warm-up", for: "Pickleball Split Step"), .timed)
+        XCTAssertEqual(try setType(in: "Pickleball Mobility", for: "Standing Calf Stretch"), .timed)
+        XCTAssertEqual(try setType(in: "Tennis Strength", for: "Side Plank"), .timed)
+        XCTAssertEqual(try setType(in: "Basketball Strength", for: "Goblet Squat"), .working)
+    }
+
     func testExploreAtHomeRoutinesHaveOrderedLevelsEquipmentAndStableIDs() {
         let routines = ExploreTrainingCatalog.atHomeRoutines
         XCTAssertEqual(routines.map(\.focus), [
