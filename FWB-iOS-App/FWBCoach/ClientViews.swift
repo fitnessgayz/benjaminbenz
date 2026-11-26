@@ -1136,6 +1136,7 @@ struct WorkoutLibraryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
+            if section == .trainer || duoLayout.showsColumns { WorkoutMusicToolbarItem() }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if let messagingStore {
                     WorkoutMessagingToolbarLink(store: messagingStore)
@@ -1290,6 +1291,9 @@ struct WorkoutLibraryView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Trainer Program")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if trainingAccess == .available { WorkoutMusicToolbarItem() }
+        }
     }
 
     @ViewBuilder
@@ -1587,6 +1591,7 @@ struct WorkoutLibraryView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("GRUNTR Trainer")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { WorkoutMusicToolbarItem() }
     }
 }
 
@@ -2352,6 +2357,7 @@ private struct WorkoutRoutineDetailView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Workout details")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { WorkoutMusicToolbarItem() }
     }
 
     private var routineContent: some View {

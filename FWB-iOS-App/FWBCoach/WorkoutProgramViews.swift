@@ -474,6 +474,7 @@ struct WorkoutProgramDetailView: View {
         }
         .navigationTitle("Your Workout Plan")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { WorkoutMusicToolbarItem() }
         .onAppear {
             if !didInitializePreviews {
                 if let first = program.sessions.first { expandedSessions.insert(first.id) }

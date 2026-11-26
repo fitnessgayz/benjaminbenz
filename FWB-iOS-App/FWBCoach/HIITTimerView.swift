@@ -1,3 +1,4 @@
+import AVFAudio
 import SwiftUI
 import UIKit
 
@@ -22,6 +23,7 @@ struct HIITTimerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
     @AppStorage("restTimerHapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("hiitTimerSoundsEnabled") private var soundsEnabled = false
     @State private var workoutType = FWBHIITPlan.standard.workoutType
     @State private var work = FWBHIITPlan.standard.workSeconds
     @State private var rest = FWBHIITPlan.standard.restSeconds
@@ -35,6 +37,7 @@ struct HIITTimerView: View {
     @State private var saveState = SaveState.pending
     @State private var isVisible = false
     @State private var screenAwakeOwner = UUID()
+    @State private var cuePlayer = HIITCuePlayer()
     @FocusState private var isEditing: Bool
 
     private var plan: FWBHIITPlan {
@@ -112,6 +115,7 @@ struct HIITTimerView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("HIIT Timer")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { WorkoutMusicToolbarItem() }
         .navigationBarBackButtonHidden(saveState == .saving)
         .task { restore() }
         .onAppear {
@@ -141,6 +145,7 @@ struct HIITTimerView: View {
         }
         .onDisappear {
             isVisible = false
+            cuePlayer.stop()
             WorkoutScreenAwake.update(for: screenAwakeOwner, isActive: false)
         }
         .onChange(of: plan) { _, value in
@@ -178,6 +183,10 @@ struct HIITTimerView: View {
             numberField("Work", value: $work, range: FWBHIITPlan.workRange, step: 5, unit: "sec", identifier: "hiit.workSeconds")
             numberField("Rest", value: $rest, range: FWBHIITPlan.restRange, step: 5, unit: "sec", identifier: "hiit.restSeconds")
             numberField("Rounds", value: $rounds, range: FWBHIITPlan.roundRange, step: 1, identifier: "hiit.rounds")
+            Toggle("Timer sounds", isOn: $soundsEnabled)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .tint(Color.fwbLime)
+                .accessibilityIdentifier("hiit.timerSounds")
             FWBRule()
             Text("Movements (optional)").font(FWBFont.subheadline.weight(.bold))
             TextField("One movement per line", text: $movementNames, axis: .vertical)
@@ -211,6 +220,7 @@ struct HIITTimerView: View {
                 now = start
                 session = FWBHIITSession(plan: plan, startedAt: start)
                 persist(session, suffix: "active")
+                if soundsEnabled { cuePlayer.play(.work) }
             } label: {
                 Label("Start Timer", systemImage: "play.fill")
             }
@@ -372,13 +382,14 @@ struct HIITTimerView: View {
     private func tick() {
         let previous = progress
         now = Date()
-        if let previous, let progress, hapticsEnabled, scenePhase == .active,
-           previous.intervalIndex != progress.intervalIndex || previous.phase != progress.phase {
-            switch progress.phase {
-            case .work: UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-            case .rest: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            case .finished: UINotificationFeedbackGenerator().notificationOccurred(.success)
-            }
+        guard let previous, let progress, scenePhase == .active,
+              previous.intervalIndex != progress.intervalIndex || previous.phase != progress.phase else { return }
+        if soundsEnabled { cuePlayer.play(progress.phase) }
+        guard hapticsEnabled else { return }
+        switch progress.phase {
+        case .work: UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        case .rest: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        case .finished: UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
     }
 
@@ -494,5 +505,50 @@ struct HIITTimerView: View {
 
     private static func spokenTime(_ seconds: Int) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+}
+
+
+@MainActor
+private final class HIITCuePlayer {
+    private let audioSession = AVAudioSession.sharedInstance()
+    private var player: AVAudioPlayer?
+    private var cleanup: Task<Void, Never>?
+    private var previousSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+
+    func play(_ phase: FWBHIITProgress.Phase) {
+        stop()
+        guard let url = Bundle.main.url(forResource: phase.rawValue, withExtension: "wav", subdirectory: "HIITCues"),
+              let cue = try? AVAudioPlayer(contentsOf: url) else { return }
+
+        // Ambient audio mixes with music and follows the device's silent switch.
+        let previous = (audioSession.category, audioSession.mode, audioSession.categoryOptions)
+        do {
+            try audioSession.setCategory(.ambient, mode: .default)
+            previousSession = previous
+        } catch {
+            return
+        }
+        player = cue
+        guard cue.play() else {
+            stop()
+            return
+        }
+        let duration = cue.duration
+        cleanup = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+            self?.stop()
+        }
+    }
+
+    func stop() {
+        cleanup?.cancel()
+        cleanup = nil
+        player?.stop()
+        player = nil
+        guard let (category, mode, options) = previousSession else { return }
+        previousSession = nil
+        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        try? audioSession.setCategory(category, mode: mode, options: options)
     }
 }

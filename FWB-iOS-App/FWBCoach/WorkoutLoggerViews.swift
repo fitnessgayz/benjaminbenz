@@ -1848,6 +1848,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             if coachAccountID == nil {
+                if firstWorkoutTourStep == nil { WorkoutMusicToolbarItem() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { finishWorkoutLater() } label: {
                         Image(systemName: "tray.and.arrow.down")

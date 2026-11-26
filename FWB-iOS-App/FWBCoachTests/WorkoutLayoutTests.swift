@@ -4,6 +4,33 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testWorkoutMusicAcceptsOnlySpotifyPlaylistLinks() {
+        let playlist = "37i9dQZF1DX76Wlfdnj7AP"
+        let expected = "https://open.spotify.com/playlist/\(playlist)"
+        for input in [
+            "  \(expected)?si=share-id  ",
+            "https://open.spotify.com/intl-es/playlist/\(playlist)",
+            "spotify:playlist:\(playlist)"
+        ] {
+            XCTAssertEqual(WorkoutMusicLink.spotifyPlaylist(input)?.absoluteString, expected)
+        }
+        for input in [
+            "https://open.spotify.com.evil.example/playlist/\(playlist)",
+            "https://open.spotify.com@elsewhere.example/playlist/\(playlist)",
+            "http://open.spotify.com/playlist/\(playlist)",
+            "https://open.spotify.com/track/\(playlist)",
+            "spotify:playlist:too-short"
+        ] {
+            XCTAssertNil(WorkoutMusicLink.spotifyPlaylist(input), input)
+        }
+    }
+
+    func testIntervalSoundAssetsAreBundled() {
+        for phase: FWBHIITProgress.Phase in [.work, .rest, .finished] {
+            XCTAssertNotNil(Bundle.main.url(forResource: phase.rawValue, withExtension: "wav", subdirectory: "HIITCues"))
+        }
+    }
+
     func testClientBrandMarkAndDisplayNameUseGRUNTRAcrossAppearances() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "GRUNTR")
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.benjaminbenz.fwb")
