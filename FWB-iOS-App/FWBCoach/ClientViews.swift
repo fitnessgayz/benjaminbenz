@@ -264,6 +264,7 @@ private struct ClientHomeWeekPlanner: View {
     @State private var historyChanged = false
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
          recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
@@ -360,9 +361,13 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            weekOverview
-            FWBRule()
+        let split = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        let layout = split
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        return layout {
+            weekOverview.frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 16) {
             if let activeSession {
                 resumeSection(activeSession)
             } else {
@@ -376,6 +381,8 @@ private struct ClientHomeWeekPlanner: View {
                 FWBRule()
                 homeWins(achievementSnapshot)
             }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .onAppear { reloadCalendar() }
         .task {
@@ -1045,6 +1052,7 @@ struct WorkoutLibraryView: View {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openClientWorkout) private var openClientWorkout
     @State private var section: Section
     @State private var programSelected = false
@@ -1186,13 +1194,33 @@ struct WorkoutLibraryView: View {
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    workoutSectionPicker
-                    switch section {
-                    case .routines:
-                        routineShortcuts(suggestedExercises: suggestedExercises)
-                    case .trainer:
-                        ResumeWorkoutCard(compact: true)
-                        trainerOptions(suggestedExercises: suggestedExercises)
+                    if horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize {
+                        HStack(alignment: .top, spacing: 20) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Routines")
+                                    .font(FWBFont.title2.weight(.bold))
+                                    .foregroundStyle(Color.fwbHeading)
+                                routineShortcuts(suggestedExercises: suggestedExercises)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("GRUNTR Trainer")
+                                    .font(FWBFont.title2.weight(.bold))
+                                    .foregroundStyle(Color.fwbHeading)
+                                ResumeWorkoutCard(compact: true)
+                                trainerOptions(suggestedExercises: suggestedExercises)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
+                    } else {
+                        workoutSectionPicker
+                        switch section {
+                        case .routines:
+                            routineShortcuts(suggestedExercises: suggestedExercises)
+                        case .trainer:
+                            ResumeWorkoutCard(compact: true)
+                            trainerOptions(suggestedExercises: suggestedExercises)
+                        }
                     }
                 }
                 .padding(FWBLayout.pagePadding)

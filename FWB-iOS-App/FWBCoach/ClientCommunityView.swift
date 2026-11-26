@@ -160,6 +160,11 @@ struct ClientCommunityView: View {
     @State private var squadWorkoutCapabilityOwner: UUID?
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesDuoCommunityLayout: Bool {
+        isSocialRoot && horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+    }
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
          publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false) {
@@ -206,19 +211,19 @@ struct ClientCommunityView: View {
 
                 if isSocialRoot { sharingOptionsLink }
 
-                sectionPicker
-
-                switch section {
-                case .wall:
-                    wallContent
-                    anonymousWorkoutSummaries
-                    publicProgressContent
-                case .leaderboard:
-                    CommunityLeaderboardView(account: account)
-                case .connections:
-                    connectionsContent
-                case .challenges:
-                    challengesContent
+                if usesDuoCommunityLayout {
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            sectionPicker
+                            selectedSectionContent
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        connectionsContent
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                } else {
+                    sectionPicker
+                    selectedSectionContent
                 }
 
                 Label(community.profile == nil
@@ -271,10 +276,10 @@ struct ClientCommunityView: View {
             // Do not stack a second prompt over either the offer or the profile setup screen.
             await refreshAutoSharing(offerPrompt: hasProfile == true && !opensSquadRequests)
         }
-        .task(id: section == .connections && isSelected ? account.id : nil) {
+        .task(id: (section == .connections || usesDuoCommunityLayout) && isSelected ? account.id : nil) {
             let owner = account.id
             squadWorkoutCapabilityOwner = nil
-            guard section == .connections, isSelected, !account.isCoach else { return }
+            guard (section == .connections || usesDuoCommunityLayout), isSelected, !account.isCoach else { return }
             let available = await SquadWorkoutTemplateRepository().available(owner: owner)
             if !Task.isCancelled, available { squadWorkoutCapabilityOwner = owner }
         }
@@ -341,6 +346,22 @@ struct ClientCommunityView: View {
             ) { proposal in
                 await community.createChallenge(connection: connection, proposal: proposal)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var selectedSectionContent: some View {
+        switch section {
+        case .wall:
+            wallContent
+            anonymousWorkoutSummaries
+            publicProgressContent
+        case .leaderboard:
+            CommunityLeaderboardView(account: account)
+        case .connections:
+            connectionsContent
+        case .challenges:
+            challengesContent
         }
     }
 

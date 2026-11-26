@@ -846,6 +846,8 @@ private struct ClientTrainingProfileView<Settings: View>: View {
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.activeWorkoutSessionStore) private var activeWorkout
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
     @State private var showsEarnedBadges = false
@@ -872,8 +874,13 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         let achievements = history.hasCompleteHistory ? ClientAchievementEngine.evaluate(
             records: sessions.flatMap(\.records), today: AchievementDisplay.today
         ) : nil
+        let split = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        let layout = split
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            layout {
+                VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
                     ProfilePhotoAvatar(data: profilePhoto.imageData, size: 66)
                         .accessibilityHidden(true)
@@ -909,6 +916,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                     }
                     ClientProfileTrainingSnapshot(history: history)
                 }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 18) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { profileShortcuts }
                         .fixedSize(horizontal: true, vertical: false)
@@ -926,6 +936,8 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                     refreshID: activityRefreshID,
                     retry: refreshProfile
                 )
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .padding(FWBLayout.pagePadding)
         }
