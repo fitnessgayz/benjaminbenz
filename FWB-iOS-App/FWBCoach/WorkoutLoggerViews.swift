@@ -771,6 +771,120 @@ private struct WorkoutPRHistoryRequest: Identifiable {
     let gymName: String?
 }
 
+private struct WorkoutPRLoadRequest: Identifiable {
+    let id = UUID()
+    let sessionID: UUID
+    let draftID: UUID
+    let exerciseCode: String
+    let exerciseName: String
+    let record: WorkoutHistoryRecord
+    let selectedGym: String?
+    let canApply: Bool
+}
+
+private struct WorkoutPRLoadSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let request: WorkoutPRLoadRequest
+    let onUse: (Double) -> Bool
+    @State private var applyError = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.exerciseName.fwbTitleCased)
+                            .font(FWBFont.title2.weight(.bold))
+                        Text("PR: \(WorkoutParityModel.historySummary(request.record))")
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                        if let gym = request.record.gymName {
+                            Label(gym, systemImage: "mappin.and.ellipse")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                    }
+                    if let estimate = WorkoutPRLoadEstimate(exerciseName: request.exerciseName, record: request.record) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Estimated 1RM · 100%")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                            Text(weightLabel(estimate.oneRepMax))
+                                .font(FWBFont.largeTitle.weight(.bold))
+                                .foregroundStyle(Color.fwbWorkoutAccent)
+                                .accessibilityIdentifier("workout.prLoads.estimatedMax")
+                            Text("Use these estimated loads as a starting point and adjust to your equipment and effort.")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        loads("Warm-up loads", percentages: WorkoutPRLoadEstimate.warmUpPercentages, estimate: estimate)
+                        loads("Working loads", percentages: WorkoutPRLoadEstimate.workingPercentages, estimate: estimate)
+                    } else {
+                        Text(unavailableMessage)
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    if applyError {
+                        Text("This set changed. Close the sheet and select the set again.")
+                            .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                    }
+                }
+                .padding(FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Color.fwbCanvas.ignoresSafeArea())
+            .foregroundStyle(Color.fwbInk)
+            .navigationTitle("PR Weight Estimates")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.large])
+    }
+
+    private var unavailableMessage: String {
+        if WorkoutAssistance.kind(request.exerciseName) != nil || WorkoutAssistance.kind(request.record.exerciseName) != nil {
+            return "This PR shows machine assistance. Percentage loads require a logged resistance weight."
+        }
+        return "Log a weighted set of 1–10 reps to see percentage loads."
+    }
+
+    private func loads(_ title: String, percentages: [Int], estimate: WorkoutPRLoadEstimate) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(FWBFont.headline.weight(.bold)).padding(.bottom, 4)
+            ForEach(percentages, id: \.self) { percentage in
+                let weight = estimate.weight(at: percentage)
+                let displayWeight = weightLabel(weight)
+                HStack(spacing: 12) {
+                    Text("\(percentage)%").foregroundStyle(Color.fwbMuted)
+                    Spacer()
+                    Text(displayWeight).fontWeight(.semibold)
+                    if request.canApply, weight > 0 {
+                        Button {
+                            if onUse(weight) { dismiss() }
+                            else { applyError = true }
+                        } label: {
+                            Text("Use")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.fwbWorkoutAccent)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Use \(displayWeight) for this set")
+                        .accessibilityIdentifier("workout.prLoads.use.\(percentage)")
+                    }
+                }
+                .font(FWBFont.subheadline)
+                .frame(minHeight: 44)
+                FWBRule(color: Color.fwbLine.opacity(0.6))
+            }
+        }
+    }
+
+    private func weightLabel(_ weight: Double) -> String {
+        "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb"
+    }
+}
+
 private struct WorkoutPRHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
     let request: WorkoutPRHistoryRequest
@@ -1079,6 +1193,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var clientRestExerciseCode: String?
     @State private var parityMessage: String?
     @State private var parityPRHistory: WorkoutPRHistoryRequest?
+    @State private var parityPRLoad: WorkoutPRLoadRequest?
     @State private var parityExercise: Exercise?
     @State private var selectedExerciseDetailTab = 0
     @State private var parityHistoryExercise: Exercise?
@@ -1876,6 +1991,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityUseHistory(record, for: exercise, group: request.group, round: request.round)
             }
         }
+        .sheet(item: $parityPRLoad) { request in
+            WorkoutPRLoadSheet(request: request) { weight in applyPRWeight(weight, request: request) }
+        }
         .sheet(item: $parityExercise) { exercise in parityExerciseDetails(exercise) }
         .sheet(item: $parityHistoryExercise) { exercise in
             NavigationStack {
@@ -2516,6 +2634,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 logSet: { parityLogSet($0, in: group) },
                 estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
                 showPR: { parityShowPR(group, round: $0) },
+                showPRLoads: { showPRLoads(draftID: $0, record: $1) },
                 useNextSetWeight: { id, weight in
                     guard let index = drafts.firstIndex(where: { $0.id == id }),
                           !drafts[index].isCompleted, drafts[index].setType == .working else { return }
@@ -2717,6 +2836,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityRecord(for exercise: Exercise) -> WorkoutHistoryRecord? {
         let type = drafts.first { $0.exerciseCode == exercise.code && !$0.isWarmUp }?.setType ?? .working
         return displayedPersonalRecord(for: exercise, setType: type)
+    }
+
+    private func showPRLoads(draftID: UUID, record: WorkoutHistoryRecord) {
+        guard let draft = drafts.first(where: { $0.id == draftID }), draft.setType != .timed else { return }
+        parityFocusedField = nil
+        parityPRLoad = WorkoutPRLoadRequest(
+            sessionID: sessionID, draftID: draftID, exerciseCode: draft.exerciseCode, exerciseName: draft.exerciseName,
+            record: record, selectedGym: selectedRecordGym,
+            canApply: !draft.isCompleted && !queuedParityLogIDs.contains(draftID) && !isWorkoutSetEntryLocked && parityFinishedAt == nil
+        )
+    }
+
+    private func applyPRWeight(_ weight: Double, request: WorkoutPRLoadRequest) -> Bool {
+        guard request.canApply, weight.isFinite, weight > 0, sessionID == request.sessionID,
+              parityFinishedAt == nil, !isWorkoutSetEntryLocked, !queuedParityLogIDs.contains(request.draftID),
+              selectedRecordGym == request.selectedGym,
+              let index = drafts.firstIndex(where: { $0.id == request.draftID }),
+              drafts[index].exerciseCode == request.exerciseCode, drafts[index].exerciseName == request.exerciseName,
+              !drafts[index].isCompleted, drafts[index].setType != .timed else { return false }
+        drafts[index].weight = WorkoutProgressionIntegration.number(weight)
+        return true
     }
 
     private func parityShowPR(_ group: WorkoutParityGroup, round: Int) {

@@ -38,6 +38,83 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 200, repRange: 31...35))
     }
 
+    func testPRLoadsUseActualHipThrustBestForWarmUpsAndWorkingSets() throws {
+        let name = "Hip Thrust Machine"
+        let estimate = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: name, record: prRecord(exerciseName: name, weight: 410, reps: 6)
+        ))
+
+        XCTAssertEqual(estimate.oneRepMax, 492, accuracy: 0.001)
+        XCTAssertEqual(WorkoutPRLoadEstimate.warmUpPercentages, [40, 50, 60])
+        XCTAssertEqual(WorkoutPRLoadEstimate.workingPercentages, [70, 75, 80, 85, 90])
+        XCTAssertEqual(WorkoutPRLoadEstimate.warmUpPercentages.map { estimate.weight(at: $0) }, [195, 245, 295])
+        XCTAssertEqual(WorkoutPRLoadEstimate.workingPercentages.map { estimate.weight(at: $0) }, [345, 370, 395, 420, 445])
+    }
+
+    func testPRLoadsKeepSmallWeightsAndRoundHeavyWeightsToFivePounds() throws {
+        let light = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 8.76, reps: 1)
+        ))
+        XCTAssertEqual(light.oneRepMax, 8.76)
+        XCTAssertEqual(light.weight(at: 85), 7.45, accuracy: 0.001)
+
+        let mixed = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 24, reps: 1)
+        ))
+        XCTAssertEqual(mixed.weight(at: 40), 9.6, accuracy: 0.001)
+        XCTAssertEqual(mixed.weight(at: 50), 10)
+
+        let heavy = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 525, reps: 10)
+        ))
+        XCTAssertEqual(heavy.oneRepMax, 700, accuracy: 0.001)
+        XCTAssertEqual(heavy.weight(at: 90), 630)
+    }
+
+    func testPRLoadsRejectInvalidOrUnsupportedSourceMetrics() {
+        let records = [
+            prRecord(weight: 0),
+            prRecord(weight: -5),
+            prRecord(weight: .nan),
+            prRecord(weight: .infinity),
+            prRecord(weight: .greatestFiniteMagnitude, reps: 6),
+            prRecord(reps: nil),
+            prRecord(reps: 0),
+            prRecord(reps: 2.5),
+            prRecord(reps: 11),
+            prRecord(reps: .infinity),
+            prRecord(reps: .nan),
+            prRecord(setType: .timed),
+            prRecord(setType: .warmUp),
+            prRecord(exerciseCode: "CARDIO")
+        ]
+        for record in records {
+            XCTAssertNil(WorkoutPRLoadEstimate(exerciseName: record.exerciseName, record: record))
+        }
+    }
+
+    func testPRLoadsRejectAssistanceFromEitherExerciseName() {
+        XCTAssertNil(WorkoutPRLoadEstimate(
+            exerciseName: "Dip", record: prRecord(exerciseName: "Machine Assisted Dip")
+        ))
+        XCTAssertNil(WorkoutPRLoadEstimate(
+            exerciseName: "Assisted Pull-Up", record: prRecord(exerciseName: "Pull-Up")
+        ))
+    }
+
+    private func prRecord(
+        exerciseName: String = "Bench Press",
+        weight: Double = 225,
+        reps: Double? = 5,
+        setType: WorkoutSetType = .working,
+        exerciseCode: String = "A1"
+    ) -> WorkoutHistoryRecord {
+        WorkoutHistoryRecord(
+            entryDate: "2026-11-08", workoutTitle: "Strength", exerciseCode: exerciseCode,
+            exerciseName: exerciseName, setNumber: 1, weightUsed: weight, reps: reps, notes: nil, setType: setType
+        )
+    }
+
     func testPoundPlateBreakdownIsPerSideAndExact() {
         let result = PlateCalculator.calculate(
             targetWeight: 225,

@@ -17,6 +17,7 @@ struct WorkoutParityActions {
     var logSet: (UUID) -> Void
     var estimateOneRepMax: (Int, Bool) -> Void
     var showPR: (Int) -> Void
+    var showPRLoads: (UUID, WorkoutHistoryRecord) -> Void
     var useNextSetWeight: (UUID, Double) -> Void
     var browseLibrary: (Exercise, String) -> Void
     var editDraft: (UUID) -> Void
@@ -452,6 +453,7 @@ struct WorkoutParityGroupView: View {
                         focus: $focusedField,
                         showsColumnHeadings: false,
                         isQueued: queuedLogIDs.contains(draft.id),
+                        onShowPRLoads: { actions.showPRLoads(draft.id, $0) },
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
                         onLog: { focusedField = nil; actions.logSet(draft.id) },
                         onReopen: { actions.reopenDraft(draft.id) },
@@ -1245,6 +1247,7 @@ private struct WorkoutParitySetRow: View {
     @FocusState.Binding var focus: WorkoutParityField?
     var showsColumnHeadings = true
     var isQueued = false
+    let onShowPRLoads: (WorkoutHistoryRecord) -> Void
     let onUseNextSetWeight: (Double) -> Void
     let onLog: () -> Void
     let onReopen: () -> Void
@@ -1259,14 +1262,7 @@ private struct WorkoutParitySetRow: View {
             if showsColumnHeadings { columnHeadings }
             HStack(spacing: 7) {
                 exerciseMarker
-                Text(referenceText)
-                    .font(FWBFont.sized(11).weight(.semibold))
-                    .foregroundStyle(referenceText == "—" ? WorkoutParityStyle.muted : WorkoutParityStyle.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel(referenceAccessibilityLabel)
+                referenceCell
                 if isTimedCardio {
                     numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
                 } else {
@@ -1333,6 +1329,33 @@ private struct WorkoutParitySetRow: View {
         .accessibilityAction(named: "Set options", onEdit)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workout.parity.row.\(draft.id)")
+    }
+
+    @ViewBuilder
+    private var referenceCell: some View {
+        if usesPersonalRecord, draft.setType != .timed, let workingRecord, workingRecord.reps != nil {
+            Button { onShowPRLoads(workingRecord) } label: {
+                referenceLabel.foregroundStyle(WorkoutParityStyle.emphasis)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(referenceAccessibilityLabel)
+            .accessibilityHint("Shows estimated training weights for this exercise")
+            .accessibilityIdentifier("workout.parity.prLoads.\(draft.id)")
+        } else {
+            referenceLabel
+                .foregroundStyle(referenceText == "—" ? WorkoutParityStyle.muted : WorkoutParityStyle.ink)
+                .accessibilityLabel(referenceAccessibilityLabel)
+        }
+    }
+
+    private var referenceLabel: some View {
+        Text(referenceText)
+            .font(FWBFont.sized(11).weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private var columnHeadings: some View {

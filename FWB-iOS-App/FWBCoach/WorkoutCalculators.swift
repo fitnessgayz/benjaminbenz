@@ -378,6 +378,34 @@ enum OneRepMaxCalculator {
     }
 }
 
+struct WorkoutPRLoadEstimate {
+    static let warmUpPercentages = [40, 50, 60]
+    static let workingPercentages = OneRepMaxCalculator.trainingPercentages
+
+    let oneRepMax: Double
+
+    init?(exerciseName: String, record: WorkoutHistoryRecord) {
+        guard record.countsTowardWorkingMetrics,
+              WorkoutAssistance.kind(exerciseName) == nil,
+              WorkoutAssistance.kind(record.exerciseName) == nil,
+              record.weightUsed.isFinite, record.weightUsed > 0,
+              let recordedReps = record.reps, let reps = Int(exactly: recordedReps),
+              (1...10).contains(reps),
+              let estimate = OneRepMaxCalculator.estimate(weight: record.weightUsed, reps: reps),
+              estimate.isFinite else { return nil }
+
+        oneRepMax = estimate
+    }
+
+    func weight(at percentage: Int) -> Double {
+        let load = oneRepMax * (Double(percentage) / 100)
+        guard load.isFinite, load > 0 else { return 0 }
+        if load < 10 { return (load * 100).rounded() / 100 }
+        let rounded = OneRepMaxCalculator.roundedToNearestFive(load)
+        return rounded.isFinite ? rounded : load
+    }
+}
+
 enum WorkoutCalculatorKind: String, Identifiable {
     case plates
     case warmUp

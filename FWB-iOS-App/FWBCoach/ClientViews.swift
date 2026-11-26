@@ -1193,7 +1193,6 @@ struct WorkoutLibraryView: View {
                         routineShortcuts(suggestedExercises: suggestedExercises)
                     case .personalTraining:
                         personalTraining(suggestedExercises: suggestedExercises)
-                        workoutCalendar(suggestedExercises: suggestedExercises)
                     case .trainer:
                         trainerOptions(suggestedExercises: suggestedExercises)
                     }
@@ -1247,34 +1246,7 @@ struct WorkoutLibraryView: View {
     @ViewBuilder
     private func personalTraining(suggestedExercises: [Exercise]) -> some View {
         let selected = trainingPrograms.first { $0.id == store.program?.id }
-        let workouts = selected?.workouts ?? []
-        if !programSelected || selected == nil {
-            VStack(alignment: .leading, spacing: 8) {
-                if !trainingPrograms.isEmpty {
-                    ForEach(trainingPrograms) { program in
-                        Button {
-                            store.selectProgram(program.id)
-                            programSelected = true
-                        } label: {
-                            WorkoutTrainingChoiceRow(
-                                title: program.programTitle,
-                                description: "\(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
-                                icon: "calendar"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workout.selectProgram.\(program.id)")
-                    }
-                } else {
-                    WorkoutTrainingChoiceRow(
-                        title: "Personal Trainer Program",
-                        description: "Your trainer will add your workouts here.",
-                        icon: "calendar",
-                        showsDisclosure: false
-                    )
-                }
-            }
-        } else {
+        if programSelected, let selected {
             if trainingPrograms.count > 1 {
                 Button {
                     programSelected = false
@@ -1287,30 +1259,31 @@ struct WorkoutLibraryView: View {
                 .foregroundStyle(Color.fwbLime)
             }
             VStack(alignment: .leading, spacing: 10) {
-                if let program = selected {
-                    Text(program.programTitle)
-                        .font(FWBFont.title2.weight(.bold))
-                    if !program.coachNoteTitle.isEmpty || !program.coachNoteBody.isEmpty {
-                        CoachNoteSection(program: program)
-                    }
+                Text(selected.programTitle)
+                    .font(FWBFont.title2.weight(.bold))
+                if !selected.coachNoteTitle.isEmpty || !selected.coachNoteBody.isEmpty {
+                    CoachNoteSection(program: selected)
                 }
             }
-            ForEach(Array(workouts.enumerated()), id: \.element.id) { index, workout in
-                NavigationLink {
-                    WorkoutRoutineDetailView(
-                        store: store, originalWorkout: workout, index: index, programID: selected?.id,
-                        clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                        approvedExercises: exerciseLibraryStore.exercises
-                    )
-                } label: {
-                    WorkoutTrainingChoiceRow(
-                        title: workout.title.fwbTitleCased,
-                        description: "\(workout.exercises.count) \(workout.exercises.count == 1 ? "exercise" : "exercises") · View and start",
-                        icon: "dumbbell"
-                    )
+            workoutShortcutLayout {
+                ForEach(Array(selected.workouts.enumerated()), id: \.element.id) { index, workout in
+                    NavigationLink {
+                        WorkoutRoutineDetailView(
+                            store: store, originalWorkout: workout, index: index, programID: selected.id,
+                            clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                            approvedExercises: exerciseLibraryStore.exercises
+                        )
+                    } label: {
+                        WorkoutShortcutTile(
+                            title: workout.title.fwbTitleCased,
+                            description: "\(workout.exercises.count) \(workout.exercises.count == 1 ? "exercise" : "exercises")",
+                            icon: "dumbbell"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.routine.\(index + 1)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.routine.\(index + 1)")
+                workoutCalendar(suggestedExercises: suggestedExercises)
             }
             WorkoutLayoutSaveStatus(store: store)
             HStack {
@@ -1324,6 +1297,34 @@ struct WorkoutLibraryView: View {
             .font(FWBFont.footnote.weight(.semibold))
             .foregroundStyle(Color.fwbLime)
             .frame(minHeight: 44)
+        } else if trainingPrograms.isEmpty {
+            WorkoutTrainingChoiceRow(
+                title: "Personal Trainer Program",
+                description: "Your trainer will add your workouts here.",
+                icon: "calendar",
+                showsDisclosure: false
+            )
+            workoutShortcutLayout {
+                workoutCalendar(suggestedExercises: suggestedExercises)
+            }
+        } else {
+            workoutShortcutLayout {
+                ForEach(trainingPrograms) { program in
+                    Button {
+                        store.selectProgram(program.id)
+                        programSelected = true
+                    } label: {
+                        WorkoutShortcutTile(
+                            title: program.programTitle,
+                            description: "\(program.workouts.count) \(program.workouts.count == 1 ? "workout" : "workouts")",
+                            icon: "calendar"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.selectProgram.\(program.id)")
+                }
+                workoutCalendar(suggestedExercises: suggestedExercises)
+            }
         }
     }
 
@@ -1336,7 +1337,7 @@ struct WorkoutLibraryView: View {
                 previewMode: store.isPreview
             )
         } label: {
-            WorkoutTrainingChoiceRow(
+            WorkoutShortcutTile(
                 title: "Workout calendar",
                 description: "Plan sessions from your coach or saved workouts.",
                 icon: "calendar.badge.plus"
@@ -1352,10 +1353,9 @@ struct WorkoutLibraryView: View {
             Button {
                 openClientWorkout(.resume(resumeSession))
             } label: {
-                Label("Resume Workout", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
+                WorkoutShortcutTile(title: "Resume Workout", icon: "play.fill", isPrimary: true)
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
+            .buttonStyle(.plain)
             .accessibilityIdentifier("workout.resume")
         } else {
             quickWorkoutLink(suggestedExercises: suggestedExercises)
@@ -1363,16 +1363,13 @@ struct WorkoutLibraryView: View {
     }
 
     private func routineShortcuts(suggestedExercises: [Exercise]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        workoutShortcutLayout {
             workoutStartAction(suggestedExercises: suggestedExercises)
             NavigationLink {
                 PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
                                     exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
             } label: {
-                WorkoutTrainingChoiceRow(
-                    title: "Plan Your Routine", description: "Save an exercise list to start later.",
-                    icon: "list.bullet.clipboard"
-                )
+                WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.planYourRoutine")
@@ -1380,22 +1377,22 @@ struct WorkoutLibraryView: View {
                 ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
                                             approvedExercises: exerciseLibraryStore.exercises)
             } label: {
-                WorkoutTrainingChoiceRow(
-                    title: "Explore Routines", icon: "square.grid.2x2"
-                )
+                WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.exploreRoutines")
             NavigationLink {
                 WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
             } label: {
-                WorkoutTrainingChoiceRow(
-                    title: "Previous Workout", icon: "clock.arrow.circlepath"
-                )
+                WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.previousWorkout")
         }
+    }
+
+    private var workoutShortcutLayout: WorkoutShortcutLayout {
+        WorkoutShortcutLayout(columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
     private func quickWorkoutLink(suggestedExercises: [Exercise]) -> some View {
@@ -1409,10 +1406,7 @@ struct WorkoutLibraryView: View {
             .navigationTitle("Log Workout")
             .navigationBarTitleDisplayMode(.inline)
         } label: {
-            WorkoutTrainingChoiceRow(
-                title: "Start Workout",
-                icon: "plus"
-            )
+            WorkoutShortcutTile(title: "Start Workout", icon: "plus", isPrimary: true)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("workout.quickStart.custom")
@@ -1420,28 +1414,31 @@ struct WorkoutLibraryView: View {
 
     private func trainerOptions(suggestedExercises: [Exercise]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                isChoosingGenerator = true
-            } label: {
-                WorkoutTrainingChoiceRow(
-                    title: "Start with GRUNTR Trainer",
-                    description: "Build a weekly plan or create a workout for today.",
-                    icon: "sparkles"
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.generateChoices")
+            workoutShortcutLayout {
+                Button {
+                    isChoosingGenerator = true
+                } label: {
+                    WorkoutShortcutTile(
+                        title: "Start with GRUNTR Trainer",
+                        description: "Build a weekly plan or create a workout for today.",
+                        icon: "sparkles",
+                        isPrimary: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.quickStart.generateChoices")
 
-            NavigationLink {
-                SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, previewMode: store.isPreview)
-            } label: {
-                WorkoutTrainingChoiceRow(
-                    title: "Saved FWB Workout", description: "Open a program you’ve saved.",
-                    icon: "bookmark"
-                )
+                NavigationLink {
+                    SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, previewMode: store.isPreview)
+                } label: {
+                    WorkoutShortcutTile(
+                        title: "Saved FWB Workout", description: "Open a program you’ve saved.",
+                        icon: "bookmark"
+                    )
+                }
+                .buttonStyle(.plain)
+                .id("workout.trainer.saved")
             }
-            .buttonStyle(.plain)
-            .id("workout.trainer.saved")
             if newlySavedProgramID != nil {
                 Text("Plan saved to Saved FWB Workout.")
                     .font(FWBFont.footnote.weight(.semibold))
@@ -1496,6 +1493,89 @@ struct WorkoutLibraryView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("GRUNTR Trainer")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct WorkoutShortcutLayout: Layout {
+    let columns: Int
+    private let spacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat
+        if let proposedWidth = proposal.width, proposedWidth.isFinite {
+            width = proposedWidth
+        } else {
+            let idealTileWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+            width = idealTileWidth * CGFloat(columns) + spacing * CGFloat(columns - 1)
+        }
+        let heights = rowHeights(in: subviews, tileWidth: tileWidth(for: width))
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = tileWidth(for: bounds.width)
+        let heights = rowHeights(in: subviews, tileWidth: width)
+        var top = bounds.minY
+        for (row, height) in heights.enumerated() {
+            let first = row * columns
+            for index in first..<min(first + columns, subviews.count) {
+                let left = bounds.minX + CGFloat(index - first) * (width + spacing)
+                subviews[index].place(at: CGPoint(x: left, y: top), anchor: .topLeading,
+                                      proposal: ProposedViewSize(width: width, height: height))
+            }
+            top += height + spacing
+        }
+    }
+
+    private func tileWidth(for availableWidth: CGFloat) -> CGFloat {
+        max(0, (availableWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func rowHeights(in subviews: Subviews, tileWidth: CGFloat) -> [CGFloat] {
+        let proposal = ProposedViewSize(width: tileWidth, height: nil)
+        return stride(from: 0, to: subviews.count, by: columns).map { first in
+            (first..<min(first + columns, subviews.count))
+                .map { subviews[$0].sizeThatFits(proposal).height }.max() ?? 0
+        }
+    }
+}
+
+private struct WorkoutShortcutTile: View {
+    let title: String
+    var description: String?
+    let icon: String
+    var isPrimary = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isPrimary ? Color.fwbBrandPrimaryInk : Color.fwbGoldText)
+                .frame(width: 32, height: 32)
+                .background(isPrimary ? Color.fwbAccentFill : Color.fwbGoldText.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(spacing: 3) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
+                if let description {
+                    Text(description)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 94, maxHeight: .infinity)
+        .background(Color.fwbCard.opacity(0.65), in: shape)
+        .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
     }
 }
 
