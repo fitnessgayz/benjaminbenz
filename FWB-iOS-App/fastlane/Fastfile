@@ -94,9 +94,10 @@ platform :ios do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta].include?(action)
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    UI.user_error!("This build is not approved for the client beta release lane.") unless %w[1375.1.0 1378.1.0].include?(build_number)
+    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0]
+    UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
 
@@ -119,6 +120,10 @@ platform :ios do
       UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
 
       request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
+      if action == "release_to_benjamin"
+        assign_testflight_build_to_benjamin(app: app, build: build, client: request_client, version: version)
+        next
+      end
       raw_group = request_client.get("v1/betaGroups/#{group_id}").body.fetch("data")
       group_attributes = raw_group.fetch("attributes")
       unless raw_group.fetch("id") == group_id && group_attributes["name"] == FWBRelease::TESTFLIGHT_GROUP && group_attributes["isInternalGroup"] == false
@@ -165,6 +170,66 @@ platform :ios do
       end
       UI.message("Build #{version} (#{build_number}): #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
     end
+  end
+
+  private_lane :assign_testflight_build_to_benjamin do |options|
+    app = options.fetch(:app)
+    build = options.fetch(:build)
+    client = options.fetch(:client)
+    notes = ENV.fetch("CLIENT_BETA_NOTES").strip
+    UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
+
+    groups = app.get_beta_groups
+    qa_groups = groups.select { |group| group.name == FWBRelease::CLIENT_QA_GROUP && !group.is_internal_group }
+    UI.user_error!("Expected exactly one existing client QA group.") unless qa_groups.one?
+    roster = client.get("v1/betaGroups/#{qa_groups.first.id}/betaTesters")
+                   .all_pages.flat_map { |page| page.body.fetch("data") }
+    matches = roster.select do |tester|
+      attributes = tester.fetch("attributes")
+      %w[ben benjamin].include?(attributes["firstName"].to_s.strip.downcase) &&
+        %w[gonzales benz].include?(attributes["lastName"].to_s.strip.downcase)
+    end
+    UI.user_error!("Could not uniquely identify Benjamin in the existing client QA roster (#{matches.size} matches).") unless matches.one?
+    tester_id = matches.first.fetch("id")
+
+    individuals = "v1/builds/#{build.id}/individualTesters"
+    assert_audience = lambda do |expected_testers|
+      if app.get_beta_groups.any? { |group| group.fetch_builds.any? { |entry| entry.id == build.id } }
+        UI.user_error!("The build is already assigned to a TestFlight group.")
+      end
+      assigned_ids = client.get(individuals).all_pages.flat_map do |page|
+        page.body.fetch("data").map { |tester| tester.fetch("id") }
+      end
+      UI.user_error!("The build has unexpected individual testers.") unless (assigned_ids - expected_testers).empty?
+      assigned_ids
+    end
+    already_assigned = assert_audience.call([tester_id]).include?(tester_id)
+
+    localized_notes = build.get_beta_build_localizations.find { |entry| entry.locale == "en-US" }
+    if localized_notes
+      Spaceship::ConnectAPI.patch_beta_build_localizations(localization_id: localized_notes.id, attributes: { whatsNew: notes })
+    else
+      Spaceship::ConnectAPI.post_beta_build_localizations(build_id: build.id, attributes: { locale: "en-US", whatsNew: notes })
+    end
+    unless already_assigned
+      client.post("v1/builds/#{build.id}/relationships/individualTesters", { data: [{ type: "betaTesters", id: tester_id }] })
+    end
+    UI.user_error!("App Store Connect has not confirmed Benjamin's assignment.") unless assert_audience.call([tester_id]) == [tester_id]
+
+    detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+    Spaceship::ConnectAPI.patch_build_beta_details(build_beta_details_id: detail.id, attributes: { autoNotifyEnabled: true }) unless detail.auto_notify_enabled
+    build.post_beta_app_review_submission if detail.ready_for_beta_submission?
+    detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+    if %w[READY_FOR_BETA_TESTING BETA_APPROVED].include?(detail.external_build_state) && !detail.did_notify
+      UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call([tester_id]) == [tester_id]
+      client.post("v1/buildBetaNotifications", { data: { type: "buildBetaNotifications", relationships: {
+        build: { data: { type: "builds", id: build.id } }
+      } } })
+      detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+    end
+    UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call([tester_id]) == [tester_id]
+    UI.success("Assigned GRUNTR #{options.fetch(:version)} (#{build.version}) individually to Benjamin.")
+    UI.message("App Store Connect build ID: #{build.id}; external state: #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
   end
 
   private_lane :client_build_numbers do |options|
