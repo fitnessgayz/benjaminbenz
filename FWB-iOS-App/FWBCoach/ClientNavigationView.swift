@@ -846,8 +846,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.activeWorkoutSessionStore) private var activeWorkout
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var duoLayout = ClientDuoLayout()
     @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
     @State private var showsEarnedBadges = false
@@ -874,11 +873,10 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         let achievements = history.hasCompleteHistory ? ClientAchievementEngine.evaluate(
             records: sessions.flatMap(\.records), today: AchievementDisplay.today
         ) : nil
-        let split = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-        let layout = split
+        let layout = duoLayout.showsColumns
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
-        ScrollView {
+        duoLayout.measuring(ScrollView {
             layout {
                 VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
@@ -940,7 +938,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .padding(FWBLayout.pagePadding)
-        }
+        })
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Profile")

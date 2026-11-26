@@ -1137,7 +1137,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var duoLayout = ClientDuoLayout()
 
     let workout: Workout
     let seedSession: WorkoutHistorySession?
@@ -1502,7 +1502,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var usesDuoWorkoutLayout: Bool {
-        horizontalSizeClass == .regular && coachAccountID == nil
+        coachAccountID == nil && duoLayout.showsLoggerColumns
     }
 
     private var duoEffectiveExerciseID: String? {
@@ -1725,7 +1725,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var workoutWithReferenceData: some View {
-        workoutContent
+        duoLayout.measuring(workoutContent)
         .onChange(of: exercises) { _ in refreshEntryReferenceData() }
         .onChange(of: suggestedExercises) { _ in refreshEntryReferenceData() }
         .onChange(of: exerciseLibraryStore.exercises) { _ in refreshEntryReferenceData() }

@@ -264,7 +264,7 @@ private struct ClientHomeWeekPlanner: View {
     @State private var historyChanged = false
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var duoLayout = ClientDuoLayout()
 
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
          recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
@@ -361,11 +361,10 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        let split = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-        let layout = split
+        let layout = duoLayout.showsColumns
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        return layout {
+        return duoLayout.measuring(layout {
             weekOverview.frame(maxWidth: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 16) {
             if let activeSession {
@@ -383,7 +382,7 @@ private struct ClientHomeWeekPlanner: View {
             }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
+        }.frame(maxWidth: .infinity))
         .onAppear { reloadCalendar() }
         .task {
             Task { await gymCheckIns.refresh() }
@@ -1052,7 +1051,7 @@ struct WorkoutLibraryView: View {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var duoLayout = ClientDuoLayout()
     @Environment(\.openClientWorkout) private var openClientWorkout
     @State private var section: Section
     @State private var programSelected = false
@@ -1189,12 +1188,12 @@ struct WorkoutLibraryView: View {
     @ViewBuilder
     private var libraryContent: some View {
         ScrollViewReader { scrollProxy in
-            ScrollView {
+            duoLayout.measuring(ScrollView {
                 // The library switches between quick starts and routine cards. Keep
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    if horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize {
+                    if duoLayout.showsColumns {
                         HStack(alignment: .top, spacing: 20) {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Routines")
@@ -1224,7 +1223,7 @@ struct WorkoutLibraryView: View {
                     }
                 }
                 .padding(FWBLayout.pagePadding)
-            }
+            })
             .observesClientTabDockScroll(isEnabled: observesTabDock)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: newlySavedProgramID) { _, id in

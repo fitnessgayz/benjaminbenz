@@ -160,10 +160,10 @@ struct ClientCommunityView: View {
     @State private var squadWorkoutCapabilityOwner: UUID?
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var duoLayout = ClientDuoLayout()
 
     private var usesDuoCommunityLayout: Bool {
-        isSocialRoot && horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        isSocialRoot && duoLayout.showsColumns
     }
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
@@ -185,7 +185,7 @@ struct ClientCommunityView: View {
     }
 
     private var communityPage: some View {
-        ScrollView {
+        duoLayout.measuring(ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 14) {
                     Image("NavCommunity")
@@ -235,7 +235,7 @@ struct ClientCommunityView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(16)
-        }
+        })
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)

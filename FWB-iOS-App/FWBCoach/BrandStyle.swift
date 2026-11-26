@@ -242,6 +242,33 @@ enum FWBLayout {
     static let pagePadding: CGFloat = 16
 }
 
+@MainActor
+struct ClientDuoLayout: DynamicProperty {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var hasRoom = false
+
+    var showsColumns: Bool {
+        !dynamicTypeSize.isAccessibilitySize && showsLoggerColumns
+    }
+
+    var showsLoggerColumns: Bool {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return hasRoom && !dynamicTypeSize.isAccessibilitySize
+        }
+        return horizontalSizeClass == .regular
+    }
+
+    func measuring<Content: View>(_ content: Content) -> some View {
+        content.onGeometryChange(for: Bool.self) { geometry in
+            // Leave room for either two reading columns or the logger sidebar and set table.
+            geometry.size.width >= 700
+        } action: { wide in
+            hasRoom = wide
+        }
+    }
+}
+
 struct FWBCardModifier: ViewModifier {
     var backgroundOpacity: Double = 1
 
