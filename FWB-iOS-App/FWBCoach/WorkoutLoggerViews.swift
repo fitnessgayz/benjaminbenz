@@ -582,19 +582,21 @@ struct ExercisePrimaryArtwork: View {
     var prefersFullSizePhoto = false
     var prefersFirstPose = false
     var fallbackAnatomyAsset: String? = nil
+    var showsPoseLabels = false
 
     var body: some View {
         switch media.primaryStaticArtwork {
         case .illustration(let asset):
             ExerciseBundledArtwork(asset: asset, prefersFirstPose: prefersFirstPose,
-                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset, showsPoseLabels: showsPoseLabels)
         case .catalogIllustration(let url):
             ExerciseBrandedArtwork(urls: [url], isBranded: false,
                                    preservesPhotoAspectRatio: prefersFullSizePhoto,
                                    illustrationFallbackAsset: media.anatomyAssetName,
                                    prefersFirstPose: prefersFirstPose,
                                    isCatalogIllustration: true,
-                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset,
+                                   showsPoseLabels: showsPoseLabels)
                 .id(url)
         case .photo, .none:
             let urls = prefersFullSizePhoto ? [media.imageURL].compactMap { $0 } + media.thumbnailURLs : media.thumbnailURLs
@@ -602,7 +604,8 @@ struct ExercisePrimaryArtwork: View {
                                    isBranded: media.cropsThumbnailToPhotoPanels,
                                    preservesPhotoAspectRatio: prefersFullSizePhoto,
                                    prefersFirstPose: prefersFirstPose,
-                                   fallbackAnatomyAsset: fallbackAnatomyAsset)
+                                   fallbackAnatomyAsset: fallbackAnatomyAsset,
+                                   showsPoseLabels: showsPoseLabels)
         }
     }
 }
@@ -626,8 +629,21 @@ private struct ExerciseBundledArtwork: View {
     let asset: String
     let prefersFirstPose: Bool
     var fallbackAnatomyAsset: String? = nil
+    var showsPoseLabels = false
 
     var body: some View {
+        if showsPoseLabels, let image = UIImage(named: asset), let pixels = image.cgImage,
+           ExercisePhotoPanelBounds.illustrationFirstPose(in: pixels, reviewedPair: true) != nil {
+            VStack(spacing: 0) {
+                artwork.accessibilityHidden(true)
+                ExercisePoseLabels()
+            }
+        } else {
+            artwork.accessibilityHidden(showsPoseLabels)
+        }
+    }
+
+    private var artwork: some View {
         Group {
             if prefersFirstPose, let image = UIImage(named: asset), let pixels = image.cgImage,
                let crop = ExercisePhotoPanelBounds.illustrationFirstPose(in: pixels, reviewedPair: true) {
@@ -639,6 +655,19 @@ private struct ExerciseBundledArtwork: View {
             }
         }
         .accessibilityIdentifier("exercise.illustration.\(asset)")
+    }
+}
+
+private struct ExercisePoseLabels: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("START").frame(maxWidth: .infinity)
+            Text("END").frame(maxWidth: .infinity)
+        }
+        .font(FWBFont.caption.weight(.bold))
+        .foregroundStyle(Color.fwbWarmWhite)
+        .padding(.vertical, 8)
+        .background(Color.fwbSurface)
     }
 }
 
@@ -1505,6 +1534,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         coachAccountID == nil && duoLayout.showsLoggerColumns
     }
 
+    private var showsRepsInReserve: Bool {
+        coachAccountID == nil && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     private var duoEffectiveExerciseID: String? {
         if let duoSelectedExerciseID,
            exercises.contains(where: { $0.id == duoSelectedExerciseID }) {
@@ -1715,9 +1748,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var nextParityNumericField: WorkoutParityField? {
         guard let parityFocusedField else { return nil }
-        guard case .weight(let id) = parityFocusedField else { return nil }
-        let isTimedSet = drafts.first(where: { $0.id == id })?.setType == .timed
-        return WorkoutParityField.next(after: parityFocusedField, isTimedSet: isTimedSet)
+        let id = parityFocusedField.draftID
+        let draft = drafts.first(where: { $0.id == id })
+        return WorkoutParityField.next(
+            after: parityFocusedField,
+            isTimedSet: draft?.setType == .timed,
+            canEditRIR: showsRepsInReserve && draft?.canEditRepsInReserve == true && !queuedParityLogIDs.contains(id)
+        )
     }
 
     private func advanceParityNumericField() {
@@ -2874,6 +2911,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             isClientLogger: coachAccountID == nil,
             canReorderExercises: exercises.count > 1 && !isWorkoutEntryLocked,
             showsSetSuggestions: !isHistoryCopy,
+            showsRepsInReserve: showsRepsInReserve,
+            selectedWideIPadExerciseID: showsRepsInReserve && usesDuoWorkoutLayout ? duoEffectiveExerciseID : nil,
             workingRecords: Dictionary(group.exercises.compactMap { exercise in
                 displayedPersonalRecord(for: exercise, setType: .working).map { (exercise.code, $0) }
             }, uniquingKeysWith: { first, _ in first })
@@ -7446,6 +7485,7 @@ struct ExerciseBrandedArtwork: View {
     @StateObject private var loader = ExerciseRemoteImageLoader()
     @State private var cropRect: CGRect?
     @State private var photoAspectRatio: CGFloat = 5 / 3
+    @State private var hasPosePair = false
     let urls: [URL]
     let isBranded: Bool
     var preservesPhotoAspectRatio = false
@@ -7453,6 +7493,7 @@ struct ExerciseBrandedArtwork: View {
     var prefersFirstPose = false
     var isCatalogIllustration = false
     var fallbackAnatomyAsset: String? = nil
+    var showsPoseLabels = false
 
     private func photoPanelCrop(for image: UIImage?) -> CGRect? {
         guard let pixels = image?.cgImage else { return nil }
@@ -7462,6 +7503,17 @@ struct ExerciseBrandedArtwork: View {
     }
 
     var body: some View {
+        if showsPoseLabels {
+            VStack(spacing: 0) {
+                artwork.accessibilityHidden(true)
+                if hasPosePair { ExercisePoseLabels() }
+            }
+        } else {
+            artwork
+        }
+    }
+
+    private var artwork: some View {
         GeometryReader { proxy in
             ZStack {
                 Color.fwbSurface
@@ -7490,6 +7542,15 @@ struct ExerciseBrandedArtwork: View {
             if let image = loader.image, image.size.height > 0 {
                 let crop = cropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
                 photoAspectRatio = (image.size.width * crop.width) / (image.size.height * crop.height)
+            }
+            guard showsPoseLabels else { return }
+            if let image = loader.image?.cgImage {
+                hasPosePair = (isBranded && cropRect != nil) ||
+                    (isCatalogIllustration && ExercisePhotoPanelBounds.illustrationFirstPose(in: image) != nil)
+            } else if let illustrationFallbackAsset, let pixels = UIImage(named: illustrationFallbackAsset)?.cgImage {
+                hasPosePair = ExercisePhotoPanelBounds.illustrationFirstPose(in: pixels, reviewedPair: true) != nil
+            } else {
+                hasPosePair = false
             }
         }
     }

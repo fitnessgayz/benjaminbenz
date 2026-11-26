@@ -34,6 +34,7 @@ struct WorkoutParityActions {
 
 private enum WorkoutParityStyle {
     static let personalRecordWidth: CGFloat = 72
+    static let repsInReserveWidth: CGFloat = 64
     static let ink = Color.fwbInk
     static let cream = Color.fwbCanvas
     static let paper = Color.fwbSurfaceRaised
@@ -173,6 +174,8 @@ struct WorkoutParityGroupView: View {
     var isClientLogger = false
     var canReorderExercises = false
     var showsSetSuggestions = true
+    var showsRepsInReserve = false
+    var selectedWideIPadExerciseID: String?
     var workingRecords: [String: WorkoutHistoryRecord] = [:]
 
     @State private var notesExpanded = false
@@ -296,9 +299,12 @@ struct WorkoutParityGroupView: View {
         let media = mediaByCode[exercise.code]
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
         let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
+        let showsLargeArtwork = selectedWideIPadExerciseID == exercise.id && media?.hasStaticArtwork == true
 
         let content = VStack(spacing: 0) {
-            if !isClientLogger, let media, media.hasStaticArtwork {
+            if showsLargeArtwork, let media {
+                largeExerciseArtwork(exercise, media: media)
+            } else if !isClientLogger, let media, media.hasStaticArtwork {
                 Button { actions.showMedia(exercise) } label: {
                     ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true)
                 }
@@ -315,7 +321,7 @@ struct WorkoutParityGroupView: View {
                 if !isClientLogger { coachExerciseActionRow(exercise, media: media) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        if isClientLogger && !exercise.name.isEmpty {
+                        if isClientLogger && !showsLargeArtwork && !exercise.name.isEmpty {
                             exerciseThumbnail(exercise, media: media)
                         }
                         Text(labels[exercise.code] ?? "1")
@@ -426,8 +432,9 @@ struct WorkoutParityGroupView: View {
             }
 
             if showsSets {
+                let showsRIRColumn = selectedWideIPadExerciseID != nil && exerciseRows.contains(where: \.supportsRepsInReserve)
                 separator
-                exerciseTableHeadings(for: exercise)
+                exerciseTableHeadings(for: exercise, showsRIRColumn: showsRIRColumn)
                 separator
 
                 ForEach(exerciseRows) { draft in
@@ -449,6 +456,8 @@ struct WorkoutParityGroupView: View {
                         focus: $focusedField,
                         showsColumnHeadings: false,
                         isQueued: queuedLogIDs.contains(draft.id),
+                        showsRepsInReserve: showsRepsInReserve && draft.supportsRepsInReserve,
+                        showsRIRColumn: showsRIRColumn,
                         onShowPRLoads: { actions.showPRLoads(draft.id, $0) },
                         onUseNextSetWeight: { weight in actions.useNextSetWeight(draft.id, weight) },
                         onLog: { focusedField = nil; actions.logSet(draft.id) },
@@ -545,7 +554,7 @@ struct WorkoutParityGroupView: View {
         }
     }
 
-    private func exerciseTableHeadings(for exercise: Exercise) -> some View {
+    private func exerciseTableHeadings(for exercise: Exercise, showsRIRColumn: Bool) -> some View {
         HStack(spacing: 7) {
             Text("SET").frame(width: 30)
             Text(isClientLogger ? "PR" : "PREVIOUS")
@@ -555,6 +564,7 @@ struct WorkoutParityGroupView: View {
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
+            if showsRIRColumn { Text("RIR").frame(width: WorkoutParityStyle.repsInReserveWidth) }
             Text("LOG").frame(width: 38)
         }
         .font(WorkoutParityStyle.heading(10))
@@ -748,6 +758,24 @@ struct WorkoutParityGroupView: View {
         .accessibilityIdentifier(chooseExercise
             ? "workout.parity.chooseExercise.\(exercise.code)"
             : "workout.parity.exerciseDetails.\(exercise.code)")
+    }
+
+    private func largeExerciseArtwork(_ exercise: Exercise, media: ExerciseMedia) -> some View {
+        Button {
+            focusedField = nil
+            actions.showMedia(exercise)
+        } label: {
+            ExercisePrimaryArtwork(media: media, prefersFullSizePhoto: true, showsPoseLabels: true)
+                .frame(maxWidth: 400, maxHeight: 228)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View \(exercise.name) demonstration")
+        .accessibilityIdentifier("workout.parity.exerciseArtwork.\(exercise.code)")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, exerciseGutter)
+        .padding(.top, 11)
     }
 
     private func exerciseThumbnail(_ exercise: Exercise, media: ExerciseMedia?) -> some View {
@@ -1214,19 +1242,21 @@ struct WorkoutExerciseSuggestionLabel: View {
 }
 
 enum WorkoutParityField: Hashable {
-    case weight(UUID), reps(UUID), duration(UUID)
+    case weight(UUID), reps(UUID), duration(UUID), rir(UUID)
 
     var draftID: UUID {
         switch self {
-        case .weight(let id), .reps(let id), .duration(let id): id
+        case .weight(let id), .reps(let id), .duration(let id), .rir(let id): id
         }
     }
 
-    static func next(after focus: WorkoutParityField, isTimedSet: Bool = false) -> WorkoutParityField? {
+    static func next(after focus: WorkoutParityField, isTimedSet: Bool = false, canEditRIR: Bool = false) -> WorkoutParityField? {
         switch focus {
         case .weight(let id):
             return isTimedSet ? .duration(id) : .reps(id)
-        case .reps, .duration:
+        case .reps(let id):
+            return canEditRIR && !isTimedSet ? .rir(id) : nil
+        case .duration, .rir:
             return nil
         }
     }
@@ -1244,6 +1274,8 @@ private struct WorkoutParitySetRow: View {
     @FocusState.Binding var focus: WorkoutParityField?
     var showsColumnHeadings = true
     var isQueued = false
+    var showsRepsInReserve = false
+    var showsRIRColumn = false
     let onShowPRLoads: (WorkoutHistoryRecord) -> Void
     let onUseNextSetWeight: (Double) -> Void
     let onLog: () -> Void
@@ -1274,6 +1306,16 @@ private struct WorkoutParitySetRow: View {
                     numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
                         placeholder: repsPlaceholder)
                 }
+                if showsRIRColumn {
+                    Group {
+                        if showsRepsInReserve {
+                            effortCell
+                        } else {
+                            Color.clear.frame(height: 1).accessibilityHidden(true)
+                        }
+                    }
+                    .frame(width: WorkoutParityStyle.repsInReserveWidth)
+                }
                 Button(action: draft.isCompleted ? onReopen : onLog) {
                     Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
                         .font(FWBFont.sized(25))
@@ -1285,6 +1327,16 @@ private struct WorkoutParitySetRow: View {
                 .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" :
                     isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
                 .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
+            }
+            if showsRepsInReserve && !showsRIRColumn {
+                HStack(spacing: 7) {
+                    Spacer(minLength: 0)
+                    Text(draft.effortScale == .rpe ? "Effort" : "RIR")
+                        .font(WorkoutParityStyle.heading(11))
+                        .foregroundStyle(WorkoutParityStyle.muted)
+                        .accessibilityHidden(true)
+                    effortCell.frame(width: WorkoutParityStyle.repsInReserveWidth)
+                }
             }
             if let nextSetAdvice {
                 if let suggestedWeight = nextSetAdvice.suggestedWeight {
@@ -1365,6 +1417,7 @@ private struct WorkoutParitySetRow: View {
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
+            if showsRIRColumn { Text("RIR").frame(width: WorkoutParityStyle.repsInReserveWidth) }
             Text("LOG").frame(width: 38)
         }
         .font(WorkoutParityStyle.heading(10))
@@ -1434,7 +1487,31 @@ private struct WorkoutParitySetRow: View {
         return value == "—" ? "No previous set" : "Previous set, \(value)"
     }
 
-    private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0") -> some View {
+    @ViewBuilder
+    private var effortCell: some View {
+        if draft.effortScale == .rpe {
+            Text("RPE \(draft.effort)")
+                .font(WorkoutParityStyle.heading(11))
+                .foregroundStyle(WorkoutParityStyle.muted)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("Recorded RPE, \(draft.effort), \(draft.exerciseName), set \(code)")
+        } else {
+            numericField("RIR", text: Binding(
+                get: { draft.effort },
+                set: { value in
+                    var updated = draft
+                    updated.setRepsInReserve(value)
+                    draft = updated
+                }
+            ), field: .rir(draft.id), decimal: true, placeholder: "—",
+            hint: draft.isCompleted
+                ? "Reopen this set to edit reps in reserve."
+                : "Optional. Enter 0 to 5 reps in reserve.")
+            .disabled(!draft.canEditRepsInReserve || isQueued)
+        }
+    }
+
+    private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0", hint: String? = nil) -> some View {
         let placeholderColor = field == .weight(draft.id) ? WorkoutParityStyle.ink.opacity(0.25) : WorkoutParityStyle.muted
         return TextField("", text: text, prompt: Text(placeholder).foregroundStyle(placeholderColor))
             .font(WorkoutParityStyle.heading(16))
@@ -1446,10 +1523,10 @@ private struct WorkoutParitySetRow: View {
             .background(draft.isCompleted ? WorkoutParityStyle.complete.opacity(0.55) : WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 11))
             .overlay { RoundedRectangle(cornerRadius: 11).stroke(focus == field ? WorkoutParityStyle.ink : Color.fwbInputBorder, lineWidth: 1) }
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
-            .accessibilityHint(draft.isCompleted ? "Edits keep this set logged and save automatically" :
+            .accessibilityHint(hint ?? (draft.isCompleted ? "Edits keep this set logged and save automatically" :
                 label == "Seconds" ? "Enter the duration completed." :
                 placeholder.isEmpty ? "Enter the \(label.lowercased()) for this set." :
-                "An exact grey suggestion is used when this field is blank and you log the set. Enter an exact rep count for a range.")
+                "An exact grey suggestion is used when this field is blank and you log the set. Enter an exact rep count for a range."))
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }
 

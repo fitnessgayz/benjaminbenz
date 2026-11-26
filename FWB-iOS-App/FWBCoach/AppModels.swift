@@ -2463,6 +2463,21 @@ struct WorkoutSetDraft: Identifiable, Equatable {
         setType == .warmUp
     }
 
+    var supportsRepsInReserve: Bool {
+        !isWarmUp && setType != .timed && exerciseCode != "CARDIO"
+    }
+
+    var canEditRepsInReserve: Bool {
+        supportsRepsInReserve && !isCompleted && effortScale != .rpe
+    }
+
+    mutating func setRepsInReserve(_ value: String) {
+        guard canEditRepsInReserve else { return }
+        effort = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        effortScale = effort.isEmpty ? nil : .rir
+    }
+
     var warmUpOrdinal: Int? {
         WorkoutSetNumber.warmUpOrdinal(from: setNumber)
     }

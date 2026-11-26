@@ -46,6 +46,48 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutParityField.next(after: .duration(id)))
     }
 
+    func testParityEntryAdvancesFromRepsToRIRWhenAvailable() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutParityField.rir(id).draftID, id)
+        XCTAssertEqual(WorkoutParityField.next(after: .reps(id), canEditRIR: true), .rir(id))
+        XCTAssertNil(WorkoutParityField.next(after: .rir(id), canEditRIR: true))
+        XCTAssertNil(WorkoutParityField.next(after: .reps(id), isTimedSet: true, canEditRIR: true))
+    }
+
+    func testOptionalRIRUsesTheExistingEffortFieldsAndValidation() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "30", reps: "8")
+        draft.setRepsInReserve("2,5")
+        XCTAssertEqual(draft.effortScale, .rir)
+        XCTAssertEqual(draft.validatedEffortValue, 2.5)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+
+        draft.setRepsInReserve("6")
+        XCTAssertEqual(WorkoutParityModel.validationMessage(for: draft), "RIR must be 0 to 5.")
+
+        draft.setRepsInReserve("")
+        XCTAssertNil(draft.effortScale)
+        XCTAssertNil(draft.validatedEffortValue)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+    }
+
+    func testRIRPreservesExistingRPEAndCompletedValues() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, effortScale: .rpe, effort: "8")
+        draft.setRepsInReserve("2")
+        XCTAssertEqual(draft.effortScale, .rpe)
+        XCTAssertEqual(draft.effort, "8")
+
+        draft.effortScale = .rir
+        draft.effort = "1"
+        draft.isCompleted = true
+        draft.setRepsInReserve("3")
+        XCTAssertEqual(draft.effort, "1")
+
+        var timed = WorkoutSetDraft(exercise: press, setNumber: 1, setType: .timed)
+        timed.setRepsInReserve("3")
+        XCTAssertNil(timed.effortScale)
+        XCTAssertTrue(timed.effort.isEmpty)
+    }
+
     func testPRWeightIsAPlaceholderAndWarmUpsUseTheirOwnHistory() {
         XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: 225, previous: 185), "225")
         XCTAssertEqual(WorkoutLogPlaceholder.weight(setType: .working, personalBest: nil, previous: 185.5), "185.5")
