@@ -1,5 +1,6 @@
 import SwiftUI
 import Supabase
+import UIKit
 import UserNotifications
 
 struct ClientDashboardView: View {
@@ -1054,6 +1055,7 @@ struct WorkoutLibraryView: View {
     private var duoLayout = ClientDuoLayout()
     @Environment(\.openClientWorkout) private var openClientWorkout
     @State private var section: Section
+    @State private var isLandscape = false
     @State private var programSelected = false
     @State private var showsTrainerProgram = false
     @State private var opensRequestedTrainerProgram: Bool
@@ -1094,6 +1096,10 @@ struct WorkoutLibraryView: View {
 
     private var trainingAccess: PersonalTrainingAccess { store.personalTrainingAccess(for: clientEmail) }
     private var trainingPrograms: [ClientProgram] { store.personalTrainingPrograms(for: clientEmail) }
+    private var stacksLibrarySections: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && !isLandscape
+    }
+
     private var suggestedExercises: [Exercise] {
         ExerciseLibrary.items.map(\.exercise) + (store.program?.workouts.flatMap(\.exercises) ?? [])
     }
@@ -1193,12 +1199,16 @@ struct WorkoutLibraryView: View {
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    if duoLayout.showsColumns {
-                        HStack(alignment: .top, spacing: 20) {
+                    if stacksLibrarySections || duoLayout.showsColumns {
+                        let layout = stacksLibrarySections
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                        layout {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Routines")
                                     .font(FWBFont.title2.weight(.bold))
                                     .foregroundStyle(Color.fwbHeading)
+                                    .accessibilityAddTraits(.isHeader)
                                 routineShortcuts(suggestedExercises: suggestedExercises)
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1206,6 +1216,7 @@ struct WorkoutLibraryView: View {
                                 Text("GRUNTR Trainer")
                                     .font(FWBFont.title2.weight(.bold))
                                     .foregroundStyle(Color.fwbHeading)
+                                    .accessibilityAddTraits(.isHeader)
                                 ResumeWorkoutCard(compact: true)
                                 trainerOptions(suggestedExercises: suggestedExercises)
                             }
@@ -1224,6 +1235,11 @@ struct WorkoutLibraryView: View {
                 }
                 .padding(FWBLayout.pagePadding)
             })
+            .onGeometryChange(for: Bool.self) { geometry in
+                geometry.size.width > geometry.size.height
+            } action: { landscape in
+                isLandscape = landscape
+            }
             .observesClientTabDockScroll(isEnabled: observesTabDock)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: newlySavedProgramID) { _, id in
@@ -1314,7 +1330,7 @@ struct WorkoutLibraryView: View {
                     CoachNoteSection(program: selected)
                 }
             }
-            workoutShortcutLayout {
+            trainerProgramShortcutLayout {
                 ForEach(Array(selected.workouts.enumerated()), id: \.element.id) { index, workout in
                     NavigationLink {
                         WorkoutRoutineDetailView(
@@ -1353,7 +1369,7 @@ struct WorkoutLibraryView: View {
                 showsDisclosure: false
             )
         } else {
-            workoutShortcutLayout {
+            trainerProgramShortcutLayout {
                 ForEach(trainingPrograms) { program in
                     Button {
                         store.selectProgram(program.id)
@@ -1435,8 +1451,16 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    private var workoutShortcutLayout: WorkoutShortcutLayout {
+    private var trainerProgramShortcutLayout: WorkoutShortcutLayout {
         WorkoutShortcutLayout(columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
+
+    private var workoutShortcutLayout: WorkoutShortcutLayout {
+        var layout = trainerProgramShortcutLayout
+        if stacksLibrarySections && !dynamicTypeSize.isAccessibilitySize {
+            layout.minimumRowHeight = 120
+        }
+        return layout
     }
 
     private func quickWorkoutLink(suggestedExercises: [Exercise]) -> some View {
@@ -1562,6 +1586,7 @@ struct WorkoutLibraryView: View {
 
 private struct WorkoutShortcutLayout: Layout {
     let columns: Int
+    var minimumRowHeight: CGFloat = 0
     private let spacing: CGFloat = 10
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -1598,8 +1623,9 @@ private struct WorkoutShortcutLayout: Layout {
     private func rowHeights(in subviews: Subviews, tileWidth: CGFloat) -> [CGFloat] {
         let proposal = ProposedViewSize(width: tileWidth, height: nil)
         return stride(from: 0, to: subviews.count, by: columns).map { first in
-            (first..<min(first + columns, subviews.count))
+            let height = (first..<min(first + columns, subviews.count))
                 .map { subviews[$0].sizeThatFits(proposal).height }.max() ?? 0
+            return max(minimumRowHeight, height)
         }
     }
 }
