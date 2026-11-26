@@ -272,6 +272,104 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertNotNil(store.storageError)
     }
 
+    func testWatchHandoffIsDurableAndAReplayCannotReopenFinishedWorkout() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+                                               reminderScheduler: ReminderSchedulerSpy())
+        let draft = fixture()
+        let requestDate = Date()
+
+        XCTAssertEqual(store.adoptWatchWorkout(draft, requestedAt: requestDate), .accepted)
+        let restored = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+                                                  reminderScheduler: ReminderSchedulerSpy())
+        XCTAssertEqual(restored.session, draft)
+        XCTAssertTrue(restored.hasAdoptedWatchWorkout(draft.id))
+
+        restored.clear(sessionID: draft.id, finished: true)
+        let afterFinish = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+                                                     reminderScheduler: ReminderSchedulerSpy())
+        XCTAssertTrue(afterFinish.hasFinishedWorkout(draft.id))
+        XCTAssertEqual(afterFinish.adoptWatchWorkout(draft, requestedAt: requestDate), .accepted)
+        XCTAssertNil(afterFinish.session)
+    }
+
+    func testRejectedWatchHandoffStaysRejectedAcrossRestartAndAllowsNewAttempt() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let phone = fixture()
+        let watch = fixture()
+        let requestDate = Date()
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+                                               reminderScheduler: ReminderSchedulerSpy())
+        store.start(phone)
+        XCTAssertEqual(store.adoptWatchWorkout(watch, requestedAt: requestDate), .conflictingWorkout)
+        XCTAssertEqual(store.session?.id, phone.id)
+
+        store.clear(sessionID: phone.id)
+        let restored = ActiveWorkoutSessionStore(clientEmail: "client@example.com", directory: directory,
+                                                  reminderScheduler: ReminderSchedulerSpy())
+        XCTAssertEqual(restored.adoptWatchWorkout(watch, requestedAt: requestDate), .conflictingWorkout)
+        XCTAssertNil(restored.session)
+        XCTAssertEqual(restored.adoptWatchWorkout(watch, requestedAt: requestDate.addingTimeInterval(1)), .accepted)
+        XCTAssertEqual(restored.session?.id, watch.id)
+    }
+
+    func testWatchHandoffPreservesUnloggedAndTimedRows() throws {
+        let now = Date()
+        let owner = SignedInAccount(id: UUID(), email: "client@example.com")
+        var workout = FWBWatchLocalWorkout.start(accountID: owner.id.uuidString.lowercased(),
+                                                 gym: "Downtown Gym", format: .superset, at: now)
+        XCTAssertTrue(workout.addExercise(name: "Dumbbell Press"))
+        XCTAssertTrue(workout.addExercise(name: "Plank", durationSeconds: 30))
+        let press = try XCTUnwrap(workout.exercises.first)
+        XCTAssertTrue(workout.logSet(exerciseID: press.id, setID: press.sets[0].id, weight: 25,
+                                     reps: 8, durationSeconds: nil))
+
+        let request = FWBWatchActiveWorkoutHandoff(workout: workout, requestedAt: now)
+        let session = try XCTUnwrap(AppleCompanionCoordinator.activeWorkoutSnapshot(request, account: owner, now: now))
+        XCTAssertEqual(session.id, workout.id)
+        XCTAssertEqual(session.startedAt, now)
+        XCTAssertEqual(session.snapshot.gymName, "Downtown Gym")
+        XCTAssertEqual(session.customWorkoutFormatRaw, "superset")
+        XCTAssertEqual(session.drafts.map(\.id), workout.exercises.flatMap(\.sets).map(\.id))
+        XCTAssertEqual(session.drafts.map(\.isCompleted), [true, false])
+        XCTAssertEqual(session.drafts.map(\.setType), [.working, .timed])
+        XCTAssertEqual(session.drafts.last?.duration, "30.0")
+        XCTAssertNil(AppleCompanionCoordinator.activeWorkoutSnapshot(request,
+            account: SignedInAccount(id: UUID(), email: "other@example.com"), now: now))
+    }
+
+    func testWatchCircuitResumesAtTheSameExerciseAndRoundOnIPhone() throws {
+        let now = Date()
+        let owner = SignedInAccount(id: UUID(), email: "client@example.com")
+        var workout = FWBWatchLocalWorkout.start(accountID: owner.id.uuidString.lowercased(),
+                                                 gym: "", format: .circuit, at: now)
+        for name in ["Press", "Row", "Squat"] {
+            XCTAssertTrue(workout.addExercise(name: name))
+            XCTAssertTrue(workout.addSet(exerciseID: try XCTUnwrap(workout.exercises.last).id))
+        }
+        for _ in 0..<4 {
+            let next = try XCTUnwrap(workout.nextSet)
+            XCTAssertTrue(workout.logSet(exerciseID: next.exercise.id, setID: next.set.id, weight: 25,
+                                         reps: 8, durationSeconds: nil))
+        }
+
+        let request = FWBWatchActiveWorkoutHandoff(workout: workout, requestedAt: now)
+        let session = try XCTUnwrap(AppleCompanionCoordinator.activeWorkoutSnapshot(request, account: owner, now: now))
+        let sections = WorkoutSequencePlanner.sections(exercises: session.snapshot.restoredExercisesIncludingLoggedSets,
+                                                       assignments: session.snapshot.restoredGroupAssignments)
+        let step = try XCTUnwrap(WorkoutSequencePlanner.guidedStep(sections: sections, drafts: session.drafts))
+        let nextOnWatch = try XCTUnwrap(workout.nextSet)
+        let nextOnPhone = try XCTUnwrap(session.drafts.first { $0.exerciseName == step.exerciseName && $0.setNumber == step.round })
+
+        XCTAssertEqual(session.customWorkoutFormatRaw, "circuit")
+        XCTAssertEqual(step.round, 2)
+        XCTAssertEqual(step.position, 2)
+        XCTAssertEqual(step.exerciseCount, 3)
+        XCTAssertEqual(nextOnPhone.id, nextOnWatch.set.id)
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }

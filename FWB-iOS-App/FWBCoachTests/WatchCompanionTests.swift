@@ -160,6 +160,31 @@ final class WatchCompanionTests: XCTestCase {
         XCTAssertNil(FWBWatchWire.decode(FWBWatchContext.self, from: Data(repeating: 0, count: 128_001)))
     }
 
+    func testFinishCommandDoesNotRequireAnotherSetOrRestTimer() {
+        let command = FWBWatchCommand(kind: .finishWorkout, accountID: "client-a",
+            sessionID: UUID().uuidString, createdAt: now)
+        XCTAssertFalse(command.kind.isTimerControl)
+        XCTAssertNil(command.rejectionReason(accountID: "client-a", workout: nil, rest: nil, now: now))
+        XCTAssertNotNil(command.rejectionReason(accountID: "client-b", workout: nil, rest: nil, now: now))
+        var malformed = command
+        malformed.sessionID = "not-a-session"
+        XCTAssertNotNil(malformed.rejectionReason(accountID: "client-a", workout: nil, rest: nil, now: now))
+    }
+
+    func testWatchHandoffRoundTripsAndOlderContextStillDecodes() throws {
+        let legacy = Data("{\"accountID\":\"client-a\",\"receipts\":[],\"updatedAt\":0}".utf8)
+        let context = try XCTUnwrap(FWBWatchWire.decode(FWBWatchContext.self, from: legacy))
+        XCTAssertNil(context.activeSessionID)
+        XCTAssertNil(context.supportsActiveWorkoutHandoff)
+        var workout = finishedWorkout(accountID: "client-a")
+        workout.finishedAt = nil
+        let offer = FWBWatchActiveWorkoutHandoff(workout: workout, requestedAt: now)
+        XCTAssertEqual(FWBWatchWire.decode(FWBWatchActiveWorkoutHandoff.self, from: FWBWatchWire.encode(offer)), offer)
+        let receipt = FWBWatchFinishedWorkoutReceipt(workoutID: workout.id, accountID: "client-a",
+                                                     outcome: .accepted, requestedAt: offer.requestedAt)
+        XCTAssertEqual(FWBWatchWire.decode(FWBWatchFinishedWorkoutReceipt.self, from: FWBWatchWire.encode(receipt)), receipt)
+    }
+
     func testRestartCannotReplaceANewerPhoneTimerInTheSameSession() {
         let previous = timer()
         var restarted = previous

@@ -15,7 +15,16 @@ struct FWBWatchWorkoutSnapshot: Codable, Equatable {
     var weightUnit: String
     var setType: String = "working"
     var suggestedDurationSeconds: Double? = nil
+    var round: FWBWatchWorkoutRound? = nil
     var updatedAt: Date = Date()
+}
+
+struct FWBWatchWorkoutRound: Codable, Equatable {
+    var title: String
+    var number: Int
+    var total: Int
+    var exercisePosition: Int
+    var exerciseCount: Int
 }
 
 struct FWBWatchRestSnapshot: Codable, Equatable {
@@ -69,7 +78,16 @@ struct FWBWatchRestSnapshot: Codable, Equatable {
 }
 
 struct FWBWatchCommand: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case completeSet, pauseRest, resumeRest, restartRest, stopRest }
+    enum Kind: String, Codable {
+        case completeSet, finishWorkout, pauseRest, resumeRest, restartRest, stopRest
+
+        var isTimerControl: Bool {
+            switch self {
+            case .completeSet, .finishWorkout: false
+            case .pauseRest, .resumeRest, .restartRest, .stopRest: true
+            }
+        }
+    }
     var id: UUID = UUID()
     var kind: Kind
     var accountID: String
@@ -102,6 +120,8 @@ struct FWBWatchCommand: Codable, Equatable, Identifiable {
             } else {
                 guard let reps, reps > 0, reps <= 10_000 else { return "Enter a valid rep count." }
             }
+        } else if kind == .finishWorkout {
+            guard UUID(uuidString: sessionID) != nil else { return "This workout is no longer open." }
         } else {
             guard let currentRest, currentRest.accountID == accountID,
                   currentRest.sessionID == sessionID else { return "This rest timer is no longer active." }
@@ -145,6 +165,9 @@ struct FWBWatchContext: Codable, Equatable {
     var accountID: String?
     var connectionID: UUID? = nil
     var workout: FWBWatchWorkoutSnapshot?
+    var activeSessionID: String? = nil
+    var activeWorkoutTitle: String? = nil
+    var supportsActiveWorkoutHandoff: Bool? = nil
     var rest: FWBWatchRestSnapshot?
     var receipts: [FWBWatchReceipt] = []
     var updatedAt: Date = Date()
@@ -340,10 +363,16 @@ struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
     }
 }
 
+struct FWBWatchActiveWorkoutHandoff: Codable, Equatable {
+    var workout: FWBWatchLocalWorkout
+    var requestedAt: Date = Date()
+}
+
 struct FWBWatchFinishedWorkoutReceipt: Codable, Equatable {
     var workoutID: UUID
     var accountID: String
     var outcome: FWBWatchCommandOutcome
+    var requestedAt: Date? = nil
 }
 
 enum FWBWatchWire {
@@ -354,6 +383,8 @@ enum FWBWatchWire {
     static let libraryKey = "fwb.library.v1"
     static let finishedWorkoutKey = "fwb.finishedWorkout.v1"
     static let finishedWorkoutReceiptKey = "fwb.finishedWorkoutReceipt.v1"
+    static let activeWorkoutHandoffKey = "fwb.activeWorkoutHandoff.v1"
+    static let activeWorkoutHandoffReceiptKey = "fwb.activeWorkoutHandoffReceipt.v1"
     static func encode<T: Encodable>(_ value: T) -> Data? { try? JSONEncoder().encode(value) }
     static func decode<T: Decodable>(_ type: T.Type, from data: Any?) -> T? {
         guard let data = data as? Data, data.count <= 128_000 else { return nil }

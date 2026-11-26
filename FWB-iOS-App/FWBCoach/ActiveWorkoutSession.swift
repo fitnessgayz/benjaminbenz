@@ -120,6 +120,21 @@ struct ActiveWorkoutSession: Codable, Equatable, Hashable, Identifiable {
 /// One active workout per account. Preview sessions use a separate disk namespace.
 @MainActor
 final class ActiveWorkoutSessionStore: ObservableObject {
+    enum WatchHandoffAcceptance: Equatable { case accepted, conflictingWorkout, unavailable }
+
+    private struct WatchHandoffLedger: Codable {
+        var accepted: Set<UUID> = []
+        var rejectedThrough: [UUID: Date] = [:]
+        var finished: Set<UUID> = []
+
+        var isEmpty: Bool { accepted.isEmpty && rejectedThrough.isEmpty && finished.isEmpty }
+    }
+
+    private struct StoredState: Codable {
+        let session: ActiveWorkoutSession?
+        let watchHandoffs: WatchHandoffLedger
+    }
+
     @Published private(set) var session: ActiveWorkoutSession?
     @Published private(set) var storageError: String?
     let isPreview: Bool
@@ -130,6 +145,7 @@ final class ActiveWorkoutSessionStore: ObservableObject {
     private let reminderDefaults: UserDefaults
     private var lastReminderScheduledAt: Date?
     private var currentOwner: UUID?
+    private var watchHandoffs = WatchHandoffLedger()
 
     init(clientEmail: String, previewMode: Bool = false, directory: URL? = nil,
          reminderScheduler: WorkoutIdleReminderScheduling? = nil, reminderDefaults: UserDefaults = .standard) {
@@ -149,12 +165,19 @@ final class ActiveWorkoutSessionStore: ObservableObject {
         }
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
-            let restored = try JSONDecoder().decode(ActiveWorkoutSession.self, from: Data(contentsOf: fileURL))
-            guard owns(restored) else {
+            let data = try Data(contentsOf: fileURL)
+            let decoder = JSONDecoder()
+            let stored = if let current = try? decoder.decode(StoredState.self, from: data) {
+                current
+            } else {
+                StoredState(session: try decoder.decode(ActiveWorkoutSession.self, from: data), watchHandoffs: .init())
+            }
+            if let restored = stored.session, !owns(restored) {
                 storageError = "Your saved workout could not be opened for this account."
                 return
             }
-            if !restored.snapshot.isFinished {
+            watchHandoffs = stored.watchHandoffs
+            if let restored = stored.session, !restored.snapshot.isFinished {
                 session = restored
                 restoreReminder(for: restored.id)
             }
@@ -186,6 +209,52 @@ final class ActiveWorkoutSessionStore: ObservableObject {
         recordActivity(sessionID: session.id)
     }
 
+    /// Acknowledge only after the draft and its decision have been written together.
+    /// The latest rejection for a workout covers replayed older offers as well.
+    func adoptWatchWorkout(_ incoming: ActiveWorkoutSession, requestedAt: Date) -> WatchHandoffAcceptance {
+        guard !isPreview, owns(incoming), !incoming.snapshot.isFinished else { return .unavailable }
+        if let rejected = watchHandoffs.rejectedThrough[incoming.id], requestedAt <= rejected {
+            return .conflictingWorkout
+        }
+        if watchHandoffs.accepted.contains(incoming.id) { return .accepted }
+        guard storageError == nil else { return .unavailable }
+
+        var ledger = watchHandoffs
+        if let session, session.id != incoming.id {
+            ledger.rejectedThrough[incoming.id] = requestedAt
+            do {
+                try write(session: session, watchHandoffs: ledger)
+                watchHandoffs = ledger
+                return .conflictingWorkout
+            } catch {
+                return .unavailable
+            }
+        }
+
+        let active = session ?? incoming
+        ledger.accepted.insert(active.id)
+        do {
+            try write(session: active, watchHandoffs: ledger)
+            watchHandoffs = ledger
+            if session == nil {
+                currentOwner = nil
+                session = active
+                recordActivity(sessionID: active.id)
+            }
+            return .accepted
+        } catch {
+            return .unavailable
+        }
+    }
+
+    func hasAdoptedWatchWorkout(_ id: UUID) -> Bool {
+        watchHandoffs.accepted.contains(id)
+    }
+
+    func hasFinishedWorkout(_ id: UUID) -> Bool {
+        watchHandoffs.finished.contains(id)
+    }
+
     func recordActivity(sessionID: UUID, at date: Date = Date()) {
         guard !isPreview, session?.id == sessionID else { return }
         reminderDefaults.set(date, forKey: reminderKey(for: sessionID))
@@ -212,19 +281,20 @@ final class ActiveWorkoutSessionStore: ObservableObject {
         updateMatching(session)
     }
 
-    func clear(sessionID: UUID) {
+    func clear(sessionID: UUID, finished: Bool = false) {
         guard session?.id == sessionID else { return }
         cancelReminder(for: sessionID)
-        session = nil
-        currentOwner = nil
+        var ledger = watchHandoffs
+        if finished { ledger.finished.insert(sessionID) }
         do {
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
+            try write(session: nil, watchHandoffs: ledger)
+            watchHandoffs = ledger
             storageError = nil
         } catch {
             storageError = "Your workout ended, but its resume shortcut could not be removed from this device."
         }
+        session = nil
+        currentOwner = nil
     }
 
     private func updateMatching(_ session: ActiveWorkoutSession) {
@@ -266,12 +336,28 @@ final class ActiveWorkoutSessionStore: ObservableObject {
     private func persist() {
         guard let session else { return }
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(session).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try write(session: session, watchHandoffs: watchHandoffs)
             storageError = nil
         } catch {
             storageError = "Your workout is still available here, but it could not be saved for reopening the app."
         }
+    }
+
+    private func write(session: ActiveWorkoutSession?, watchHandoffs: WatchHandoffLedger) throws {
+        let data: Data
+        if watchHandoffs.isEmpty {
+            guard let session else {
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.removeItem(at: fileURL)
+                }
+                return
+            }
+            data = try JSONEncoder().encode(session)
+        } else {
+            data = try JSONEncoder().encode(StoredState(session: session, watchHandoffs: watchHandoffs))
+        }
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private static func normalized(_ email: String) -> String {

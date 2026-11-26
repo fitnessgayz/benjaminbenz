@@ -3215,6 +3215,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @discardableResult
     private func parityStart() -> Bool {
         guard didLoadSession else { return false }
+        if coachAccountID == nil, let store = activeWorkoutStore,
+           let active = store.session, active.id != sessionID,
+           store.hasAdoptedWatchWorkout(active.id) {
+            parityMessage = "Resume your Apple Watch workout before starting another workout."
+            return false
+        }
         if let squadTemplateOwner, !paritySessionStarted {
             guard AppConfiguration.supabase.auth.currentSession?.user.id == squadTemplateOwner,
                   let activeWorkoutStore, activeWorkoutStore.session == nil,
@@ -3696,17 +3702,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func publishWatchWorkout() {
-        guard !previewMode, didLoadSession,
+        guard !previewMode, didLoadSession, paritySavingGroup == nil,
               let account = AppleCompanionCoordinator.shared.account,
               account.email.lowercased() == clientEmail.lowercased() else { return }
+        if let active = activeWorkoutStore?.session, active.id != sessionID { return }
         let session = sessionID.uuidString.lowercased()
         if coachAccountID == nil { refreshWorkoutLogActivity() }
         restTimerStore.companionSessionID = session
         AppleCompanionCoordinator.shared.attachLogger(sessionID: session, tabID: clientNavigationTabID,
-            refresh: { publishWatchWorkout() }, logSet: { command in await saveWatchSet(command) })
-        guard parityFinishedAt == nil, let step = guidedStep,
-              let exercise = exercises.first(where: { $0.id == step.exerciseID }),
-              let draft = drafts.first(where: { matches($0, exercise) && !$0.isWarmUp && $0.setNumber == step.round && !$0.isCompleted }) else {
+            refresh: { publishWatchWorkout() }, logSet: { command in await saveWatchSet(command) },
+            finishWorkout: { command in await finishWatchWorkout(command) })
+        guard parityFinishedAt == nil, let (exercise, draft, round) = watchCurrentSet else {
             WatchCompanionBridge.shared.publish(workout: nil)
             return
         }
@@ -3716,10 +3722,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             setID: draft.id.uuidString.lowercased(), setNumber: draft.setNumber,
             totalSets: drafts.filter { matches($0, exercise) && !$0.isWarmUp }.count,
             suggestedWeight: Double(draft.weight), suggestedReps: Int(draft.reps), weightUnit: "lb",
-            setType: draft.setType.rawValue, suggestedDurationSeconds: Double(draft.duration)
+            setType: draft.setType.rawValue, suggestedDurationSeconds: Double(draft.duration),
+            round: round
         )
         WatchCompanionBridge.shared.publish(workout: snapshot)
         WorkoutSystemFeatures.shared.updateAssignedWorkout(title: workout.title, scheduledDate: entryDate)
+    }
+
+    private var watchCurrentSet: (exercise: Exercise, draft: WorkoutSetDraft, round: FWBWatchWorkoutRound?)? {
+        let remaining = drafts.filter { !$0.isWarmUp && !$0.isCompleted }
+        if let step = guidedStep,
+           let exercise = exercises.first(where: { $0.id == step.exerciseID }),
+           let draft = remaining.first(where: { matches($0, exercise) && $0.setNumber == step.round }) {
+            let round = FWBWatchWorkoutRound(
+                title: groupAssignments[exercise.id]?.kind.title ?? step.groupLabel,
+                number: step.round, total: step.roundCount,
+                exercisePosition: step.position, exerciseCount: step.exerciseCount
+            )
+            return (exercise, draft, round)
+        }
+        for section in sequenceSections {
+            for exercise in section.exercises where !exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let draft = remaining.filter({ matches($0, exercise) }).min(by: { $0.setNumber < $1.setNumber }) {
+                    return (exercise, draft, nil)
+                }
+            }
+        }
+        return nil
     }
 
     private func refreshWorkoutLogActivity() {
@@ -3757,12 +3786,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func saveWatchSet(_ command: FWBWatchCommand) async -> FWBWatchCommandOutcome {
         guard !previewMode, didLoadSession, parityFinishedAt == nil,
               sessionID.uuidString.lowercased() == command.sessionID else { return .rejected("This workout is no longer open.") }
-        guard !isSyncing, !isAutosaving, paritySavingGroup == nil else { return .deferred("Finishing an earlier save. Keep this workout open on iPhone.") }
+        if let active = activeWorkoutStore?.session, active.id != sessionID {
+            return .rejected("Another workout is now active. Refresh your Watch.")
+        }
+        guard !isWorkoutSetEntryLocked, !isSyncing, !isAutosaving, paritySavingGroup == nil else {
+            return .deferred("Finishing an earlier save. Keep this workout open on iPhone.")
+        }
         guard let index = drafts.firstIndex(where: { $0.id.uuidString.lowercased() == command.setID }),
               let exercise = exercises.first(where: { $0.id == command.exerciseID }),
               matches(drafts[index], exercise), !drafts[index].isWarmUp else { return .rejected("This set changed on iPhone.") }
         if drafts[index].isCompleted { return .accepted }
-        guard let step = guidedStep, step.exerciseID == exercise.id, step.round == drafts[index].setNumber else {
+        guard watchCurrentSet?.draft.id == drafts[index].id else {
             return .rejected("A different set is now active. Refresh your Watch.")
         }
         var edited = drafts[index]
@@ -3796,8 +3830,30 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         lastAutosavedPersistenceToken = token
         lastSuccessfulSave = .progress
         handleSetCompletion(for: exercise, draft: edited, isCompleted: true)
+        persistActiveWorkout()
         publishWatchWorkout()
         return .accepted
+    }
+
+    private func finishWatchWorkout(_ command: FWBWatchCommand) async -> FWBWatchCommandOutcome {
+        guard !previewMode, didLoadSession, coachAccountID == nil, paritySessionStarted,
+              sessionID.uuidString.lowercased() == command.sessionID else {
+            return .deferred("Open this workout in GRUNTR on your iPhone to finish syncing.")
+        }
+        if parityFinishedAt != nil { return .accepted }
+        guard !isWorkoutEntryLocked, !isSyncing, !isAutosaving, logStore.state != .loading else {
+            return .deferred("Finishing an earlier save. Keep this workout open on iPhone.")
+        }
+        if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
+            return .rejected(message)
+        }
+        let result: OfflineWorkoutSaveResult = await withCheckedContinuation { continuation in
+            saveWorkout(intent: .finish, keepPrivate: true, onSaveResult: { continuation.resume(returning: $0) })
+        }
+        switch result {
+        case .synced, .queued: return .accepted
+        case .invalid: return .deferred("Your workout couldn’t be saved yet. Open GRUNTR on iPhone to retry.")
+        }
     }
 
     private var guidedStep: GuidedWorkoutStep? {
@@ -4636,12 +4692,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         intent: WorkoutSaveIntent,
         exerciseID: String? = nil,
         difficultyRating: Int? = nil,
-        keepPrivate: Bool = false
+        keepPrivate: Bool = false,
+        onSaveResult: ((OfflineWorkoutSaveResult) -> Void)? = nil
     ) {
         focusedField = nil
         normalizeOptionalGymName()
         if previewMode {
             if intent == .finish { parityFinishPreview() }
+            onSaveResult?(.invalid("Preview workouts aren’t saved."))
             return
         }
         let persistenceTokenAtSave = draftPersistenceToken
@@ -4671,7 +4729,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             activeSaveIntent = nil
             activeExerciseSaveID = nil
 
-            guard result == .synced || result == .queued else { return }
+            guard result == .synced || result == .queued else {
+                onSaveResult?(result)
+                return
+            }
             lastSuccessfulSave = intent
             lastSavedExerciseID = exerciseID
             lastAutosavedPersistenceToken = persistenceTokenAtSave
@@ -4690,7 +4751,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 restTimerStore.dismiss()
                 parityFinishedAt = Date()
                 WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: finishingSessionID)
-                activeWorkoutStore?.clear(sessionID: sessionID)
+                activeWorkoutStore?.clear(sessionID: finishingSessionID, finished: true)
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
                 let celebration = WorkoutPraiseEvaluator.strength(
@@ -4720,14 +4781,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         )
                     }
                 }
-                if coachAccountID == nil {
-                    await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
-                        title: workoutLogTitle,
-                        entryDate: entryDate,
-                        startedAt: startedAt,
-                        endedAt: Date()
-                    )
-                }
+            }
+            onSaveResult?(result)
+            if intent == .finish, coachAccountID == nil {
+                await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
+                    title: workoutLogTitle,
+                    entryDate: entryDate,
+                    startedAt: startedAt,
+                    endedAt: Date()
+                )
             }
 
             if let exerciseID {

@@ -9,12 +9,16 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
     @Published private(set) var accountID: String?
     private(set) var connectionID: UUID?
     @Published private(set) var workout: FWBWatchWorkoutSnapshot?
+    private var activeSessionID: String?
+    private var activeWorkoutTitle: String?
+    private var supportsActiveWorkoutHandoff: Bool?
     @Published private(set) var rest: FWBWatchRestSnapshot?
     @Published private(set) var isReachable = false
     var onCommand: ((FWBWatchCommand) async -> FWBWatchCommandOutcome)? {
         didSet { Task { await processInbox() } }
     }
     var onFinishedWorkout: ((FWBWatchLocalWorkout) async -> FWBWatchCommandOutcome)?
+    var onActiveWorkoutHandoff: ((FWBWatchActiveWorkoutHandoff) -> FWBWatchCommandOutcome)?
     var onRefresh: (() -> Void)?
     var onRestAlertOwnershipChanged: ((UUID?) -> Void)?
     private var watchAlertID: UUID?
@@ -34,7 +38,8 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
         session?.delegate = self
     }
 
-    func activate(accountID: String) {
+    func activate(accountID: String, activeSessionID: String? = nil, activeWorkoutTitle: String? = nil,
+                  supportsActiveWorkoutHandoff: Bool? = nil) {
         if self.accountID != accountID {
             if let previous = self.accountID {
                 defaults.removeObject(forKey: storageKey("inbox", previous))
@@ -57,6 +62,9 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
             inbox = decodeStored([FWBWatchCommand].self, suffix: "inbox", accountID: accountID) ?? []
             restoredAccountID = accountID
         }
+        self.activeSessionID = activeSessionID
+        self.activeWorkoutTitle = activeWorkoutTitle
+        self.supportsActiveWorkoutHandoff = supportsActiveWorkoutHandoff
         session?.activate()
         sendContext()
         Task { await processInbox() }
@@ -80,6 +88,10 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
         receipts = []
         onCommand = nil
         onFinishedWorkout = nil
+        onActiveWorkoutHandoff = nil
+        activeSessionID = nil
+        activeWorkoutTitle = nil
+        supportsActiveWorkoutHandoff = nil
         setWatchAlertID(nil)
         sendContext()
     }
@@ -87,6 +99,15 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
     func publish(workout: FWBWatchWorkoutSnapshot?) {
         guard workout == nil || workout?.accountID == accountID else { return }
         self.workout = workout
+        sendContext()
+        Task { await processInbox() }
+    }
+
+    func publishActiveWorkout(sessionID: String?, title: String?) {
+        guard accountID != nil, activeSessionID != sessionID || activeWorkoutTitle != title else { return }
+        activeSessionID = sessionID
+        activeWorkoutTitle = title
+        if workout?.sessionID != sessionID { workout = nil }
         sendContext()
         Task { await processInbox() }
     }
@@ -139,10 +160,17 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
         onRestAlertOwnershipChanged?(id)
     }
 
+    private func encodedContext() -> Data? {
+        let context = FWBWatchContext(
+            accountID: accountID, connectionID: connectionID, workout: workout,
+            activeSessionID: activeSessionID, activeWorkoutTitle: activeWorkoutTitle,
+            supportsActiveWorkoutHandoff: supportsActiveWorkoutHandoff, rest: rest, receipts: receipts
+        )
+        return FWBWatchWire.encode(context)
+    }
+
     private func sendContext(includeLibraryInMessage: Bool = false) {
-        guard let session, session.activationState == .activated else { return }
-        let context = FWBWatchContext(accountID: accountID, connectionID: connectionID, workout: workout, rest: rest, receipts: receipts)
-        guard let data = FWBWatchWire.encode(context) else { return }
+        guard let session, session.activationState == .activated, let data = encodedContext() else { return }
         let companionState = [FWBWatchWire.contextKey: data]
         var applicationContext = companionState
         if let libraryData, libraryData.count + data.count <= 62_000 {
@@ -161,6 +189,27 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
     }
 
     func receive(_ message: [String: Any]) async -> [String: Any] {
+        if message[FWBWatchWire.activeWorkoutHandoffKey] != nil {
+            guard let handoff = FWBWatchWire.decode(
+                FWBWatchActiveWorkoutHandoff.self, from: message[FWBWatchWire.activeWorkoutHandoffKey]
+            ), let owner = handoff.workout.accountID else { return [:] }
+            let outcome: FWBWatchCommandOutcome
+            if accountID == owner, let onActiveWorkoutHandoff {
+                outcome = onActiveWorkoutHandoff(handoff)
+            } else {
+                // The Watch retains the offer while iPhone authentication or the active store loads.
+                outcome = .deferred("Open GRUNTR and sign in to the matching account on iPhone.")
+            }
+            let receipt = FWBWatchFinishedWorkoutReceipt(
+                workoutID: handoff.workout.id, accountID: owner, outcome: outcome, requestedAt: handoff.requestedAt
+            )
+            guard let data = FWBWatchWire.encode(receipt) else { return [:] }
+            var reply = [FWBWatchWire.activeWorkoutHandoffReceiptKey: data]
+            if outcome.status == .accepted, let context = encodedContext() {
+                reply[FWBWatchWire.contextKey] = context
+            }
+            return reply
+        }
         if message[FWBWatchWire.finishedWorkoutKey] != nil {
             guard let workout = FWBWatchWire.decode(FWBWatchLocalWorkout.self, from: message[FWBWatchWire.finishedWorkoutKey]),
                   let owner = workout.accountID else { return [:] }
@@ -286,9 +335,9 @@ extension WatchCompanionBridge: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         Task { @MainActor in
             let reply = await self.receive(message)
-            if reply[FWBWatchWire.finishedWorkoutReceiptKey] != nil, session.activationState == .activated {
-                session.transferUserInfo(reply)
-            }
+            let isWorkoutReceipt = reply[FWBWatchWire.finishedWorkoutReceiptKey] != nil
+                || reply[FWBWatchWire.activeWorkoutHandoffReceiptKey] != nil
+            if isWorkoutReceipt, session.activationState == .activated { session.transferUserInfo(reply) }
         }
     }
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

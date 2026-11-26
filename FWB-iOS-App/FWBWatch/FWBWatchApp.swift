@@ -62,6 +62,7 @@ struct FWBWatchHomeView: View {
     @StateObject private var heartRate = WatchHeartRateStore.shared
     @State private var showSettings = false
     @State private var confirmAccountSync = false
+    @State private var phoneSessionToFinish: String?
     @State private var selectedRoutine: FWBWatchRoutine?
     @State private var path: [WatchWorkoutDestination] = []
 
@@ -69,6 +70,7 @@ struct FWBWatchHomeView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 10) {
+                    if store.hasSharedPhoneWorkout { phoneWorkoutActions }
                     workoutActions
 
                     NavigationLink(value: WatchWorkoutDestination.restTimer) {
@@ -77,9 +79,8 @@ struct FWBWatchHomeView: View {
                     .buttonStyle(FWBWatchActionStyle(prominent: false))
                     .accessibilityIdentifier("watch.homeRestTimer")
 
-                    if let workout = store.context.workout {
-                        Text("iPhone Workout").font(.headline).watchWrappedText()
-                        WatchSetEntryView(store: store, workout: workout).id(workout.setID)
+                    if !store.hasSharedPhoneWorkout, store.context.workout != nil {
+                        phoneWorkoutActions
                     }
                     if !store.pending.isEmpty {
                         Label("\(store.pending.count) iPhone actions waiting to sync", systemImage: "arrow.triangle.2.circlepath")
@@ -102,6 +103,38 @@ struct FWBWatchHomeView: View {
         }
     }
 
+    @ViewBuilder
+    private var phoneWorkoutActions: some View {
+        if let workout = store.context.workout {
+            Text("iPhone Workout").font(.headline).watchWrappedText()
+            WatchSetEntryView(store: store, workout: workout)
+                .id("\(workout.accountID)/\(workout.sessionID)/\(workout.exerciseID)/\(workout.setID)/\(workout.setType)")
+        } else if store.hasSharedPhoneWorkout {
+            Text(store.context.activeWorkoutTitle ?? "iPhone Workout")
+                .font(.headline).watchWrappedText()
+            Text(store.message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+        }
+        if let sessionID = store.context.activeSessionID {
+            Button(store.pendingPhoneFinish ? "Finish waiting to sync" : "Finish Workout") {
+                phoneSessionToFinish = sessionID
+            }
+            .buttonStyle(FWBWatchActionStyle())
+            .disabled(store.pendingPhoneFinish || store.hasPendingPhoneSets)
+            .accessibilityIdentifier("watch.finishPhoneWorkout")
+            .confirmationDialog(
+                "Finish this workout?",
+                isPresented: Binding(
+                    get: { phoneSessionToFinish != nil },
+                    set: { if !$0 { phoneSessionToFinish = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: phoneSessionToFinish
+            ) { confirmedSessionID in
+                Button("Finish Workout") { store.finishPhoneWorkout(expectedSessionID: confirmedSessionID) }
+            }
+        }
+    }
+
     private var workoutActions: some View {
         VStack(spacing: 8) {
             if store.localWorkout != nil {
@@ -110,7 +143,7 @@ struct FWBWatchHomeView: View {
                 }
                 .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.resumeWorkout")
-            } else {
+            } else if !store.hasSharedPhoneWorkout {
                 Button { openSetup(for: nil) } label: {
                     Label("Start Workout", systemImage: "plus").watchWrappedText()
                 }
@@ -182,11 +215,11 @@ struct FWBWatchHomeView: View {
         case .explore:
             WatchRoutineList(title: "Explore Routines", routines: store.exploreRoutines,
                              emptyMessage: "Routines will appear here when available.",
-                             hasDraft: store.localWorkout != nil, choose: openSetup)
+                             hasDraft: store.localWorkout != nil || store.hasSharedPhoneWorkout, choose: openSetup)
         case .trainer:
             WatchRoutineList(title: "Trainer Program", routines: store.trainerWorkouts,
                              emptyMessage: "Open GRUNTR on iPhone to sync your trainer program.",
-                             hasDraft: store.localWorkout != nil, choose: openSetup)
+                             hasDraft: store.localWorkout != nil || store.hasSharedPhoneWorkout, choose: openSetup)
         case .workout:
             WatchLocalWorkoutView(store: store) { path.removeAll() }
         case .exercisePicker:
@@ -202,18 +235,25 @@ struct FWBWatchHomeView: View {
                 path.append(.set(exerciseID: id, setID: setID))
             }
         case .set(let exerciseID, let setID), .guidedSet(let exerciseID, let setID):
-            if let exercise = store.localWorkout?.exercises.first(where: { $0.id == exerciseID }),
+            if let workout = store.localWorkout,
+               let exercise = workout.exercises.first(where: { $0.id == exerciseID }),
                let index = exercise.sets.firstIndex(where: { $0.id == setID }) {
                 let set = exercise.sets[index]
                 let lastLogged = exercise.sets.prefix(index).last(where: \.isLogged)
                 WatchLocalSetEntryView(name: exercise.name, number: index + 1,
                                        weight: set.isLogged ? set.weight : lastLogged?.weight ?? set.weight,
                                        reps: set.isLogged ? set.reps : lastLogged?.reps ?? set.reps,
-                                       duration: set.durationSeconds, message: store.localWorkoutMessage) { weight, reps, duration in
+                                       duration: set.durationSeconds, message: store.localWorkoutMessage,
+                                       groupPosition: watchGroupPosition(in: workout, exercise: exercise, round: index + 1)) { weight, reps, duration in
                     if store.logLocalSet(exerciseID: exerciseID, setID: setID, weight: weight, reps: reps, durationSeconds: duration) {
-                        path.removeLast()
+                        if workout.format != .straight, let next = store.localWorkout?.nextSet {
+                            path = [.workout, .guidedSet(exerciseID: next.exercise.id, setID: next.set.id)]
+                        } else if !path.isEmpty {
+                            path.removeLast()
+                        }
                     }
                 }
+                .id(setID)
             }
         case .savedWorkouts:
             WatchSavedWorkouts(store: store)
@@ -298,7 +338,7 @@ private struct WatchWorkoutSetup: View {
                 if store.startLocalWorkout(format: format, gym: gymName, routine: routine) { onStart() }
             }
             .buttonStyle(FWBWatchActionStyle())
-            .disabled(location == .custom && gymName.isEmpty)
+            .disabled(store.hasSharedPhoneWorkout || (location == .custom && gymName.isEmpty))
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("watch.workoutSetupContinue")
 
@@ -354,60 +394,85 @@ private struct WatchLocalWorkoutView: View {
                 if let message = store.localWorkoutMessage {
                     Text(message).font(.caption2).foregroundStyle(.secondary)
                 }
-                if let next = workout.nextSet {
-                    NavigationLink(value: WatchWorkoutDestination.guidedSet(exerciseID: next.exercise.id, setID: next.set.id)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label("Log Next Set", systemImage: "checkmark")
-                            Text(next.exercise.name).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("watch.guidedNextSet")
+                if store.isLocalWorkoutHandingOff {
+                    Label("Waiting for iPhone", systemImage: "arrow.triangle.2.circlepath")
+                    Text("Open GRUNTR on your paired iPhone to resume.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    workoutActions(workout)
                 }
-
-                NavigationLink(value: WatchWorkoutDestination.exercisePicker) {
-                    Label("Add Exercise", systemImage: "plus")
-                }
-                .accessibilityIdentifier("watch.addExercise")
-
-                ForEach(workout.exercises, id: \.id) { exercise in
-                    NavigationLink(value: WatchWorkoutDestination.exercise(exercise.id)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(exercise.name).font(.footnote.weight(.semibold))
-                            if workout.format != .straight && exercise.groupIndex > 0 {
-                                Text("\(workout.format.title) \(exercise.groupIndex)")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            Text("\(exercise.sets.filter(\.isLogged).count) / \(exercise.sets.count) sets logged")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Button("Finish Workout") {
-                    if store.finishLocalWorkout() { onClose() }
-                }
-                .buttonStyle(FWBWatchActionStyle())
-                .disabled(workout.loggedSetCount == 0)
-                .listRowBackground(Color.clear)
-                .accessibilityIdentifier("watch.finishWorkout")
-
-                if let message = store.localWorkoutMessage {
-                    Text(message).font(.caption2).foregroundStyle(.secondary)
-                }
-
-                NavigationLink("Rest Timer", value: WatchWorkoutDestination.restTimer)
-
-                Button("Discard Workout", role: .destructive) { confirmDiscard = true }
             }
         }
         .navigationTitle(store.localWorkout?.title ?? "Workout")
+        .onChange(of: store.localWorkout?.id) { _, id in
+            if id == nil { onClose() }
+        }
         .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Discard Workout", role: .destructive) {
-                store.discardLocalWorkout()
-                if store.localWorkout == nil { onClose() }
-            }
+            Button("Discard Workout", role: .destructive) { store.discardLocalWorkout() }
         }
     }
+
+    @ViewBuilder
+    private func workoutActions(_ workout: FWBWatchLocalWorkout) -> some View {
+        if let next = workout.nextSet, let index = next.exercise.sets.firstIndex(where: { $0.id == next.set.id }) {
+            NavigationLink(value: WatchWorkoutDestination.guidedSet(exerciseID: next.exercise.id, setID: next.set.id)) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Log Next Set", systemImage: "checkmark")
+                    Text(next.exercise.name).font(.caption2).foregroundStyle(.secondary)
+                    if let position = watchGroupPosition(in: workout, exercise: next.exercise, round: index + 1) {
+                        Text(position).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("watch.guidedNextSet")
+        }
+
+        Button {
+            store.continueWorkoutOnPhone()
+        } label: {
+            Label("Continue on iPhone", systemImage: "iphone")
+        }
+        .accessibilityIdentifier("watch.continueOnPhone")
+
+        NavigationLink(value: WatchWorkoutDestination.exercisePicker) {
+            Label("Add Exercise", systemImage: "plus")
+        }
+        .accessibilityIdentifier("watch.addExercise")
+
+        ForEach(workout.exercises, id: \.id) { exercise in
+            NavigationLink(value: WatchWorkoutDestination.exercise(exercise.id)) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(exercise.name).font(.footnote.weight(.semibold))
+                    if workout.format != .straight && exercise.groupIndex > 0 {
+                        Text("\(workout.format.title) \(exercise.groupIndex)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text("\(exercise.sets.filter(\.isLogged).count) / \(exercise.sets.count) sets logged")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        Button("Finish Workout") {
+            if store.finishLocalWorkout() { onClose() }
+        }
+        .buttonStyle(FWBWatchActionStyle())
+        .disabled(workout.loggedSetCount == 0)
+        .listRowBackground(Color.clear)
+        .accessibilityIdentifier("watch.finishWorkout")
+
+        NavigationLink("Rest Timer", value: WatchWorkoutDestination.restTimer)
+
+        Button("Discard Workout", role: .destructive) { confirmDiscard = true }
+    }
+}
+
+private func watchGroupPosition(in workout: FWBWatchLocalWorkout, exercise: FWBWatchLogExercise, round: Int) -> String? {
+    guard workout.format != .straight, exercise.groupIndex > 0 else { return nil }
+    let group = workout.exercises.filter { $0.groupIndex == exercise.groupIndex }
+    guard let index = group.firstIndex(where: { $0.id == exercise.id }),
+          let totalRounds = group.map(\.sets.count).max() else { return nil }
+    return "\(workout.format.title) · Round \(round) of \(totalRounds)\nExercise \(index + 1) of \(group.count)"
 }
 
 private struct WatchLocalExercisePicker: View {
@@ -502,16 +567,18 @@ private struct WatchLocalSetEntryView: View {
     let number: Int
     let isTimed: Bool
     let message: String?
+    let groupPosition: String?
     let onLog: (Double, Int, Double?) -> Void
     @State private var weight: Double
     @State private var count: Int
 
-    init(name: String, number: Int, weight: Double, reps: Int, duration: Double?, message: String?,
+    init(name: String, number: Int, weight: Double, reps: Int, duration: Double?, message: String?, groupPosition: String?,
          onLog: @escaping (Double, Int, Double?) -> Void) {
         self.name = name
         self.number = number
         self.isTimed = duration != nil
         self.message = message
+        self.groupPosition = groupPosition
         self.onLog = onLog
         _weight = State(initialValue: weight)
         _count = State(initialValue: duration.map { Int(min(86_400, max(1, $0.rounded()))) } ?? max(1, reps))
@@ -521,6 +588,9 @@ private struct WatchLocalSetEntryView: View {
         ScrollView {
             VStack(spacing: 10) {
                 Text(name).font(.footnote.weight(.semibold)).watchWrappedText()
+                if let groupPosition {
+                    Text(groupPosition).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                }
                 WatchWeightEntry(weight: $weight, unit: "lb", step: 2.5, identifier: "local.weight")
                 WatchValueStepper(title: isTimed ? "Duration" : "Reps", value: "\(count) \(isTimed ? "sec" : "reps")",
                                   identifier: "local.count", canDecrease: count > 1, canIncrease: count < maxCount,
@@ -539,7 +609,7 @@ private struct WatchLocalSetEntryView: View {
             }
             .padding(.horizontal, 4)
         }
-        .navigationTitle("Set \(number)")
+        .navigationTitle(groupPosition == nil ? "Set \(number)" : "Round \(number)")
     }
 
     private var maxCount: Int { isTimed ? 86_400 : 10_000 }
@@ -598,8 +668,15 @@ private struct WatchSetEntryView: View {
         VStack(spacing: 9) {
             Text(workout.title).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
             Text(workout.exerciseName).font(.footnote.weight(.semibold)).watchWrappedText()
-            Text("Set \(workout.setNumber) of \(workout.totalSets)")
-                .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+            if let round = workout.round {
+                Text("\(round.title) · Round \(round.number) of \(round.total)")
+                    .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+                Text("Exercise \(round.exercisePosition) of \(round.exerciseCount)")
+                    .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+            } else {
+                Text("Set \(workout.setNumber) of \(workout.totalSets)")
+                    .font(.caption2).foregroundStyle(.secondary).watchWrappedText()
+            }
             WatchWeightEntry(weight: $weight, unit: workout.weightUnit, step: weightStep, identifier: "weight")
             WatchValueStepper(
                 title: workout.setType == "timed" ? "Duration" : "Reps",
@@ -608,20 +685,32 @@ private struct WatchSetEntryView: View {
                 decrease: { count = max(1, count - 1) }, increase: { count = min(maximumCount, count + 1) }
             )
             Button {
-                store.completeSet(weight: weight, reps: count, durationSeconds: workout.setType == "timed" ? Double(count) : nil)
+                store.completeSet(for: workout, weight: weight, reps: count,
+                                  durationSeconds: workout.setType == "timed" ? Double(count) : nil)
             } label: {
-                Label(store.pendingCurrentSet ? "Waiting to sync" : "Log set", systemImage: store.pendingCurrentSet ? "arrow.triangle.2.circlepath" : "checkmark")
+                Label(store.currentSetSaved ? "Set saved" : (store.pendingCurrentSet ? "Waiting to sync" : "Log set"),
+                      systemImage: store.pendingCurrentSet ? "arrow.triangle.2.circlepath" : "checkmark")
                     .watchWrappedText()
             }
             .buttonStyle(FWBWatchActionStyle())
-            .disabled(store.pendingCurrentSet)
+            .disabled(store.pendingCurrentSet || store.currentSetSaved || store.pendingPhoneFinish)
             .accessibilityIdentifier("watch.logSet")
             Text(store.message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
         }
         .onAppear {
             weight = workout.suggestedWeight ?? 0
-            count = workout.setType == "timed" ? Int(workout.suggestedDurationSeconds ?? 30) : (workout.suggestedReps ?? 10)
+            count = suggestedCount
         }
+        .onChange(of: workout.suggestedWeight) { oldValue, newValue in
+            if weight == (oldValue ?? 0) { weight = newValue ?? 0 }
+        }
+        .onChange(of: suggestedCount) { oldValue, newValue in
+            if count == oldValue { count = newValue }
+        }
+    }
+
+    private var suggestedCount: Int {
+        workout.setType == "timed" ? Int(workout.suggestedDurationSeconds ?? 30) : (workout.suggestedReps ?? 10)
     }
 
     private var weightStep: Double { workout.weightUnit == "kg" ? 0.5 : 2.5 }

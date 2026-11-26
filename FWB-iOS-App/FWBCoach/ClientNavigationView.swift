@@ -437,7 +437,7 @@ struct ClientRootView: View {
             }
         }
         .task(id: account.id) {
-            AppleCompanionCoordinator.shared.activate(account: account)
+            AppleCompanionCoordinator.shared.activate(account: account, activeWorkoutStore: activeWorkout)
             handleWorkoutIdleReminderRoute()
             handleSystemRoute()
             handleSquadNotificationTap()
