@@ -86,7 +86,7 @@ final class WorkoutLayoutTests: XCTestCase {
     }
 
     func testClientDockKeepsGymSearchInsideWorkouts() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .community, .profile])
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .spotter, .community, .profile])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
         XCTAssertEqual(ClientRootTab.workouts.title, "Workout")
@@ -108,13 +108,13 @@ final class WorkoutLayoutTests: XCTestCase {
         var layout = ClientDockLayout.default
         layout.hide(.community)
         layout.hide(.profile)
-        XCTAssertEqual(layout.visible, [.today, .workouts, .profile])
+        XCTAssertEqual(layout.visible, [.today, .workouts, .spotter, .profile])
         XCTAssertEqual(layout.hidden, [.community])
 
         layout.moveVisible(from: IndexSet(integer: 1), to: 0)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .profile])
+        XCTAssertEqual(layout.visible, [.workouts, .today, .spotter, .profile])
         layout.show(.community)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .community, .profile])
+        XCTAssertEqual(layout.visible, [.workouts, .today, .spotter, .community, .profile])
         XCTAssertTrue(layout.hidden.isEmpty)
     }
 
@@ -131,7 +131,7 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, .default)
 
         let repaired = ClientDockLayout(visible: [.workouts, .workouts, .logs, .progress], hidden: [.notifications, .today, .profile])
-        XCTAssertEqual(repaired.visible, [.workouts, .community, .profile])
+        XCTAssertEqual(repaired.visible, [.workouts, .spotter, .community, .profile])
         XCTAssertEqual(repaired.hidden, [.today])
         first.reset()
         XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout, .default)

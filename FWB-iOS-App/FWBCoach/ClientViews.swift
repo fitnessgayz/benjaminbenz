@@ -1100,6 +1100,10 @@ struct WorkoutLibraryView: View {
         UIDevice.current.userInterfaceIdiom == .pad && !isLandscape
     }
 
+    private var showsBothLibrarySections: Bool {
+        stacksLibrarySections || duoLayout.showsColumns
+    }
+
     private var suggestedExercises: [Exercise] {
         ExerciseLibrary.items.map(\.exercise) + (store.program?.workouts.flatMap(\.exercises) ?? [])
     }
@@ -1142,7 +1146,7 @@ struct WorkoutLibraryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            if section == .trainer || duoLayout.showsColumns { WorkoutMusicToolbarItem() }
+            if section == .trainer || showsBothLibrarySections { WorkoutMusicToolbarItem() }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if let messagingStore {
                     WorkoutMessagingToolbarLink(store: messagingStore)
@@ -1200,7 +1204,7 @@ struct WorkoutLibraryView: View {
                 // those sections in a stable stack: lazy height estimation can loop
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
-                    if stacksLibrarySections || duoLayout.showsColumns {
+                    if showsBothLibrarySections {
                         let layout = stacksLibrarySections
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
                             : AnyLayout(HStackLayout(alignment: .top, spacing: 20))

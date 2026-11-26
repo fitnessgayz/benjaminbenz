@@ -1661,14 +1661,29 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.duo.addExercise")
                 .firstWorkoutTourAnchor(.sidebarAddExercise)
 
-                Button { parityRequestFinish() } label: {
-                    Label("Finish workout", systemImage: "checkmark")
-                        .frame(maxWidth: .infinity, minHeight: 42)
+                HStack(spacing: 8) {
+                    Button(role: .destructive) { parityDiscardPrompt = true } label: {
+                        Image(systemName: "trash")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 48, height: 50)
+                    }
+                    .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
+                    .disabled(isLeavingWorkout || isWorkoutEntryLocked || isSyncing || logStore.state == .loading
+                        || parityFinishedAt != nil || tourTarget != nil)
+                    .accessibilityLabel("Discard Workout")
+                    .accessibilityIdentifier("workout.duo.discard")
+                    .accessibilityHidden(tourTarget != nil)
+                    .confirmsWorkoutDiscard(isPresented: $parityDiscardPrompt, onDiscard: discardWorkout)
+
+                    Button { parityRequestFinish() } label: {
+                        Label("Finish workout", systemImage: "checkmark")
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
+                    .disabled(isWorkoutEntryLocked || exercises.isEmpty || tourTarget != nil)
+                    .accessibilityIdentifier("workout.duo.finish")
+                    .firstWorkoutTourAnchor(.finish)
                 }
-                .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
-                .disabled(isWorkoutEntryLocked || exercises.isEmpty || tourTarget != nil)
-                .accessibilityIdentifier("workout.duo.finish")
-                .firstWorkoutTourAnchor(.finish)
             }
             .padding(10)
         }
@@ -10735,13 +10750,7 @@ private struct CompactWorkoutFooter: View {
                 }
             }
         }
-        .confirmationDialog("Discard this workout?", isPresented: $showsDiscardPrompt, titleVisibility: .visible) {
-            Button("Discard Workout", role: .destructive, action: onDiscard)
-                .accessibilityIdentifier("workout.confirmDiscard")
-            Button("Keep Logging", role: .cancel) {}
-        } message: {
-            Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
-        }
+        .confirmsWorkoutDiscard(isPresented: $showsDiscardPrompt, onDiscard: onDiscard)
     }
 
     private var stackedActions: some View {
@@ -10786,6 +10795,18 @@ private struct CompactWorkoutFooter: View {
         .accessibilityIdentifier("workout.finish")
         .firstWorkoutTourAnchor(.finish)
         .accessibilityHidden(firstWorkoutTourTarget != nil)
+    }
+}
+
+private extension View {
+    func confirmsWorkoutDiscard(isPresented: Binding<Bool>, onDiscard: @escaping () -> Void) -> some View {
+        confirmationDialog("Discard this workout?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Discard Workout", role: .destructive, action: onDiscard)
+                .accessibilityIdentifier("workout.confirmDiscard")
+            Button("Keep Logging", role: .cancel) {}
+        } message: {
+            Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
+        }
     }
 }
 

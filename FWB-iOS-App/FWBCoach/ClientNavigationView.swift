@@ -21,9 +21,7 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     static var macros: Self { .nutrition }
     static var account: Self { .notifications }
 
-    static let dockTabs: [Self] = SpotterReview.isEnabled
-        ? [.today, .workouts, .spotter, .community, .profile]
-        : [.today, .workouts, .community, .profile]
+    static let dockTabs: [Self] = [.today, .workouts, .spotter, .community, .profile]
 
     var id: String { rawValue }
 
@@ -679,9 +677,8 @@ struct ClientRootView: View {
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
         case .spotter:
-            if SpotterReview.isEnabled {
-                SpotterReviewView()
-            }
+            SpotterView(account: account, previewMode: programStore.isPreview)
+                .id(account.id)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
         case .progress:
