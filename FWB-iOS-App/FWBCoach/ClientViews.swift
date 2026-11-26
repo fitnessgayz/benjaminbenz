@@ -1882,6 +1882,8 @@ private struct ExploreTrainingRoutinesView: View {
         case "sport-tennis": "tennisball.fill"
         case "sport-basketball": "basketball.fill"
         case "sport-volleyball": "volleyball.fill"
+        case "sport-swimming": "figure.pool.swim"
+        case "sport-running": "figure.run"
         default: "sportscourt"
         }
     }

@@ -398,6 +398,62 @@ extension ExploreRoutinePrograms {
                 reps("Face Pull", "10–15", rest: 45, cue: "Pull the cable rope toward your face with control, keeping your shoulders relaxed."),
                 reps("Single-Leg Calf Raise", "12–15", rest: 45, perSide: true, cue: "Push through your forefoot and lower slowly.")
             ]
+        )),
+        sportProgram("swimming", "Swimming", goal: "Dryland stroke prep", strengthEquipment: "Dumbbells, a bench, and a cable station", warmup: (
+            "About 8 min · Dryland shoulder and core prep before swimming",
+            [
+                timed("Brisk March", 45, cue: "March on the spot with relaxed arm swings. Build the pace over each interval."),
+                timed("Arm Circles", 30, cue: "Start small and let the circles grow gradually. Change direction halfway through."),
+                reps("Wall Slide", "8", rest: 15, cue: "Slide your forearms up the wall while keeping your ribs over your hips."),
+                reps("Scapular Push-Up", "8", rest: 15, cue: "Start from a plank or on your knees. Keep your elbows straight as your chest lowers slightly, then press the floor away."),
+                reps("Plank Shoulder Tap", "6", rest: 20, perSide: true, cue: "Set your feet wide and keep your hips facing the floor as you tap the opposite shoulder.")
+            ]
+        ), mobility: (
+            "About 10 min · Dryland mobility for overhead reach, rotation, and kicking",
+            [
+                reps("Side-Lying Open Book", "6", rest: 15, perSide: true, cue: "Keep your knees together and let the top arm open as your upper back rotates."),
+                timed("Child's Pose Lat Stretch", 30, cue: "Sit your hips back, walk both hands forward, and breathe into your upper back."),
+                timed("Doorway Pec Stretch", 25, perSide: true, cue: "Rest one forearm against a doorway and step forward until you feel a gentle stretch across your chest."),
+                reps("Adductor Rock-Back", "6", rest: 15, perSide: true, cue: "Extend one leg to the side and rock your hips back with your hands on the floor."),
+                reps("Ankle CARs", "6", rest: 15, perSide: true, cue: "Support your thigh and draw slow circles with your ankle. Switch direction after three circles.")
+            ]
+        ), strength: (
+            "About 25 min · Dryland pulling strength, push-off, and trunk control",
+            [
+                reps("One-Arm Dumbbell Row", "8–12", sets: 3, rest: 60, perSide: true, cue: "Brace your free hand on a bench and pull your elbow toward your hip without rotating your torso."),
+                reps("Straight-Arm Lat Pulldown", "10–12", sets: 3, rest: 60, cue: "Start with the cable handle above shoulder height and sweep it toward your thighs with soft elbows."),
+                reps("Goblet Squat", "8–12", sets: 3, rest: 75, cue: "Hold one dumbbell at your chest and stand by pushing evenly through both feet."),
+                reps("Dumbbell Reverse Fly", "10–12", rest: 45, cue: "Hinge at your hips and use light dumbbells. Stop lifting when your upper arms line up with your torso."),
+                reps("Dead Bug", "6–8", rest: 30, perSide: true, cue: "Exhale as opposite limbs reach away. Shorten the reach if your back starts to arch.")
+            ]
+        )),
+        sportProgram("running", "Running", goal: "Stride prep and single-leg strength", strengthEquipment: "Dumbbells and a low step", warmup: (
+            "About 8 min · Easy jogging and dynamic drills before a run",
+            [
+                timed("Easy Jog", 60, cue: "Start at a pace that lets you talk comfortably. Use short, relaxed strides."),
+                reps("Front-to-Back Leg Swings", "8", rest: 15, perSide: true, cue: "Use a wall for balance and gently swing one leg forward and back while keeping your trunk tall."),
+                reps("Lateral Leg Swings", "8", rest: 15, perSide: true, cue: "Face a support and swing one leg side to side through a comfortable range while keeping your hips square."),
+                reps("Walking Lunge", "6", rest: 20, perSide: true, cue: "Take short forward steps and rise smoothly into the next stride."),
+                timed("High Knees", 25, cue: "Start with a quick march, then pick up your cadence while keeping your foot strikes light.")
+            ]
+        ), mobility: (
+            "About 10 min · Ankle, calf, and hip mobility",
+            [
+                reps("Half-Kneeling Ankle Rock", "8", perSide: true, cue: "Guide your front knee toward your middle toes while keeping your front heel down."),
+                timed("Half-Kneeling Hip Flexor Stretch", 25, perSide: true, cue: "Gently tuck your pelvis, squeeze the rear glute, and shift forward a little."),
+                reps("90/90 Hip Switch", "6", rest: 15, perSide: true, cue: "Slowly guide both knees to the opposite side. Put your hands behind you for support if needed."),
+                timed("Standing Calf Stretch", 25, perSide: true, cue: "Lean toward a wall with your back heel down and both feet facing forward."),
+                timed("Supine Hamstring Stretch", 25, perSide: true, cue: "Support one thigh with your hands and straighten that knee until the back of your leg stretches gently.")
+            ]
+        ), strength: (
+            "About 25 min · Single-leg strength, calves, and trunk stability",
+            [
+                reps("Dumbbell Step Up", "8–10", sets: 3, rest: 60, perSide: true, cue: "Place your whole foot on a low, stable step. Drive up through that foot and lower slowly."),
+                reps("Dumbbell Single-Leg Romanian Deadlift", "8–10", sets: 3, rest: 60, perSide: true, cue: "Keep your stance knee soft as you hinge. Reach the free leg back while keeping your hips level."),
+                reps("Dumbbell Reverse Lunge", "8–10", rest: 60, perSide: true, cue: "Step back with control and drive through your front foot to return to standing."),
+                reps("Single-Leg Calf Raise", "12–15", rest: 45, perSide: true, cue: "Use a wall for balance. Raise your heel smoothly and take a little longer to lower."),
+                timed("Side Plank", 25, rest: 30, perSide: true, cue: "Set your elbow beneath your shoulder and lift your hips. Bend your lower knee for support if needed.")
+            ]
         ))
     ]
 
