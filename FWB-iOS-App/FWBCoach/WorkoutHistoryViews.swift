@@ -47,6 +47,7 @@ struct WorkoutHistoryView: View {
     }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openClientWorkout) private var openClientWorkout
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     let clientEmail: String
     let showsCloseButton: Bool
@@ -68,6 +69,7 @@ struct WorkoutHistoryView: View {
     @State private var exportStatus = ""
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopiedWorkout = false
+    @State private var isRepeatBlocked = false
     @State private var deletionCandidate: WorkoutHistorySession?
     @State private var failedDeletion: WorkoutHistorySession?
     @State private var historyChanged = false
@@ -191,12 +193,22 @@ struct WorkoutHistoryView: View {
             }
             Button("Cancel", role: .cancel) { store.dismissDeletionError() }
         } message: { Text(store.deletionError ?? "Please try again.") }
+        .alert(activeWorkoutStore?.session == nil ? "Workout Unavailable" : "Workout in Progress",
+               isPresented: $isRepeatBlocked) {
+            if let session = activeWorkoutStore?.session, let openClientWorkout {
+                Button("Resume Workout") { openClientWorkout(.resume(session)) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(activeWorkoutStore?.storageError ?? "Finish your current workout before repeating this one.")
+        }
         .navigationDestination(isPresented: $isShowingCopiedWorkout) {
             if let copyPlan {
                 WorkoutLoggingView(
                     workout: copyPlan.workout,
                     clientEmail: clientEmail,
-                    seedSession: copyPlan.session
+                    seedSession: copyPlan.session,
+                    previewMode: isAudit
                 )
                 .id(copyPlan.workout.id)
                 .navigationTitle("Log Workout")
@@ -457,7 +469,8 @@ struct WorkoutHistoryView: View {
                                     browsingSessions: filteredSessions,
                                     exerciseIdentity: exerciseIdentity,
                                     onCopy: copySession,
-                                    onDelete: deleteWorkout
+                                    onDelete: deleteWorkout,
+                                    previewMode: isAudit
                                 )
                             } label: {
                                 WorkoutLogTimelineRow(entry: entry, exerciseIdentity: exerciseIdentity)
@@ -483,6 +496,10 @@ struct WorkoutHistoryView: View {
     }
 
     private func copySession(_ session: WorkoutHistorySession) {
+        guard activeWorkoutStore?.session == nil, activeWorkoutStore?.storageError == nil else {
+            isRepeatBlocked = true
+            return
+        }
         let plan = WorkoutHistoryCopyPlan(session: session)
         if let openClientWorkout { openClientWorkout(.copy(plan)) }
         else { copyPlan = plan; isShowingCopiedWorkout = true }
@@ -586,15 +603,7 @@ struct WorkoutHistoryView: View {
                 deletingSessionID: store.deletingSessionID,
                 allowsDeletion: true,
                 exerciseIdentity: historyExerciseIdentity,
-                copyWorkout: { session in
-                    let plan = WorkoutHistoryCopyPlan(session: session)
-                    if let openClientWorkout {
-                        openClientWorkout(.copy(plan))
-                    } else {
-                        copyPlan = plan
-                        isShowingCopiedWorkout = true
-                    }
-                },
+                copyWorkout: copySession,
                 deleteWorkout: { session in
                     deletionCandidate = session
                     isConfirmingDeletion = true
@@ -2049,15 +2058,15 @@ private struct WorkoutHistorySessionCard: View {
 
     private var copyWorkoutButton: some View {
         Button { copyWorkout(session) } label: {
-            Text("Copy Workout")
+            Text("Repeat Workout")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
                 .underline(color: Color.fwbLime)
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Copy \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased) to a new custom workout")
-        .accessibilityHint("Copies the exercises and set values. The new workout starts with every set unfinished.")
+        .accessibilityLabel("Repeat \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)")
+        .accessibilityHint("Starts a fresh workout with these exercises.")
         .accessibilityIdentifier("workoutHistory.copyWorkout")
     }
 }
@@ -2065,6 +2074,7 @@ private struct WorkoutHistorySessionCard: View {
 struct WorkoutHistoryDetailView: View {
     @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
+    @Environment(\.openClientWorkout) private var openClientWorkout
     @Environment(\.dismiss) private var dismiss
     let session: WorkoutHistorySession
     let clientEmail: String?
@@ -2073,6 +2083,7 @@ struct WorkoutHistoryDetailView: View {
     let onDelete: ((WorkoutHistorySession) -> Void)?
     private let exerciseIdentity: ExerciseHistoryIdentity
     private let usesCoachCards: Bool
+    private let previewMode: Bool
     private let correctionService: WorkoutHistoryCorrectionService
     @State private var currentSession: WorkoutHistorySession
     @State private var currentIndex: Int
@@ -2084,6 +2095,10 @@ struct WorkoutHistoryDetailView: View {
     @State private var workoutTitleError: String?
     @State private var squadShareSelection: SquadWorkoutShareSelection?
     @State private var squadSharingUnavailable = false
+    @State private var isRepeatBlocked = false
+    @State private var routineDraft: WorkoutHistoryRoutineDraft?
+    @State private var recentlySavedRoutine: GeneratedWorkoutLaunch?
+    @State private var isShowingPlannedRoutines = false
 
     private var squadShareOwner: UUID? {
         guard let clientEmail, canEditSavedSession,
@@ -2104,6 +2119,22 @@ struct WorkoutHistoryDetailView: View {
         return signedInEmail == clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var canUseWorkoutActions: Bool {
+        onCopy != nil && clientEmail != nil && !usesCoachCards && canEditSavedSession &&
+            (previewMode || squadShareOwner != nil)
+    }
+
+    private var canRepeatWorkout: Bool {
+        canUseWorkoutActions && currentSession.records.contains {
+            (!$0.isCardio || $0.resolvedSetType == .timed) &&
+                $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
+        }
+    }
+
+    private var routineExerciseNames: [String] {
+        canUseWorkoutActions ? currentSession.plannedRoutineExerciseNames(using: exerciseIdentity) : []
+    }
+
     @MainActor init(
         session: WorkoutHistorySession,
         clientEmail: String? = nil,
@@ -2112,6 +2143,7 @@ struct WorkoutHistoryDetailView: View {
         onCopy: ((WorkoutHistorySession) -> Void)? = nil,
         onDelete: ((WorkoutHistorySession) -> Void)? = nil,
         usesCoachCards: Bool = false,
+        previewMode: Bool = false,
         correctionService: WorkoutHistoryCorrectionService? = nil
     ) {
         self.session = session
@@ -2121,6 +2153,7 @@ struct WorkoutHistoryDetailView: View {
         self.onCopy = onCopy
         self.onDelete = onDelete
         self.usesCoachCards = usesCoachCards
+        self.previewMode = previewMode
         self.correctionService = correctionService ?? SupabaseWorkoutHistoryCorrectionService()
         _currentSession = State(initialValue: session)
         _currentIndex = State(initialValue: browsingSessions.firstIndex(of: session) ?? 0)
@@ -2214,7 +2247,7 @@ struct WorkoutHistoryDetailView: View {
                 }
                 .padding(16)
             }
-            .observesClientTabDockScroll(hasPinnedBottomControls: clientEmail != nil && (onCopy != nil || squadShareOwner != nil))
+            .observesClientTabDockScroll(hasPinnedBottomControls: canRepeatWorkout || !routineExerciseNames.isEmpty || squadShareOwner != nil)
         }
         .navigationTitle("Workout Log")
         .navigationBarTitleDisplayMode(.inline)
@@ -2240,38 +2273,24 @@ struct WorkoutHistoryDetailView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if clientEmail != nil && (onCopy != nil || squadShareOwner != nil) {
-                HStack(spacing: 10) {
-                    if let owner = squadShareOwner {
-                        Button {
-                            if let session = currentSession.sessionID, currentSession.records.contains(where: { $0.completedAt != nil }) {
-                                squadShareSelection = SquadWorkoutShareSelection(session: session, owner: owner)
-                            } else {
-                                squadSharingUnavailable = true
-                            }
-                        } label: {
-                            Text("Share to Squad")
-                                .frame(maxWidth: .infinity, minHeight: 48)
-                                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if let onCopy {
-                        Button { onCopy(currentSession) } label: {
-                            Text("Copy workout")
-                                .frame(maxWidth: .infinity, minHeight: 48)
-                                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    }
-                }
-                .font(FWBFont.subheadline.weight(.bold))
-                .foregroundStyle(Color.fwbWarmWhite)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Color.fwbBackground)
-                .padding(.bottom, dockBottomClearance)
+        .safeAreaInset(edge: .bottom) { workoutActions }
+        .alert(activeWorkoutStore?.session == nil ? "Workout Unavailable" : "Workout in Progress",
+               isPresented: $isRepeatBlocked) {
+            if let session = activeWorkoutStore?.session, let openClientWorkout {
+                Button("Resume Workout") { openClientWorkout(.resume(session)) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(activeWorkoutStore?.storageError ?? "Finish your current workout before repeating this one.")
+        }
+        .sheet(item: $routineDraft, onDismiss: {
+            if recentlySavedRoutine != nil { isShowingPlannedRoutines = true }
+        }) { draft in
+            SaveWorkoutRoutineSheet(draft: draft, onSave: saveRoutine)
+        }
+        .navigationDestination(isPresented: $isShowingPlannedRoutines) {
+            if let clientEmail, let recentlySavedRoutine {
+                PlannedRoutinesView(clientEmail: clientEmail, previewMode: previewMode, recentlySavedRoutine: recentlySavedRoutine)
             }
         }
         .confirmationDialog("Delete this workout?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
@@ -2321,6 +2340,83 @@ struct WorkoutHistoryDetailView: View {
         }
     }
 
+    @ViewBuilder private var workoutActions: some View {
+        if canRepeatWorkout || !routineExerciseNames.isEmpty || squadShareOwner != nil {
+            VStack(spacing: 8) {
+                if canRepeatWorkout {
+                    Button(action: repeatWorkout) {
+                        VStack(spacing: 2) {
+                            Text("Repeat Workout").font(FWBFont.subheadline.weight(.bold))
+                            Text("Start a fresh session now.").font(FWBFont.footnote)
+                        }
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 3)
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("workoutHistory.copyWorkout")
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { secondaryWorkoutActions(wrapsText: false) }
+                    VStack(spacing: 8) { secondaryWorkoutActions(wrapsText: true) }
+                }
+            }
+            .padding(.horizontal, FWBLayout.pagePadding)
+            .padding(.vertical, 8)
+            .background(Color.fwbBackground)
+            .padding(.bottom, dockBottomClearance)
+        }
+    }
+
+    @ViewBuilder private func secondaryWorkoutActions(wrapsText: Bool) -> some View {
+        if !routineExerciseNames.isEmpty {
+            Button {
+                recentlySavedRoutine = nil
+                routineDraft = WorkoutHistoryRoutineDraft(
+                    workoutTitle: currentSession.workoutTitle.fwbWorkoutDisplayTitle,
+                    exerciseNames: routineExerciseNames
+                )
+            } label: {
+                Text("Save as Routine")
+                    .fixedSize(horizontal: !wrapsText, vertical: false)
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .accessibilityIdentifier("workoutHistory.saveRoutine")
+        }
+        if let owner = squadShareOwner {
+            Button {
+                if let session = currentSession.sessionID, currentSession.records.contains(where: { $0.completedAt != nil }) {
+                    squadShareSelection = SquadWorkoutShareSelection(session: session, owner: owner)
+                } else {
+                    squadSharingUnavailable = true
+                }
+            } label: {
+                Text("Share to Squad")
+                    .fixedSize(horizontal: !wrapsText, vertical: false)
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+        }
+    }
+
+    private func repeatWorkout() {
+        guard canRepeatWorkout else { return }
+        guard activeWorkoutStore?.session == nil, activeWorkoutStore?.storageError == nil else {
+            isRepeatBlocked = true
+            return
+        }
+        onCopy?(currentSession)
+    }
+
+    private func saveRoutine(_ routine: GeneratedWorkoutLaunch) throws {
+        guard canUseWorkoutActions, let clientEmail else { throw GeneratedWorkoutLaunchStore.StoreError.missingClient }
+        if !previewMode {
+            try GeneratedWorkoutLaunchStore().save(routine, clientEmail: clientEmail)
+            NotificationCenter.default.post(name: WorkoutCloudSync.savedPlansDidChange, object: nil)
+            Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) }
+        }
+        recentlySavedRoutine = routine
+    }
+
     @ViewBuilder
     private func historySection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         if usesCoachCards { content().fwbCard() }
@@ -2362,7 +2458,96 @@ struct WorkoutHistoryDetailView: View {
     }
 }
 
+private struct WorkoutHistoryRoutineDraft: Identifiable {
+    let id = UUID()
+    let createdAt = Date()
+    let workoutTitle: String
+    let exerciseNames: [String]
+
+    var suggestedName: String {
+        let title = workoutTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortened = String(String.UnicodeScalarView(title.unicodeScalars.prefix(GeneratedWorkoutLaunch.maximumRoutineTitleLength)))
+        return shortened.isEmpty ? "Workout Routine" : shortened
+    }
+}
+
+private struct SaveWorkoutRoutineSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let draft: WorkoutHistoryRoutineDraft
+    let onSave: (GeneratedWorkoutLaunch) throws -> Void
+    @State private var name: String
+    @State private var errorMessage: String?
+
+    init(draft: WorkoutHistoryRoutineDraft, onSave: @escaping (GeneratedWorkoutLaunch) throws -> Void) {
+        self.draft = draft
+        self.onSave = onSave
+        _name = State(initialValue: draft.suggestedName)
+    }
+
+    private var cleanedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameIsTooLong: Bool { cleanedName.unicodeScalars.count > GeneratedWorkoutLaunch.maximumRoutineTitleLength }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Routine name", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .accessibilityIdentifier("workoutHistory.routineName")
+                    if nameIsTooLong {
+                        Text("Use \(GeneratedWorkoutLaunch.maximumRoutineTitleLength) characters or fewer.")
+                            .foregroundStyle(Color.fwbRed)
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Color.fwbRed)
+                    }
+                } footer: {
+                    Text("Save the exercises in their current order. Find the routine in Workouts → Routines → Plan Your Routine.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbBackground)
+            .navigationTitle("Save as Routine")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(cleanedName.isEmpty || nameIsTooLong)
+                        .accessibilityIdentifier("workoutHistory.confirmSaveRoutine")
+                }
+            }
+        }
+        .tint(Color.fwbLime)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() {
+        guard let routine = GeneratedWorkoutLaunch(
+            routineTitle: cleanedName, exerciseNames: draft.exerciseNames, createdAt: draft.createdAt, id: draft.id
+        ) else { return }
+        do {
+            try onSave(routine)
+            dismiss()
+        } catch {
+            errorMessage = "This routine couldn’t be saved. Please try again."
+        }
+    }
+}
+
 extension WorkoutHistorySession {
+    func plannedRoutineExerciseNames(using exerciseIdentity: ExerciseHistoryIdentity) -> [String] {
+        let eligible = records.filter {
+            (!$0.isCardio || $0.resolvedSetType == .timed) &&
+                !$0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
+        }
+        let source = WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: eligible)
+        return source.exercises(using: exerciseIdentity).map(\.name)
+    }
+
     var savedWorkoutShareSummary: String {
         savedWorkoutShareSummary(exerciseCount: exercises.count)
     }

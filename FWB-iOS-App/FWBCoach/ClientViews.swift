@@ -621,7 +621,8 @@ private struct ClientHomeWeekPlanner: View {
     private func lastWorkoutSection(_ lastWorkout: WorkoutHistorySession) -> some View {
         HStack(spacing: 12) {
             NavigationLink {
-                WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail)
+                WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail,
+                                         onCopy: repeatWorkout, previewMode: previewMode)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("LAST WORKOUT")
@@ -646,18 +647,25 @@ private struct ClientHomeWeekPlanner: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("home.lastWorkout")
-            Button {
-                copyPlan = WorkoutHistoryCopyPlan(session: lastWorkout)
-                isShowingCopy = true
-            } label: {
+            Button { repeatWorkout(lastWorkout) } label: {
                 Label("Repeat", systemImage: "arrow.counterclockwise")
                     .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .disabled(activeSession != nil)
             .accessibilityIdentifier("home.repeatLastWorkout")
         }
+    }
+
+    private func repeatWorkout(_ session: WorkoutHistorySession) {
+        if let activeSession {
+            resumeWorkout(activeSession)
+            return
+        }
+        copyPlan = WorkoutHistoryCopyPlan(session: session)
+        isShowingCopy = true
     }
 
     private var gymCheckInLabel: some View {
@@ -1032,16 +1040,16 @@ extension ClientProgramStore {
 struct WorkoutLibraryView: View {
     private enum Section: String, CaseIterable, Identifiable {
         case routines = "Routines"
-        case personalTraining = "Personal Training"
-        case trainer = "FWB Trainer"
+        case trainer = "GRUNTR Trainer"
         var id: String { rawValue }
-        var displayTitle: String { self == .trainer ? "GRUNTR Trainer" : rawValue }
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openClientWorkout) private var openClientWorkout
     @State private var section: Section
     @State private var programSelected = false
+    @State private var showsTrainerProgram = false
+    @State private var opensRequestedTrainerProgram: Bool
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
     @State private var newlySavedProgramID: UUID?
@@ -1068,20 +1076,19 @@ struct WorkoutLibraryView: View {
         self.resumeSession = resumeSession
         self.observesTabDock = observesTabDock
         _exerciseLibraryStore = StateObject(wrappedValue: exerciseLibraryStore ?? ExerciseLibraryStore())
-        let startingSection: Section = switch homeDestination {
-        case .personalTraining: .personalTraining
-        case .trainer: .trainer
-        case .routines: .routines
-        case nil: initiallySelected ? .personalTraining : .routines
+        let requestsTrainerProgram = switch homeDestination {
+        case .personalTraining: true
+        case nil: initiallySelected
+        case .trainer, .routines: false
         }
-        _section = State(initialValue: startingSection)
-        _programSelected = State(initialValue: startingSection == .personalTraining)
+        _section = State(initialValue: homeDestination == .trainer ? .trainer : .routines)
+        _opensRequestedTrainerProgram = State(initialValue: requestsTrainerProgram)
     }
 
     private var trainingAccess: PersonalTrainingAccess { store.personalTrainingAccess(for: clientEmail) }
     private var trainingPrograms: [ClientProgram] { store.personalTrainingPrograms(for: clientEmail) }
-    private var effectiveSection: Section {
-        section == .personalTraining && trainingAccess != .available ? .routines : section
+    private var suggestedExercises: [Exercise] {
+        ExerciseLibrary.items.map(\.exercise) + (store.program?.workouts.flatMap(\.exercises) ?? [])
     }
 
     private static let customWorkout = Workout(
@@ -1136,28 +1143,30 @@ struct WorkoutLibraryView: View {
         .onChange(of: clientEmail) { _, _ in
             section = .routines
             programSelected = false
+            showsTrainerProgram = false
+            opensRequestedTrainerProgram = false
             newlySavedProgramID = nil
             isChoosingGenerator = false
             isGeneratingProgram = false
         }
         .onChange(of: trainingAccess, initial: true) { _, access in
-            if access == .appOnly, section == .personalTraining {
-                section = .routines
-                programSelected = false
-            } else if access == .available, section == .personalTraining, programSelected {
-                selectFirstTrainingProgramIfNeeded()
+            guard opensRequestedTrainerProgram else { return }
+            if access == .available {
+                openTrainerProgram(showSelectedProgram: true)
+            } else if access == .appOnly {
+                opensRequestedTrainerProgram = false
             }
         }
+        .navigationDestination(isPresented: $showsTrainerProgram) {
+            trainerProgramContent
+        }
         .navigationDestination(isPresented: $isChoosingGenerator) {
-            generateWorkoutChoices(
-                suggestedExercises: ExerciseLibrary.items.map(\.exercise)
-                    + (store.program?.workouts.flatMap(\.exercises) ?? [])
-            )
+            generateWorkoutChoices(suggestedExercises: suggestedExercises)
         }
         .navigationDestination(isPresented: $isGeneratingProgram) {
             WorkoutProgramGeneratorView(
                 clientEmail: clientEmail,
-                suggestedExercises: ExerciseLibrary.items.map(\.exercise) + (store.program?.workouts.flatMap(\.exercises) ?? []),
+                suggestedExercises: suggestedExercises,
                 previewMode: store.isPreview,
                 onSaved: { program in
                     section = .trainer
@@ -1171,9 +1180,6 @@ struct WorkoutLibraryView: View {
 
     @ViewBuilder
     private var libraryContent: some View {
-        let workouts = store.program?.workouts ?? []
-        let suggestedExercises = ExerciseLibrary.items.map(\.exercise) + workouts.flatMap(\.exercises)
-
         ScrollViewReader { scrollProxy in
             ScrollView {
                 // The library switches between quick starts and routine cards. Keep
@@ -1181,19 +1187,11 @@ struct WorkoutLibraryView: View {
                 // during that switch or when this retained screen becomes inactive.
                 VStack(alignment: .leading, spacing: 10) {
                     workoutSectionPicker
-                    if trainingAccess == .appOnly {
-                        Label("Personal Training isn’t included with app-only access.", systemImage: "lock")
-                            .font(.footnote)
-                            .foregroundStyle(Color.fwbMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if effectiveSection != .routines { ResumeWorkoutCard(compact: true) }
-                    switch effectiveSection {
+                    switch section {
                     case .routines:
                         routineShortcuts(suggestedExercises: suggestedExercises)
-                    case .personalTraining:
-                        personalTraining(suggestedExercises: suggestedExercises)
                     case .trainer:
+                        ResumeWorkoutCard(compact: true)
                         trainerOptions(suggestedExercises: suggestedExercises)
                     }
                 }
@@ -1212,35 +1210,59 @@ struct WorkoutLibraryView: View {
             ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
             ForEach(Section.allCases) { item in
-                let isTrainingLocked = item == .personalTraining && trainingAccess != .available
-                Button { section = item } label: {
-                    Group {
-                        if isTrainingLocked { Label(item.displayTitle, systemImage: "lock") }
-                        else { Text(item.displayTitle) }
-                    }
+                Button {
+                    opensRequestedTrainerProgram = false
+                    section = item
+                } label: {
+                    Text(item.rawValue)
                         .font(FWBFont.footnote.weight(.semibold))
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(effectiveSection == item ? Color.fwbBrandPrimaryInk : Color.fwbMuted)
+                        .foregroundStyle(section == item ? Color.fwbBrandPrimaryInk : Color.fwbMuted)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(effectiveSection == item ? Color.fwbAccentFill : .clear, in: RoundedRectangle(cornerRadius: 11))
+                        .background(section == item ? Color.fwbAccentFill : .clear, in: RoundedRectangle(cornerRadius: 11))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isTrainingLocked)
-                .accessibilityLabel(item.displayTitle)
-                .accessibilityHint(isTrainingLocked ? (trainingAccess == .appOnly
-                    ? "Not included with app-only access." : "Training access is not verified.") : "")
-                .accessibilityAddTraits(effectiveSection == item ? .isSelected : [])
+                .accessibilityAddTraits(section == item ? .isSelected : [])
             }
         }
         .padding(4)
         .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
     }
 
+    private func openTrainerProgram(showSelectedProgram: Bool) {
+        guard trainingAccess == .available else { return }
+        if showSelectedProgram { selectFirstTrainingProgramIfNeeded() }
+        programSelected = showSelectedProgram
+        opensRequestedTrainerProgram = false
+        section = .trainer
+        showsTrainerProgram = true
+    }
+
     private func selectFirstTrainingProgramIfNeeded() {
         guard let first = trainingPrograms.first,
               !trainingPrograms.contains(where: { $0.id == store.program?.id }) else { return }
         store.selectProgram(first.id)
+    }
+
+    private var trainerProgramContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                ResumeWorkoutCard(compact: true)
+                if trainingAccess == .available {
+                    personalTraining(suggestedExercises: suggestedExercises)
+                } else {
+                    Text("Trainer Program is unavailable.")
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+        .observesClientTabDockScroll(isEnabled: observesTabDock)
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Trainer Program")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -1283,7 +1305,6 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.routine.\(index + 1)")
                 }
-                workoutCalendar(suggestedExercises: suggestedExercises)
             }
             WorkoutLayoutSaveStatus(store: store)
             HStack {
@@ -1299,14 +1320,11 @@ struct WorkoutLibraryView: View {
             .frame(minHeight: 44)
         } else if trainingPrograms.isEmpty {
             WorkoutTrainingChoiceRow(
-                title: "Personal Trainer Program",
+                title: "Trainer Program",
                 description: "Your trainer will add your workouts here.",
                 icon: "calendar",
                 showsDisclosure: false
             )
-            workoutShortcutLayout {
-                workoutCalendar(suggestedExercises: suggestedExercises)
-            }
         } else {
             workoutShortcutLayout {
                 ForEach(trainingPrograms) { program in
@@ -1323,7 +1341,6 @@ struct WorkoutLibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.selectProgram.\(program.id)")
                 }
-                workoutCalendar(suggestedExercises: suggestedExercises)
             }
         }
     }
@@ -1338,7 +1355,7 @@ struct WorkoutLibraryView: View {
             )
         } label: {
             WorkoutShortcutTile(
-                title: "Workout calendar",
+                title: "Workout Calendar",
                 description: "Plan sessions from your coach or saved workouts.",
                 icon: "calendar.badge.plus"
             )
@@ -1438,6 +1455,8 @@ struct WorkoutLibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .id("workout.trainer.saved")
+                trainerProgramLink
+                workoutCalendar(suggestedExercises: suggestedExercises)
             }
             if newlySavedProgramID != nil {
                 Text("Plan saved to Saved FWB Workout.")
@@ -1446,6 +1465,24 @@ struct WorkoutLibraryView: View {
                     .accessibilityIdentifier("workout.program.savedLocation")
             }
         }
+    }
+
+    private var trainerProgramLink: some View {
+        let available = trainingAccess == .available
+        let description = switch trainingAccess {
+        case .available: "Open workouts assigned by your coach."
+        case .appOnly: "Requires a coaching membership."
+        case .unverified: "Coaching access hasn’t been verified."
+        }
+        return Button {
+            openTrainerProgram(showSelectedProgram: trainingPrograms.count == 1)
+        } label: {
+            WorkoutShortcutTile(title: "Trainer Program", description: description,
+                                icon: available ? "list.clipboard" : "lock")
+        }
+        .buttonStyle(.plain)
+        .disabled(!available)
+        .accessibilityIdentifier("workout.trainer.program")
     }
 
     private func generateWorkoutChoices(suggestedExercises: [Exercise]) -> some View {
@@ -2139,7 +2176,7 @@ private struct WorkoutRoutineDetailView: View {
             }) {
                 routineContent
             } else {
-                Text("Personal Training is unavailable.")
+                Text("Trainer Program is unavailable.")
                     .foregroundStyle(Color.fwbMuted)
                     .padding()
             }
@@ -3459,7 +3496,7 @@ struct ClientWorkoutCalendarView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Workout calendar")
+        .navigationTitle("Workout Calendar")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingPlanPicker) {
             NavigationStack {

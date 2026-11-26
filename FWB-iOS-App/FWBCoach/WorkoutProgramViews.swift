@@ -675,15 +675,33 @@ struct SavedWorkoutPlansView: View {
 struct PlannedRoutinesView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
-    @ObservedObject var exerciseLibrary: ExerciseLibraryStore
     let previewMode: Bool
-    @State private var routines: [GeneratedWorkoutLaunch] = []
+    private let recentlySavedRoutine: GeneratedWorkoutLaunch?
+    @StateObject private var exerciseLibrary: ExerciseLibraryStore
+    @State private var routines: [GeneratedWorkoutLaunch]
     @State private var errorMessage: String?
     @State private var routineToDelete: GeneratedWorkoutLaunch?
+
+    init(clientEmail: String, suggestedExercises: [Exercise] = ExerciseLibrary.items.map(\.exercise),
+         exerciseLibrary: ExerciseLibraryStore? = nil,
+         previewMode: Bool, recentlySavedRoutine: GeneratedWorkoutLaunch? = nil) {
+        self.clientEmail = clientEmail
+        self.suggestedExercises = suggestedExercises
+        self.previewMode = previewMode
+        self.recentlySavedRoutine = recentlySavedRoutine
+        _exerciseLibrary = StateObject(wrappedValue: exerciseLibrary ?? ExerciseLibraryStore())
+        _routines = State(initialValue: recentlySavedRoutine.map { [$0] } ?? [])
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if let recentlySavedRoutine, routines.contains(where: { $0.id == recentlySavedRoutine.id }) {
+                    Label("Saved \(recentlySavedRoutine.title) to Plan Your Routine", systemImage: "checkmark.circle.fill")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbSuccessText)
+                        .accessibilityIdentifier("workout.plannedRoutines.savedFromLog")
+                }
                 NavigationLink {
                     editor(for: nil)
                 } label: {
@@ -724,6 +742,7 @@ struct PlannedRoutinesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
         .task { await sync() }
+        .task { if !previewMode { await exerciseLibrary.loadIfNeeded() } }
         .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
         .refreshable { await sync() }
         .alert("Delete Routine?", isPresented: Binding(

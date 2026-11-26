@@ -1330,9 +1330,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                     if let seedSession {
                         VStack(alignment: .leading, spacing: 4) {
-                            Label("Copied workout exercises", systemImage: "doc.on.doc")
+                            Label("Repeating a workout", systemImage: "arrow.clockwise")
                                 .font(FWBFont.sized(12).weight(.semibold))
-                            Text("Enter your sets for this session.")
+                            Text("Log your sets for this new session.")
                                 .font(FWBFont.sized(11))
                             if seedSession.records.contains(where: {
                                 ($0.isCardio && $0.resolvedSetType != .timed)

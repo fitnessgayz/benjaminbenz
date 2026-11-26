@@ -34,6 +34,36 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         XCTAssertFalse(row.isCompleted)
     }
 
+    func testSavedRoutineUsesOrderedExerciseNamesFromLegacyLog() throws {
+        func record(_ code: String, _ name: String, order: Int, set: Int = 1,
+                    setType: WorkoutSetType? = nil) -> WorkoutHistoryRecord {
+            WorkoutHistoryRecord(
+                entryDate: "2026-10-08", workoutTitle: "Strength", exerciseCode: code,
+                exerciseName: name, exerciseOrder: order, setNumber: set,
+                weightUsed: 85, reps: 10, notes: "Keep with the original workout",
+                setType: setType, durationSeconds: setType == .timed ? 300 : nil
+            )
+        }
+        let session = WorkoutHistorySession(entryDate: "2026-10-08", workoutTitle: "Strength", records: [
+            record("A1", "Barbell Row", order: 3),
+            record("B1", "Incline Bench Press (Barbell)", order: 1),
+            record("B2", "Incline Bench Press", order: 1, set: 2),
+            record("WARMUP", "Session warm-up", order: 0),
+            record("CARDIO", "Imported Treadmill Summary", order: 2),
+            record("CARDIO", "Jump Rope", order: 4, setType: .timed),
+        ])
+        XCTAssertNil(session.sessionID)
+
+        let names = session.plannedRoutineExerciseNames(using: ExerciseHistoryIdentity())
+        XCTAssertEqual(names, ["Incline Barbell Bench Press", "Barbell Row", "Jump Rope"])
+        let routine = try XCTUnwrap(GeneratedWorkoutLaunch(routineTitle: "Strength Routine", exerciseNames: names))
+        XCTAssertTrue(routine.isPlannedRoutine)
+        XCTAssertEqual(routine.workout.exercises.map(\.name), names)
+        XCTAssertEqual(routine.workout.exercises.map(\.prescription), ["1 set", "1 set", "1 set"])
+        XCTAssertTrue(routine.workout.exercises.allSatisfy { $0.rest.isEmpty && $0.instructions.isEmpty })
+        XCTAssertTrue(session.records.allSatisfy { $0.weightUsed == 85 && $0.reps == 10 })
+    }
+
     func testGeneratedSetChoicesSurviveSavedLaunchAndCalendar() throws {
         let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), format: .single,
                                             warmUpCount: 0, workingSetCount: 5)

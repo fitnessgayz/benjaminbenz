@@ -329,11 +329,11 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workout",
-            message: "From Home, Start workout opens the matching Workout tab. Coach-assigned workouts open in Personal Training when your membership includes coaching. GRUNTR Trainer and Routines are available without a coach.",
+            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → GRUNTR Trainer → Trainer Program.",
             atariPose: .smallDumbbell,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume workout from Home or Resume Workout in Routines to continue your saved draft."),
-                .init(icon: "doc.on.doc", title: "Copy a previous workout", detail: "Open Previous Workout in Routines, choose a completed session, and tap Copy workout.")
+                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Previous Workout in Routines, choose a session, and tap Repeat Workout to start it again.")
             ]
         ),
         Self(
@@ -345,7 +345,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Plan workouts on the calendar",
-            message: "Open Calendar from Profile. Pick a date and add a workout. Coach-assigned choices appear only when your membership includes coaching.",
+            message: "Open Workout Calendar in GRUNTR Trainer or from Profile. Pick a date and add a workout. Coach-assigned choices appear when your membership includes coaching.",
             destinations: [
                 .init(icon: "calendar", title: "Pick a day", detail: "Dates with planned or completed workouts are marked in the calendar."),
                 .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar.")
@@ -424,7 +424,8 @@ private struct ClientTutorialPage {
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
                 .init(icon: "pencil", title: "Correct a result", detail: "On your own completed workout, tap the pencil next to an editable set to correct it."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
-                .init(icon: "doc.on.doc", title: "Repeat a session", detail: "Open a saved workout and tap Copy workout to start a separate workout."),
+                .init(icon: "arrow.clockwise", title: "Repeat a session", detail: "Tap Repeat Workout on a saved workout to start a fresh session now."),
+                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it under Workout → Routines → Plan Your Routine."),
                 .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
             ]
         ),
@@ -511,7 +512,7 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
               instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
         .init(id: .review, title: "Find it in Logs",
-              instruction: "Open Profile → Logs and choose your workout. On your own saved session, tap an editable set’s pencil to correct it, or Copy workout to start a separate session.",
+              instruction: "Open Profile → Logs and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in Plan Your Routine.",
               icon: "list.bullet.clipboard")
     ]
 }
