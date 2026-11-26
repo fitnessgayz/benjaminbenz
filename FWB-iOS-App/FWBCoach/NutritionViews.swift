@@ -726,9 +726,11 @@ private struct NutritionTargetsPlaceholder: View {
     }
 }
 
+#if DEBUG
 #Preview("Calories and macros") {
     NavigationStack {
         NutritionTargetsView(store: ClientProgramStore(previewProgram: .preview))
     }
     .preferredColorScheme(.light)
 }
+#endif
