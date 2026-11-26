@@ -2506,6 +2506,7 @@ struct AccountView: View {
     @State private var isSearchingSettings = false
     @State private var settingsSearch = ""
     @State private var notificationPermissionLabel: String?
+    @State private var isImportingWorkoutCSV = false
 
     private var membershipLabel: String? {
         guard let program = programStore.program else { return nil }
@@ -2574,6 +2575,16 @@ struct AccountView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.unreadUpdates")
                         Divider()
+                    }
+
+                    if !account.isCoach, matches("Import Workout CSV Import workout history CSV Upload CSV Hevy Fitbod") {
+                        Button {
+                            isImportingWorkoutCSV = true
+                        } label: {
+                            SettingsRow(title: "Import Workout", icon: "square.and.arrow.up", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.importWorkoutCSV")
                     }
 
                     SettingsGroup(title: "ACCOUNT") {
@@ -2702,6 +2713,9 @@ struct AccountView: View {
         }
         .navigationDestination(isPresented: $isShowingFood) {
             NutritionTargetsView(store: programStore)
+        }
+        .sheet(isPresented: $isImportingWorkoutCSV) {
+            WorkoutCSVImportView(clientEmail: account.email)
         }
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()

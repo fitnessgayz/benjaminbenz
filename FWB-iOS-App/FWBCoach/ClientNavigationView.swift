@@ -851,6 +851,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
     @State private var showsEarnedBadges = false
+    @State private var isImportingWorkoutCSV = false
     @State private var activityRefreshID = UUID()
     @State private var gymVisitRequestID = UUID()
     @State private var profileVisits: [String: GymVisit] = [:]
@@ -908,6 +909,15 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                             .accessibilityIdentifier("profile.personalTrainingSessionsRemaining")
                         }
                     }
+                }
+                if !account.isCoach {
+                    Button {
+                        isImportingWorkoutCSV = true
+                    } label: {
+                        profileLink("Import workout CSV", icon: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.importWorkoutCSV")
                 }
                 VStack(spacing: 8) {
                     if !account.isCoach && (!programs.isPreview || sample != nil) {
@@ -968,6 +978,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             .merge(with: NotificationCenter.default.publisher(for: .fwbForegroundRefresh))) { _ in
             guard !programs.isPreview else { return }
             Task { await history.reload(email: account.email) }
+        }
+        .sheet(isPresented: $isImportingWorkoutCSV) {
+            WorkoutCSVImportView(clientEmail: account.email)
         }
         .sheet(isPresented: $showsEarnedBadges) {
             NavigationStack {

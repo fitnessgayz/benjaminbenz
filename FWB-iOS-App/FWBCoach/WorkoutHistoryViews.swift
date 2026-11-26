@@ -170,9 +170,7 @@ struct WorkoutHistoryView: View {
             }
         }
         .sheet(isPresented: $isImportingCSV) {
-            WorkoutCSVImportView(clientEmail: clientEmail) {
-                Task { await store.reload(email: clientEmail) }
-            }
+            WorkoutCSVImportView(clientEmail: clientEmail)
         }
         .alert("Delete workout?", isPresented: $isConfirmingDeletion) {
             Button("Delete workout", role: .destructive) {
