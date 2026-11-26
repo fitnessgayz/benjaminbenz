@@ -5,7 +5,7 @@ private enum FWBWatchTheme {
     static let actionSurface = Color(white: 0.14)
 }
 
-private struct FWBWatchActionStyle: ButtonStyle {
+struct FWBWatchActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var prominent = true
     var minimumHeight: CGFloat = 44
@@ -60,6 +60,8 @@ struct FWBWatchApp: App {
 struct FWBWatchHomeView: View {
     @ObservedObject var store: FWBWatchStore
     @StateObject private var heartRate = WatchHeartRateStore.shared
+    @StateObject private var hiitTimer = WatchHIITTimerStore()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var confirmAccountSync = false
     @State private var phoneSessionToFinish: String?
@@ -100,6 +102,24 @@ struct FWBWatchHomeView: View {
             .confirmationDialog("Sync these workouts to the linked account?", isPresented: $confirmAccountSync, titleVisibility: .visible) {
                 Button("Sync Workouts") { store.linkLocalWorkouts() }
             }
+        }
+        .onAppear { hiitTimer.restore(for: store.context.accountID) }
+        .onChange(of: store.context.accountID) { _, accountID in hiitTimer.restore(for: accountID) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { hiitTimer.restore(for: store.context.accountID) }
+        }
+        .task(id: scenePhase == .active && hiitTimer.tracksAppleWorkout ? hiitTimer.session?.id : nil) {
+            if scenePhase == .active { await hiitTimer.recoverAppleWorkout() }
+        }
+        .task(id: scenePhase == .active || hiitTimer.tracksAppleWorkout ? hiitTimer.activeSessionID : nil) {
+            guard scenePhase == .active || hiitTimer.tracksAppleWorkout, let sessionID = hiitTimer.activeSessionID else { return }
+            await hiitTimer.trackIntervals(sessionID: sessionID) {
+                (scenePhase == .active || hiitTimer.tracksAppleWorkout) && store.hapticsEnabled
+            }
+        }
+        .task(id: hiitTimer.finishedSessionID) {
+            guard let sessionID = hiitTimer.finishedSessionID else { return }
+            await hiitTimer.saveCompletedWorkout(sessionID: sessionID, to: store)
         }
     }
 
@@ -150,6 +170,12 @@ struct FWBWatchHomeView: View {
                 .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.startWorkout")
             }
+
+            NavigationLink(value: WatchWorkoutDestination.hiitTimer) {
+                Label(hiitTimer.homeTitle, systemImage: "timer").watchWrappedText()
+            }
+            .buttonStyle(FWBWatchActionStyle(prominent: hiitTimer.session != nil))
+            .accessibilityIdentifier("watch.hiit.open")
 
             NavigationLink(value: WatchWorkoutDestination.explore) {
                 Label("Explore Routines", systemImage: "square.grid.2x2").watchWrappedText()
@@ -273,12 +299,14 @@ struct FWBWatchHomeView: View {
                 .padding(.horizontal, 4)
             }
             .navigationTitle("Rest Timer")
+        case .hiitTimer:
+            WatchHIITTimerView(timer: hiitTimer, store: store)
         }
     }
 }
 
 private enum WatchWorkoutDestination: Hashable {
-    case setup, explore, trainer, workout, exercisePicker, savedWorkouts, restTimer
+    case setup, explore, trainer, workout, exercisePicker, savedWorkouts, restTimer, hiitTimer
     case exercise(UUID), set(exerciseID: UUID, setID: UUID), guidedSet(exerciseID: UUID, setID: UUID), savedWorkout(UUID)
 }
 
@@ -637,13 +665,28 @@ private struct WatchSavedWorkoutDetail: View {
 
     var body: some View {
         List {
-            ForEach(workout.exercises, id: \.id) { exercise in
-                let logged = exercise.sets.filter(\.isLogged)
-                if !logged.isEmpty {
-                    Section(exercise.name) {
-                        ForEach(logged, id: \.id) { set in
-                            Text(watchSetSummary(weight: set.weight, reps: set.reps, duration: set.durationSeconds))
-                                .font(.footnote)
+            if let result = workout.hiit {
+                Section("HIIT Summary") {
+                    Text(watchHIITDurationLabel(result.elapsedSeconds))
+                        .font(.title3.weight(.semibold)).monospacedDigit()
+                    Text("\(result.completedRounds) of \(result.plan.rounds) rounds completed")
+                        .font(.footnote)
+                    Text("\(result.plan.workSeconds)s work · \(result.plan.restSeconds)s rest")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    if !result.plan.movements.isEmpty {
+                        Text(result.plan.movements.joined(separator: ", "))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ForEach(workout.exercises, id: \.id) { exercise in
+                    let logged = exercise.sets.filter(\.isLogged)
+                    if !logged.isEmpty {
+                        Section(exercise.name) {
+                            ForEach(logged, id: \.id) { set in
+                                Text(watchSetSummary(weight: set.weight, reps: set.reps, duration: set.durationSeconds))
+                                    .font(.footnote)
+                            }
                         }
                     }
                 }
@@ -893,7 +936,7 @@ private struct WatchAdaptiveActions<Content: View>: View {
     }
 }
 
-private extension View {
+extension View {
     func watchWrappedText() -> some View {
         multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

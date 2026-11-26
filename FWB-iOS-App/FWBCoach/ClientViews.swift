@@ -1407,31 +1407,61 @@ struct WorkoutLibraryView: View {
     }
 
     private func routineShortcuts(suggestedExercises: [Exercise]) -> some View {
-        workoutShortcutLayout {
-            workoutStartAction(suggestedExercises: suggestedExercises)
+        VStack(spacing: 10) {
+            workoutShortcutLayout {
+                workoutStartAction(suggestedExercises: suggestedExercises)
+                NavigationLink {
+                    PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                        exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+                } label: {
+                    WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.planYourRoutine")
+                NavigationLink {
+                    ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
+                                                approvedExercises: exerciseLibraryStore.exercises)
+                } label: {
+                    WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.exploreRoutines")
+                NavigationLink {
+                    WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
+                } label: {
+                    WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.previousWorkout")
+            }
             NavigationLink {
-                PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                    exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+                HIITTimerView(clientEmail: clientEmail, previewMode: store.isPreview)
+                    .id(clientEmail)
             } label: {
-                WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
+                HStack(spacing: 12) {
+                    Image(systemName: "timer")
+                        .font(FWBFont.body.weight(.semibold))
+                        .foregroundStyle(Color.fwbGoldText)
+                        .frame(width: 34, height: 34)
+                        .background(Color.fwbGoldText.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
+                    Text("HIIT Timer")
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbLime)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHidden(true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .background(Color.fwbCard.opacity(0.65), in: RoundedRectangle(cornerRadius: 17))
+                .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine, lineWidth: 1) }
+                .contentShape(.rect(cornerRadius: 17))
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.planYourRoutine")
-            NavigationLink {
-                ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
-                                            approvedExercises: exerciseLibraryStore.exercises)
-            } label: {
-                WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.exploreRoutines")
-            NavigationLink {
-                WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
-            } label: {
-                WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.previousWorkout")
+            .accessibilityIdentifier("workout.hiitTimer")
         }
     }
 
@@ -1769,6 +1799,7 @@ private struct ExploreTrainingRoutinesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                sportsSection
                 NavigationLink {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -1831,15 +1862,44 @@ private struct ExploreTrainingRoutinesView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func programLink(_ program: ExploreRoutineProgram) -> some View {
+    private var sportsSection: some View {
+        Section {
+            LazyVGrid(columns: coverColumns, alignment: .leading, spacing: 12) {
+                ForEach(ExploreRoutinePrograms.sportPrograms) { program in
+                    programLink(program, sportIcon: sportIcon(for: program.id))
+                        .accessibilityIdentifier("explore.\(program.id)")
+                }
+            }
+        } header: {
+            Text("Sports Training").font(FWBFont.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func sportIcon(for id: String) -> String {
+        switch id {
+        case "sport-pickleball": "figure.pickleball"
+        case "sport-tennis": "tennisball.fill"
+        case "sport-basketball": "basketball.fill"
+        case "sport-volleyball": "volleyball.fill"
+        case "sport-swimming": "figure.pool.swim"
+        case "sport-running": "figure.run"
+        default: "sportscourt"
+        }
+    }
+
+    private func programLink(_ program: ExploreRoutineProgram, sportIcon: String? = nil) -> some View {
         let slug = programCoverSlug(for: program.id)
         return NavigationLink {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ExploreRoutineCover(slug: slug)
-                        .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                    if sportIcon == nil {
+                        ExploreRoutineCover(slug: slug)
+                            .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                    }
                     Text(program.detail).foregroundStyle(Color.fwbMuted)
-                    ForEach(program.routines) { workout in routineLink(workout) }
+                    ForEach(program.routines) { workout in
+                        routineLink(workout, showsFocus: sportIcon != nil)
+                    }
                 }
                 .padding(FWBLayout.pagePadding)
             }
@@ -1848,7 +1908,13 @@ private struct ExploreTrainingRoutinesView: View {
             .navigationTitle(program.title)
             .navigationBarTitleDisplayMode(.inline)
         } label: {
-            ExploreRoutineCoverTile(title: program.title, detail: "\(program.routines.count) routines", coverSlug: slug)
+            ExploreRoutineCoverTile(
+                title: program.title,
+                detail: sportIcon == nil ? "\(program.routines.count) routines" : program.goal,
+                coverSlug: slug,
+                showsCover: sportIcon == nil,
+                icon: sportIcon ?? "dumbbell"
+            )
         }
         .buttonStyle(.plain)
     }
@@ -1896,7 +1962,7 @@ private struct ExploreTrainingRoutinesView: View {
         .accessibilityLabel("\(title), \(selection.wrappedValue ?? "any")")
     }
 
-    private func routineLink(_ workout: Workout, coverSlug: String? = nil) -> some View {
+    private func routineLink(_ workout: Workout, coverSlug: String? = nil, showsFocus: Bool = false) -> some View {
         NavigationLink {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1904,9 +1970,17 @@ private struct ExploreTrainingRoutinesView: View {
                         ExploreRoutineCover(slug: coverSlug)
                             .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
                     }
+                    if showsFocus {
+                        Text(workout.focus).font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    }
                     ForEach(workout.exercises) { exercise in
-                        WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises, showsCard: false)
-                        Divider().overlay(Color.fwbLine.opacity(0.6))
+                        VStack(alignment: .leading, spacing: showsFocus ? 6 : 14) {
+                            WorkoutExercisePreviewCard(exercise: exercise, approvedExercises: approvedExercises, showsCard: false)
+                            if showsFocus, let cue = exercise.instructions.first {
+                                Text(cue).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                            }
+                            Divider().overlay(Color.fwbLine.opacity(0.6))
+                        }
                     }
                     NavigationLink {
                         WorkoutLoggingView(
@@ -1925,6 +1999,7 @@ private struct ExploreTrainingRoutinesView: View {
                         Label("Start workout", systemImage: "arrow.right")
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("explore.startRoutine")
                 }
                 .padding(FWBLayout.pagePadding)
             }
@@ -1946,6 +2021,7 @@ private struct ExploreRoutineCoverTile: View {
     let detail: String
     let coverSlug: String?
     var showsCover = true
+    var icon = "dumbbell"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1955,7 +2031,7 @@ private struct ExploreRoutineCoverTile: View {
             }
             HStack(alignment: .center, spacing: 8) {
                 if !showsCover {
-                    Image(systemName: "dumbbell")
+                    Image(systemName: icon)
                         .font(FWBFont.headline)
                         .foregroundStyle(Color.fwbLime)
                         .frame(width: 36)
@@ -2505,6 +2581,7 @@ struct AccountView: View {
     @State private var isSearchingSettings = false
     @State private var settingsSearch = ""
     @State private var notificationPermissionLabel: String?
+    @State private var isImportingWorkoutCSV = false
 
     private var membershipLabel: String? {
         guard let program = programStore.program else { return nil }
@@ -2575,6 +2652,16 @@ struct AccountView: View {
                         Divider()
                     }
 
+                    if !account.isCoach, matches("Import Workout CSV Import workout history CSV Upload CSV Hevy Fitbod") {
+                        Button {
+                            isImportingWorkoutCSV = true
+                        } label: {
+                            SettingsRow(title: "Import Workout", icon: "square.and.arrow.up", trailingIcon: "chevron.right")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.importWorkoutCSV")
+                    }
+
                     SettingsGroup(title: "ACCOUNT") {
                         if !account.isCoach, !programStore.isPreview, matches("Weekly coach check-in") {
                             WeeklyCoachCheckInLink(clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted)
@@ -2611,7 +2698,10 @@ struct AccountView: View {
                         }
                         if matches("Food calories macros Nutrition") {
                             settingsLink(.nutrition, title: "Food · calories & macros", icon: "fork.knife") {
-                                NutritionTargetsView(store: programStore)
+                                NutritionTargetsView(
+                                    store: programStore,
+                                    foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
+                                )
                             }.accessibilityIdentifier("more.food")
                         }
                         if matches("PAR-Q questionnaire") {
@@ -2700,7 +2790,13 @@ struct AccountView: View {
             }
         }
         .navigationDestination(isPresented: $isShowingFood) {
-            NutritionTargetsView(store: programStore)
+            NutritionTargetsView(
+                store: programStore,
+                foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
+            )
+        }
+        .sheet(isPresented: $isImportingWorkoutCSV) {
+            WorkoutCSVImportView(clientEmail: account.email)
         }
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()

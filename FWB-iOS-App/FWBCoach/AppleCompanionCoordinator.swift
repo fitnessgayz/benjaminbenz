@@ -181,7 +181,9 @@ final class AppleCompanionCoordinator: ObservableObject {
             return .rejected("This workout couldn’t be synced. Check your logged sets on Apple Watch.")
         }
         switch await WorkoutOfflineSyncStore.shared.importFinishedWatchWorkout(snapshot) {
-        case .queued, .synced: return .accepted
+        case .queued, .synced:
+            if workout.hiit != nil { NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil) }
+            return .accepted
         case .invalid: return .deferred("Open GRUNTR on your iPhone to finish syncing this workout.")
         }
     }
@@ -198,7 +200,7 @@ final class AppleCompanionCoordinator: ObservableObject {
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.isLenient = false
         guard !account.isCoach, workout.accountID == account.id.uuidString.lowercased(),
-              workout.finishedAt == nil, !title.isEmpty, title.count <= 160, gym.count <= 160,
+              workout.finishedAt == nil, workout.hiit == nil, !title.isEmpty, title.count <= 160, gym.count <= 160,
               workout.exercises.count <= FWBWatchLocalWorkout.maximumExercises,
               handoff.requestedAt >= workout.startedAt, handoff.requestedAt <= now.addingTimeInterval(300),
               let entryDate = formatter.date(from: workout.entryDate),
@@ -240,8 +242,21 @@ final class AppleCompanionCoordinator: ObservableObject {
               finishedAt <= now.addingTimeInterval(300),
               let entryDay = calendarDay.date(from: workout.entryDate),
               calendarDay.string(from: entryDay) == workout.entryDate,
-              abs(workout.startedAt.timeIntervalSince(entryDay)) <= 40 * 3600,
-              let duration = Int(exactly: finishedAt.timeIntervalSince(workout.startedAt).rounded(.down)),
+              abs(workout.startedAt.timeIntervalSince(entryDay)) <= 40 * 3600 else { return nil }
+
+        if let summary = workout.hiit {
+            guard summary.isValid, summary.id == workout.id,
+                  summary.startedAt == workout.startedAt, summary.endedAt == finishedAt else { return nil }
+            return OfflineWorkoutSession(
+                clientEmail: account.email, sessionID: summary.id, workoutTemplateID: HIITWorkoutLog.templateID,
+                entryDate: workout.entryDate, workoutTitle: HIITWorkoutLog.title, gymName: gym,
+                exercises: [HIITWorkoutLog.exercise], drafts: [HIITWorkoutLog.draft(for: summary)],
+                updatedAt: finishedAt, isFinished: true, workoutDurationSeconds: summary.elapsedSeconds,
+                loggedSetsOnly: true, isWatchImport: true
+            )
+        }
+
+        guard let duration = Int(exactly: finishedAt.timeIntervalSince(workout.startedAt).rounded(.down)),
               let entries = watchWorkoutEntries(workout, includeUnlogged: false),
               !entries.sets.isEmpty else { return nil }
 

@@ -298,7 +298,6 @@ private enum WorkoutCSVUploader {
 
 struct WorkoutCSVImportView: View {
     let clientEmail: String
-    let onImported: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var choosingFile = false
@@ -316,6 +315,7 @@ struct WorkoutCSVImportView: View {
                 Section("Import workout history") {
                     Text("Import completed exercises, sets, reps, and weights. Weights are stored in pounds, with kilogram values converted. Existing sets are preserved.")
                     Button("Choose workout CSV file") { choosingFile = true }
+                        .accessibilityIdentifier("workoutCSV.chooseFile")
                     Text(status).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 if let preview {
@@ -343,7 +343,7 @@ struct WorkoutCSVImportView: View {
                     }
                 }
             }
-            .navigationTitle("Import workouts")
+            .navigationTitle("Import Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onChange(of: weightUnit) { _, unit in
@@ -377,7 +377,7 @@ struct WorkoutCSVImportView: View {
             let count = try await WorkoutCSVUploader.save(preview, email: clientEmail, gym: gymName)
             status = count == 0 ? "All sets are already saved." : "Imported \(count) new sets."
             self.preview = nil
-            onImported()
+            NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
         } catch {
             status = "Import stopped: \(error.localizedDescription)"
         }

@@ -466,6 +466,76 @@ private struct DockFrameProbe: UIViewRepresentable {
 }
 
 extension WorkoutLayoutTests {
+    func testExploreSportRoutinesKeepUniqueIdentitiesAndLoggerSetTypes() throws {
+        let programs = ExploreRoutinePrograms.sportPrograms
+        XCTAssertEqual(programs.map(\.title), ["Pickleball", "Tennis", "Basketball", "Volleyball", "Swimming", "Running"])
+        XCTAssertEqual(Set(programs.map(\.id)).count, programs.count)
+
+        let routines = programs.flatMap(\.routines)
+        XCTAssertEqual(Set(routines.map(\.id)).count, routines.count)
+        XCTAssertEqual(Set(routines.map(\.title)).count, routines.count)
+        XCTAssertEqual(ExploreRoutinePrograms.sportRoutineIDs, Set(routines.map(\.id)))
+        XCTAssertTrue(Set(routines.map(\.id)).isDisjoint(with: ExploreRoutinePrograms.programs.flatMap(\.routines).map(\.id)))
+
+        for program in programs {
+            XCTAssertEqual(program.routines.map(\.title), ["Warm-up", "Mobility", "Strength"].map { "\(program.title) \($0)" })
+            for workout in program.routines {
+                // Explore launches "single" prescriptions through the generated logger path.
+                XCTAssertEqual(workout.format, "single")
+                XCTAssertFalse(workout.exercises.isEmpty, workout.title)
+                XCTAssertEqual(Set(workout.exercises.map(\.id)).count, workout.exercises.count, workout.title)
+                for exercise in workout.exercises {
+                    let isTimedTarget = exercise.prescription.contains("seconds") || exercise.prescription.contains("sec/side")
+                    XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise),
+                                   isTimedTarget ? .timed : .working,
+                                   "\(workout.title): \(exercise.name) · \(exercise.prescription)")
+                }
+            }
+        }
+
+        func exercise(in title: String, named name: String) throws -> Exercise {
+            let workout = try XCTUnwrap(routines.first { $0.title == title }, title)
+            return try XCTUnwrap(workout.exercises.first { $0.name == name }, name)
+        }
+
+        func setType(in title: String, for name: String) throws -> WorkoutSetType {
+            try GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise(in: title, named: name))
+        }
+
+        XCTAssertEqual(try setType(in: "Pickleball Warm-up", for: "Pickleball Split Step"), .timed)
+        XCTAssertEqual(try setType(in: "Pickleball Mobility", for: "Standing Calf Stretch"), .timed)
+        XCTAssertEqual(try setType(in: "Tennis Strength", for: "Side Plank"), .timed)
+        XCTAssertEqual(try setType(in: "Basketball Strength", for: "Goblet Squat"), .working)
+
+        let newTargets: [(title: String, name: String, prescription: String, type: WorkoutSetType, rest: Int)] = [
+            ("Swimming Warm-up", "Arm Circles", "30 seconds x 2 sets", .timed, 15),
+            ("Swimming Strength", "One-Arm Dumbbell Row", "3 x 8–12 reps per side", .working, 60),
+            ("Running Warm-up", "High Knees", "25 seconds x 2 sets", .timed, 15),
+            ("Running Strength", "Dumbbell Step Up", "3 x 8–10 reps per side", .working, 60)
+        ]
+        for target in newTargets {
+            let movement = try exercise(in: target.title, named: target.name)
+            XCTAssertEqual(movement.prescription, target.prescription)
+            XCTAssertEqual(GeneratedWorkoutLoggerPreparation.initialSetType(for: movement), target.type)
+            XCTAssertEqual(RestDurationParser.seconds(from: movement.rest, defaultSeconds: 120), target.rest)
+        }
+
+        let swimming = try XCTUnwrap(routines.first { $0.title == "Swimming Warm-up" })
+        let swimmingID = ContinuitySync.stableUUID(namespace: "fwb-explore-sport-routine-v1", name: "swimming-warm-up")
+        XCTAssertEqual(swimming.id, swimmingID)
+        let snapshot = OfflineWorkoutSession(clientEmail: "sports@example.com", workoutTemplateID: swimming.id,
+            entryDate: "2026-11-26", workoutTitle: swimming.title, exercises: swimming.exercises, drafts: [])
+        let date = Date(timeIntervalSince1970: 0)
+        let active = ActiveWorkoutSession(snapshot: snapshot, startedAt: date, entryDate: date,
+            workoutID: swimming.id, workoutFocus: swimming.focus, workoutFormat: swimming.format,
+            isGeneratedWorkout: true, customWorkoutFormatRaw: CustomWorkoutFormat.single.rawValue,
+            energyBefore: nil, energyAfter: nil)
+        let restored = try JSONDecoder().decode(ActiveWorkoutSession.self, from: JSONEncoder().encode(active)).workout
+        XCTAssertEqual(restored.id, swimmingID)
+        XCTAssertTrue(ExploreRoutinePrograms.sportRoutineIDs.contains(restored.id))
+        XCTAssertEqual(restored.exercises.map(\.rest), swimming.exercises.map(\.rest))
+    }
+
     func testExploreAtHomeRoutinesHaveOrderedLevelsEquipmentAndStableIDs() {
         let routines = ExploreTrainingCatalog.atHomeRoutines
         XCTAssertEqual(routines.map(\.focus), [

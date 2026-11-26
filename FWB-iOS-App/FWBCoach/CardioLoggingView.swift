@@ -1,5 +1,25 @@
 import SwiftUI
 
+enum HIITWorkoutLog {
+    static let title = "HIIT Workout"
+    static let templateID = ContinuitySync.stableUUID(namespace: "fwb-quick-workout", name: "hiit")
+    static let exercise = Exercise(code: "CARDIO", name: "HIIT")
+
+    static func draft(for summary: FWBHIITSummary) -> WorkoutSetDraft {
+        let plan = summary.plan
+        let notes = CardioLogCodec.buildNotes(
+            calories: "", notes: summary.completedRounds < plan.rounds ? "Planned rounds: \(plan.rounds)" : "",
+            mode: "intervals", workSeconds: String(plan.workSeconds), restSeconds: String(plan.restSeconds),
+            rounds: String(summary.completedRounds), stations: plan.movements.joined(separator: "\n")
+        )
+        return WorkoutSetDraft(
+            id: ContinuitySync.stableUUID(namespace: "gruntr-hiit-cardio-set", name: summary.id.uuidString.lowercased()),
+            exercise: exercise, setNumber: 1, weight: "", reps: "", duration: String(summary.elapsedSeconds),
+            notes: notes, isCompleted: true, setType: .timed
+        )
+    }
+}
+
 private enum CardioLogFocus: Hashable {
     case type
     case duration

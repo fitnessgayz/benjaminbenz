@@ -160,6 +160,11 @@ private struct ClientMotionDisabledKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct ClientTabStackIdentity: Hashable {
+    let routeRequest: UUID?
+    let rootReset: UUID?
+}
+
 private struct ClientTabDockScrollContext {
     let bottomClearance: CGFloat
     let activePage: UUID?
@@ -250,6 +255,8 @@ struct ClientRootView: View {
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var visitedTabs: Set<ClientRootTab>
+    @State private var tabsShowingRoot: Set<ClientRootTab> = []
+    @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
     @State private var isKeyboardVisible = false
     @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
     @State private var isDockMinimized = false
@@ -305,8 +312,11 @@ struct ClientRootView: View {
             // A system TabView would put the extra web destinations behind More.
             ForEach(ClientRootTab.allCases) { tab in
                 if visitedTabs.contains(tab) {
+                    let stackIdentity = navigationStackIdentity(for: tab)
                     NavigationStack {
                         destination(for: tab)
+                            .onAppear { trackTabRoot(tab, in: stackIdentity, isVisible: true) }
+                            .onDisappear { trackTabRoot(tab, in: stackIdentity, isVisible: false) }
                             .navigationDestination(for: ActiveWorkoutSession.self) { session in
                                 WorkoutLoggingView(
                                     workout: session.workout,
@@ -360,7 +370,7 @@ struct ClientRootView: View {
                                 }
                             }
                     }
-                    .id(tab == .workouts ? workoutProgramOverviewRequest ?? workoutChoicesRequest : nil)
+                    .id(stackIdentity)
                     .environment(\.clientTabDockScroll, dockScrollContext(for: tab))
                     .environment(\.clientNavigationTabID, tab.rawValue)
                     .environment(\.clientNavigationTabIsSelected, selectedTab == tab)
@@ -398,11 +408,12 @@ struct ClientRootView: View {
                 ClientNavigationDock(
                     tabs: dockPreferences.layout.visible,
                     selection: dockSelection,
+                    selectedTabCanReturnToRoot: selectedTab == dockSelection && !tabsShowingRoot.contains(selectedTab),
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
                     profilePhotoData: profilePhotoStore.imageData,
                     isMinimized: usesFloatingDock && isDockMinimized,
                     expand: { isDockMinimized = false },
-                    select: selectTab
+                    select: selectDockTab
                 )
                 .padding(.horizontal, 20)
                 .padding(.vertical, ClientDockMetrics.verticalInset)
@@ -636,7 +647,10 @@ struct ClientRootView: View {
         case .stats:
             ClientStatsView(account: account)
         case .nutrition:
-            NutritionTargetsView(store: programStore)
+            NutritionTargetsView(
+                store: programStore,
+                foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
+            )
         case .questionnaire:
             ClientQuestionnaireView(account: account)
         case .sessions:
@@ -770,6 +784,41 @@ struct ClientRootView: View {
         openWorkout(.resume(session))
     }
 
+    private func navigationStackIdentity(for tab: ClientRootTab) -> ClientTabStackIdentity {
+        ClientTabStackIdentity(
+            routeRequest: tab == .workouts ? workoutProgramOverviewRequest ?? workoutChoicesRequest : nil,
+            rootReset: tabRootResetRequests[tab]
+        )
+    }
+
+    private func trackTabRoot(_ tab: ClientRootTab, in identity: ClientTabStackIdentity, isVisible: Bool) {
+        // A departing stack must not clear the visibility reported by its replacement.
+        guard navigationStackIdentity(for: tab) == identity else { return }
+        if isVisible {
+            tabsShowingRoot.insert(tab)
+        } else {
+            tabsShowingRoot.remove(tab)
+        }
+    }
+
+    private func selectDockTab(_ tab: ClientRootTab) {
+        // Switching tabs only reveals the stack that was already there.
+        guard selectedTab == tab, workoutExerciseListAvailability[tab.rawValue] != true else {
+            selectTab(tab)
+            return
+        }
+        guard !tabsShowingRoot.contains(tab) else { return }
+
+        if tab == .workouts {
+            workoutChoicesRequest = nil
+            workoutProgramOverviewRequest = nil
+            homeWorkoutDestination = nil
+            routedWorkout = nil
+        }
+        isDockMinimized = false
+        tabRootResetRequests[tab] = UUID()
+    }
+
     private func selectTab(_ tab: ClientRootTab) {
         if tab == .workouts, selectedTab == .workouts,
            workoutExerciseListAvailability[tab.rawValue] == true {
@@ -850,6 +899,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
     @State private var showsEarnedBadges = false
+    @State private var isImportingWorkoutCSV = false
     @State private var activityRefreshID = UUID()
     @State private var gymVisitRequestID = UUID()
     @State private var profileVisits: [String: GymVisit] = [:]
@@ -906,6 +956,15 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                             .accessibilityIdentifier("profile.personalTrainingSessionsRemaining")
                         }
                     }
+                }
+                if !account.isCoach {
+                    Button {
+                        isImportingWorkoutCSV = true
+                    } label: {
+                        profileLink("Import workout CSV", icon: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.importWorkoutCSV")
                 }
                 VStack(spacing: 8) {
                     if !account.isCoach && (!programs.isPreview || sample != nil) {
@@ -966,6 +1025,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             .merge(with: NotificationCenter.default.publisher(for: .fwbForegroundRefresh))) { _ in
             guard !programs.isPreview else { return }
             Task { await history.reload(email: account.email) }
+        }
+        .sheet(isPresented: $isImportingWorkoutCSV) {
+            WorkoutCSVImportView(clientEmail: account.email)
         }
         .sheet(isPresented: $showsEarnedBadges) {
             NavigationStack {
@@ -1400,6 +1462,7 @@ private struct ClientNavigationDock: View {
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     let tabs: [ClientRootTab]
     let selection: ClientRootTab
+    let selectedTabCanReturnToRoot: Bool
     let workoutExerciseListAvailable: Bool
     var profilePhotoData: Data? = nil
     var isMinimized = false
@@ -1452,6 +1515,14 @@ private struct ClientNavigationDock: View {
     private func tabButton(_ tab: ClientRootTab) -> some View {
         let isSelected = selection == tab
         let showsExerciseCue = tab == .workouts && workoutExerciseListAvailable
+        let hint: String
+        if isSelected && showsExerciseCue {
+            hint = "Show current workout exercises"
+        } else if isSelected && selectedTabCanReturnToRoot {
+            hint = "Return to \(tab.title) start"
+        } else {
+            hint = "Open \(tab.title)"
+        }
         return Button {
             select(tab)
         } label: {
@@ -1478,7 +1549,7 @@ private struct ClientNavigationDock: View {
         }
         .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab.title)
-        .accessibilityHint(showsExerciseCue && isSelected ? "Show current workout exercises" : "Open \(tab.title)")
+        .accessibilityHint(hint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
@@ -1577,6 +1648,7 @@ struct ClientDockCustomizationView: View {
                 ClientNavigationDock(
                     tabs: preferences.layout.visible,
                     selection: .profile,
+                    selectedTabCanReturnToRoot: false,
                     workoutExerciseListAvailable: false,
                     select: { _ in }
                 )

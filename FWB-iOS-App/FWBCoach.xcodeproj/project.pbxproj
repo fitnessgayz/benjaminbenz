@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		8F1D00C7A100000000000001 /* FWBHIITTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000001 /* FWBHIITTimer.swift */; };
+		8F1D00C7A100000000000002 /* FWBHIITTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000001 /* FWBHIITTimer.swift */; };
+		8F1D00C7A100000000000003 /* HIITTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000002 /* HIITTimerView.swift */; };
+		8F1D00C7A100000000000004 /* WatchHIITTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000003 /* WatchHIITTimerView.swift */; };
+		8F1D00C7A100000000000006 /* WatchHIITHealthWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000005 /* WatchHIITHealthWorkout.swift */; };
+		8F1D00C7A100000000000005 /* HIITTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000004 /* HIITTimerTests.swift */; };
 		C01000000000000000000001 /* ClientCommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000001 /* ClientCommunityView.swift */; };
 		C01000000000000000000002 /* CommunityWallComments.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000002 /* CommunityWallComments.swift */; };
 		C01000000000000000000004 /* CommunityModeration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000004 /* CommunityModeration.swift */; };
@@ -107,6 +113,7 @@
 		D06CAF0122CA9F90DE945283 /* MessagingStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFFBA6CFDF50EC8C964C6CD9 /* MessagingStoreTests.swift */; };
 		D0D4A8810E1D44DEBF5D982E /* WorkoutProgressionIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC255DB868808A54CAD643D2 /* WorkoutProgressionIntegration.swift */; };
 		D10000000000000000000001 /* NutritionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000001 /* NutritionViews.swift */; };
+		8F1D00C7A100000000000008 /* AppleHealthNutritionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000007 /* AppleHealthNutritionStore.swift */; };
 		D10000000000000000000002 /* NutritionCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000002 /* NutritionCalculator.swift */; };
 		D28A2070D24CF1311FF6D9D5 /* FWBWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761CABA0DFF88277262ADB13 /* FWBWatchApp.swift */; };
 		D28C8DBD3F90BB9407421849 /* WorkoutProgressionIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93724BD476D2617D74D42A78 /* WorkoutProgressionIntegrationTests.swift */; };
@@ -222,6 +229,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		8F1D00C7A200000000000001 /* FWBHIITTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWBHIITTimer.swift; sourceTree = "<group>"; };
+		8F1D00C7A200000000000002 /* HIITTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HIITTimerView.swift; sourceTree = "<group>"; };
+		8F1D00C7A200000000000003 /* WatchHIITTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHIITTimerView.swift; sourceTree = "<group>"; };
+		8F1D00C7A200000000000005 /* WatchHIITHealthWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHIITHealthWorkout.swift; sourceTree = "<group>"; };
+		8F1D00C7A200000000000004 /* HIITTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HIITTimerTests.swift; sourceTree = "<group>"; };
 		C02000000000000000000001 /* ClientCommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientCommunityView.swift; sourceTree = "<group>"; };
 		C02000000000000000000002 /* CommunityWallComments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityWallComments.swift; sourceTree = "<group>"; };
 		C02000000000000000000004 /* CommunityModeration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityModeration.swift; sourceTree = "<group>"; };
@@ -323,6 +335,7 @@
 		CEF557A997CF8254A84B63A4 /* MessagingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingStore.swift; sourceTree = "<group>"; };
 		CF442046D554488FA63369DA /* ProfilePhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoStore.swift; sourceTree = "<group>"; };
 		D20000000000000000000001 /* NutritionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionViews.swift; sourceTree = "<group>"; };
+		8F1D00C7A200000000000007 /* AppleHealthNutritionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthNutritionStore.swift; sourceTree = "<group>"; };
 		D20000000000000000000002 /* NutritionCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionCalculator.swift; sourceTree = "<group>"; };
 		D49DB15AC2958D0EBF1BE880 /* ClientDexaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientDexaViews.swift; sourceTree = "<group>"; };
 		D80413C348956DEF17F27659 /* CoachNotificationRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachNotificationRoutingTests.swift; sourceTree = "<group>"; };
@@ -434,6 +447,7 @@
 			isa = PBXGroup;
 			children = (
 				CBA8DD41A2456F79F679441F /* FWBWatchModels.swift */,
+				8F1D00C7A200000000000001 /* FWBHIITTimer.swift */,
 				437E087D5C66C6FC6FFEAA16 /* FWBActivityModels.swift */,
 			);
 			path = Shared;
@@ -446,6 +460,8 @@
 				51D4704CFD60CA82F312A809 /* WatchHeartRateStore.swift */,
 				D9FC798EAA3B8B5CE949418F /* FWBWatchStore.swift */,
 				761CABA0DFF88277262ADB13 /* FWBWatchApp.swift */,
+				8F1D00C7A200000000000003 /* WatchHIITTimerView.swift */,
+				8F1D00C7A200000000000005 /* WatchHIITHealthWorkout.swift */,
 				FDC221210900000000000004 /* FWBWatchLibraryFallback.swift */,
 			);
 			path = FWBWatch;
@@ -544,6 +560,7 @@
 				D20F7B3E9C164A8D812F1002 /* GymDirectoryView.swift */,
 				D20F7B3E9C164A8D812F1004 /* WorkoutCSVImportView.swift */,
 				D20000000000000000000001 /* NutritionViews.swift */,
+				8F1D00C7A200000000000007 /* AppleHealthNutritionStore.swift */,
 				D20000000000000000000002 /* NutritionCalculator.swift */,
 				E20000000000000000000001 /* RestTimer.swift */,
 				E20000000000000000000002 /* WorkoutSettingsView.swift */,
@@ -551,6 +568,7 @@
 				F20000000000000000000002 /* OfflineWorkoutSync.swift */,
 				F20000000000000000000003 /* ProgressViews.swift */,
 				F20000000000000000000005 /* CardioLoggingView.swift */,
+				8F1D00C7A200000000000002 /* HIITTimerView.swift */,
 				F20000000000000000000006 /* ClientStatsViews.swift */,
 				D49DB15AC2958D0EBF1BE880 /* ClientDexaViews.swift */,
 				B86669B02A3ADD9BD49DD07E /* ClientDexaStore.swift */,
@@ -595,6 +613,7 @@
 				93724BD476D2617D74D42A78 /* WorkoutProgressionIntegrationTests.swift */,
 				EFFBA6CFDF50EC8C964C6CD9 /* MessagingStoreTests.swift */,
 				C87419DDF8F2E1EC6299CF7C /* WatchCompanionTests.swift */,
+				8F1D00C7A200000000000004 /* HIITTimerTests.swift */,
 				5BED573E83CC0D6E70E9A285 /* SystemFeatureTests.swift */,
 				A81000000000000000000003 /* WorkoutDetectionNotificationTests.swift */,
 				A1926CB144F2F8FC3AD88045 /* AppleHealthImportTests.swift */,
@@ -816,6 +835,9 @@
 				E41F97D93BD08ACDED194712 /* WatchHeartRateStore.swift in Sources */,
 				1DEFEC3F3499D1071B9658F4 /* FWBWatchStore.swift in Sources */,
 				D28A2070D24CF1311FF6D9D5 /* FWBWatchApp.swift in Sources */,
+				8F1D00C7A100000000000004 /* WatchHIITTimerView.swift in Sources */,
+				8F1D00C7A100000000000006 /* WatchHIITHealthWorkout.swift in Sources */,
+				8F1D00C7A100000000000002 /* FWBHIITTimer.swift in Sources */,
 				FDC221210900000000000003 /* FWBWatchLibraryFallback.swift in Sources */,
 				6E855C53566C03D41BFF4BEB /* FWBWatchModels.swift in Sources */,
 			);
@@ -842,6 +864,7 @@
 				594600D8F832B2305E8EAEF1 /* MessagingViews.swift in Sources */,
 				2DC5F99FE70567528B1FF907 /* MessagingStore.swift in Sources */,
 				0B5CE39AF549E92E3729AF90 /* FWBWatchModels.swift in Sources */,
+				8F1D00C7A100000000000001 /* FWBHIITTimer.swift in Sources */,
 				250CF79BFA3013B19F15CBFE /* FWBActivityModels.swift in Sources */,
 				30FFB20FA77EAE490AE4F336 /* WorkoutSystemFeatures.swift in Sources */,
 				F9D98AF5FC5F9DF88BFA9679 /* WatchCompanionBridge.swift in Sources */,
@@ -912,6 +935,7 @@
 				D20F7B3E9C164A8D812F1001 /* GymDirectoryView.swift in Sources */,
 				D20F7B3E9C164A8D812F1003 /* WorkoutCSVImportView.swift in Sources */,
 				D10000000000000000000001 /* NutritionViews.swift in Sources */,
+				8F1D00C7A100000000000008 /* AppleHealthNutritionStore.swift in Sources */,
 				D10000000000000000000002 /* NutritionCalculator.swift in Sources */,
 				E10000000000000000000001 /* RestTimer.swift in Sources */,
 				E10000000000000000000002 /* WorkoutSettingsView.swift in Sources */,
@@ -919,6 +943,7 @@
 				F10000000000000000000002 /* OfflineWorkoutSync.swift in Sources */,
 				F10000000000000000000003 /* ProgressViews.swift in Sources */,
 				F10000000000000000000005 /* CardioLoggingView.swift in Sources */,
+				8F1D00C7A100000000000003 /* HIITTimerView.swift in Sources */,
 				F10000000000000000000006 /* ClientStatsViews.swift in Sources */,
 				894E4D8862BD73263FFD3CFE /* ClientDexaViews.swift in Sources */,
 				7B866537E4FEDE8928597F99 /* ClientDexaStore.swift in Sources */,
@@ -947,6 +972,7 @@
 				D28C8DBD3F90BB9407421849 /* WorkoutProgressionIntegrationTests.swift in Sources */,
 				D06CAF0122CA9F90DE945283 /* MessagingStoreTests.swift in Sources */,
 				796F74A76CEFBBA9F7FF639A /* WatchCompanionTests.swift in Sources */,
+				8F1D00C7A100000000000005 /* HIITTimerTests.swift in Sources */,
 				0D6B641C250600BE49952426 /* SystemFeatureTests.swift in Sources */,
 				A81000000000000000000004 /* WorkoutDetectionNotificationTests.swift in Sources */,
 				6F2D28FB9F659D19C0EC8F52 /* AppleHealthImportTests.swift in Sources */,

@@ -245,6 +245,7 @@ struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
     var entryDate: String
     var finishedAt: Date?
     var exercises: [FWBWatchLogExercise]
+    var hiit: FWBHIITSummary? = nil
 
     static func localDate(for date: Date, calendar: Calendar = .current) -> String {
         var gregorian = Calendar(identifier: .gregorian)

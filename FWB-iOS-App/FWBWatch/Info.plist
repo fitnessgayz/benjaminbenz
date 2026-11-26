@@ -13,7 +13,7 @@
     <key>WKCompanionAppBundleIdentifier</key><string>com.benjaminbenz.fwb</string>
     <key>WKWatchOnly</key><false/>
     <key>WKBackgroundModes</key><array><string>workout-processing</string></array>
-    <key>NSHealthShareUsageDescription</key><string>GRUNTR reads your heart rate when you choose to measure it during a workout.</string>
-    <key>NSHealthUpdateUsageDescription</key><string>GRUNTR uses a workout session to show live heart rate while you train.</string>
+    <key>NSHealthShareUsageDescription</key><string>GRUNTR reads heart rate and active calories when you choose to track a workout.</string>
+    <key>NSHealthUpdateUsageDescription</key><string>GRUNTR uses an Apple workout session while you train and saves HIIT workouts you choose to track.</string>
 </dict>
 </plist>

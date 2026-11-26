@@ -239,6 +239,38 @@ final class FWBWatchStore: NSObject, ObservableObject {
         return true
     }
 
+    @discardableResult
+    func saveHIIT(_ summary: FWBHIITSummary, startedFor accountID: String?) -> Bool {
+        guard accountID == nil || accountID == context.accountID else {
+            localWorkoutMessage = "Switch back to the account that started this HIIT workout."
+            return false
+        }
+        guard summary.isValid else {
+            localWorkoutMessage = "Log time before saving this HIIT workout."
+            return false
+        }
+        if let existing = workoutJournal.completed.first(where: { $0.workout.id == summary.id }) {
+            return existing.workout.hiit == summary && (accountID == nil || existing.workout.accountID == accountID)
+        }
+        let duration = Double(summary.elapsedSeconds)
+        let workout = FWBWatchLocalWorkout(
+            id: summary.id, accountID: accountID, title: "HIIT Workout", gym: "", format: .straight,
+            startedAt: summary.startedAt, entryDate: FWBWatchLocalWorkout.localDate(for: summary.startedAt),
+            finishedAt: summary.endedAt, exercises: [
+                FWBWatchLogExercise(name: "HIIT", groupIndex: 0, sets: [
+                    FWBWatchLogSet(weight: 0, reps: 0, isLogged: true, durationSeconds: duration)
+                ])
+            ], hiit: summary
+        )
+        var next = workoutJournal
+        next.completed.append(.init(workout: workout))
+        guard saveJournal(next) else { return false }
+        localWorkoutMessage = accountID == nil
+            ? "HIIT workout saved on this Watch." : "HIIT workout saved on this Watch. It will sync automatically."
+        sendPendingWorkouts()
+        return true
+    }
+
     func discardLocalWorkout() {
         guard !isLocalWorkoutHandingOff, let workout = localWorkout else { return }
         var next = workoutJournal

@@ -1,0 +1,93 @@
+import XCTest
+@testable import FWBCoach
+
+final class HIITTimerTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_790_000_000)
+
+    func testStandardPlanSkipsFinalRest() throws {
+        let timer = FWBHIITSession(plan: .standard, startedAt: start)
+        XCTAssertEqual(timer.plan.totalSeconds, 340)
+        XCTAssertEqual(timer.progress(at: start).remainingSeconds, 40)
+        XCTAssertEqual(timer.progress(at: start + 40).phase, .rest)
+        XCTAssertEqual(timer.progress(at: start + 40).completedRounds, 1)
+        XCTAssertEqual(timer.progress(at: start + 60).round, 2)
+        let last = timer.progress(at: start + 339.5)
+        XCTAssertEqual(last.phase, .work)
+        XCTAssertEqual(last.round, 6)
+        XCTAssertEqual(last.remainingSeconds, 1)
+        let summary = try XCTUnwrap(timer.summary(at: start + 5_000))
+        XCTAssertEqual(summary.completedRounds, 6)
+        XCTAssertEqual(summary.elapsedSeconds, 340)
+        XCTAssertEqual(summary.endedAt, start + 340)
+    }
+
+    func testMovementsRunInOrderAndZeroRestStillAdvancesRound() {
+        let plan = FWBHIITPlan(workSeconds: 3, restSeconds: 0, rounds: 2, movements: ["Row", "Bike"])
+        let timer = FWBHIITSession(plan: plan, startedAt: start)
+        XCTAssertEqual(plan.totalSeconds, 12)
+        XCTAssertEqual(timer.progress(at: start + 2.5).nextLabel, "Bike")
+        XCTAssertEqual(timer.progress(at: start + 3).movement, "Bike")
+        let next = timer.progress(at: start + 6)
+        XCTAssertEqual(next.phase, .work)
+        XCTAssertEqual(next.round, 2)
+        XCTAssertEqual(next.movement, "Row")
+        XCTAssertEqual(next.completedRounds, 1)
+    }
+
+    func testPausedClockRecoversWithoutCountingPausedTime() throws {
+        var timer = FWBHIITSession(plan: .init(workSeconds: 4, restSeconds: 2, rounds: 2), startedAt: start)
+        timer.pause(at: start + 2.5)
+        timer = try JSONDecoder().decode(FWBHIITSession.self, from: JSONEncoder().encode(timer))
+        let paused = timer.progress(at: start + 120)
+        XCTAssertTrue(paused.isPaused)
+        XCTAssertEqual(paused.remainingSeconds, 2)
+        timer.resume(at: start + 120)
+        XCTAssertEqual(timer.progress(at: start + 121.5).phase, .rest)
+        timer.end(at: start + 400)
+        let summary = try XCTUnwrap(timer.summary(at: start + 400))
+        XCTAssertEqual(summary.endedAt, start + 127.5)
+        XCTAssertEqual(summary.elapsedSeconds, 10)
+        XCTAssertEqual(summary.completedRounds, 2)
+    }
+
+    func testEarlyEndKeepsActualTimeAndCompletedRounds() throws {
+        var timer = FWBHIITSession(plan: .standard, startedAt: start)
+        timer.end(at: start + 65)
+        timer.end(at: start + 90)
+        let summary = try XCTUnwrap(timer.summary(at: start + 500))
+        XCTAssertEqual(summary.elapsedSeconds, 65)
+        XCTAssertEqual(summary.completedRounds, 1)
+        XCTAssertEqual(summary.endedAt, start + 65)
+        XCTAssertFalse(FWBHIITPlan(workSeconds: Int.max).isValid)
+        XCTAssertFalse(FWBHIITPlan(workSeconds: 600, rounds: 99,
+                                  movements: ["A", "B"]).isValid)
+    }
+
+    @MainActor
+    func testWatchSummaryImportsAsAnAccountScopedCardioLog() throws {
+        let timer = FWBHIITSession(plan: .init(workSeconds: 5, restSeconds: 2, rounds: 2), startedAt: start)
+        let summary = try XCTUnwrap(timer.summary(at: start + 12))
+        let owner = SignedInAccount(id: UUID(), email: "hiit@example.invalid")
+        var watch = FWBWatchLocalWorkout.start(accountID: owner.id.uuidString.lowercased(), gym: "", format: .straight, at: start)
+        watch.id = summary.id
+        watch.finishedAt = summary.endedAt
+        watch.hiit = summary
+
+        let snapshot = try XCTUnwrap(AppleCompanionCoordinator.finishedWorkoutSnapshot(watch, account: owner, now: start + 20))
+        XCTAssertNil(snapshot.saveValidationMessage)
+        XCTAssertEqual(snapshot.stableSessionID, timer.id)
+        XCTAssertEqual(snapshot.workoutDurationSeconds, 12)
+        XCTAssertEqual(snapshot.sets.count, 1)
+        let set = try XCTUnwrap(snapshot.sets.first)
+        XCTAssertEqual(set.exerciseCode, "CARDIO")
+        XCTAssertEqual(set.setType, .timed)
+        XCTAssertEqual(set.duration, "12")
+        XCTAssertEqual(CardioLogCodec.parseDetails(set.notes).rounds, "2")
+        XCTAssertEqual(set.stableID, HIITWorkoutLog.draft(for: summary).id)
+
+        let differentAccount = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        XCTAssertNil(AppleCompanionCoordinator.finishedWorkoutSnapshot(watch, account: differentAccount, now: start + 20))
+        watch.id = UUID()
+        XCTAssertNil(AppleCompanionCoordinator.finishedWorkoutSnapshot(watch, account: owner, now: start + 20))
+    }
+}

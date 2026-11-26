@@ -19,6 +19,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
     private let healthStore: HKHealthStore
     private let defaults: UserDefaults
     private let syncedIdentifiersKey = "appleHealthSyncedWorkoutIdentifiers"
+    private var savingIdentifiers = Set<String>()
 
     init(
         healthStore: HKHealthStore = HKHealthStore(),
@@ -136,6 +137,28 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
         )
     }
 
+    func saveHIITWorkoutIfAuthorized(_ summary: FWBHIITSummary, title: String) async {
+        refreshAuthorizationStatus()
+        guard connectionStatus == .connected, summary.isValid else { return }
+
+        let identifier = "com.benjaminbenz.fwb.hiit.\(summary.id.uuidString.lowercased())"
+        await performWorkoutExport(syncIdentifier: identifier) {
+            // A finished timer retains its active duration and wall-clock bounds.
+            // This initializer can preserve both without constructing pause events.
+            let workout = HKWorkout(
+                activityType: .highIntensityIntervalTraining,
+                start: summary.startedAt,
+                end: summary.endedAt,
+                duration: TimeInterval(summary.elapsedSeconds),
+                totalEnergyBurned: nil,
+                totalDistance: nil,
+                device: .local(),
+                metadata: workoutMetadata(title: title, syncIdentifier: identifier)
+            )
+            try await healthStore.save(workout)
+        }
+    }
+
     private var shareTypes: Set<HKSampleType> {
         var types: Set<HKSampleType> = [HKObjectType.workoutType()]
         [
@@ -157,22 +180,16 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
         distanceType: HKQuantityTypeIdentifier?,
         syncIdentifier: String
     ) async {
-        guard !syncedIdentifiers.contains(syncIdentifier) else {
-            message = "This completed workout is already in Apple Health."
-            return
-        }
+        await performWorkoutExport(syncIdentifier: syncIdentifier) {
+            let configuration = HKWorkoutConfiguration()
+            configuration.activityType = activityType
+            configuration.locationType = .unknown
 
-        let configuration = HKWorkoutConfiguration()
-        configuration.activityType = activityType
-        configuration.locationType = .unknown
-
-        let builder = HKWorkoutBuilder(
-            healthStore: healthStore,
-            configuration: configuration,
-            device: .local()
-        )
-
-        do {
+            let builder = HKWorkoutBuilder(
+                healthStore: healthStore,
+                configuration: configuration,
+                device: .local()
+            )
             try await builder.beginCollection(at: start)
 
             let sampleStart = min(end, start.addingTimeInterval(0.001))
@@ -209,15 +226,34 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
                 try await builder.addSamples(samples)
             }
 
-            try await builder.addMetadata([
-                HKMetadataKeyWorkoutBrandName: FWBBrand.productName,
-                HKMetadataKeySyncIdentifier: syncIdentifier,
-                HKMetadataKeySyncVersion: 1,
-                "com.benjaminbenz.fwb.workoutTitle": title
-            ])
+            try await builder.addMetadata(workoutMetadata(title: title, syncIdentifier: syncIdentifier))
             try await builder.endCollection(at: end)
             _ = try await builder.finishWorkout()
+        }
+    }
 
+    private func workoutMetadata(title: String, syncIdentifier: String) -> [String: Any] {
+        [
+            HKMetadataKeyWorkoutBrandName: FWBBrand.productName,
+            HKMetadataKeySyncIdentifier: syncIdentifier,
+            HKMetadataKeySyncVersion: 1,
+            "com.benjaminbenz.fwb.workoutTitle": title
+        ]
+    }
+
+    private func performWorkoutExport(
+        syncIdentifier: String,
+        operation: () async throws -> Void
+    ) async {
+        guard !syncedIdentifiers.contains(syncIdentifier) else {
+            message = "This completed workout is already in Apple Health."
+            return
+        }
+        guard savingIdentifiers.insert(syncIdentifier).inserted else { return }
+        defer { savingIdentifiers.remove(syncIdentifier) }
+
+        do {
+            try await operation()
             markSynced(syncIdentifier)
             message = "Completed workout saved to Apple Health."
         } catch {
@@ -259,6 +295,9 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
         for value: String
     ) -> (activityType: HKWorkoutActivityType, distanceType: HKQuantityTypeIdentifier?) {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "hiit" || normalized.replacingOccurrences(of: "-", with: " ").contains("high intensity interval") {
+            return (.highIntensityIntervalTraining, nil)
+        }
         if normalized.contains("walk") {
             return (.walking, .distanceWalkingRunning)
         }

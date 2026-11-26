@@ -1120,7 +1120,7 @@ private struct WorkoutStatusBarScrollGuard: UIViewRepresentable {
 }
 
 @MainActor
-private enum WorkoutScreenAwake {
+enum WorkoutScreenAwake {
     private static var owners = Set<UUID>()
     private static var previousIdleTimerValue = false
 
@@ -2566,9 +2566,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func effectiveRestSeconds(for exerciseCode: String) -> Int? {
-        WorkoutRestTimerPreference.effectiveSeconds(
+        var defaultSeconds = usesWorkoutRestDefault ? workoutDefaultRestSeconds : 0
+        if ExploreRoutinePrograms.sportRoutineIDs.contains(workout.id),
+           let prescription = exercises.first(where: { $0.code == exerciseCode })?.rest,
+           !prescription.isEmpty {
+            defaultSeconds = RestDurationParser.seconds(from: prescription, defaultSeconds: defaultSeconds)
+        }
+        return WorkoutRestTimerPreference.effectiveSeconds(
             override: restSecondsOverridesByExerciseCode[exerciseCode],
-            currentDefault: usesWorkoutRestDefault ? workoutDefaultRestSeconds : 0
+            currentDefault: defaultSeconds
         )
     }
 

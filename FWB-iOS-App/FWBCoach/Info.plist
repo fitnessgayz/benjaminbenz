@@ -38,7 +38,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>With your permission, GRUNTR reads your workouts, steps, sleep, heart-rate trends, and body weight to show your fitness history. You choose separately whether to share selected data with your GRUNTR account and coach.</string>
+	<string>GRUNTR reads the health data you allow to show your fitness history. If you connect a food logger, GRUNTR reads calories and macros from Apple Health for your nutrition totals on this device. You choose separately whether to share supported fitness data with your GRUNTR account and coach.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>GRUNTR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
