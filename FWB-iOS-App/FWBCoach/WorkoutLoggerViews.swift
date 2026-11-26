@@ -1093,6 +1093,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let workout: Workout
     let seedSession: WorkoutHistorySession?
@@ -1166,6 +1167,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var pendingFinishWorkoutFromNavigation = false
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
+    @State private var duoSelectedExerciseID: String?
     @State private var seedLoadedDate: String?
     @State private var seedBaselineToken: String?
     @State private var seededCopyWasEdited = false
@@ -1300,6 +1302,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var workoutContent: some View {
+        HStack(spacing: 0) {
+            if usesDuoWorkoutLayout {
+                duoExerciseSidebar
+            }
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
 
@@ -1365,7 +1371,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.editSequence")
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    ForEach(parityGroups) { group in
+                    ForEach(displayedParityGroups) { group in
                         parityGroupView(group)
                             .padding(.horizontal, coachAccountID == nil ? -FWBLayout.pagePadding : 0)
                             .dropDestination(for: String.self) { groupIDs, _ in
@@ -1447,6 +1453,122 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var usesDuoWorkoutLayout: Bool {
+        horizontalSizeClass == .regular && coachAccountID == nil
+    }
+
+    private var duoEffectiveExerciseID: String? {
+        if let duoSelectedExerciseID,
+           exercises.contains(where: { $0.id == duoSelectedExerciseID }) {
+            return duoSelectedExerciseID
+        }
+        return exercises.first?.id
+    }
+
+    private var displayedParityGroups: [WorkoutParityGroup] {
+        guard usesDuoWorkoutLayout else { return parityGroups }
+        guard let exerciseID = duoEffectiveExerciseID else { return [] }
+        return parityGroups.filter { group in
+            group.exercises.contains(where: { $0.id == exerciseID })
+        }
+    }
+
+    private var duoExerciseSidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("EXERCISES")
+                    .font(FWBFont.sized(12).weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                Text("\(exerciseNavigationRows.count) in this workout")
+                    .font(FWBFont.sized(11))
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    ForEach(exerciseNavigationRows) { row in
+                        let selected = row.id == duoEffectiveExerciseID
+                        Button {
+                            duoSelectedExerciseID = row.id
+                            navigationTargetExerciseID = row.id
+                            if let exercise = exercises.first(where: { $0.id == row.id }) {
+                                requestedOpenExerciseCode = exercise.code
+                            }
+                            Task { @MainActor in
+                                await Task.yield()
+                                scrollRequest = WorkoutScrollRequest(target: row.target)
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(row.label)
+                                    .font(FWBFont.sized(11).weight(.bold))
+                                    .frame(width: 28, height: 28)
+                                    .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 7))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.title)
+                                        .font(FWBFont.sized(12).weight(.semibold))
+                                        .lineLimit(2)
+                                    if let group = row.group {
+                                        Text(group)
+                                            .font(FWBFont.sized(10))
+                                            .foregroundStyle(Color.fwbMuted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 2)
+                                Text("\(row.completed)/\(row.total)")
+                                    .font(FWBFont.sized(10))
+                                    .foregroundStyle(Color.fwbMuted)
+                            }
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .padding(.horizontal, 9)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 11))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 11)
+                                    .stroke(selected ? Color.fwbBrandPrimary : Color.fwbLine,
+                                            lineWidth: selected ? 2 : 1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(row.title), \(row.completed) of \(row.total) sets complete")
+                        .accessibilityIdentifier("workout.duo.exercise.\(row.id)")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+            }
+
+            VStack(spacing: 8) {
+                Button { presentExercisePicker() } label: {
+                    Label("Add exercise", systemImage: "plus")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(isWorkoutEntryLocked || previewMode)
+                .accessibilityIdentifier("workout.duo.addExercise")
+
+                Button { parityRequestFinish() } label: {
+                    Label("Finish workout", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
+                .disabled(isWorkoutEntryLocked || exercises.isEmpty)
+                .accessibilityIdentifier("workout.duo.finish")
+            }
+            .padding(10)
+        }
+        .frame(width: 250)
+        .background(Color.fwbBackground)
+        .overlay(alignment: .trailing) { Color.fwbLine.frame(width: 1) }
+        .accessibilityIdentifier("workout.duo.sidebar")
     }
 
     private var isFinishWorkoutDisabled: Bool {
@@ -1669,7 +1791,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     canLog: keyboardLogDraft(id: focusedField?.numericDraftID, grouped: false) != nil,
                     onLog: logFocusedStraightSet
                 )
-            } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused {
+            } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused && !usesDuoWorkoutLayout {
                 floatingWorkoutActionBar
             }
         }
@@ -1930,6 +2052,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 assignments: $groupAssignments,
                 onSelect: { row in
                     navigationTargetExerciseID = row.id
+                    if usesDuoWorkoutLayout { duoSelectedExerciseID = row.id }
                     pendingNavigationTarget = row.target
                 },
                 onAddExercise: { pendingAddExerciseFromNavigation = true },
@@ -3109,6 +3232,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 : nil
             if let nextExercise, queuedParityLogIDs.isEmpty {
                 requestedOpenExerciseCode = nextExercise.code
+                if usesDuoWorkoutLayout { duoSelectedExerciseID = nextExercise.id }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
                     guard sessionID == savedSessionID else { return }
