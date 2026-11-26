@@ -12,19 +12,23 @@ struct SpotterView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
+    @Environment(\.clientTabDockBottomClearance) private var dockClearance
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store: SpotterStore
     private var duoLayout = ClientDuoLayout()
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
     @State private var editingProfile = false
+    @State private var setupMovesForward = true
     @State private var confirmsAdult = false
     @State private var showsWaiver = false
     @State private var agreesToWaiver = false
     @State private var section = Section.discover
-    @State private var memberIndex = 0
+    @State private var profileDestination: ProfileDestination?
+    @State private var showsExampleProfiles = false
     @State private var partnerGender = PartnerGender.everyone
     @State private var selectedChatID: UUID?
+    @State private var visibleIncomingMessage: ReadMarker?
     @State private var message = ""
     @State private var reportTarget: ReportTarget?
     @State private var reportReason = "Harassment"
@@ -66,17 +70,22 @@ struct SpotterView: View {
             await loadProfile()
             await loadCurrentSection()
         }
-        .onChange(of: store.members.map(\.id)) { _, ids in
-            memberIndex = min(memberIndex, max(0, ids.count - 1))
-        }
-        .onChange(of: partnerGender) { _, _ in memberIndex = 0 }
-        .onChange(of: store.connections) { _, connections in
+        .onChange(of: store.connections) { previous, connections in
             if let selectedChatID,
                !connections.contains(where: { $0.id == selectedChatID && $0.status == .accepted }) {
                 closeChat()
             }
+            if case .member(let member) = profileDestination,
+               previous.contains(where: { $0.member.id == member.id && $0.status == .accepted }),
+               !connections.contains(where: { $0.member.id == member.id && $0.status == .accepted }) {
+                profileDestination = nil
+            }
+        }
+        .navigationDestination(item: $profileDestination) { destination in
+            profileScreen(destination)
         }
         .sheet(isPresented: $showsWaiver) { waiver }
+        .sheet(isPresented: $showsExampleProfiles) { SpotterExampleProfilesView() }
         .sheet(item: $reportTarget) { target in reportSheet(target) }
         .confirmationDialog(
             "Block this member?",
@@ -91,6 +100,23 @@ struct SpotterView: View {
             Button("Pause Spotter", role: .destructive) { changeActive(false) }
         } message: {
             Text("Your profile will be hidden from discovery until you resume.")
+        }
+    }
+
+    @ViewBuilder
+    private func profileScreen(_ destination: ProfileDestination) -> some View {
+        switch destination {
+        case .own(let firstActivation):
+            SpotterProfileEditor(store: store) {
+                guard profileDestination == destination else { return }
+                profileDestination = nil
+                if firstActivation { open(.browse) }
+            }
+        case .member(let member):
+            SpotterMemberProfileView(store: store, member: member)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { moderationMenu(member) }
+                }
         }
     }
 
@@ -190,9 +216,24 @@ struct SpotterView: View {
                 }
             }
 
-            heading(step.title, icon: step.icon)
-                .accessibilityIdentifier("spotter.setup.title")
-            setupFields(step)
+            VStack(alignment: .leading, spacing: 16) {
+                heading(step.title, icon: step.icon)
+                    .accessibilityIdentifier("spotter.setup.title")
+                setupFields(step)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+                    .strokeBorder(Color.fwbLine.opacity(0.65))
+                    .allowsHitTesting(false)
+            }
+            .id(step)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .offset(x: setupMovesForward ? 14 : -14).combined(with: .opacity),
+                removal: .opacity
+            ))
 
             Button(step == .profile ? (editingProfile ? "Save profile" : "Review waiver") : "Continue") {
                 if let next = Step(rawValue: step.rawValue + 1) {
@@ -306,8 +347,11 @@ struct SpotterView: View {
     private var activation: some View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Your profile is ready", icon: "person.crop.circle.badge.checkmark")
-            Button("Browse profiles") { open(.browse) }
+            Button("Personalize profile") { profileDestination = .own(firstActivation: true) }
                 .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("spotter.activation.personalize")
+            Button("Browse profiles") { open(.browse) }
+                .buttonStyle(FWBSecondaryButtonStyle())
                 .accessibilityIdentifier("spotter.activation.browse")
         }
     }
@@ -320,7 +364,10 @@ struct SpotterView: View {
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(store.isWorking)
                 .accessibilityIdentifier("spotter.resume")
-            Button("Edit profile", action: editProfile)
+            Button("My Spotter Profile") { profileDestination = .own(firstActivation: false) }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("spotter.profile.open")
+            Button("Edit matching preferences", action: editProfile)
                 .buttonStyle(FWBSecondaryButtonStyle())
                 .disabled(store.isWorking)
         }
@@ -352,7 +399,11 @@ struct SpotterView: View {
             .padding(4)
             .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 16))
             Menu {
-                Button("Edit profile", action: editProfile)
+                Button("My Spotter Profile", systemImage: "person.crop.circle") {
+                    profileDestination = .own(firstActivation: false)
+                }
+                .accessibilityIdentifier("spotter.profile.open")
+                Button("Edit matching preferences", systemImage: "slider.horizontal.3", action: editProfile)
                 Button("Pause Spotter") { confirmsPause = true }
                 Link("Spotter support", destination: AppConfiguration.supportURL)
             } label: {
@@ -364,7 +415,7 @@ struct SpotterView: View {
             switch section {
             case .discover: discover
             case .requests: requests
-            case .chats: chats
+            case .connections: connectionsView
             }
         }
     }
@@ -394,13 +445,20 @@ struct SpotterView: View {
             .accessibilityIdentifier("spotter.discover.coverage")
 
             if store.profile?.searchArea == "radius" {
-                note("Approximate distance from your training ZIP.")
+                note("Closest first · Based on your training ZIP.")
             }
             Picker("Partner gender", selection: $partnerGender) {
                 ForEach(PartnerGender.allCases) { gender in Text(gender.title).tag(gender) }
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("spotter.discover.gender")
+
+            Button("Try sample profiles", systemImage: "rectangle.on.rectangle") {
+                showsExampleProfiles = true
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .frame(minHeight: 44, alignment: .leading)
+            .accessibilityIdentifier("spotter.discover.examples")
         }
     }
 
@@ -414,49 +472,129 @@ struct SpotterView: View {
                 Button("Refresh matches") { Task { await store.refreshMembers(gender: partnerGender.filter) } }
                     .buttonStyle(FWBSecondaryButtonStyle())
             } else {
-                let member = members[min(memberIndex, members.count - 1)]
-                memberCard(member)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(DragGesture(minimumDistance: 34).onEnded { gesture in
-                        guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
-                        browseProfile(gesture.translation.width < 0 ? 1 : -1)
-                    })
-                partnerAction(member)
-                HStack {
-                    Button("Previous") { browseProfile(-1) }
-                        .disabled(memberIndex == 0)
-                        .accessibilityIdentifier("spotter.discover.previous")
-                    Spacer()
-                    Button("Next") { browseProfile(1) }
-                        .disabled(memberIndex >= members.count - 1 && !store.hasMoreMembers)
-                        .accessibilityIdentifier("spotter.discover.next")
+                LazyVGrid(columns: profileColumns, alignment: .leading, spacing: 8) {
+                    ForEach(members) { member in
+                        profileTile(member, label: "View profile for \(member.name)", metadata: member.level) {
+                            profileDestination = .member(member)
+                        } actions: {
+                            partnerAction(member)
+                        }
+                    }
                 }
-                .font(FWBFont.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
+                if store.hasMoreMembers {
+                    Button("Load more profiles") { Task { await store.loadMoreMembers() } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(store.isLoadingMembers)
+                        .accessibilityIdentifier("spotter.discover.loadMore")
+                }
             }
         }
+    }
+
+    private var profileColumns: [GridItem] {
+        let minimum: CGFloat = dynamicTypeSize > .large ? 145 : 110
+        return [GridItem(dynamicTypeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: minimum),
+                         spacing: 8, alignment: .top)]
+    }
+
+    private func profileTile<Actions: View>(
+        _ member: SpotterMember,
+        label: String,
+        metadata: String? = nil,
+        isSelected: Bool = false,
+        unreadCount: Int = 0,
+        action: @escaping () -> Void,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: action) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Color.clear
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay { SpotterPortraitTile(store: store, member: member) }
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay(alignment: .topTrailing) {
+                            if unreadCount > 0 {
+                                unreadBadge(unreadCount).padding(6)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(member.name)
+                            .font(FWBFont.subheadline.weight(.bold))
+                            .foregroundStyle(isSelected ? Color.fwbFocus : Color.fwbHeading)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        if let metadata, !metadata.isEmpty {
+                            Text(metadata)
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(unreadCount > 1 ? "\(unreadCount) unread messages" : unreadCount == 1 ? "1 unread message" : "")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            actions()
+        }
+        .padding(8)
+        .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
+                .strokeBorder(.black, lineWidth: 2)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func unreadBadge(_ count: Int) -> some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .font(FWBFont.caption.weight(.bold).monospacedDigit())
+            .foregroundStyle(Color.fwbBrandPrimaryInk)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 24, minHeight: 24)
+            .background(Color.fwbBrandPrimary, in: Capsule())
+            .overlay { Capsule().strokeBorder(.black, lineWidth: 1) }
     }
 
     @ViewBuilder
     private func partnerAction(_ member: SpotterMember) -> some View {
         if let connection = store.connections.first(where: { $0.member.id == member.id }) {
             if connection.status == .accepted {
-                Button("Open chat") { openChat(connection.id) }.buttonStyle(FWBPrimaryButtonStyle())
+                Button { openChat(connection.id) } label: { tileActionLabel("Chat") }
+                    .buttonStyle(.plain)
             } else if connection.direction == .incoming {
-                Button("View request") { section = .requests }.buttonStyle(FWBPrimaryButtonStyle())
+                Button { section = .requests } label: { tileActionLabel("View request") }
+                    .buttonStyle(.plain)
             } else {
                 note("Request sent")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         } else {
-            Button("Connect") {
+            Button {
                 Task {
                     if await store.connect(memberID: member.id) { notice = "Request sent." }
                 }
+            } label: {
+                tileActionLabel("Connect", primary: true)
             }
-            .buttonStyle(FWBPrimaryButtonStyle())
+            .buttonStyle(.plain)
             .disabled(store.isWorking)
+            .opacity(store.isWorking ? 0.45 : 1)
             .accessibilityIdentifier("spotter.discover.connect")
         }
+    }
+
+    private func tileActionLabel(_ title: String, primary: Bool = false) -> some View {
+        Text(title)
+            .font(FWBFont.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(primary ? Color.fwbBrandPrimaryInk : Color.fwbFocus)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(primary ? Color.fwbBrandPrimary : Color.fwbCanvas, in: .rect(cornerRadius: 10))
     }
 
     private var requests: some View {
@@ -470,6 +608,7 @@ struct SpotterView: View {
                 if incoming.isEmpty { note("No incoming requests.") }
                 ForEach(incoming) { connection in
                     memberCard(connection.member)
+                    memberProfileButton(connection.member)
                     Button("Accept") { respond(to: connection, accept: true) }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .disabled(store.isWorking)
@@ -486,8 +625,12 @@ struct SpotterView: View {
             let outgoing = pending.filter { $0.direction == .outgoing }
             if outgoing.isEmpty { note("No outgoing requests.") }
             ForEach(outgoing) { connection in
-                Label(connection.member.name, systemImage: "clock")
-                    .foregroundStyle(Color.fwbWarmWhite)
+                HStack {
+                    Label(connection.member.name, systemImage: "clock")
+                        .foregroundStyle(Color.fwbWarmWhite)
+                    Spacer()
+                    memberProfileButton(connection.member)
+                }
             }
             Button("Refresh requests") { Task { await store.refreshConnections() } }
                 .disabled(store.isLoadingConnections)
@@ -495,58 +638,77 @@ struct SpotterView: View {
     }
 
     @ViewBuilder
-    private var chats: some View {
+    private var connectionsView: some View {
         let accepted = store.connections.filter { $0.status == .accepted }
         let selected = accepted.first { $0.id == selectedChatID }
-        if duoLayout.showsColumns {
-            HStack(alignment: .top, spacing: 24) {
-                chatList(accepted).frame(maxWidth: 245, alignment: .leading)
-                VStack(alignment: .leading) {
-                    if let selected { conversation(selected) }
-                    else if !accepted.isEmpty { note("Choose a conversation.") }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else if let selected {
+        if let selected {
             VStack(alignment: .leading, spacing: 10) {
-                Button("All chats", action: closeChat)
-                conversation(selected)
+                Button("All connections", systemImage: "chevron.left", action: closeChat)
+                    .frame(minHeight: 44)
+                if duoLayout.showsColumns {
+                    HStack(alignment: .top, spacing: 24) {
+                        connectionGrid(accepted).frame(maxWidth: 245, alignment: .leading)
+                        conversation(selected).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    conversation(selected)
+                }
             }
         } else {
-            chatList(accepted)
+            connectionGrid(accepted)
         }
     }
 
-    private func chatList(_ accepted: [SpotterConnection]) -> some View {
+    private func connectionGrid(_ accepted: [SpotterConnection]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            heading("Chats", icon: "bubble.left.and.bubble.right")
+            heading("Connections", icon: "person.2")
             if accepted.isEmpty {
                 if store.isLoadingConnections {
-                    ProgressView("Loading chats…")
+                    ProgressView("Loading connections…")
                 } else {
-                    note("Chats open after a connection is accepted.")
+                    note("Once a request is accepted, you can message each other here.")
+                }
+            } else {
+                LazyVGrid(columns: profileColumns, alignment: .leading, spacing: 8) {
+                    ForEach(accepted) { connection in
+                        profileTile(connection.member, label: "Open conversation with \(connection.member.name)",
+                                    isSelected: connection.id == selectedChatID,
+                                    unreadCount: connection.unreadCount) {
+                            openChat(connection.id)
+                        } actions: {
+                            EmptyView()
+                        }
+                    }
                 }
             }
-            ForEach(accepted) { connection in
-                Button { openChat(connection.id) } label: {
-                    Label(connection.member.name, systemImage: "person.crop.circle")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .accessibilityAddTraits(connection.id == selectedChatID ? .isSelected : [])
-            }
-            Button("Refresh chats") { Task { await store.refreshConnections() } }
+            Button("Refresh connections") { Task { await store.refreshConnections() } }
                 .disabled(store.isLoadingConnections)
         }
     }
 
     private func conversation(_ connection: SpotterConnection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                heading(connection.member.name, icon: "bubble.left.and.bubble.right")
+        let latestIncomingID = store.messages.last(where: { !$0.mine })?.id
+        let readMarker = visibleReadMarker(connectionID: connection.id)
+        let bottomClearance = dockClearance
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    profileDestination = .member(connection.member)
+                } label: {
+                    SpotterPortraitTile(store: store, member: connection.member)
+                        .frame(width: 52, height: 52)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View \(connection.member.name)’s Spotter profile")
+                .accessibilityIdentifier("spotter.connections.avatar")
+                Text(connection.member.name)
+                    .font(FWBFont.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 moderationMenu(connection.member)
             }
+            memberProfileButton(connection.member)
             if store.hasOlderMessages {
                 Button("Load earlier messages") { Task { await store.loadOlderMessages(connectionID: connection.id) } }
                     .disabled(store.isLoadingMessages)
@@ -557,24 +719,23 @@ struct SpotterView: View {
                 note("No messages yet.")
             }
             ForEach(store.messages) { item in
-                HStack(alignment: .top) {
-                    if item.mine { Spacer(minLength: 20) }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.body)
-                            .textSelection(.enabled)
-                        if let date = item.date {
-                            Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                                .font(FWBFont.caption)
-                                .foregroundStyle(Color.fwbMuted)
+                if item.id == latestIncomingID {
+                    let marker = ReadMarker(connectionID: connection.id, messageID: item.id)
+                    messageRow(item, member: connection.member)
+                        .onGeometryChange(for: Bool.self) { geometry in
+                            guard let viewport = geometry.bounds(of: .scrollView) else { return false }
+                            let row = geometry.frame(in: .scrollView)
+                            let seenHeight = min(viewport.height - bottomClearance, row.maxY) - max(0, row.minY)
+                            return row.height > 0 && seenHeight >= min(row.height * 0.5, 48)
+                        } action: { isVisible in
+                            if isVisible {
+                                visibleIncomingMessage = marker
+                            } else if visibleIncomingMessage == marker {
+                                visibleIncomingMessage = nil
+                            }
                         }
-                    }
-                    .padding(10)
-                    .background(item.mine ? Color.fwbBrandPrimary.opacity(0.15) : Color.fwbSurfaceRaised,
-                                in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
-                    if !item.mine {
-                        moderationMenu(connection.member, messageID: item.id)
-                        Spacer(minLength: 20)
-                    }
+                } else {
+                    messageRow(item, member: connection.member)
                 }
             }
             Button("Refresh messages") { Task { await store.refreshMessages(connectionID: connection.id) } }
@@ -588,6 +749,53 @@ struct SpotterView: View {
                 .disabled(store.isWorking || cleanedMessage.isEmpty || cleanedMessage.unicodeScalars.count > SpotterStore.messageLimit)
                 .accessibilityIdentifier("spotter.chats.send")
         }
+        .task(id: readMarker) {
+            guard let readMarker else { return }
+            do { try await Task.sleep(for: .milliseconds(300)) }
+            catch { return }
+            guard !Task.isCancelled,
+                  visibleReadMarker(connectionID: connection.id) == readMarker else { return }
+            await store.markConversationRead(connectionID: readMarker.connectionID, through: readMarker.messageID)
+        }
+    }
+
+    private func visibleReadMarker(connectionID: UUID) -> ReadMarker? {
+        guard contentLoad.active, section == .connections, scenePhase == .active,
+              profileDestination == nil, reportTarget == nil, blockTarget == nil,
+              selectedChatID == connectionID,
+              store.connections.contains(where: { $0.id == connectionID && $0.status == .accepted && $0.unreadCount > 0 }),
+              let marker = visibleIncomingMessage, marker.connectionID == connectionID,
+              marker.messageID == store.messages.last(where: { !$0.mine })?.id else { return nil }
+        return marker
+    }
+
+    private func messageRow(_ item: SpotterMessage, member: SpotterMember) -> some View {
+        HStack(alignment: .top) {
+            if item.mine { Spacer(minLength: 20) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.body).textSelection(.enabled)
+                if let date = item.date {
+                    Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .padding(10)
+            .background(item.mine ? Color.fwbBrandPrimary.opacity(0.15) : Color.fwbSurfaceRaised,
+                        in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+            if !item.mine {
+                moderationMenu(member, messageID: item.id)
+                Spacer(minLength: 20)
+            }
+        }
+    }
+
+    private func memberProfileButton(_ member: SpotterMember) -> some View {
+        Button("View profile", systemImage: "person.crop.circle") { profileDestination = .member(member) }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel("View \(member.name)’s Spotter profile")
+            .accessibilityIdentifier("spotter.member.viewProfile")
     }
 
     private func memberCard(_ member: SpotterMember) -> some View {
@@ -694,8 +902,8 @@ struct SpotterView: View {
     }
 
     private var liveUpdates: LiveUpdateScope? {
-        guard contentLoad.active, scenePhase == .active, section == .requests || section == .chats else { return nil }
-        return LiveUpdateScope(section: section, chatID: section == .chats ? selectedChatID : nil)
+        guard contentLoad.active, scenePhase == .active, section == .requests || section == .connections else { return nil }
+        return LiveUpdateScope(section: section, chatID: section == .connections ? selectedChatID : nil)
     }
 
     private func pollIncomingActivity(_ scope: LiveUpdateScope) async {
@@ -728,7 +936,7 @@ struct SpotterView: View {
             await store.refreshMembers(gender: partnerGender.filter)
         case .requests:
             break
-        case .chats:
+        case .connections:
             if let selectedChatID, store.connections.contains(where: { $0.id == selectedChatID && $0.status == .accepted }) {
                 await store.refreshMessages(connectionID: selectedChatID)
             }
@@ -767,7 +975,6 @@ struct SpotterView: View {
         Task {
             guard await store.setActive(active) else { return }
             closeChat()
-            memberIndex = 0
             open(profileStage)
         }
     }
@@ -778,20 +985,7 @@ struct SpotterView: View {
         if let radius { profile.radius = radius }
         Task {
             guard await store.saveProfile(profile) else { return }
-            memberIndex = 0
             await store.refreshMembers(gender: partnerGender.filter)
-        }
-    }
-
-    private func browseProfile(_ step: Int) {
-        let requested = memberIndex + step
-        if store.members.indices.contains(requested) {
-            memberIndex = requested
-        } else if step > 0, store.hasMoreMembers, !store.isLoadingMembers {
-            Task {
-                await store.loadMoreMembers()
-                if store.members.indices.contains(requested) { memberIndex = requested }
-            }
         }
     }
 
@@ -805,12 +999,13 @@ struct SpotterView: View {
     private func openChat(_ id: UUID) {
         if selectedChatID != id { closeChat() }
         selectedChatID = id
-        section = .chats
+        section = .connections
     }
 
     private func closeChat() {
         store.closeConversation()
         selectedChatID = nil
+        visibleIncomingMessage = nil
         message = ""
     }
 
@@ -830,7 +1025,9 @@ struct SpotterView: View {
         Task {
             guard await store.block(memberID: member.id) else { return }
             if let chatID, selectedChatID == chatID { closeChat() }
-            memberIndex = 0
+            if case .member(let displayedMember) = profileDestination, displayedMember.id == member.id {
+                profileDestination = nil
+            }
             notice = "Member blocked."
         }
     }
@@ -856,6 +1053,13 @@ struct SpotterView: View {
     private func open(_ next: Stage) {
         guard stage != next else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+            if case .setup(let nextStep) = next {
+                if case .setup(let currentStep) = stage {
+                    setupMovesForward = nextStep.rawValue > currentStep.rawValue
+                } else {
+                    setupMovesForward = true
+                }
+            }
             stage = next
         }
     }
@@ -950,8 +1154,37 @@ private extension SpotterView {
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case discover = "Discover", requests = "Requests", chats = "Chats"
+        case discover = "Discover", requests = "Requests", connections = "Connections"
         var id: Self { self }
+    }
+
+    enum ProfileDestination: Hashable {
+        case own(firstActivation: Bool)
+        case member(SpotterMember)
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs, rhs) {
+            case (.own(let left), .own(let right)): left == right
+            case (.member(let left), .member(let right)): left.id == right.id
+            default: false
+            }
+        }
+
+        func hash(into hasher: inout Hasher) {
+            switch self {
+            case .own(let firstActivation):
+                hasher.combine(0)
+                hasher.combine(firstActivation)
+            case .member(let member):
+                hasher.combine(1)
+                hasher.combine(member.id)
+            }
+        }
+    }
+
+    struct ReadMarker: Equatable {
+        let connectionID: UUID
+        let messageID: UUID
     }
 
     enum PartnerGender: String, CaseIterable, Identifiable {

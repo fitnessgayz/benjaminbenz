@@ -38,6 +38,12 @@ struct SpotterMember: Decodable, Identifiable, Equatable {
     let gym: String
     let frequency: String
     let gender: String
+    let portraitPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, about, goals, preferences, availability, level, gym, frequency, gender
+        case portraitPath = "portrait_path"
+    }
 }
 
 struct SpotterConnection: Decodable, Identifiable, Equatable {
@@ -49,10 +55,14 @@ struct SpotterConnection: Decodable, Identifiable, Equatable {
     let direction: Direction
     let status: Status
     let updatedAt: String
+    private let unreadMessages: Int?
+
+    var unreadCount: Int { max(0, unreadMessages ?? 0) }
 
     enum CodingKeys: String, CodingKey {
         case id, member, direction, status
         case updatedAt = "updated_at"
+        case unreadMessages = "unread_count"
     }
 }
 
@@ -68,6 +78,43 @@ struct SpotterMessage: Decodable, Identifiable, Equatable {
     }
 
     var date: Date? { ContinuityDateCoding.date(from: createdAt) }
+}
+
+struct SpotterSharedStats: Codable, Equatable {
+    var workouts: Int? = nil
+    var workingSets: Int? = nil
+    var streakWeeks: Int? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case workouts
+        case workingSets = "working_sets"
+        case streakWeeks = "streak_weeks"
+    }
+
+    var isEmpty: Bool { workouts == nil && workingSets == nil && streakWeeks == nil }
+}
+
+struct SpotterPhoto: Decodable, Equatable, Identifiable {
+    enum Status: String, Decodable { case pending, approved, rejected }
+    let slot: Int
+    let path: String
+    let status: Status
+    var id: Int { slot }
+}
+
+struct SpotterProfileDetails: Decodable, Equatable {
+    var bodyType = ""
+    var supplements = ""
+    var currentProgram = ""
+    var sharedStats = SpotterSharedStats()
+    var photos: [SpotterPhoto] = []
+
+    enum CodingKeys: String, CodingKey {
+        case bodyType = "body_type"
+        case supplements, photos
+        case currentProgram = "current_program"
+        case sharedStats = "shared_stats"
+    }
 }
 
 @MainActor
@@ -106,6 +153,7 @@ final class SpotterStore: ObservableObject {
     private var nextMemberOffset = 0
     private var selectedConversation: UUID?
     private var pendingMessages: [UUID: PendingMessage] = [:]
+    private var lastMarkedMessage: [UUID: UUID] = [:]
 
     private struct PendingMessage {
         let id = UUID()
@@ -415,6 +463,106 @@ final class SpotterStore: ObservableObject {
         }
     }
 
+    func markConversationRead(connectionID: UUID, through messageID: UUID) async {
+        struct Parameters: Encodable { let p_connection_id: UUID; let p_message_id: UUID }
+        guard profile?.active == true, selectedConversation == connectionID,
+              lastMarkedMessage[connectionID] != messageID else { return }
+        do {
+            let confirmed: Bool = try await rpc("spotter_mark_chat_read", params: Parameters(
+                p_connection_id: connectionID, p_message_id: messageID
+            ))
+            guard confirmed else { return }
+            lastMarkedMessage[connectionID] = messageID
+            await refreshConnections(quietly: true)
+        } catch {
+            // Reading a chat remains possible while the read marker sync is unavailable.
+        }
+    }
+
+    func profileDetails(memberID: UUID? = nil) async throws -> SpotterProfileDetails {
+        struct Parameters: Encodable { let p_member_id: UUID? }
+        return try await rpc("spotter_profile_details", params: Parameters(p_member_id: memberID))
+    }
+
+    func saveProfileDetails(_ details: SpotterProfileDetails) async throws -> SpotterProfileDetails {
+        struct Parameters: Encodable {
+            let p_body_type: String
+            let p_supplements: String
+            let p_current_program: String
+            let p_shared_stats: SpotterSharedStats
+        }
+        return try await rpc("spotter_save_profile_details", params: Parameters(
+            p_body_type: details.bodyType,
+            p_supplements: details.supplements.trimmingCharacters(in: .whitespacesAndNewlines),
+            p_current_program: details.currentProgram.trimmingCharacters(in: .whitespacesAndNewlines),
+            p_shared_stats: details.sharedStats
+        ))
+    }
+
+    func loadShareableStats() async -> SpotterSharedStats? {
+        guard let session = try? await verifiedSession(), let email = session.user.email else { return nil }
+        return await SpotterWorkoutStats.load(email: email)
+    }
+
+    func uploadProfilePhoto(_ jpeg: Data, slot: Int, replacing oldPath: String?) async throws {
+        struct Reservation: Encodable { let p_slot: Int; let p_upload_id: UUID }
+        struct Submission: Encodable { let p_upload_id: UUID }
+        let uploadID = UUID()
+        let path: String = try await rpc("spotter_reserve_photo", params: Reservation(p_slot: slot, p_upload_id: uploadID))
+        let storage = try await photoStorage()
+        try await storage.upload(path, data: jpeg, options: FileOptions(
+            cacheControl: "0", contentType: "image/jpeg", upsert: false
+        ))
+        let confirmed: Bool = try await rpc("spotter_submit_photo", params: Submission(p_upload_id: uploadID))
+        guard confirmed else { throw SpotterError.notConfirmed }
+        if let oldPath, oldPath != path {
+            _ = try? await storage.remove(paths: [oldPath])
+        }
+    }
+
+    func removeProfilePhoto(_ photo: SpotterPhoto) async throws {
+        struct Parameters: Encodable { let p_slot: Int }
+        let confirmed: Bool = try await rpc("spotter_remove_photo", params: Parameters(p_slot: photo.slot))
+        guard confirmed else { throw SpotterError.notConfirmed }
+        let storage = try await photoStorage()
+        _ = try? await storage.remove(paths: [photo.path])
+    }
+
+    func profilePhotoData(path: String) async throws -> Data {
+        let storage = try await photoStorage()
+        let data = try await storage.download(path: path)
+        try verifyAccount()
+        return data
+    }
+
+    func reportProfilePhoto(path: String, reason: String) async throws {
+        struct Parameters: Encodable { let p_path: String; let p_reason: String }
+        let confirmed: Bool = try await rpc("spotter_report_photo", params: Parameters(p_path: path, p_reason: reason))
+        guard confirmed else { throw SpotterError.notConfirmed }
+    }
+
+    private func photoStorage() async throws -> StorageFileApi {
+        let session = try await verifiedSession()
+        let client = client
+        let accountID = accountID
+        let transport = StorageHTTPSession(fetch: { request in
+            try Task.checkCancellation()
+            guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
+            var request = request
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            return try await URLSession.shared.data(for: request)
+        }, upload: { request, bytes in
+            try Task.checkCancellation()
+            guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
+            return try await URLSession.shared.upload(for: request, from: bytes)
+        })
+        return SupabaseStorageClient(configuration: StorageClientConfiguration(
+            url: AppConfiguration.supabaseURL.appendingPathComponent("storage/v1"),
+            headers: ["apikey": AppConfiguration.supabasePublishableKey, "Authorization": "Bearer \(session.accessToken)"],
+            session: transport
+        )).from("spotter-profile-photos")
+    }
+
     private func applyProfile(_ updated: SpotterProfile?) {
         let searchChanged = profile?.zip != updated?.zip || profile?.searchArea != updated?.searchArea
             || profile?.radius != updated?.radius
@@ -472,11 +620,16 @@ final class SpotterStore: ObservableObject {
         guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
     }
 
-    private func authenticatedTransport() async throws -> PostgrestClient {
+    private func verifiedSession() async throws -> Session {
         try verifyAccount()
         let session = try await client.auth.session
         try verifyAccount()
         guard session.user.id == accountID else { throw CancellationError() }
+        return session
+    }
+
+    private func authenticatedTransport() async throws -> PostgrestClient {
+        let session = try await verifiedSession()
         // Pin each RPC to the verified account. The shared SDK client can swap its token on account change.
         let client = client
         let accountID = accountID
