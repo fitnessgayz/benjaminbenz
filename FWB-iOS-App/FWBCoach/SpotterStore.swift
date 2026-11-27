@@ -372,8 +372,12 @@ final class SpotterStore: ObservableObject {
     }
 
     #if DEBUG
-    func seedGlassAudit() {
+    func seedGlassAudit(hasProfile: Bool) {
         isGlassAudit = true
+        guard hasProfile else {
+            applyProfile(nil)
+            return
+        }
         var sample = SpotterProfile()
         sample.active = true
         sample.name = "Alex"

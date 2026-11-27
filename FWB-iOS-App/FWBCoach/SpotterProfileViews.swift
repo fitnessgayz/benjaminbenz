@@ -652,66 +652,124 @@ struct SpotterMemberProfileView: View {
 
 struct SpotterExampleProfilesView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var page = 0
+    let hiddenIDs: Set<Int>
+    let onHide: (Int) -> Void
+    let onHideAll: () -> Void
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Text("Fictional profiles for preview")
-                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                    .padding(.horizontal, FWBLayout.pagePadding)
-                TabView(selection: $page) {
-                    ForEach(Example.all) { example in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 13) {
-                                examplePortrait(example).clipShape(.rect(cornerRadius: 18))
-                                Text(example.name).font(FWBFont.title.bold())
-                                Text(example.focus).font(FWBFont.headline).foregroundStyle(Color.fwbHeading)
-                                Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
-                                sampleStats(example)
-                            }
-                            .frame(maxWidth: 470).padding(.horizontal, 20).padding(.bottom, 16)
-                            .frame(maxWidth: .infinity)
-                        }
-                        .tag(example.id)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                HStack {
-                    Button {
-                        page -= 1
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Previous sample profile")
-                    .disabled(page == 0)
-                    Spacer()
-                    Text("\(page + 1) of \(Example.all.count)")
-                        .font(FWBFont.footnote.monospacedDigit())
+            ScrollView {
+                if SpotterDemoProfilesDeck.profileIDs.isSubset(of: hiddenIDs) {
+                    Text("Demo profiles are hidden.")
+                        .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
-                    Spacer()
-                    Button {
-                        page += 1
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Next sample profile")
-                    .disabled(page == Example.all.count - 1)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    SpotterDemoProfilesDeck(hiddenIDs: hiddenIDs, onHide: onHide, onHideAll: onHideAll)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, FWBLayout.pagePadding)
-                .frame(maxWidth: 510)
             }
-            .padding(.vertical, 8)
+            .contentMargins(FWBLayout.pagePadding, for: .scrollContent)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Sample profiles")
+            .navigationTitle("Demo profiles")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+}
+
+struct SpotterDemoProfilesDeck: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selectedID: Int?
+    let hiddenIDs: Set<Int>
+    let onHide: (Int) -> Void
+    let onHideAll: () -> Void
+
+    static let profileIDs = Set(Example.all.map(\.id))
+
+    var body: some View {
+        let profiles = Example.all.filter { !hiddenIDs.contains($0.id) }
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(profiles.enumerated()), id: \.element.id) { index, example in
+                    card(example, profiles: profiles, index: index)
+                        .containerRelativeFrame(.horizontal)
+                        .id(example.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $selectedID)
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: 470, alignment: .leading)
+    }
+
+    private func card(_ example: Example, profiles: [Example], index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Demo profile · Fictional")
+                .font(FWBFont.caption.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+            hideControls(example, profiles: profiles, index: index)
+            examplePortrait(example).clipShape(.rect(cornerRadius: 18))
+            Text(example.name)
+                .font(FWBFont.title.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityActions {
+                    if index > profiles.startIndex {
+                        Button("Previous demo profile") { select(profiles[index - 1].id) }
+                    }
+                    if index + 1 < profiles.endIndex {
+                        Button("Next demo profile") { select(profiles[index + 1].id) }
+                    }
+                }
+            Text(example.focus).font(FWBFont.headline).foregroundStyle(Color.fwbHeading)
+            Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
+            sampleStats(example)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.fwbCard, in: .rect(cornerRadius: 20))
+        .accessibilityIdentifier("spotter.demos.card.\(example.id)")
+    }
+
+    private func select(_ id: Int?) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selectedID = id }
+    }
+
+    private func hideControls(_ example: Example, profiles: [Example], index: Int) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            Button {
+                let nextIndex = index + 1 < profiles.endIndex ? index + 1 : index - 1
+                onHide(example.id)
+                select(profiles.indices.contains(nextIndex) ? profiles[nextIndex].id : nil)
+            } label: {
+                Label("Hide", systemImage: "eye.slash")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Hide \(example.name)’s demo profile")
+            .accessibilityIdentifier("spotter.demos.hide")
+
+            Button {
+                select(nil)
+                onHideAll()
+            } label: {
+                Text("Hide all demos")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("spotter.demos.hideAll")
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .foregroundStyle(Color.fwbHeading)
+        .buttonStyle(.plain)
     }
 
     private func sampleStats(_ example: Example) -> some View {

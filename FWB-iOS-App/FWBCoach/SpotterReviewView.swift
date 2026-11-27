@@ -24,6 +24,7 @@ struct SpotterView: View {
     @State private var section = Section.discover
     @State private var profileDestination: ProfileDestination?
     @State private var showsExampleProfiles = false
+    @State private var expandsDemoProfiles = false
     @State private var showsDiscoveryFilters = false
     @State private var discoveryPreferences: DeviceDiscoveryPreferences
     @State private var draftPartnerGender = PartnerGender.everyone
@@ -85,7 +86,10 @@ struct SpotterView: View {
             }
             .sheet(isPresented: $showsWaiver) { waiver }
             .sheet(isPresented: $showsDiscoveryFilters) {
-                DiscoveryFilterSheet(filters: appliedDiscoveryFilters, onApply: applyDiscoveryFilters)
+                DiscoveryFilterSheet(filters: appliedDiscoveryFilters,
+                                     showsDemos: !discoveryPreferences.demosAreHidden,
+                                     hasHiddenDemos: !hiddenDemoIDs.isEmpty,
+                                     onApply: applyDiscoveryFilters)
             }
             .sheet(item: clubWaiverBinding(for: .groups)) { clubWaiverSheet($0) }
     }
@@ -121,7 +125,11 @@ struct SpotterView: View {
         groupedGlass {
             VStack(spacing: 7) {
                 spotterHeader
-                if stage == .browse, !previewMode || isGlassAudit { spotterSections }
+                if stage == .browse, !previewMode || isGlassAudit {
+                    spotterSections
+                    mySpotterProfileButton
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
             .padding(.horizontal, 14)
@@ -140,25 +148,30 @@ struct SpotterView: View {
     private var spotterHeader: some View {
         HStack(spacing: 7) {
             Button(action: onExit) {
-                Label("GRUNTR", systemImage: "chevron.left")
+                Label("Back", systemImage: "chevron.left")
                     .font(FWBFont.caption.weight(.semibold))
-                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Color.fwbFocus)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .frame(minHeight: 44)
-                    .modifier(SpotterGlassSurface(shape: Capsule(), interactive: true))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .modifier(SpotterGlassSurface(shape: Capsule(), interactive: true))
             .accessibilityLabel("Back to GRUNTR")
             .accessibilityIdentifier("spotter.exit")
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 7) {
                 FWBMark(size: 26, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
-                Text("Spotter").font(FWBFont.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
+                Text("GRUNTR Spotter")
+                    .font(FWBFont.title3.weight(.bold))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+            .layoutPriority(1)
 
             Group {
                 if stage == .browse && (!previewMode || isGlassAudit) {
@@ -187,9 +200,12 @@ struct SpotterView: View {
             guard isSelectedTab else { return }
             #if DEBUG
             if isGlassAudit {
-                if !store.hasLoaded { store.seedGlassAudit() }
+                if !store.hasLoaded {
+                    let isNewProfile = ProcessInfo.processInfo.arguments.contains("--spotter-audit-new-profile")
+                    store.seedGlassAudit(hasProfile: !isNewProfile)
+                }
                 loadedDiscoveryScope = discoveryScope
-                open(.browse)
+                if !stage.isEnrolling { open(profileStage) }
                 return
             }
             #endif
@@ -307,7 +323,7 @@ struct SpotterView: View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Find a workout partner", icon: "person.2.fill")
             Text("Find someone who shares your training goals, schedule, and gym preferences.")
-            Button("Get started") {
+            Button("Create Spotter Profile") {
                 draft = SpotterProfile()
                 draftPartnerGender = partnerGender
                 trainingDetailsDraft = SpotterProfileDetails()
@@ -603,17 +619,50 @@ struct SpotterView: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
         return layout {
             discoverFilters.frame(maxWidth: duoLayout.showsColumns ? 225 : .infinity, alignment: .leading)
-            discoverResults.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 16) {
+                discoverResults
+                if canShowDemoProfiles {
+                    if showsDemosInEmptyDiscovery {
+                        demoProfilesDeck
+                    } else {
+                        DisclosureGroup("Demo profiles", isExpanded: $expandsDemoProfiles) {
+                            demoProfilesDeck.padding(.top, 10)
+                        }
+                        .accessibilityIdentifier("spotter.demo.reveal")
+                    }
+                }
+            }
+            .frame(maxWidth: 460, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    private var hiddenDemoIDs: Set<Int> { discoveryPreferences.hiddenDemoProfileIDs ?? [] }
+
+    private var canShowDemoProfiles: Bool {
+        !discoveryPreferences.demosAreHidden && !SpotterDemoProfilesDeck.profileIDs.isSubset(of: hiddenDemoIDs)
+    }
+
+    private var showsDemosInEmptyDiscovery: Bool {
+        loadedDiscoveryScope == discoveryScope && appliedDiscoveryFilters == SpotterDiscoveryFilters()
+            && discoveryMembers.isEmpty && !store.isLoadingMembers && !store.hasMoreMembers
+            && discoveryPageRequest == nil && store.errorMessage == nil
+    }
+
+    private var demoProfilesDeck: some View {
+        SpotterDemoProfilesDeck(hiddenIDs: hiddenDemoIDs, onHide: hideDemoProfile, onHideAll: hideAllDemoProfiles)
+    }
+
     private var discoverFilters: some View {
-        HStack(alignment: .center) {
+        let layout = duoLayout.showsColumns || dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Discover").font(FWBFont.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
                 note("Closest first")
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button { showsDiscoveryFilters = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(FWBFont.subheadline.weight(.semibold))
@@ -628,27 +677,29 @@ struct SpotterView: View {
         }
     }
 
+    private var mySpotterProfileButton: some View {
+        Button {
+            groupDestination = .profile
+        } label: {
+            Label("My Spotter profile", systemImage: "person.crop.circle")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbFocus)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
+        .accessibilityIdentifier("spotter.profile")
+    }
+
     private var groups: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Groups")
-                        .font(FWBFont.title3.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                    note("Near your training ZIP")
-                }
-                Spacer(minLength: 2)
-                Button {
-                    groupDestination = .profile
-                } label: {
-                    Text("My profile")
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 44)
-                        .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("spotter.profile")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Groups")
+                    .font(FWBFont.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                note("Near your training ZIP")
             }
             if store.localClubs.isEmpty && store.isLoadingClubs {
                 ProgressView("Loading groups…")
@@ -749,6 +800,11 @@ struct SpotterView: View {
     private var joinedGroupsScreen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Button("Edit Spotter profile", systemImage: "person.crop.circle") {
+                    showsJoinedProfileEditor = true
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("spotter.profile.open")
                 heading("Joined groups", icon: "person.3")
                 let joined = store.localClubs.filter(\.joined)
                 if joined.isEmpty {
@@ -790,7 +846,12 @@ struct SpotterView: View {
                 .toolbar(.visible, for: .navigationBar)
         }
         .sheet(item: clubWaiverBinding(for: .profile)) { clubWaiverSheet($0) }
-        .sheet(isPresented: $showsExampleProfiles) { SpotterExampleProfilesView() }
+        .sheet(isPresented: $showsExampleProfiles) {
+            SpotterExampleProfilesView(hiddenIDs: hiddenDemoIDs, onHide: hideDemoProfile) {
+                hideAllDemoProfiles()
+                showsExampleProfiles = false
+            }
+        }
         .confirmationDialog("Pause Spotter?", isPresented: $confirmsPause, titleVisibility: .visible) {
             Button("Pause Spotter", role: .destructive) { changeActive(false) }
         } message: {
@@ -806,8 +867,6 @@ struct SpotterView: View {
 
     private var joinedProfileOptions: some View {
         Menu {
-            Button("Edit Spotter profile", systemImage: "person.crop.circle") { showsJoinedProfileEditor = true }
-                .accessibilityIdentifier("spotter.profile.open")
             Button("Edit matching preferences", systemImage: "slider.horizontal.3") {
                 groupDestination = nil
                 editProfile()
@@ -822,10 +881,12 @@ struct SpotterView: View {
             }
             .accessibilityValue(store.profile?.searchArea == "radius" ? "Within \(store.profile?.radius ?? 5) miles" : "Same ZIP")
             .accessibilityIdentifier("spotter.discover.coverage")
-            Button("Try sample profiles", systemImage: "rectangle.on.rectangle") {
-                showsExampleProfiles = true
+            if canShowDemoProfiles {
+                Button("Try demo profiles", systemImage: "rectangle.on.rectangle") {
+                    showsExampleProfiles = true
+                }
+                .accessibilityIdentifier("spotter.discover.examples")
             }
-            .accessibilityIdentifier("spotter.discover.examples")
             if !discoveryPreferences.hiddenMembers.isEmpty {
                 Button("Show hidden profiles", systemImage: "eye") {
                     groupDestination = nil
@@ -1926,16 +1987,33 @@ struct SpotterView: View {
         if isGlassAudit { loadedDiscoveryScope = discoveryScope }
     }
 
-    private func applyDiscoveryFilters(_ filters: SpotterDiscoveryFilters) {
-        guard filters != appliedDiscoveryFilters else { return }
+    private func applyDiscoveryFilters(_ filters: SpotterDiscoveryFilters, showsDemos: Bool, restoresHiddenDemos: Bool) {
+        let filtersChanged = filters != appliedDiscoveryFilters
         var updated = discoveryPreferences
-        updated.gender = filters.gender.flatMap(PartnerGender.init(rawValue:)) ?? .everyone
-        var extraFilters = filters
-        extraFilters.gender = nil
-        updated.filters = extraFilters == SpotterDiscoveryFilters() ? nil : extraFilters
-        loadedDiscoveryScope = nil
+        if filtersChanged {
+            updated.gender = filters.gender.flatMap(PartnerGender.init(rawValue:)) ?? .everyone
+            var extraFilters = filters
+            extraFilters.gender = nil
+            updated.filters = extraFilters == SpotterDiscoveryFilters() ? nil : extraFilters
+            loadedDiscoveryScope = nil
+        }
+        updated.hidesDemoProfiles = showsDemos ? nil : true
+        if restoresHiddenDemos { updated.hiddenDemoProfileIDs = nil }
         saveDiscoveryPreferences(updated)
-        if isGlassAudit { loadedDiscoveryScope = discoveryScope }
+        if filtersChanged && isGlassAudit { loadedDiscoveryScope = discoveryScope }
+    }
+
+    private func hideDemoProfile(_ id: Int) {
+        var updated = discoveryPreferences
+        updated.hiddenDemoProfileIDs = hiddenDemoIDs.union([id])
+        saveDiscoveryPreferences(updated)
+    }
+
+    private func hideAllDemoProfiles() {
+        var updated = discoveryPreferences
+        updated.hidesDemoProfiles = true
+        expandsDemoProfiles = false
+        saveDiscoveryPreferences(updated)
     }
 
     private func hideFromDiscovery(_ member: SpotterMember) {
@@ -2389,10 +2467,16 @@ private extension SpotterView {
     struct DiscoveryFilterSheet: View {
         @Environment(\.dismiss) private var dismiss
         @State private var filters: SpotterDiscoveryFilters
-        let onApply: (SpotterDiscoveryFilters) -> Void
+        @State private var showsDemos: Bool
+        @State private var restoresHiddenDemos = false
+        let hasHiddenDemos: Bool
+        let onApply: (SpotterDiscoveryFilters, Bool, Bool) -> Void
 
-        init(filters: SpotterDiscoveryFilters, onApply: @escaping (SpotterDiscoveryFilters) -> Void) {
+        init(filters: SpotterDiscoveryFilters, showsDemos: Bool, hasHiddenDemos: Bool,
+             onApply: @escaping (SpotterDiscoveryFilters, Bool, Bool) -> Void) {
             _filters = State(initialValue: filters)
+            _showsDemos = State(initialValue: showsDemos)
+            self.hasHiddenDemos = hasHiddenDemos
             self.onApply = onApply
         }
 
@@ -2445,6 +2529,18 @@ private extension SpotterView {
                                 .accessibilityIdentifier("spotter.filters.reset")
                         }
                     }
+                    SwiftUI.Section {
+                        Toggle("Show demo profiles", isOn: $showsDemos)
+                            .accessibilityIdentifier("spotter.filters.showDemos")
+                        if hasHiddenDemos {
+                            Button(restoresHiddenDemos ? "Demo profiles will be restored" : "Restore hidden demo profiles") {
+                                restoresHiddenDemos = true
+                                showsDemos = true
+                            }
+                            .disabled(restoresHiddenDemos)
+                            .accessibilityIdentifier("spotter.filters.restoreDemos")
+                        }
+                    }
                 }
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
@@ -2457,7 +2553,7 @@ private extension SpotterView {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Apply") {
                             filters.gym = trimmedGymName
-                            onApply(filters)
+                            onApply(filters, showsDemos, restoresHiddenDemos)
                             dismiss()
                         }
                         .disabled(!gymNameIsValid)
@@ -2552,6 +2648,10 @@ private extension SpotterView {
         var gender = PartnerGender.everyone
         var hiddenMembers: Set<UUID> = []
         var filters: SpotterDiscoveryFilters?
+        var hiddenDemoProfileIDs: Set<Int>?
+        var hidesDemoProfiles: Bool?
+
+        var demosAreHidden: Bool { hidesDemoProfiles == true }
     }
 
     enum PartnerGender: String, CaseIterable, Codable, Identifiable {

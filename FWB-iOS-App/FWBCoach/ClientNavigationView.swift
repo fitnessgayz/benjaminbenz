@@ -677,9 +677,7 @@ struct ClientRootView: View {
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
         case .spotter:
-            SpotterView(account: account, previewMode: programStore.isPreview) {
-                selectTab(returnFromSpotterTab)
-            }
+            SpotterView(account: account, previewMode: programStore.isPreview, onExit: exitSpotter)
                 .id(account.id)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
@@ -868,6 +866,12 @@ struct ClientRootView: View {
         }
         isDockMinimized = false
         tabRootResetRequests[tab] = UUID()
+    }
+
+    private func exitSpotter() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        isKeyboardVisible = false
+        selectTab(returnFromSpotterTab)
     }
 
     private func selectTab(_ tab: ClientRootTab) {
