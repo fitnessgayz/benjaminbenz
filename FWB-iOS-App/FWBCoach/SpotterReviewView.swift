@@ -17,7 +17,7 @@ struct SpotterView: View {
     @State private var editingProfile = false
     @State private var setupMovesForward = true
     @State private var confirmsAdult = false
-    @State private var showsWaiver = false
+    @State private var waiverPresentation: WaiverPresentation?
     @State private var agreesToWaiver = false
     @State private var section = Section.discover
     @State private var expandsProfileRequests = false
@@ -79,7 +79,7 @@ struct SpotterView: View {
                 profileScreen(destination)
             }
             .navigationDestination(item: $clubBoardID) { clubBoardScreen($0) }
-            .sheet(isPresented: $showsWaiver) { waiver }
+            .sheet(item: $waiverPresentation) { waiver($0) }
             .sheet(isPresented: $showsDiscoveryFilters) {
                 DiscoveryFilterSheet(filters: appliedDiscoveryFilters,
                                      showsDemos: !discoveryPreferences.demosAreHidden,
@@ -324,6 +324,7 @@ struct SpotterView: View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Find a workout partner", icon: "person.2.fill")
             Text("Find someone who shares your training goals, schedule, and gym preferences.")
+            note("Confirm you’re 18 or older, complete the matching questionnaire, and accept the Spotter waiver before your profile goes live.")
             Button("Create Spotter Profile") {
                 draft = SpotterProfile()
                 draftPartnerGender = partnerGender
@@ -393,7 +394,7 @@ struct SpotterView: View {
                     saveProfile()
                 } else {
                     agreesToWaiver = false
-                    showsWaiver = true
+                    waiverPresentation = .activation
                 }
             }
             .buttonStyle(FWBPrimaryButtonStyle())
@@ -482,20 +483,22 @@ struct SpotterView: View {
         }
     }
 
-    private var waiver: some View {
+    private func waiver(_ presentation: WaiverPresentation) -> some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     heading("Spotter liability waiver", icon: "doc.text")
                     Text("Meeting and exercising with other members is voluntary and involves risks, including injury. Spotter connects members. You decide where, how, and with whom you train.")
                     Text("To the extent permitted by law, you assume those risks and release GRUNTR from claims arising from your voluntary participation in workouts or meetups you arrange through Spotter.")
-                    Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
-                        .accessibilityIdentifier("spotter.waiver.agree")
-                    statusMessages
-                    Button("Agree and activate") { saveProfile() }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(!agreesToWaiver || !confirmsAdult || store.isWorking)
-                        .accessibilityIdentifier("spotter.waiver.activate")
+                    if presentation == .activation {
+                        Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
+                            .accessibilityIdentifier("spotter.waiver.agree")
+                        statusMessages
+                        Button("Agree and activate") { saveProfile() }
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                            .disabled(!agreesToWaiver || !confirmsAdult || store.isWorking)
+                            .accessibilityIdentifier("spotter.waiver.activate")
+                    }
                 }
                 .frame(maxWidth: 520)
                 .padding(FWBLayout.pagePadding)
@@ -506,11 +509,14 @@ struct SpotterView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showsWaiver = false }.disabled(store.isWorking)
+                    Button(presentation == .activation ? "Cancel" : "Done") {
+                        waiverPresentation = nil
+                    }
+                    .disabled(presentation == .activation && store.isWorking)
                 }
             }
         }
-        .interactiveDismissDisabled(store.isWorking)
+        .interactiveDismissDisabled(presentation == .activation && store.isWorking)
     }
 
     private var activation: some View {
@@ -550,9 +556,7 @@ struct SpotterView: View {
             Button("My Spotter Profile") { profileDestination = .own(firstActivation: false) }
                 .buttonStyle(FWBSecondaryButtonStyle())
                 .accessibilityIdentifier("spotter.profile.open")
-            Button("Edit matching preferences", action: editProfile)
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .disabled(store.isWorking)
+            profileSetupActions
         }
     }
 
@@ -814,6 +818,7 @@ struct SpotterView: View {
     private var spotterProfileTab: some View {
         VStack(alignment: .leading, spacing: 12) {
             profileActions
+            profileSetupActions
             if expandsProfileRequests {
                 requests
             }
@@ -882,9 +887,37 @@ struct SpotterView: View {
         .background(Color.fwbCard, in: .rect(cornerRadius: 13))
     }
 
+    private var profileSetupActions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button(action: editProfile) {
+                Label("Matching questionnaire", systemImage: "list.bullet.clipboard")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(store.isWorking || previewMode)
+            .accessibilityIdentifier("spotter.profile.questionnaire")
+
+            Button {
+                waiverPresentation = .review
+            } label: {
+                Label("View waiver", systemImage: "doc.text")
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("spotter.profile.waiver")
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.fwbFocus)
+        .padding(.horizontal, 12)
+        .background(Color.fwbCard, in: .rect(cornerRadius: 13))
+    }
+
     private var profileOptions: some View {
         Menu {
-            Button("Edit matching preferences", systemImage: "slider.horizontal.3", action: editProfile)
             Menu {
                 Button("Same ZIP") { changeSearchCoverage("same_zip") }
                 ForEach(Self.radii, id: \.self) { radius in
@@ -2150,7 +2183,7 @@ struct SpotterView: View {
                 trainingDetailsDraft.gymNames = []
                 trainingDetailsDraft.shareGyms = false
             }
-            showsWaiver = false
+            waiverPresentation = nil
             confirmsAdult = false
             agreesToWaiver = false
             editingProfile = false
@@ -2648,6 +2681,12 @@ private extension SpotterView {
                 }
             })
         }
+    }
+
+    enum WaiverPresentation: String, Identifiable {
+        case activation, review
+
+        var id: Self { self }
     }
 
     enum Stage: Hashable {
