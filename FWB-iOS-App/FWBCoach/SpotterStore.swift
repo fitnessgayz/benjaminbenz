@@ -1,6 +1,9 @@
 import Combine
 import Foundation
 import Supabase
+#if DEBUG
+import UIKit
+#endif
 
 struct SpotterProfile: Codable, Equatable {
     var name = ""
@@ -50,10 +53,35 @@ struct SpotterLocalClub: Decodable, Identifiable, Equatable {
     let id: String
     let memberCount: Int
     let joined: Bool
+    private let acceptedWaiver: Bool?
+
+    var waiverAccepted: Bool { acceptedWaiver == true }
+
+    init(id: String, memberCount: Int, joined: Bool, waiverAccepted: Bool) {
+        self.id = id
+        self.memberCount = memberCount
+        self.joined = joined
+        acceptedWaiver = waiverAccepted
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, joined
         case memberCount = "member_count"
+        case acceptedWaiver = "waiver_accepted"
+    }
+}
+
+struct SpotterClubPost: Decodable, Identifiable, Equatable {
+    let id: UUID
+    let authorName: String
+    let body: String
+    let createdAt: String
+    let mine: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, body, mine
+        case authorName = "author_name"
+        case createdAt = "created_at"
     }
 }
 
@@ -264,6 +292,8 @@ struct SpotterProfileDetails: Decodable, Equatable {
 @MainActor
 final class SpotterStore: ObservableObject {
     static let waiverVersion = "spotter-waiver-v1"
+    static let clubWaiverVersion = "spotter-club-waiver-v1"
+    static let clubPostLimit = 1_000
     static let messageLimit = 1_000
     static let reportReasonLimit = 500
     static let aboutLimit = 500
@@ -278,6 +308,8 @@ final class SpotterStore: ObservableObject {
     @Published private(set) var connections: [SpotterConnection] = []
     @Published private(set) var localClubs: [SpotterLocalClub] = []
     @Published private(set) var isLoadingClubs = false
+    @Published private(set) var clubPosts: [SpotterClubPost] = []
+    @Published private(set) var isLoadingClubPosts = false
     @Published private(set) var messages: [SpotterMessage] = []
     @Published private(set) var isLoadingMembers = false
     @Published private(set) var isLoadingConnections = false
@@ -295,6 +327,13 @@ final class SpotterStore: ObservableObject {
     private var membersRequestID = UUID()
     private var connectionsRequestID = UUID()
     private var clubsRequestID = UUID()
+    private var clubPostsRequestID = UUID()
+    private var selectedClubID: String?
+    private var pendingClubPosts: [String: PendingMessage] = [:]
+    #if DEBUG
+    private var isGlassAudit = false
+    private var auditClubPosts: [String: [SpotterClubPost]] = [:]
+    #endif
     private var messagesRequestID = UUID()
     private var memberFilters = SpotterDiscoveryFilters()
     private var nextMemberOffset = 0
@@ -331,6 +370,32 @@ final class SpotterStore: ObservableObject {
         self.accountID = accountID
         self.client = client
     }
+
+    #if DEBUG
+    func seedGlassAudit() {
+        isGlassAudit = true
+        var sample = SpotterProfile()
+        sample.active = true
+        sample.name = "Alex"
+        applyProfile(sample)
+        members = [
+            SpotterMember(
+                id: UUID(), name: "Mateo",
+                about: "I usually train after work and like sticking to a steady lifting schedule.",
+                goals: ["Build strength"], preferences: ["A regular workout buddy", "Accountability"],
+                availability: ["Weekday evenings"], level: "Intermediate", gym: "I have a gym membership",
+                frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
+            )
+        ]
+        let fixture: [(String, Int)] = [
+            ("running", 18), ("pickleball", 12), ("volleyball", 9), ("tennis", 14), ("hiking", 16),
+            ("cycling", 11), ("basketball", 13), ("soccer", 15), ("frisbee", 8), ("swimming", 10)
+        ]
+        localClubs = fixture.map { id, count in
+            SpotterLocalClub(id: id, memberCount: count, joined: false, waiverAccepted: false)
+        }
+    }
+    #endif
 
     func clearError() { errorMessage = nil }
 
@@ -433,6 +498,9 @@ final class SpotterStore: ObservableObject {
     }
 
     func refreshLocalClubs() async {
+        #if DEBUG
+        if isGlassAudit { return }
+        #endif
         guard profile?.active == true else { return }
         let requestID = UUID()
         clubsRequestID = requestID
@@ -445,6 +513,9 @@ final class SpotterStore: ObservableObject {
             try verifyAccount()
             guard clubsRequestID == requestID else { return }
             localClubs = clubs
+            if let selectedClubID, !clubs.contains(where: { $0.id == selectedClubID && $0.joined && $0.waiverAccepted }) {
+                closeClubBoard()
+            }
         } catch {
             if clubsRequestID == requestID {
                 showError(error, fallback: "Local groups couldn’t load. Try again.")
@@ -452,21 +523,180 @@ final class SpotterStore: ObservableObject {
         }
     }
 
-    func setLocalClubMembership(_ club: SpotterLocalClub, joined: Bool) async -> Bool {
+    func setLocalClubMembership(
+        _ club: SpotterLocalClub,
+        joined: Bool,
+        waiverVersion: String? = nil
+    ) async -> Bool {
         struct Parameters: Encodable {
             let p_club: String
             let p_joined: Bool
         }
+
+        struct WaiverParameters: Encodable {
+            let p_club: String
+            let p_version: String
+        }
+
+        #if DEBUG
+        if isGlassAudit {
+            guard !joined || club.waiverAccepted || waiverVersion == Self.clubWaiverVersion else { return false }
+            updateLocalClub(club.id, joined: joined, acceptedWaiver: waiverVersion != nil)
+            return true
+        }
+        #endif
         return await mutation(joined ? "You couldn’t join this group. Try again." : "You couldn’t leave this group. Try again.") {
-            let confirmed: Bool = try await rpc("spotter_set_club_membership", params: Parameters(
-                p_club: club.id, p_joined: joined
+            let confirmed: Bool
+            if joined, let waiverVersion {
+                confirmed = try await rpc("spotter_accept_club_waiver_and_join", params: WaiverParameters(
+                    p_club: club.id, p_version: waiverVersion
+                ))
+            } else {
+                confirmed = try await rpc("spotter_set_club_membership", params: Parameters(
+                    p_club: club.id, p_joined: joined
+                ))
+            }
+            guard confirmed else { throw SpotterError.notConfirmed }
+
+            updateLocalClub(club.id, joined: joined, acceptedWaiver: joined && waiverVersion != nil)
+            await refreshLocalClubs()
+        }
+    }
+
+    private func updateLocalClub(_ id: String, joined: Bool, acceptedWaiver: Bool) {
+        if let index = localClubs.firstIndex(where: { $0.id == id }) {
+            let current = localClubs[index]
+            let countChange = current.joined == joined ? 0 : (joined ? 1 : -1)
+            localClubs[index] = SpotterLocalClub(
+                id: id, memberCount: max(0, current.memberCount + countChange), joined: joined,
+                waiverAccepted: current.waiverAccepted || acceptedWaiver
+            )
+        }
+        if !joined {
+            pendingClubPosts.removeValue(forKey: id)
+            if selectedClubID == id { closeClubBoard() }
+        }
+    }
+
+    func refreshClubPosts(_ club: SpotterLocalClub) async {
+        struct Parameters: Encodable { let p_club: String }
+
+        guard profile?.active == true,
+              localClubs.contains(where: { $0.id == club.id && $0.joined && $0.waiverAccepted }) else {
+            if selectedClubID == club.id { closeClubBoard() }
+            return
+        }
+        if selectedClubID != club.id {
+            closeClubBoard()
+            selectedClubID = club.id
+        }
+
+        #if DEBUG
+        if isGlassAudit {
+            if auditClubPosts[club.id] == nil {
+                auditClubPosts[club.id] = [
+                    SpotterClubPost(id: UUID(), authorName: "Jordan",
+                                    body: "Anyone free to get together this weekend?", createdAt: "", mine: false)
+                ]
+            }
+            clubPosts = auditClubPosts[club.id] ?? []
+            return
+        }
+        #endif
+
+        let requestID = UUID()
+        clubPostsRequestID = requestID
+        isLoadingClubPosts = true
+        clearError()
+        defer { if clubPostsRequestID == requestID { isLoadingClubPosts = false } }
+
+        do {
+            let posts: [SpotterClubPost] = try await rpc("spotter_club_posts", params: Parameters(p_club: club.id))
+            guard clubPostsRequestID == requestID, selectedClubID == club.id else { return }
+            clubPosts = posts
+        } catch {
+            guard clubPostsRequestID == requestID, selectedClubID == club.id else { return }
+            clubPosts = []
+            showError(error, fallback: "Club posts couldn’t load. Try again.")
+        }
+    }
+
+    func closeClubBoard() {
+        selectedClubID = nil
+        clubPostsRequestID = UUID()
+        isLoadingClubPosts = false
+        clubPosts = []
+    }
+
+    func postToClub(_ club: SpotterLocalClub, body: String) async -> Bool {
+        struct Parameters: Encodable {
+            let p_club: String
+            let p_post_id: UUID
+            let p_body: String
+        }
+
+        let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard selectedClubID == club.id, !body.isEmpty, body.unicodeScalars.count <= Self.clubPostLimit else { return false }
+
+        #if DEBUG
+        if isGlassAudit {
+            let post = SpotterClubPost(id: UUID(), authorName: "You", body: body, createdAt: "", mine: true)
+            auditClubPosts[club.id, default: []].insert(post, at: 0)
+            await refreshClubPosts(club)
+            return true
+        }
+        #endif
+
+        return await mutation("Your club post couldn’t be sent. Try again.") {
+            let previous = pendingClubPosts[club.id].flatMap { $0.body == body ? $0 : nil }
+            let post = previous ?? PendingMessage(body: body)
+            pendingClubPosts[club.id] = post
+            let confirmed: Bool = try await rpc("spotter_post_to_club", params: Parameters(
+                p_club: club.id, p_post_id: post.id, p_body: post.body
             ))
             guard confirmed else { throw SpotterError.notConfirmed }
-            if let index = localClubs.firstIndex(where: { $0.id == club.id }), localClubs[index].joined != joined {
-                let count = localClubs[index].memberCount
-                localClubs[index] = SpotterLocalClub(id: club.id, memberCount: max(0, count + (joined ? 1 : -1)), joined: joined)
+            pendingClubPosts.removeValue(forKey: club.id)
+            if selectedClubID == club.id { await refreshClubPosts(club) }
+        }
+    }
+
+    func reportClubPost(_ post: SpotterClubPost, in club: SpotterLocalClub, reason: String) async -> Bool {
+        struct Parameters: Encodable {
+            let p_club: String
+            let p_post_id: UUID
+            let p_reason: String
+        }
+
+        let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard selectedClubID == club.id, !post.mine, !reason.isEmpty,
+              reason.unicodeScalars.count <= Self.reportReasonLimit else { return false }
+
+        return await mutation("This club post couldn’t be reported. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_report_club_post", params: Parameters(
+                p_club: club.id, p_post_id: post.id, p_reason: reason
+            ))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            if selectedClubID == club.id { await refreshClubPosts(club) }
+        }
+    }
+
+    func deleteClubPost(_ post: SpotterClubPost, in club: SpotterLocalClub) async -> Bool {
+        struct Parameters: Encodable {
+            let p_club: String
+            let p_post_id: UUID
+        }
+
+        guard selectedClubID == club.id, post.mine else { return false }
+
+        return await mutation("This club post couldn’t be deleted. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_delete_club_post", params: Parameters(
+                p_club: club.id, p_post_id: post.id
+            ))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            if selectedClubID == club.id {
+                clubPosts.removeAll { $0.id == post.id }
+                await refreshClubPosts(club)
             }
-            await refreshLocalClubs()
         }
     }
 
@@ -738,6 +968,14 @@ final class SpotterStore: ObservableObject {
     }
 
     func profilePhotoData(path: String) async throws -> Data {
+        #if DEBUG
+        if isGlassAudit, path == "spotter-glass-audit-mateo",
+           let sheet = UIImage(named: "SpotterExamplePortraits")?.cgImage,
+           let portrait = sheet.cropping(to: CGRect(x: 0, y: 0, width: sheet.width / 2, height: sheet.height / 2)),
+           let data = UIImage(cgImage: portrait).jpegData(compressionQuality: 0.8) {
+            return data
+        }
+        #endif
         let storage = try await photoStorage()
         let data = try await storage.download(path: path)
         try verifyAccount()
@@ -789,6 +1027,8 @@ final class SpotterStore: ObservableObject {
             clubsRequestID = UUID()
             isLoadingClubs = false
             localClubs = []
+            pendingClubPosts.removeAll()
+            closeClubBoard()
         }
         if updated?.active != true {
             invalidateConnectionsRequest()

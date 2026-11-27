@@ -296,11 +296,11 @@ struct ClientRootView: View {
     @State private var refreshingCheckIns = false
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
+    @State private var returnFromSpotterTab: ClientRootTab = .today
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var tabsShowingRoot: Set<ClientRootTab> = []
     @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
     @State private var isKeyboardVisible = false
-    @State private var hidesDockForSpotter = false
     @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
     @State private var isDockMinimized = false
     @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
@@ -439,7 +439,6 @@ struct ClientRootView: View {
 
     var body: some View {
         rootContent
-            .onPreferenceChange(SpotterReviewDockHiddenKey.self) { hidesDockForSpotter = $0 }
             .onChange(of: exerciseLibraryStore.exercises) { _, _ in publishWatchLibrary() }
             .onChange(of: programStore.availablePrograms) { _, _ in publishWatchLibrary() }
             .onReceive(watchLibraryNotifications) { _ in publishWatchLibrary() }
@@ -587,7 +586,8 @@ struct ClientRootView: View {
                 GymCheckInPromptView(store: gymCheckIn) { modal = nil }
             }
         }
-        .onChange(of: selectedTab) { _, tab in
+        .onChange(of: selectedTab) { previous, tab in
+            if tab == .spotter, previous != .spotter { returnFromSpotterTab = previous }
             isDockMinimized = false
             if tab == .today { Task { await refreshCheckIns() } }
         }
@@ -622,7 +622,7 @@ struct ClientRootView: View {
 
     private var showsDock: Bool {
         !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
-            && !(selectedTab == .spotter && hidesDockForSpotter)
+            && selectedTab != .spotter
     }
 
     private var activeDockPage: UUID? {
@@ -677,7 +677,9 @@ struct ClientRootView: View {
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
         case .spotter:
-            SpotterView(account: account, previewMode: programStore.isPreview)
+            SpotterView(account: account, previewMode: programStore.isPreview) {
+                selectTab(returnFromSpotterTab)
+            }
                 .id(account.id)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)
