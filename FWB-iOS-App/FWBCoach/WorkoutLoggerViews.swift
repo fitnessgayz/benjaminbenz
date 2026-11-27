@@ -2995,6 +2995,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 estimateOneRepMax: { round, usePR in parityOpenOneRepMax(group, round: round, usePR: usePR) },
                 showPR: { parityShowPR(group, round: $0) },
                 showPRLoads: { showPRLoads(draftID: $0, record: $1) },
+                showCalculators: parityOpenCalculators,
                 useNextSetWeight: { id, weight in
                     guard let index = drafts.firstIndex(where: { $0.id == id }),
                           !drafts[index].isCompleted, drafts[index].setType == .working else { return }
@@ -3261,6 +3262,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         parityCopies[key] = WorkoutParityCopyResult(drafts: result.drafts, changes: changes)
+    }
+
+    private func parityOpenCalculators(_ exercise: Exercise) {
+        let workingSet = drafts.first {
+            matches($0, exercise) && !$0.isWarmUp && $0.setType != .timed
+                && $0.weightValue.isFinite && $0.weightValue > 0
+                && $0.repsValue.isFinite && $0.repsValue > 0
+        }
+        let record = workingSet == nil ? parityRecord(for: exercise) : nil
+        let weight = workingSet?.weightValue ?? record?.weightUsed ?? 0
+        let reps = Int(exactly: (workingSet?.repsValue ?? record?.reps ?? 0).rounded()) ?? 0
+        parityCalculatorExercise = exercise
+        parityCalculatorSources = weight.isFinite && weight > 0 && reps > 0
+            ? [OneRepMaxSource(exerciseName: exercise.name, weight: weight, reps: reps)]
+            : []
+        parityCalculator = .exerciseTools
     }
 
     private func parityOpenOneRepMax(_ group: WorkoutParityGroup, round: Int, usePR: Bool) {

@@ -410,12 +410,14 @@ enum WorkoutCalculatorKind: String, Identifiable {
     case plates
     case warmUp
     case oneRepMax
+    case exerciseTools
 
     var id: String { rawValue }
 }
 
 struct WorkoutCalculatorSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTool = WorkoutCalculatorKind.plates
 
     let kind: WorkoutCalculatorKind
     let exerciseName: String
@@ -441,19 +443,27 @@ struct WorkoutCalculatorSheet: View {
                         }
                     )
                 case .oneRepMax:
-                    OneRepMaxCalculatorView(
-                        exerciseName: exerciseName,
-                        initialWeight: suggestedWorkingWeight,
-                        initialReps: suggestedReps,
-                        sources: oneRepMaxSources,
-                        recommendedRepRange: recommendedRepRange,
-                        onUseRecommendedWeight: onUseRecommendedWeight.map { action in
-                            { weight, exerciseName in
-                                action(weight, exerciseName)
-                                dismiss()
-                            }
+                    oneRepMaxContent
+                case .exerciseTools:
+                    VStack(spacing: 0) {
+                        Picker("Calculator", selection: $selectedTool) {
+                            Text("Plates").tag(WorkoutCalculatorKind.plates)
+                            Text("1RM").tag(WorkoutCalculatorKind.oneRepMax)
                         }
-                    )
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("workout.calculator.toolPicker")
+                        .padding(.horizontal, FWBLayout.pagePadding)
+                        .padding(.vertical, 8)
+
+                        TabView(selection: $selectedTool) {
+                            PlateCalculatorView(initialTargetWeight: suggestedWorkingWeight)
+                                .tag(WorkoutCalculatorKind.plates)
+                            oneRepMaxContent
+                                .tag(WorkoutCalculatorKind.oneRepMax)
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                    }
+                    .background(Color.fwbBackground)
                 }
             }
             .navigationTitle(navigationTitle)
@@ -471,11 +481,28 @@ struct WorkoutCalculatorSheet: View {
         .accessibilityIdentifier("workout.calculator.\(kind.rawValue)")
     }
 
+    private var oneRepMaxContent: some View {
+        OneRepMaxCalculatorView(
+            exerciseName: exerciseName,
+            initialWeight: suggestedWorkingWeight,
+            initialReps: suggestedReps,
+            sources: oneRepMaxSources,
+            recommendedRepRange: recommendedRepRange,
+            onUseRecommendedWeight: onUseRecommendedWeight.map { action in
+                { weight, exerciseName in
+                    action(weight, exerciseName)
+                    dismiss()
+                }
+            }
+        )
+    }
+
     private var navigationTitle: String {
         switch kind {
         case .plates: return "Plate Calculator"
         case .warmUp: return "Warm-up Sets"
         case .oneRepMax: return "1RM Calculator"
+        case .exerciseTools: return "Workout Calculators"
         }
     }
 }

@@ -18,6 +18,7 @@ struct WorkoutParityActions {
     var estimateOneRepMax: (Int, Bool) -> Void
     var showPR: (Int) -> Void
     var showPRLoads: (UUID, WorkoutHistoryRecord) -> Void
+    var showCalculators: (Exercise) -> Void
     var useNextSetWeight: (UUID, Double) -> Void
     var browseLibrary: (Exercise, String) -> Void
     var editDraft: (UUID) -> Void
@@ -400,7 +401,29 @@ struct WorkoutParityGroupView: View {
                 .accessibilityIdentifier("workout.parity.note.\(exercise.code)")
                 .firstWorkoutTourAnchor(.note(exercise.id))
                 Spacer(minLength: 0)
-                if showsSets {
+                if isClientLogger {
+                    Button {
+                        focusedField = nil
+                        actions.showCalculators(exercise)
+                    } label: {
+                        RoundedRectangle(cornerRadius: 3)
+                            .strokeBorder(lineWidth: 1.6)
+                            .overlay {
+                                VStack(spacing: 2) {
+                                    Capsule().frame(width: 8, height: 1.5)
+                                    Image(systemName: "circle.grid.2x2.fill")
+                                        .font(.system(size: 7))
+                                }
+                            }
+                            .frame(width: 15, height: 19)
+                            .foregroundStyle(WorkoutParityStyle.emphasis)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Workout calculators for \(exercise.name)")
+                    .accessibilityHint("Opens the plate and one-rep max calculators")
+                    .accessibilityIdentifier("workout.parity.calculators.\(exercise.code)")
+                } else if showsSets {
                     Button {
                         focusedField = nil
                         withAnimation(.easeOut(duration: 0.18)) {
@@ -508,7 +531,7 @@ struct WorkoutParityGroupView: View {
                 .foregroundStyle(WorkoutParityStyle.emphasis)
                 .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
                 .padding(.vertical, 12)
-            } else {
+            } else if !isClientLogger {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) {
                         exerciseExpansionOverrides[exercise.code] = true
@@ -672,8 +695,9 @@ struct WorkoutParityGroupView: View {
             if canReorder { reorderHandle }
             if isClientLogger, let exercise = group.exercises.first {
                 exerciseOptionsMenu(exercise)
+            } else {
+                collapseButton
             }
-            collapseButton
         }
         .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
         .padding(.vertical, 12)
@@ -854,10 +878,20 @@ struct WorkoutParityGroupView: View {
                         }
                     }
                 }
-                if group.exercises.count == 1 {
-                    Button(isCollapsed ? "Expand exercise" : "Minimize exercise",
-                           systemImage: isCollapsed ? "chevron.down" : "chevron.up", action: toggleCollapse)
+                let expanded = group.exercises.count == 1
+                    ? !isCollapsed : exerciseExpansionOverrides[exercise.code] ?? true
+                Button(expanded ? "Minimize exercise" : "Expand exercise",
+                       systemImage: expanded ? "chevron.up" : "chevron.down") {
+                    focusedField = nil
+                    if group.exercises.count == 1 {
+                        toggleCollapse()
+                    } else {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            exerciseExpansionOverrides[exercise.code] = !expanded
+                        }
+                    }
                 }
+                .accessibilityIdentifier("workout.parity.menu.toggleSets.\(exercise.code)")
                 Button("Remove exercise", systemImage: "trash", role: .destructive) { actions.deleteExercise(exercise) }
             } else {
                 coachExerciseOptions(exercise)
@@ -868,6 +902,7 @@ struct WorkoutParityGroupView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("More options for \(exercise.name)")
+        .accessibilityIdentifier("workout.parity.exerciseOptions.\(exercise.code)")
     }
 
     @ViewBuilder
