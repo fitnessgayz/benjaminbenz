@@ -393,6 +393,13 @@ final class SpotterStore: ObservableObject {
         var sample = SpotterProfile()
         sample.active = true
         sample.name = "Alex"
+        sample.about = "I like training before work and am looking for a regular lifting partner."
+        sample.goals = ["Build strength", "Stay consistent"]
+        sample.preferences = ["A regular workout buddy", "Accountability"]
+        sample.availability = ["Weekday mornings"]
+        sample.level = "Intermediate"
+        sample.gym = "I have a gym membership"
+        sample.frequency = "3 sessions"
         applyProfile(sample)
         let member = SpotterMember(
             id: UUID(), name: "Mateo",
@@ -938,6 +945,23 @@ final class SpotterStore: ObservableObject {
     }
 
     func profileDetails(memberID: UUID? = nil) async throws -> SpotterProfileDetails {
+        #if DEBUG
+        if isGlassAudit, memberID == nil {
+            var details = SpotterProfileDetails()
+            details.heightInches = 70
+            details.weightPounds = 181
+            details.bodyType = "Mesomorph"
+            details.currentProgram = "Four-day upper/lower strength"
+            details.gymNames = ["Northside Strength"]
+            details.availabilitySchedule = [.init(day: .mon, periods: [.morning], startMinute: 360, endMinute: 450)]
+            details.sharedStats = .init(workouts: 12, workingSets: 72, streakWeeks: 4)
+            details.photos = [
+                .init(slot: 0, path: "spotter-glass-audit-alex", status: .approved),
+                .init(slot: 1, path: "spotter-glass-audit-gallery", status: .pending)
+            ]
+            return details
+        }
+        #endif
         struct Parameters: Encodable { let p_member_id: UUID? }
         return try await rpc("spotter_profile_details", params: Parameters(p_member_id: memberID))
     }
@@ -1000,9 +1024,11 @@ final class SpotterStore: ObservableObject {
 
     func profilePhotoData(path: String) async throws -> Data {
         #if DEBUG
-        if isGlassAudit, path == "spotter-glass-audit-mateo",
+        let fixturePortraits = ["spotter-glass-audit-mateo": 0, "spotter-glass-audit-alex": 2, "spotter-glass-audit-gallery": 3]
+        if isGlassAudit, let index = fixturePortraits[path],
            let sheet = UIImage(named: "SpotterExamplePortraits")?.cgImage,
-           let portrait = sheet.cropping(to: CGRect(x: 0, y: 0, width: sheet.width / 2, height: sheet.height / 2)),
+           let portrait = sheet.cropping(to: CGRect(x: index % 2 * (sheet.width / 2), y: index / 2 * (sheet.height / 2),
+                                                    width: sheet.width / 2, height: sheet.height / 2)),
            let data = UIImage(cgImage: portrait).jpegData(compressionQuality: 0.8) {
             return data
         }
