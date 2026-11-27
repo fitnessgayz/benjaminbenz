@@ -46,6 +46,17 @@ struct SpotterMember: Decodable, Identifiable, Equatable {
     }
 }
 
+struct SpotterLocalClub: Decodable, Identifiable, Equatable {
+    let id: String
+    let memberCount: Int
+    let joined: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, joined
+        case memberCount = "member_count"
+    }
+}
+
 struct SpotterConnection: Decodable, Identifiable, Equatable {
     enum Direction: String, Decodable { case incoming, outgoing }
     enum Status: String, Decodable { case pending, accepted }
@@ -139,6 +150,24 @@ enum SpotterAvailabilityPeriod: String, CaseIterable, Codable, Identifiable {
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
+}
+
+struct SpotterDiscoveryFilters: Codable, Equatable {
+    var gender: String?
+    var photosOnly = false
+    var gym = ""
+    var goals: [String] = []
+    var days: [SpotterAvailabilityDay] = []
+    var periods: [SpotterAvailabilityPeriod] = []
+
+    var requiresFilteredSearch: Bool {
+        photosOnly || !gym.isEmpty || !goals.isEmpty || !days.isEmpty || !periods.isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case gender, gym, goals, days, periods
+        case photosOnly = "photos_only"
+    }
 }
 
 struct SpotterAvailabilitySlot: Codable, Equatable, Identifiable {
@@ -247,6 +276,8 @@ final class SpotterStore: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var members: [SpotterMember] = []
     @Published private(set) var connections: [SpotterConnection] = []
+    @Published private(set) var localClubs: [SpotterLocalClub] = []
+    @Published private(set) var isLoadingClubs = false
     @Published private(set) var messages: [SpotterMessage] = []
     @Published private(set) var isLoadingMembers = false
     @Published private(set) var isLoadingConnections = false
@@ -263,8 +294,9 @@ final class SpotterStore: ObservableObject {
     private var profileRequestID = UUID()
     private var membersRequestID = UUID()
     private var connectionsRequestID = UUID()
+    private var clubsRequestID = UUID()
     private var messagesRequestID = UUID()
-    private var memberGender: String?
+    private var memberFilters = SpotterDiscoveryFilters()
     private var nextMemberOffset = 0
     private var selectedConversation: UUID?
     private var pendingMessages: [UUID: PendingMessage] = [:]
@@ -351,10 +383,10 @@ final class SpotterStore: ObservableObject {
         }
     }
 
-    func refreshMembers(gender: String? = nil) async {
+    func refreshMembers(filters: SpotterDiscoveryFilters) async {
         guard profile?.active == true else { return }
-        if gender != memberGender { members = [] }
-        memberGender = gender
+        if filters != memberFilters { members = [] }
+        memberFilters = filters
         hasMoreMembers = false
         nextMemberOffset = 0
         await fetchMembers(offset: 0)
@@ -370,14 +402,26 @@ final class SpotterStore: ObservableObject {
             let p_gender: String?
             let p_offset: Int
         }
+        struct FilteredParameters: Encodable {
+            let p_filters: SpotterDiscoveryFilters
+            let p_offset: Int
+        }
+        let filters = memberFilters
         let requestID = UUID()
         membersRequestID = requestID
         isLoadingMembers = true
         defer { if membersRequestID == requestID { isLoadingMembers = false } }
         do {
-            let page: [SpotterMember] = try await rpc("spotter_discover", params: Parameters(
-                p_gender: memberGender, p_offset: offset
-            ))
+            let page: [SpotterMember]
+            if filters.requiresFilteredSearch {
+                page = try await rpc("spotter_discover_filtered", params: FilteredParameters(
+                    p_filters: filters, p_offset: offset
+                ))
+            } else {
+                page = try await rpc("spotter_discover", params: Parameters(
+                    p_gender: filters.gender, p_offset: offset
+                ))
+            }
             guard membersRequestID == requestID else { return }
             var seen = Set<UUID>()
             members = ((offset == 0 ? [] : members) + page).filter { seen.insert($0.id).inserted }
@@ -385,6 +429,44 @@ final class SpotterStore: ObservableObject {
             hasMoreMembers = page.count == Self.memberPageSize
         } catch {
             if membersRequestID == requestID { showError(error, fallback: "Spotter matches couldn’t refresh. Try again.") }
+        }
+    }
+
+    func refreshLocalClubs() async {
+        guard profile?.active == true else { return }
+        let requestID = UUID()
+        clubsRequestID = requestID
+        isLoadingClubs = true
+        clearError()
+        defer { if clubsRequestID == requestID { isLoadingClubs = false } }
+        do {
+            let transport = try await authenticatedTransport()
+            let clubs: [SpotterLocalClub] = try await transport.rpc("spotter_local_clubs").execute().value
+            try verifyAccount()
+            guard clubsRequestID == requestID else { return }
+            localClubs = clubs
+        } catch {
+            if clubsRequestID == requestID {
+                showError(error, fallback: "Local groups couldn’t load. Try again.")
+            }
+        }
+    }
+
+    func setLocalClubMembership(_ club: SpotterLocalClub, joined: Bool) async -> Bool {
+        struct Parameters: Encodable {
+            let p_club: String
+            let p_joined: Bool
+        }
+        return await mutation(joined ? "You couldn’t join this group. Try again." : "You couldn’t leave this group. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_set_club_membership", params: Parameters(
+                p_club: club.id, p_joined: joined
+            ))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            if let index = localClubs.firstIndex(where: { $0.id == club.id }), localClubs[index].joined != joined {
+                let count = localClubs[index].memberCount
+                localClubs[index] = SpotterLocalClub(id: club.id, memberCount: max(0, count + (joined ? 1 : -1)), joined: joined)
+            }
+            await refreshLocalClubs()
         }
     }
 
@@ -417,7 +499,7 @@ final class SpotterStore: ObservableObject {
             guard confirmed else { throw SpotterError.notConfirmed }
             removeFromDiscover(memberID: memberID)
             await refreshConnections()
-            await refreshMembers(gender: memberGender)
+            await refreshMembers(filters: memberFilters)
         }
     }
 
@@ -574,7 +656,7 @@ final class SpotterStore: ObservableObject {
             }
             connections.removeAll { $0.member.id == memberID }
             await refreshConnections()
-            await refreshMembers(gender: memberGender)
+            await refreshMembers(filters: memberFilters)
         }
     }
 
@@ -691,7 +773,8 @@ final class SpotterStore: ObservableObject {
     }
 
     private func applyProfile(_ updated: SpotterProfile?) {
-        let searchChanged = profile?.zip != updated?.zip || profile?.searchArea != updated?.searchArea
+        let trainingZIPChanged = profile?.zip != updated?.zip
+        let searchChanged = trainingZIPChanged || profile?.searchArea != updated?.searchArea
             || profile?.radius != updated?.radius
         profile = updated
         hasLoaded = true
@@ -701,6 +784,11 @@ final class SpotterStore: ObservableObject {
             hasMoreMembers = false
             nextMemberOffset = 0
             members = []
+        }
+        if updated?.active != true || trainingZIPChanged {
+            clubsRequestID = UUID()
+            isLoadingClubs = false
+            localClubs = []
         }
         if updated?.active != true {
             invalidateConnectionsRequest()
