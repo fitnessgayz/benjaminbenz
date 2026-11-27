@@ -45,6 +45,7 @@ struct SpotterView: View {
     @State private var discoveryDirection = 1
     @State private var showsInbox = false
     @State private var clubBoardID: String?
+    @State private var showsGroupCityPicker = false
     @State private var clubWaiverRequest: ClubWaiverRequest?
     @State private var clubPostDraft = ""
     @State private var reportingClubPost: ClubPostAction?
@@ -102,6 +103,7 @@ struct SpotterView: View {
                                      onApply: applyDiscoveryFilters)
             }
             .sheet(item: $clubWaiverRequest) { clubWaiverSheet($0) }
+            .sheet(isPresented: $showsGroupCityPicker) { SpotterGroupCityPicker(store: store) }
             .alert("Connection preview", isPresented: $showsDemoConnectionPreview) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -853,14 +855,17 @@ struct SpotterView: View {
                 Text("Groups")
                     .font(FWBFont.title3.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
-                note("Near your training ZIP")
+                if !store.supportsCityGroups { note("Near your training ZIP") }
             }
+            if store.supportsCityGroups { groupCityButton }
             if store.localClubs.isEmpty && store.isLoadingClubs {
                 ProgressView("Loading groups…")
+            } else if store.supportsCityGroups && store.selectedGroupCity == nil && store.errorMessage == nil {
+                note("Choose a city to find groups.")
             } else if store.localClubs.isEmpty && store.errorMessage == nil {
-                note("No local groups are available right now.")
+                note("No groups are available right now.")
             }
-            ForEach(store.localClubs) { club in
+            ForEach(store.localClubs, id: \.key) { club in
                 localClubRow(club)
             }
             if store.errorMessage != nil {
@@ -871,6 +876,31 @@ struct SpotterView: View {
             }
         }
         .frame(maxWidth: 560, alignment: .leading)
+    }
+
+    private var groupCityButton: some View {
+        Button { showsGroupCityPicker = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "mappin.circle")
+                    .foregroundStyle(Color.fwbBrandPrimary)
+                    .accessibilityHidden(true)
+                Text(store.selectedGroupCity?.displayName ?? "Choose a city")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(FWBFont.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isWorking)
+        .accessibilityLabel(store.selectedGroupCity.map { "Groups city, \($0.displayName)" } ?? "Choose a Groups city")
+        .accessibilityHint("Browse clubs in another city")
+        .accessibilityIdentifier("spotter.groups.city")
     }
 
     private func localClubRow(_ club: SpotterLocalClub) -> some View {
@@ -955,14 +985,19 @@ struct SpotterView: View {
             }
             FWBRule()
             heading("Joined groups", icon: "person.3")
-            let joined = store.localClubs.filter(\.joined)
+            let joined = store.joinedLocalClubs
             if joined.isEmpty {
-                note(store.isLoadingClubs ? "Loading groups…" : "Groups you join appear here.")
+                note(store.isLoadingJoinedClubs ? "Loading groups…" : "Groups you join appear here.")
             }
-            ForEach(joined) { club in
+            ForEach(joined, id: \.key) { club in
                 Button { openClubBoard(club) } label: {
                     HStack {
-                        Label(localClubPresentation(club.id).title, systemImage: localClubPresentation(club.id).icon)
+                        let presentation = localClubPresentation(club.id)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(presentation.title, systemImage: presentation.icon)
+                            if let city = club.city { note(city.displayName) }
+                        }
+                        .padding(.vertical, 7)
                         Spacer()
                         Image(systemName: "chevron.right").accessibilityHidden(true)
                     }
@@ -972,7 +1007,7 @@ struct SpotterView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("spotter.profile.group.\(club.id)")
+                .accessibilityIdentifier("spotter.profile.group.\(club.key)")
             }
         }
         .frame(maxWidth: 560, alignment: .leading)
@@ -1096,14 +1131,14 @@ struct SpotterView: View {
         guard club.joined else { return }
         if club.waiverAccepted {
             clubPostDraft = ""
-            clubBoardID = club.id
+            clubBoardID = club.key
         } else if !previewMode || isGlassAudit {
             clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: true)
         }
     }
 
     private func clubWaiverSheet(_ request: ClubWaiverRequest) -> some View {
-        SpotterClubWaiverSheet(clubName: localClubPresentation(request.club.id).title,
+        SpotterClubWaiverSheet(clubName: clubBoardTitle(request.club),
                                isWorking: store.isWorking, error: store.errorMessage) {
             clubWaiverRequest = nil
         } onAgree: {
@@ -1111,7 +1146,7 @@ struct SpotterView: View {
                 guard await store.setLocalClubMembership(request.club, joined: true,
                                                          waiverVersion: SpotterStore.clubWaiverVersion) else { return }
                 clubWaiverRequest = nil
-                if request.opensBoard, let updated = store.localClubs.first(where: { $0.id == request.club.id }) {
+                if request.opensBoard, let updated = store.localClub(withKey: request.club.key) {
                     openClubBoard(updated)
                 }
             }
@@ -1119,7 +1154,13 @@ struct SpotterView: View {
     }
 
     private func accessibleClub(_ id: String) -> SpotterLocalClub? {
-        store.localClubs.first { $0.id == id && $0.joined && $0.waiverAccepted }
+        guard let club = store.localClub(withKey: id), club.joined, club.waiverAccepted else { return nil }
+        return club
+    }
+
+    private func clubBoardTitle(_ club: SpotterLocalClub) -> String {
+        let sport = localClubPresentation(club.id).title
+        return club.city.map { "\($0.name) \(sport)" } ?? sport
     }
 
     private func clubBoardScreen(_ id: String) -> some View {
@@ -1156,7 +1197,7 @@ struct SpotterView: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if club != nil { clubBoardHeader(id) }
+            if let club { clubBoardHeader(club) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let club { clubComposer(club) }
@@ -1188,7 +1229,7 @@ struct SpotterView: View {
         await store.refreshClubPosts(club)
     }
 
-    private func clubBoardHeader(_ id: String) -> some View {
+    private func clubBoardHeader(_ club: SpotterLocalClub) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "dumbbell")
@@ -1198,7 +1239,7 @@ struct SpotterView: View {
                     .background(Color.fwbBrandPrimary.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(localClubPresentation(id).title)
+                    Text(clubBoardTitle(club))
                         .font(FWBFont.headline)
                         .accessibilityAddTraits(.isHeader)
                     Text("Club members only")
@@ -2101,7 +2142,8 @@ struct SpotterView: View {
     }
 
     private var contentLoad: ContentLoad {
-        ContentLoad(active: isSpotterActive && !showsInbox, section: section, filters: appliedDiscoveryFilters)
+        ContentLoad(active: isSpotterActive && !showsInbox, section: section, filters: appliedDiscoveryFilters,
+                    trainingZIP: section == .groups || section == .profile ? store.profile?.zip : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
@@ -2143,7 +2185,7 @@ struct SpotterView: View {
         case .groups:
             await loadLocalClubs()
         case .profile:
-            async let clubs: Void = store.refreshLocalClubs()
+            async let clubs: Void = store.refreshJoinedLocalClubs()
             await store.refreshConnections()
             await clubs
         case .matches:
@@ -3061,6 +3103,7 @@ private extension SpotterView {
         let active: Bool
         let section: Section
         let filters: SpotterDiscoveryFilters
+        let trainingZIP: String?
     }
 
     enum Step: Int, CaseIterable {
@@ -3093,4 +3136,99 @@ private extension SpotterView {
         }
     }
 
+}
+
+
+private struct SpotterGroupCityPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: SpotterStore
+    @State private var query = ""
+    @State private var cities: [SpotterGroupCity] = []
+    @State private var isLoading = false
+    @State private var searchFailed = false
+    @State private var retry = 0
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var searchTaskID: String { "\(retry):\(trimmedQuery)" }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if trimmedQuery.isEmpty, let city = store.defaultGroupCity {
+                    Section("Suggested city") { cityRow(city) }
+                }
+                Section(trimmedQuery.isEmpty ? "Browse cities" : "Search results") {
+                    if trimmedQuery.count == 1 {
+                        Text("Enter at least two characters.").foregroundStyle(.secondary)
+                    } else if isLoading {
+                        ProgressView("Searching cities…")
+                    } else if searchFailed {
+                        Button("Try again") { retry += 1 }
+                    } else if visibleCities.isEmpty {
+                        Text(trimmedQuery.isEmpty ? "Search for a city to get started." : "No cities found.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(visibleCities) { cityRow($0) }
+                    }
+                }
+            }
+            .navigationTitle("Groups city")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "City or state")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", role: .cancel) { dismiss() }
+                }
+            }
+            .task(id: searchTaskID) { await search(trimmedQuery) }
+        }
+    }
+
+    private var visibleCities: [SpotterGroupCity] {
+        guard trimmedQuery.isEmpty else { return cities }
+        return cities.filter { $0 != store.defaultGroupCity }
+    }
+
+    private func cityRow(_ city: SpotterGroupCity) -> some View {
+        Button {
+            dismiss()
+            Task { await store.selectGroupCity(city) }
+        } label: {
+            HStack {
+                Text(city.displayName).foregroundStyle(.primary)
+                Spacer()
+                if city == store.selectedGroupCity {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.fwbFocus)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(city == store.selectedGroupCity ? .isSelected : [])
+        .accessibilityIdentifier("spotter.groups.city.\(city.id)")
+    }
+
+    @MainActor
+    private func search(_ text: String) async {
+        cities = []
+        searchFailed = false
+        guard text.count != 1 else {
+            isLoading = false
+            return
+        }
+        isLoading = true
+        defer { if !Task.isCancelled, text == trimmedQuery { isLoading = false } }
+        do {
+            if !text.isEmpty { try await Task.sleep(for: .milliseconds(275)) }
+            let results = try await store.searchGroupCities(text)
+            guard !Task.isCancelled, text == trimmedQuery else { return }
+            cities = results
+        } catch {
+            guard !Task.isCancelled, text == trimmedQuery else { return }
+            searchFailed = true
+        }
+    }
 }
