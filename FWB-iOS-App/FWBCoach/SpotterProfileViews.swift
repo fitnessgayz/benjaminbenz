@@ -270,19 +270,27 @@ private struct SpotterBodyTypeField: View {
         Button {
             showsGuide = true
         } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Body type").font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-                    Text(choice.title).font(FWBFont.subheadline.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        fieldTitle
+                        fieldValue
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    guideIcon
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "info.circle")
-                    .foregroundStyle(Color.fwbHeading)
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        fieldTitle
+                        Spacer(minLength: 0)
+                        guideIcon
+                    }
+                    fieldValue
+                }
             }
             .padding(.horizontal, selection == nil ? 0 : 12)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
+            .padding(.vertical, selection == nil ? 0 : 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
             .background(selection == nil ? Color.clear : Color.fwbSurfaceRaised, in: .rect(cornerRadius: 10))
             .contentShape(Rectangle())
         }
@@ -294,6 +302,22 @@ private struct SpotterBodyTypeField: View {
         .sheet(isPresented: $showsGuide) {
             SpotterBodyTypeGuide(choice: choice, selection: selection)
         }
+    }
+
+    private var fieldTitle: some View {
+        Text("Body type").font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+    }
+
+    private var fieldValue: some View {
+        Text(choice.title)
+            .font(FWBFont.subheadline.weight(.semibold))
+            .fixedSize(horizontal: choice != .undisclosed, vertical: true)
+    }
+
+    private var guideIcon: some View {
+        Image(systemName: "info.circle")
+            .foregroundStyle(Color.fwbHeading)
+            .accessibilityHidden(true)
     }
 }
 
@@ -628,6 +652,7 @@ struct SpotterMemberProfileView: View {
 
 struct SpotterExampleProfilesView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var page = 0
 
     var body: some View {
@@ -691,10 +716,17 @@ struct SpotterExampleProfilesView: View {
 
     private func sampleStats(_ example: Example) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 12)], alignment: .leading, spacing: 14) {
-                sampleStat("Height", value: example.height)
-                sampleStat("Weight", value: example.weight)
-                SpotterBodyTypeField(value: example.bodyType)
+            if dynamicTypeSize.isAccessibilitySize {
+                stackedSampleMeasurements(example)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        sampleStat("Height", value: example.height, keepsValueTogether: true)
+                        sampleStat("Weight", value: example.weight, keepsValueTogether: true)
+                        SpotterBodyTypeField(value: example.bodyType)
+                    }
+                    stackedSampleMeasurements(example)
+                }
             }
             Divider()
             sampleStat("Looking for", value: example.lookingFor)
@@ -707,10 +739,28 @@ struct SpotterExampleProfilesView: View {
         .padding(.top, 5)
     }
 
-    private func sampleStat(_ label: String, value: String) -> some View {
+    private func stackedSampleMeasurements(_ example: Example) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    sampleStat("Height", value: example.height, keepsValueTogether: true)
+                    sampleStat("Weight", value: example.weight, keepsValueTogether: true)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    sampleStat("Height", value: example.height)
+                    sampleStat("Weight", value: example.weight)
+                }
+            }
+            SpotterBodyTypeField(value: example.bodyType)
+        }
+    }
+
+    private func sampleStat(_ label: String, value: String, keepsValueTogether: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-            Text(value).font(FWBFont.subheadline.weight(.semibold))
+            Text(value)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .fixedSize(horizontal: keepsValueTogether, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
