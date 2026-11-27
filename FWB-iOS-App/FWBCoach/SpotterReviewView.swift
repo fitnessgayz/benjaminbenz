@@ -1093,9 +1093,6 @@ struct SpotterView: View {
                 if canLoadNextDiscoveryPage {
                     Button("Load more matches") { moveDiscovery(by: 1) }
                         .buttonStyle(FWBSecondaryButtonStyle())
-                } else {
-                    Button("Refresh matches") { Task { await refreshDiscovery() } }
-                        .buttonStyle(FWBSecondaryButtonStyle())
                 }
                 if !discoveryPreferences.hiddenMembers.isEmpty {
                     Button("Show hidden profiles", systemImage: "eye") { showHiddenProfiles() }
@@ -1231,7 +1228,9 @@ struct SpotterView: View {
         return visible.first { $0.id == selectedDemoProfileID } ?? visible.first
     }
 
-    private var hasDiscoveryFooter: Bool { currentDiscoveryMember != nil || currentDiscoveryDemo != nil }
+    private var hasDiscoveryFooter: Bool {
+        stage == .browse && section == .discover && (!previewMode || isGlassAudit)
+    }
 
     private var isGlassAudit: Bool {
         #if DEBUG
@@ -1261,18 +1260,44 @@ struct SpotterView: View {
     }
 
     private var discoveryActions: some View {
+        let demo = currentDiscoveryDemo
+        let member = currentDiscoveryMember
         let stacked = dynamicTypeSize >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            if let demo = currentDiscoveryDemo {
+            if let demo {
                 hideDiscoveryButton(name: demo.name, identifier: "spotter.demos.hide") { hideDemoProfile(demo.id) }
+            } else if let member {
+                hideDiscoveryButton(name: member.name, identifier: "spotter.discover.hide") { hideFromDiscovery(member) }
+            }
+
+            refreshDiscoveryButton
+
+            if demo != nil {
                 connectDiscoveryButton(identifier: "spotter.demos.connect") { showsDemoConnectionPreview = true }
                     .accessibilityHint("Opens a connection preview for this demo profile")
-            } else if let member = currentDiscoveryMember {
-                hideDiscoveryButton(name: member.name, identifier: "spotter.discover.hide") { hideFromDiscovery(member) }
+            } else if let member {
                 partnerAction(member)
             }
         }
+    }
+
+    private var isDiscoveryRefreshUnavailable: Bool {
+        store.isWorking || store.isLoadingMembers || discoveryPageRequest != nil
+    }
+
+    private var refreshDiscoveryButton: some View {
+        Button {
+            Task { await refreshDiscovery(startsFromClosest: true) }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 17, weight: .semibold))
+        }
+        .buttonStyle(neutralDiscoveryAction)
+        .frame(width: 50)
+        .disabled(isDiscoveryRefreshUnavailable)
+        .accessibilityLabel("Refresh Discover")
+        .accessibilityIdentifier("spotter.discover.refresh")
     }
 
     private var neutralDiscoveryAction: SpotterDiscoveryButtonStyle {
@@ -1938,12 +1963,22 @@ struct SpotterView: View {
         }
     }
 
-    private func refreshDiscovery() async {
+    private func refreshDiscovery(startsFromClosest: Bool = false) async {
+        if startsFromClosest && isDiscoveryRefreshUnavailable { return }
         let scope = discoveryScope
         discoveryPageRequest = nil
-        await store.refreshMembers(filters: scope.filters)
+        if !isGlassAudit {
+            if startsFromClosest { store.clearError() }
+            await store.refreshMembers(filters: scope.filters)
+        }
         guard !Task.isCancelled, discoveryScope == scope else { return }
         loadedDiscoveryScope = scope
+        if startsFromClosest, section == .discover, store.didLoadLatestMemberPage {
+            resetDiscoveryPosition()
+            if discoveryMembers.isEmpty {
+                selectedDemoProfileID = currentDiscoveryDemo?.id
+            }
+        }
         if discoveryMembers.isEmpty, section == .discover, canLoadNextDiscoveryPage {
             resetDiscoveryPosition()
             moveDiscovery(by: 1)
