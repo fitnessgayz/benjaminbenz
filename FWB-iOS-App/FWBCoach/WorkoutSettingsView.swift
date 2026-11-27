@@ -123,12 +123,19 @@ enum WorkoutRestTimerPreference {
     }
 }
 
+enum WorkoutAutoCollapsePreference {
+    static let key = "workoutAutoCollapseCompletedExercises"
+    static let defaultEnabled = true
+}
+
 struct WorkoutSettingsView: View {
     private let showsReminders: Bool
     private let showsMusic: Bool
+    private let showsAutoCollapse: Bool
 
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
+    @AppStorage(WorkoutAutoCollapsePreference.key) private var autoCollapseCompletedExercises = WorkoutAutoCollapsePreference.defaultEnabled
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
@@ -158,9 +165,10 @@ struct WorkoutSettingsView: View {
         ReminderDay(symbol: "S", fullName: "Saturday", weekday: 7)
     ]
 
-    init(showsReminders: Bool = true, showsMusic: Bool = false) {
+    init(showsReminders: Bool = true, showsMusic: Bool = false, showsAutoCollapse: Bool = true) {
         self.showsReminders = showsReminders
         self.showsMusic = showsMusic
+        self.showsAutoCollapse = showsAutoCollapse
     }
 
     var body: some View {
@@ -283,6 +291,16 @@ struct WorkoutSettingsView: View {
 
     private var workoutTools: some View {
         settingsGroup("Workout tools", icon: "wrench.and.screwdriver") {
+            if showsAutoCollapse {
+                Toggle(isOn: $autoCollapseCompletedExercises) {
+                    settingLabel("Auto-collapse completed exercises", detail: "Minimize an exercise after you log its last working set.")
+                }
+                .tint(Color.fwbAccentFill)
+                .accessibilityIdentifier("workout.settings.autoCollapseCompletedExercises")
+
+                FWBRule()
+            }
+
             if showsMusic {
                 NavigationLink {
                     WorkoutMusicView()

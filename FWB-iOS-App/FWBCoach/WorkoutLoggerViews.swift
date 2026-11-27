@@ -1196,6 +1196,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @ObservedObject private var offlineSyncStore: WorkoutOfflineSyncStore
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
+    @AppStorage(WorkoutAutoCollapsePreference.key) private var autoCollapseCompletedExercises = WorkoutAutoCollapsePreference.defaultEnabled
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
@@ -2641,8 +2642,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             NavigationStack {
                 Group {
                     if section == .settings {
-                        WorkoutSettingsView(showsReminders: false, showsMusic: coachAccountID == nil)
-                            .withoutClientTabDock()
+                        WorkoutSettingsView(
+                            showsReminders: false,
+                            showsMusic: coachAccountID == nil,
+                            showsAutoCollapse: coachAccountID == nil
+                        )
+                        .withoutClientTabDock()
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
@@ -3474,13 +3479,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             if coachAccountID == nil {
-                let loggedExerciseCodes = Set(rows.lazy.filter { !$0.isWarmUp }.map(\.exerciseCode))
-                let completedExerciseCodes = loggedExerciseCodes.filter { code in
-                    let workingSets = drafts.filter { $0.exerciseCode == code && !$0.isWarmUp }
-                    return !workingSets.isEmpty && workingSets.allSatisfy(\.isCompleted)
-                }
-                if !completedExerciseCodes.isEmpty {
-                    exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
+                if autoCollapseCompletedExercises {
+                    let loggedExerciseCodes = Set(rows.lazy.filter { !$0.isWarmUp }.map(\.exerciseCode))
+                    let completedExerciseCodes = loggedExerciseCodes.filter { code in
+                        let workingSets = drafts.filter { $0.exerciseCode == code && !$0.isWarmUp }
+                        return !workingSets.isEmpty && workingSets.allSatisfy(\.isCompleted)
+                    }
+                    if !completedExerciseCodes.isEmpty {
+                        exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
+                    }
                 }
                 if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }),
                    let seconds = effectiveRestSeconds(for: row.exerciseCode) {
