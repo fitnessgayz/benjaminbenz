@@ -650,36 +650,6 @@ struct SpotterMemberProfileView: View {
     }
 }
 
-struct SpotterExampleProfilesView: View {
-    @Environment(\.dismiss) private var dismiss
-    let hiddenIDs: Set<Int>
-    let onHide: (Int) -> Void
-    let onHideAll: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                if SpotterDemoProfilesDeck.profileIDs.isSubset(of: hiddenIDs) {
-                    Text("Demo profiles are hidden.")
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbMuted)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    SpotterDemoProfilesDeck(hiddenIDs: hiddenIDs, onHide: onHide, onHideAll: onHideAll)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .contentMargins(FWBLayout.pagePadding, for: .scrollContent)
-            .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Demo profiles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }
-    }
-}
-
 struct SpotterDemoProfilesDeck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

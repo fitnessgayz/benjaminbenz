@@ -327,6 +327,7 @@ final class SpotterStore: ObservableObject {
     @Published private(set) var isLoadingMessages = false
     @Published private(set) var isWorking = false
     @Published private(set) var hasMoreMembers = false
+    @Published private(set) var didLoadLatestMemberPage = false
     @Published private(set) var hasOlderMessages = false
 
     private static let memberPageSize = 25
@@ -401,6 +402,7 @@ final class SpotterStore: ObservableObject {
             frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
         )
         members = [member]
+        didLoadLatestMemberPage = true
         if ProcessInfo.processInfo.arguments.contains("--spotter-audit-requests") {
             let outgoing = SpotterMember(id: UUID(), name: "Quinn", about: "", goals: [], preferences: [],
                                           availability: [], level: "", gym: "", frequency: "",
@@ -502,6 +504,7 @@ final class SpotterStore: ObservableObject {
         let requestID = UUID()
         membersRequestID = requestID
         isLoadingMembers = true
+        didLoadLatestMemberPage = false
         defer { if membersRequestID == requestID { isLoadingMembers = false } }
         do {
             let page: [SpotterMember]
@@ -519,6 +522,7 @@ final class SpotterStore: ObservableObject {
             members = ((offset == 0 ? [] : members) + page).filter { seen.insert($0.id).inserted }
             nextMemberOffset = offset + page.count
             hasMoreMembers = page.count == Self.memberPageSize
+            didLoadLatestMemberPage = true
         } catch {
             if membersRequestID == requestID { showError(error, fallback: "Spotter matches couldn’t refresh. Try again.") }
         }
@@ -1047,6 +1051,7 @@ final class SpotterStore: ObservableObject {
             membersRequestID = UUID()
             isLoadingMembers = false
             hasMoreMembers = false
+            didLoadLatestMemberPage = false
             nextMemberOffset = 0
             members = []
         }

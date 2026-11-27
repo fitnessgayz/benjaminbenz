@@ -24,8 +24,7 @@ struct SpotterView: View {
     @State private var section = Section.discover
     @State private var expandsProfileRequests = false
     @State private var profileDestination: ProfileDestination?
-    @State private var showsExampleProfiles = false
-    @State private var expandsDemoProfiles = false
+    @State private var browsesDemoProfiles = false
     @State private var showsDiscoveryFilters = false
     @State private var discoveryPreferences: DeviceDiscoveryPreferences
     @State private var draftPartnerGender = PartnerGender.everyone
@@ -89,12 +88,6 @@ struct SpotterView: View {
                                      onApply: applyDiscoveryFilters)
             }
             .sheet(item: $clubWaiverRequest) { clubWaiverSheet($0) }
-            .sheet(isPresented: $showsExampleProfiles) {
-                SpotterExampleProfilesView(hiddenIDs: hiddenDemoIDs, onHide: hideDemoProfile) {
-                    hideAllDemoProfiles()
-                    showsExampleProfiles = false
-                }
-            }
             .confirmationDialog("Pause Spotter?", isPresented: $confirmsPause, titleVisibility: .visible) {
                 Button("Pause Spotter", role: .destructive) { changeActive(false) }
             } message: {
@@ -299,6 +292,9 @@ struct SpotterView: View {
             }
             .onChange(of: stage) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: section) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
+            .onChange(of: isShowingDemoProfiles) { _, _ in
+                if section == .discover { proxy.scrollTo("spotter.top", anchor: .top) }
+            }
         }
     }
 
@@ -626,16 +622,18 @@ struct SpotterView: View {
         return layout {
             discoverFilters.frame(maxWidth: duoLayout.showsColumns ? 225 : .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 16) {
-                discoverResults
-                if canShowDemoProfiles {
-                    if showsDemosInEmptyDiscovery {
-                        demoProfilesDeck
+                if isShowingDemoProfiles {
+                    if discoveryMembers.isEmpty {
+                        discoverResults
                     } else {
-                        DisclosureGroup("Demo profiles", isExpanded: $expandsDemoProfiles) {
-                            demoProfilesDeck.padding(.top, 10)
-                        }
-                        .accessibilityIdentifier("spotter.demo.reveal")
+                        Button("Back to matches", action: returnToMatches)
+                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .accessibilityIdentifier("spotter.demos.backToMatches")
                     }
+                    SpotterDemoProfilesDeck(hiddenIDs: hiddenDemoIDs, onHide: hideDemoProfile,
+                                            onHideAll: hideAllDemoProfiles)
+                } else {
+                    discoverResults
                 }
             }
             .frame(maxWidth: 460, alignment: .leading)
@@ -649,14 +647,13 @@ struct SpotterView: View {
         !discoveryPreferences.demosAreHidden && !SpotterDemoProfilesDeck.profileIDs.isSubset(of: hiddenDemoIDs)
     }
 
-    private var showsDemosInEmptyDiscovery: Bool {
-        loadedDiscoveryScope == discoveryScope && appliedDiscoveryFilters == SpotterDiscoveryFilters()
-            && discoveryMembers.isEmpty && !store.isLoadingMembers && !store.hasMoreMembers
-            && discoveryPageRequest == nil && store.errorMessage == nil
+    private var isShowingDemoProfiles: Bool {
+        canShowDemoProfiles && (browsesDemoProfiles || (discoveryMembers.isEmpty && discoveryMatchesExhausted))
     }
 
-    private var demoProfilesDeck: some View {
-        SpotterDemoProfilesDeck(hiddenIDs: hiddenDemoIDs, onHide: hideDemoProfile, onHideAll: hideAllDemoProfiles)
+    private var discoveryMatchesExhausted: Bool {
+        loadedDiscoveryScope == discoveryScope && !store.hasMoreMembers && !store.isLoadingMembers
+            && discoveryPageRequest == nil && store.didLoadLatestMemberPage
     }
 
     private var discoverFilters: some View {
@@ -666,9 +663,24 @@ struct SpotterView: View {
         return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Discover").font(FWBFont.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
-                note("Closest first")
+                if !isShowingDemoProfiles { note("Closest first") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if canShowDemoProfiles && !isShowingDemoProfiles && !discoveryMembers.isEmpty {
+                Button {
+                    browsesDemoProfiles = true
+                } label: {
+                    Text("Demo profiles")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbFocus)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
+                .accessibilityIdentifier("spotter.demos.open")
+            }
             Button { showsDiscoveryFilters = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(FWBFont.subheadline.weight(.semibold))
@@ -851,12 +863,6 @@ struct SpotterView: View {
             }
             .accessibilityValue(store.profile?.searchArea == "radius" ? "Within \(store.profile?.radius ?? 5) miles" : "Same ZIP")
             .accessibilityIdentifier("spotter.discover.coverage")
-            if canShowDemoProfiles {
-                Button("Try demo profiles", systemImage: "rectangle.on.rectangle") {
-                    showsExampleProfiles = true
-                }
-                .accessibilityIdentifier("spotter.discover.examples")
-            }
             if !discoveryPreferences.hiddenMembers.isEmpty {
                 Button("Show hidden profiles", systemImage: "eye") {
                     section = .discover
@@ -1115,6 +1121,8 @@ struct SpotterView: View {
             Button("Next profile") { moveDiscovery(by: 1) }
         } else if canLoadNextDiscoveryPage {
             Button("Load more matches") { moveDiscovery(by: 1) }
+        } else if canShowDemoProfiles && discoveryMatchesExhausted {
+            Button("Next demo profile") { browsesDemoProfiles = true }
         }
     }
 
@@ -1193,7 +1201,7 @@ struct SpotterView: View {
 
     private var currentDiscoveryMember: SpotterMember? {
         guard stage == .browse, section == .discover, !previewMode || isGlassAudit,
-              let index = discoveryIndex else { return nil }
+              !isShowingDemoProfiles, let index = discoveryIndex else { return nil }
         return discoveryMembers[index]
     }
 
@@ -1869,6 +1877,7 @@ struct SpotterView: View {
     private func resetDiscoveryPosition() {
         discoveryPosition = .nearest
         discoveryPageRequest = nil
+        browsesDemoProfiles = false
     }
 
     private func reconcileDiscovery(previous: [UUID], current: [UUID]) {
@@ -1919,7 +1928,11 @@ struct SpotterView: View {
                         discoveryPageRequest = nil
                         if !Task.isCancelled, section == .discover, discoveryScope == scope,
                            discoveryPosition == originalPosition, !store.isLoadingMembers, !store.hasMoreMembers {
-                            showPreviousMatchAfterRemoval()
+                            if canShowDemoProfiles && discoveryMatchesExhausted {
+                                browsesDemoProfiles = true
+                            } else {
+                                showPreviousMatchAfterRemoval()
+                            }
                         }
                     }
                 }
@@ -1938,7 +1951,14 @@ struct SpotterView: View {
                     if store.members.count == fetchedCount { return }
                 }
             }
+        } else if direction > 0, canShowDemoProfiles, discoveryMatchesExhausted {
+            browsesDemoProfiles = true
         }
+    }
+
+    private func returnToMatches() {
+        if discoveryIndex == nil { showPreviousMatchAfterRemoval() }
+        browsesDemoProfiles = false
     }
 
     private func showDiscoveryMember(_ id: UUID, direction: Int) {
@@ -1970,6 +1990,7 @@ struct SpotterView: View {
         updated.hidesDemoProfiles = showsDemos ? nil : true
         if restoresHiddenDemos { updated.hiddenDemoProfileIDs = nil }
         saveDiscoveryPreferences(updated)
+        if !showsDemos { returnToMatches() }
         if filtersChanged && isGlassAudit { loadedDiscoveryScope = discoveryScope }
     }
 
@@ -1977,13 +1998,14 @@ struct SpotterView: View {
         var updated = discoveryPreferences
         updated.hiddenDemoProfileIDs = hiddenDemoIDs.union([id])
         saveDiscoveryPreferences(updated)
+        if !canShowDemoProfiles { returnToMatches() }
     }
 
     private func hideAllDemoProfiles() {
         var updated = discoveryPreferences
         updated.hidesDemoProfiles = true
-        expandsDemoProfiles = false
         saveDiscoveryPreferences(updated)
+        returnToMatches()
     }
 
     private func hideFromDiscovery(_ member: SpotterMember) {
