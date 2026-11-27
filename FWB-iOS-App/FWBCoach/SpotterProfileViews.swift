@@ -196,14 +196,7 @@ struct SpotterTrainingDetailsFields: View {
                     weight
                 }
             }
-            Picker("Body type", selection: $details.bodyType) {
-                Text("Prefer not to say").tag("")
-                Text("Ectomorph").tag("ectomorph")
-                Text("Mesomorph").tag("mesomorph")
-                Text("Endomorph").tag("endomorph")
-                Text("Mixed").tag("mixed")
-            }
-            .accessibilityIdentifier("spotter.profile.bodyType")
+            SpotterBodyTypeField(value: details.bodyType, selection: $details.bodyType)
             TextField("Current workout program (optional)", text: $details.currentProgram)
                 .textFieldStyle(.roundedBorder)
             TextField("Current supplements (optional)", text: $details.supplements, axis: .vertical)
@@ -235,6 +228,139 @@ struct SpotterTrainingDetailsFields: View {
             .keyboardType(.decimalPad)
             .textFieldStyle(.roundedBorder)
             .accessibilityIdentifier("spotter.profile.weight")
+    }
+}
+
+private enum SpotterBodyTypeChoice: String, CaseIterable {
+    case ectomorph, mesomorph, endomorph, mixed
+    case undisclosed = ""
+
+    var title: String {
+        self == .undisclosed ? "Prefer not to say" : rawValue.capitalized
+    }
+
+    var explanation: String {
+        switch self {
+        case .ectomorph: "A more slender build, with a narrower frame."
+        case .mesomorph: "A more muscular build, with a sturdier frame."
+        case .endomorph: "A fuller, rounder build."
+        case .mixed: "A combination of traits from more than one body type."
+        case .undisclosed: "Leave body type off your Spotter profile."
+        }
+    }
+
+    var accessibilityID: String { self == .undisclosed ? "undisclosed" : rawValue }
+}
+
+private struct SpotterBodyTypeField: View {
+    let value: String
+    var selection: Binding<String>? = nil
+
+    @State private var showsGuide = false
+
+    private var choice: SpotterBodyTypeChoice {
+        SpotterBodyTypeChoice(rawValue: value.lowercased()) ?? .undisclosed
+    }
+
+    var body: some View {
+        Button {
+            showsGuide = true
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Body type").font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                    Text(choice.title).font(FWBFont.subheadline.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "info.circle")
+                    .foregroundStyle(Color.fwbHeading)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, selection == nil ? 0 : 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .background(selection == nil ? Color.clear : Color.fwbSurfaceRaised, in: .rect(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Body type")
+        .accessibilityValue(choice.title)
+        .accessibilityHint(selection == nil ? "Opens explanations" : "Opens explanations and choices")
+        .accessibilityIdentifier("spotter.profile.bodyType")
+        .sheet(isPresented: $showsGuide) {
+            SpotterBodyTypeGuide(choice: choice, selection: selection)
+        }
+    }
+}
+
+private struct SpotterBodyTypeGuide: View {
+    let choice: SpotterBodyTypeChoice
+    let selection: Binding<String>?
+
+    @Environment(\.dismiss) private var dismiss
+
+    private var options: [SpotterBodyTypeChoice] {
+        selection == nil ? [.ectomorph, .mesomorph, .endomorph, .mixed] : SpotterBodyTypeChoice.allCases
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Body type is an optional way to describe your build. Many people have a mix of these traits.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                        .padding(.bottom, 4)
+                    ForEach(options, id: \.self) { option in
+                        if let selection {
+                            Button {
+                                selection.wrappedValue = option.rawValue
+                                dismiss()
+                            } label: {
+                                row(for: option)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(option == choice ? .isSelected : [])
+                            .accessibilityIdentifier("spotter.bodyType.option.\(option.accessibilityID)")
+                        } else {
+                            row(for: option)
+                                .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.fwbCanvas.ignoresSafeArea())
+            .navigationTitle("Body type guide")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func row(for option: SpotterBodyTypeChoice) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(option.title).font(FWBFont.headline.weight(.semibold))
+                Text(option.explanation)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if option == choice {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.fwbBrandPrimary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(13)
+        .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 12))
+        .contentShape(Rectangle())
     }
 }
 
@@ -397,7 +523,7 @@ struct SpotterMemberProfileView: View {
             }
             if let details {
                 if !details.currentProgram.isEmpty { info("Current program", details.currentProgram) }
-                if !details.bodyType.isEmpty { info("Body type", details.bodyType.capitalized) }
+                if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
                 if !details.supplements.isEmpty { info("Current supplements", details.supplements) }
                 if let value = details.heightInches { info("Height", "\(value / 12) ft \(value % 12) in") }
                 if let value = details.weightPounds {
@@ -525,7 +651,7 @@ struct SpotterExampleProfilesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 12)], alignment: .leading, spacing: 14) {
                 sampleStat("Height", value: example.height)
                 sampleStat("Weight", value: example.weight)
-                sampleStat("Body type", value: example.bodyType)
+                SpotterBodyTypeField(value: example.bodyType)
             }
             Divider()
             sampleStat("Current program", value: example.program)
