@@ -329,12 +329,21 @@ struct SpotterView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Image("SpotterExamplePortraits")
-                .resizable()
-                .scaledToFill()
+            GeometryReader { geometry in
+                HStack(spacing: 2) {
+                    Image("SpotterDemoMateo")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width * 0.56 - 1, height: 220)
+                        .clipped()
+                    Image("SpotterDemoJanelle")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width * 0.44 - 1, height: 220)
+                        .clipped()
+                }
+            }
                 .frame(height: 220)
-                .frame(maxWidth: .infinity)
-                .clipped()
                 .overlay(alignment: .bottomLeading) {
                     Text("SAMPLE PROFILES")
                         .font(FWBFont.caption.weight(.bold))
