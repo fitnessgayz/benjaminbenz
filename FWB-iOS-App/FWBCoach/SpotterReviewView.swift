@@ -550,7 +550,6 @@ struct SpotterView: View {
                         .buttonStyle(FWBSecondaryButtonStyle())
                 }
             } else {
-                discoveryPaging
                 if let index = discoveryIndex {
                     let member = members[index]
                     memberCard(member, showsPortrait: true)
@@ -562,9 +561,11 @@ struct SpotterView: View {
                         ))
                         .simultaneousGesture(discoverySwipe)
                     memberProfileButton(member)
+                    discoveryPaging
                     discoveryActions(member)
                 } else {
                     note("You’ve reached the end of these matches.")
+                    discoveryPaging
                 }
             }
         }
@@ -574,24 +575,35 @@ struct SpotterView: View {
 
     private var discoveryPaging: some View {
         let nextIndex = discoveryIndex(for: 1)
-        let loadsMore = nextIndex == nil && canLoadNextDiscoveryPage
-        return HStack(spacing: 16) {
-            Button("Previous", systemImage: "chevron.left") { moveDiscovery(by: -1) }
+        let showLoadMore = nextIndex == nil && (store.hasMoreMembers || discoveryPageRequest != nil)
+        let title: String
+        if let index = discoveryIndex {
+            title = store.hasMoreMembers ? "Profile \(index + 1)" : "Profile \(index + 1) of \(discoveryMembers.count)"
+        } else {
+            title = "Browse matches"
+        }
+        return Menu {
+            Button("Previous profile") { moveDiscovery(by: -1) }
                 .disabled(discoveryIndex(for: -1) == nil)
                 .accessibilityIdentifier("spotter.discover.previous")
-            Spacer(minLength: 4)
-            Button { moveDiscovery(by: 1) } label: {
-                HStack(spacing: 6) {
-                    Text("Next")
-                    Image(systemName: "chevron.right").accessibilityHidden(true)
-                }
-            }
-            .disabled(nextIndex == nil && !loadsMore)
-            .accessibilityHint(loadsMore ? "Loads more matches" : "")
-            .accessibilityIdentifier("spotter.discover.next")
+            Button(showLoadMore ? "Load more matches" : "Next profile") { moveDiscovery(by: 1) }
+                .disabled(nextIndex == nil && !canLoadNextDiscoveryPage)
+                .accessibilityIdentifier("spotter.discover.next")
+        } label: {
+            Text(title)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.fwbHeading)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.fwbSurfaceRaised, in: Capsule())
         }
-        .font(FWBFont.subheadline.weight(.semibold))
-        .frame(minHeight: 44)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows profile navigation options")
+        .accessibilityIdentifier("spotter.discover.position")
+        .frame(maxWidth: .infinity)
     }
 
     private var discoverySwipe: some Gesture {
@@ -668,25 +680,25 @@ struct SpotterView: View {
     }
 
     private func discoveryActions(_ member: SpotterMember) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                hideProfileButton(member)
-                partnerAction(member)
-            }
-            VStack(spacing: 8) {
-                hideProfileButton(member)
-                partnerAction(member)
-            }
+        let stacked = dynamicTypeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            hideProfileButton(member)
+            partnerAction(member)
         }
+    }
+
+    private var neutralDiscoveryAction: FWBPrimaryButtonStyle {
+        FWBPrimaryButtonStyle(fill: .fwbSurfaceRaised, ink: .fwbHeading)
     }
 
     private func hideProfileButton(_ member: SpotterMember) -> some View {
         Button {
             hideFromDiscovery(member)
         } label: {
-            Label("Hide", systemImage: "eye.slash").fixedSize(horizontal: true, vertical: false)
+            Label("Hide", systemImage: "eye.slash")
         }
-        .buttonStyle(FWBSecondaryButtonStyle())
+        .buttonStyle(neutralDiscoveryAction)
         .disabled(store.isWorking)
         .accessibilityHint("Hides \(member.name) from Discover on this device")
         .accessibilityIdentifier("spotter.discover.hide")
@@ -697,13 +709,13 @@ struct SpotterView: View {
         if let connection = store.connections.first(where: { $0.member.id == member.id }) {
             if connection.status == .accepted {
                 Button("Open chat") { openChat(connection.id) }
-                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .buttonStyle(neutralDiscoveryAction)
             } else if connection.direction == .incoming {
                 Button("View request") { section = .requests }
-                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .buttonStyle(neutralDiscoveryAction)
             } else {
                 note("Request sent")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 52)
             }
         } else {
             Button {
@@ -711,7 +723,7 @@ struct SpotterView: View {
                     if await store.connect(memberID: member.id) { notice = "Request sent." }
                 }
             } label: {
-                Text("Connect").fixedSize(horizontal: true, vertical: false)
+                Label("Connect", systemImage: "person.badge.plus")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .disabled(store.isWorking)
@@ -1245,7 +1257,8 @@ struct SpotterView: View {
     private var discoveryMembers: [SpotterMember] {
         // Preserve the backend’s matching order across pages.
         guard loadedDiscoveryGender == partnerGender else { return [] }
-        return store.members.filter { !discoveryPreferences.hiddenMembers.contains($0.id) }
+        let excluded = discoveryPreferences.hiddenMembers.union(acceptedConnections.lazy.map(\.member.id))
+        return store.members.filter { !excluded.contains($0.id) }
     }
 
     private var discoveryIndex: Int? {
