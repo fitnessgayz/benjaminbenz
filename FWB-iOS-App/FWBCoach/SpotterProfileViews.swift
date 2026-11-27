@@ -22,13 +22,15 @@ struct SpotterProfileEditor: View {
                 if let details {
                     heading(details)
                     photoEditor(details)
-                    trainingEditor
+                    SpotterTrainingDetailsFields(details: Binding(
+                        get: { self.details ?? SpotterProfileDetails() },
+                        set: { self.details = $0 }
+                    ))
                     statsEditor(details)
                     errorLabel
                     Button("Save profile", action: save)
                         .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(isBusy || details.supplements.unicodeScalars.count > 240
-                            || details.currentProgram.unicodeScalars.count > 120)
+                        .disabled(isBusy || !details.isValidTrainingDetails)
                 } else if let error {
                     Text(error).foregroundStyle(Color.fwbMuted)
                     Button("Try again") { loadID = UUID() }
@@ -68,7 +70,7 @@ struct SpotterProfileEditor: View {
     private func photoEditor(_ details: SpotterProfileDetails) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Photos").font(FWBFont.headline.bold())
-            Text("Choose a profile photo and up to three more. Photos appear to others after review.")
+            Text("A profile photo helps workout partners recognize you. You can add up to three more. Photos appear after review.")
                 .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 145 : 112), spacing: 6)], spacing: 8) {
                 ForEach(0..<4) { slot in
@@ -82,25 +84,6 @@ struct SpotterProfileEditor: View {
             }
             .padding(4)
             .background(.black, in: RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    private var trainingEditor: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("Training details").font(FWBFont.headline.bold())
-            Picker("Body type", selection: field(\.bodyType)) {
-                Text("Prefer not to say").tag("")
-                Text("Ectomorph").tag("ectomorph")
-                Text("Mesomorph").tag("mesomorph")
-                Text("Endomorph").tag("endomorph")
-                Text("Mixed").tag("mixed")
-            }
-            .accessibilityIdentifier("spotter.profile.bodyType")
-            TextField("Current program (optional)", text: field(\.currentProgram))
-                .textFieldStyle(.roundedBorder)
-            TextField("Current supplements (optional)", text: field(\.supplements), axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(2...3)
         }
     }
 
@@ -133,10 +116,6 @@ struct SpotterProfileEditor: View {
             Label(error, systemImage: "exclamationmark.circle")
                 .font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
         }
-    }
-
-    private func field(_ keyPath: WritableKeyPath<SpotterProfileDetails, String>) -> Binding<String> {
-        Binding(get: { details?[keyPath: keyPath] ?? "" }, set: { details?[keyPath: keyPath] = $0 })
     }
 
     private func load() async {
@@ -198,6 +177,64 @@ struct SpotterProfileEditor: View {
             } catch is CancellationError { }
             catch { self.error = "The photo could not be removed. Try again." }
         }
+    }
+}
+
+struct SpotterTrainingDetailsFields: View {
+    @Binding var details: SpotterProfileDetails
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text("Training details").font(FWBFont.headline.bold())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    height
+                    weight
+                }
+                VStack(spacing: 10) {
+                    height
+                    weight
+                }
+            }
+            Picker("Body type", selection: $details.bodyType) {
+                Text("Prefer not to say").tag("")
+                Text("Ectomorph").tag("ectomorph")
+                Text("Mesomorph").tag("mesomorph")
+                Text("Endomorph").tag("endomorph")
+                Text("Mixed").tag("mixed")
+            }
+            .accessibilityIdentifier("spotter.profile.bodyType")
+            TextField("Current workout program (optional)", text: $details.currentProgram)
+                .textFieldStyle(.roundedBorder)
+            TextField("Current supplements (optional)", text: $details.supplements, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...3)
+            Toggle("Share height and weight with accepted connections", isOn: Binding(
+                get: { details.shareMeasurements == true },
+                set: { details.shareMeasurements = $0 }
+            ))
+            .font(FWBFont.subheadline)
+            .tint(Color.fwbBrandPrimary)
+            .disabled(details.heightInches == nil && details.weightPounds == nil)
+            if !details.isValidTrainingDetails {
+                Text("Use 36–96 inches for height, 40–900 lb for weight, and keep training details brief.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+        }
+    }
+
+    private var height: some View {
+        TextField("Height (inches)", value: $details.heightInches, format: .number.grouping(.never))
+            .keyboardType(.numberPad)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("spotter.profile.height")
+    }
+
+    private var weight: some View {
+        TextField("Weight (lb)", value: $details.weightPounds, format: .number.precision(.fractionLength(0...1)))
+            .keyboardType(.decimalPad)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("spotter.profile.weight")
     }
 }
 
@@ -362,6 +399,10 @@ struct SpotterMemberProfileView: View {
                 if !details.currentProgram.isEmpty { info("Current program", details.currentProgram) }
                 if !details.bodyType.isEmpty { info("Body type", details.bodyType.capitalized) }
                 if !details.supplements.isEmpty { info("Current supplements", details.supplements) }
+                if let value = details.heightInches { info("Height", "\(value / 12) ft \(value % 12) in") }
+                if let value = details.weightPounds {
+                    info("Weight", "\(value.formatted(.number.precision(.fractionLength(0...1)))) lb")
+                }
                 if !details.sharedStats.isEmpty {
                     Text("Shared training stats").font(FWBFont.headline.bold())
                     ForEach(SpotterMetric.allCases, id: \.self) { metric in
@@ -418,74 +459,89 @@ struct SpotterMemberProfileView: View {
 
 struct SpotterExampleProfilesView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var selected: Example?
     @State private var page = 0
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Fictional profiles for preview")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 138 : 99), spacing: 4)], spacing: 4) {
-                        ForEach(Example.all) { example in
-                            Button {
-                                page = example.id
-                                selected = example
-                            } label: {
-                                examplePortrait(example)
-                                    .overlay(alignment: .bottomLeading) {
-                                        Text(example.name).font(.subheadline.bold()).foregroundStyle(.white)
-                                            .padding(9)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(.black.opacity(0.75))
-                                    }
-                                    .clipShape(.rect(cornerRadius: 9))
+            VStack(spacing: 12) {
+                Text("Fictional profiles for preview")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    .padding(.horizontal, FWBLayout.pagePadding)
+                TabView(selection: $page) {
+                    ForEach(Example.all) { example in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 13) {
+                                examplePortrait(example).clipShape(.rect(cornerRadius: 18))
+                                Text(example.name).font(FWBFont.title.bold())
+                                Text(example.focus).font(FWBFont.headline).foregroundStyle(Color.fwbHeading)
+                                Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
+                                sampleStats(example)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Preview \(example.name)’s profile")
+                            .frame(maxWidth: 470).padding(.horizontal, 20).padding(.bottom, 16)
+                            .frame(maxWidth: .infinity)
                         }
+                        .tag(example.id)
                     }
-                    .padding(4)
-                    .background(.black, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .frame(maxWidth: 600)
-                .padding(FWBLayout.pagePadding)
-                .frame(maxWidth: .infinity)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                HStack {
+                    Button {
+                        page -= 1
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Previous sample profile")
+                    .disabled(page == 0)
+                    Spacer()
+                    Text("\(page + 1) of \(Example.all.count)")
+                        .font(FWBFont.footnote.monospacedDigit())
+                        .foregroundStyle(Color.fwbMuted)
+                    Spacer()
+                    Button {
+                        page += 1
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Next sample profile")
+                    .disabled(page == Example.all.count - 1)
+                }
+                .padding(.horizontal, FWBLayout.pagePadding)
+                .frame(maxWidth: 510)
             }
+            .padding(.vertical, 8)
             .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Sample profiles")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .sheet(item: $selected) { _ in
-                NavigationStack {
-                    TabView(selection: $page) {
-                        ForEach(Example.all) { example in
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 13) {
-                                    examplePortrait(example).clipShape(.rect(cornerRadius: 18))
-                                    Text(example.name).font(FWBFont.title.bold())
-                                    Text(example.focus).font(FWBFont.headline).foregroundStyle(Color.fwbHeading)
-                                    Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
-                                }
-                                .frame(maxWidth: 470).padding(.horizontal, 20).padding(.bottom, 44)
-                                .frame(maxWidth: .infinity)
-                            }
-                            .tag(example.id)
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .always))
-                    .navigationTitle("Sample profile")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Close") { selected = nil } }
-                    }
-                }
-            }
         }
+    }
+
+    private func sampleStats(_ example: Example) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 12)], alignment: .leading, spacing: 14) {
+                sampleStat("Height", value: example.height)
+                sampleStat("Weight", value: example.weight)
+                sampleStat("Body type", value: example.bodyType)
+            }
+            Divider()
+            sampleStat("Current program", value: example.program)
+        }
+        .padding(16)
+        .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 16))
+        .padding(.top, 5)
+    }
+
+    private func sampleStat(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+            Text(value).font(FWBFont.subheadline.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func examplePortrait(_ example: Example) -> some View {
@@ -505,6 +561,10 @@ struct SpotterExampleProfilesView: View {
         let name: String
         let focus: String
         let about: String
+        let height: String
+        let weight: String
+        let bodyType: String
+        let program: String
 
         var image: UIImage? {
             let portraits = Self.portraits
@@ -524,17 +584,23 @@ struct SpotterExampleProfilesView: View {
 
         static let all = [
             Example(id: 0, name: "Mateo", focus: "Strength · Weekdays",
-                    about: "I’m on a four-day strength split and usually train after work."),
+                    about: "I’m on a four-day strength split and usually train after work.",
+                    height: "5 ft 10 in", weight: "181 lb", bodyType: "Mesomorph", program: "Four-day upper/lower strength"),
             Example(id: 1, name: "Janelle", focus: "Powerlifting · Mornings",
-                    about: "I’m getting ready for my first meet and looking for an early-morning training partner."),
+                    about: "I’m getting ready for my first meet and looking for an early-morning training partner.",
+                    height: "5 ft 7 in", weight: "150 lb", bodyType: "Mixed", program: "Powerlifting meet prep"),
             Example(id: 2, name: "Ari", focus: "Basketball · Evenings",
-                    about: "I mix pickup games with two full-body gym sessions each week."),
+                    about: "I mix pickup games with two full-body gym sessions each week.",
+                    height: "5 ft 9 in", weight: "162 lb", bodyType: "Ectomorph", program: "Basketball strength and mobility"),
             Example(id: 3, name: "Theo", focus: "Running · Weekends",
-                    about: "I’m building up to a half marathon and do a strength session on Saturdays."),
+                    about: "I’m building up to a half marathon and do a strength session on Saturdays.",
+                    height: "6 ft 1 in", weight: "176 lb", bodyType: "Ectomorph", program: "Half marathon + full-body strength"),
             Example(id: 4, name: "Avery", focus: "Mobility · Weekdays",
-                    about: "I’m working on consistency and prefer a slower-paced session."),
+                    about: "I’m working on consistency and prefer a slower-paced session.",
+                    height: "5 ft 6 in", weight: "168 lb", bodyType: "Mixed", program: "Three-day full-body + mobility"),
             Example(id: 5, name: "Jordan", focus: "Full body · Evenings",
-                    about: "I’m following a beginner program and looking for someone to train with after work.")
+                    about: "I’m following a beginner program and looking for someone to train with after work.",
+                    height: "5 ft 11 in", weight: "192 lb", bodyType: "Endomorph", program: "Beginner full-body strength")
         ]
     }
 }

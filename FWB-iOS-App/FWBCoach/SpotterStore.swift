@@ -106,6 +106,9 @@ struct SpotterProfileDetails: Decodable, Equatable {
     var bodyType = ""
     var supplements = ""
     var currentProgram = ""
+    var heightInches: Int?
+    var weightPounds: Double?
+    var shareMeasurements: Bool?
     var sharedStats = SpotterSharedStats()
     var photos: [SpotterPhoto] = []
 
@@ -113,7 +116,22 @@ struct SpotterProfileDetails: Decodable, Equatable {
         case bodyType = "body_type"
         case supplements, photos
         case currentProgram = "current_program"
+        case heightInches = "height_inches"
+        case weightPounds = "weight_lb"
+        case shareMeasurements = "share_measurements"
         case sharedStats = "shared_stats"
+    }
+
+    var hasOptionalContent: Bool {
+        !bodyType.isEmpty || !supplements.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !currentProgram.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || heightInches != nil || weightPounds != nil || !sharedStats.isEmpty
+    }
+
+    var isValidTrainingDetails: Bool {
+        supplements.unicodeScalars.count <= 240 && currentProgram.unicodeScalars.count <= 120
+            && (heightInches.map { (36...96).contains($0) } ?? true)
+            && (weightPounds.map { (40...900).contains($0) } ?? true)
     }
 }
 
@@ -490,12 +508,18 @@ final class SpotterStore: ObservableObject {
             let p_supplements: String
             let p_current_program: String
             let p_shared_stats: SpotterSharedStats
+            let p_height_inches: Int?
+            let p_weight_lb: Double?
+            let p_share_measurements: Bool
         }
         return try await rpc("spotter_save_profile_details", params: Parameters(
             p_body_type: details.bodyType,
             p_supplements: details.supplements.trimmingCharacters(in: .whitespacesAndNewlines),
             p_current_program: details.currentProgram.trimmingCharacters(in: .whitespacesAndNewlines),
-            p_shared_stats: details.sharedStats
+            p_shared_stats: details.sharedStats,
+            p_height_inches: details.heightInches,
+            p_weight_lb: details.weightPounds,
+            p_share_measurements: details.shareMeasurements == true
         ))
     }
 

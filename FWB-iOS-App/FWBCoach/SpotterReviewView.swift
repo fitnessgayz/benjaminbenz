@@ -18,6 +18,9 @@ struct SpotterView: View {
     private var duoLayout = ClientDuoLayout()
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
+    @State private var trainingDetailsDraft = SpotterProfileDetails()
+    @State private var isSavingActivationDetails = false
+    @State private var activationDetailsFailed = false
     @State private var editingProfile = false
     @State private var setupMovesForward = true
     @State private var confirmsAdult = false
@@ -27,6 +30,12 @@ struct SpotterView: View {
     @State private var profileDestination: ProfileDestination?
     @State private var showsExampleProfiles = false
     @State private var partnerGender = PartnerGender.everyone
+    @State private var loadedDiscoveryGender = PartnerGender.everyone
+    @State private var discoveryPosition = DiscoveryPosition.nearest
+    @State private var discoveryPageRequest: UUID?
+    @State private var discoveryDirection = 1
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.18)))
+    private var discoveryDrag: CGFloat = 0
     @State private var selectedChatID: UUID?
     @State private var visibleIncomingMessage: ReadMarker?
     @State private var message = ""
@@ -69,6 +78,10 @@ struct SpotterView: View {
             guard !previewMode else { return }
             await loadProfile()
             await loadCurrentSection()
+        }
+        .onChange(of: discoveryScope) { _, _ in resetDiscoveryPosition() }
+        .onChange(of: discoveryMembers.map(\.id), initial: true) { previous, current in
+            reconcileDiscovery(previous: previous, current: current)
         }
         .onChange(of: store.connections) { previous, connections in
             if let selectedChatID,
@@ -178,6 +191,8 @@ struct SpotterView: View {
             Text("Find someone who shares your training goals, schedule, and gym preferences.")
             Button("Get started") {
                 draft = SpotterProfile()
+                trainingDetailsDraft = SpotterProfileDetails()
+                activationDetailsFailed = false
                 editingProfile = false
                 confirmsAdult = false
                 open(.age)
@@ -310,6 +325,11 @@ struct SpotterView: View {
             TextField("About you (optional)", text: $draft.about, axis: .vertical)
                 .lineLimit(2...3)
                 .textFieldStyle(.roundedBorder)
+            if !editingProfile {
+                FWBRule()
+                SpotterTrainingDetailsFields(details: $trainingDetailsDraft)
+                note("A profile photo helps others recognize you. You can add one after activation.")
+            }
         }
     }
 
@@ -347,12 +367,26 @@ struct SpotterView: View {
     private var activation: some View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Your profile is ready", icon: "person.crop.circle.badge.checkmark")
-            Button("Personalize profile") { profileDestination = .own(firstActivation: true) }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityIdentifier("spotter.activation.personalize")
-            Button("Browse profiles") { open(.browse) }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .accessibilityIdentifier("spotter.activation.browse")
+            if isSavingActivationDetails {
+                ProgressView("Saving optional training details…")
+            } else if activationDetailsFailed {
+                note("Your profile is active. The optional training details couldn’t be saved yet.")
+                Button("Retry saving details") { Task { await saveActivationDetails() } }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("spotter.activation.retryDetails")
+            } else {
+                Button("Personalize profile") { profileDestination = .own(firstActivation: true) }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .accessibilityIdentifier("spotter.activation.personalize")
+            }
+            Button("Browse profiles") {
+                trainingDetailsDraft = SpotterProfileDetails()
+                activationDetailsFailed = false
+                open(.browse)
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .disabled(isSavingActivationDetails)
+            .accessibilityIdentifier("spotter.activation.browse")
         }
     }
 
@@ -463,32 +497,72 @@ struct SpotterView: View {
     }
 
     private var discoverResults: some View {
-        let members = store.members
+        let members = discoveryMembers
         return VStack(alignment: .leading, spacing: 12) {
-            if store.isLoadingMembers && members.isEmpty {
+            if loadedDiscoveryGender != partnerGender || (store.isLoadingMembers && members.isEmpty) {
                 ProgressView("Finding partners…")
             } else if members.isEmpty {
                 note("No profiles match these filters.")
-                Button("Refresh matches") { Task { await store.refreshMembers(gender: partnerGender.filter) } }
+                Button("Refresh matches") { Task { await refreshDiscovery() } }
                     .buttonStyle(FWBSecondaryButtonStyle())
             } else {
-                LazyVGrid(columns: profileColumns, alignment: .leading, spacing: 8) {
-                    ForEach(members) { member in
-                        profileTile(member, label: "View profile for \(member.name)", metadata: member.level) {
-                            profileDestination = .member(member)
-                        } actions: {
-                            partnerAction(member)
-                        }
-                    }
-                }
-                if store.hasMoreMembers {
-                    Button("Load more profiles") { Task { await store.loadMoreMembers() } }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .disabled(store.isLoadingMembers)
-                        .accessibilityIdentifier("spotter.discover.loadMore")
+                discoveryPaging
+                if let index = discoveryIndex {
+                    let member = members[index]
+                    memberCard(member, showsPortrait: true)
+                        .offset(x: reduceMotion ? 0 : discoveryDrag)
+                        .id(member.id)
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .offset(x: CGFloat(discoveryDirection) * 42).combined(with: .opacity),
+                            removal: .offset(x: CGFloat(discoveryDirection) * -42).combined(with: .opacity)
+                        ))
+                        .simultaneousGesture(discoverySwipe)
+                    memberProfileButton(member)
+                    partnerAction(member)
+                } else {
+                    note("You’ve reached the end of these matches.")
                 }
             }
         }
+        .frame(maxWidth: 460, alignment: .leading)
+        .clipped()
+    }
+
+    private var discoveryPaging: some View {
+        let nextIndex = discoveryIndex(for: 1)
+        let loadsMore = nextIndex == nil && canLoadNextDiscoveryPage
+        return HStack(spacing: 16) {
+            Button("Previous", systemImage: "chevron.left") { moveDiscovery(by: -1) }
+                .disabled(discoveryIndex(for: -1) == nil)
+                .accessibilityIdentifier("spotter.discover.previous")
+            Spacer(minLength: 4)
+            Button { moveDiscovery(by: 1) } label: {
+                HStack(spacing: 6) {
+                    Text("Next")
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+            }
+            .disabled(nextIndex == nil && !loadsMore)
+            .accessibilityHint(loadsMore ? "Loads more matches" : "")
+            .accessibilityIdentifier("spotter.discover.next")
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .frame(minHeight: 44)
+    }
+
+    private var discoverySwipe: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .updating($discoveryDrag) { gesture, offset, _ in
+                let horizontal = gesture.translation.width
+                offset = abs(horizontal) > abs(gesture.translation.height) * 1.25
+                    ? max(-96, min(96, horizontal * 0.7)) : 0
+            }
+            .onEnded { gesture in
+                let horizontal = gesture.translation.width
+                guard abs(horizontal) >= 46,
+                      abs(horizontal) > abs(gesture.translation.height) * 1.25 else { return }
+                moveDiscovery(by: horizontal < 0 ? 1 : -1)
+            }
     }
 
     private var profileColumns: [GridItem] {
@@ -497,14 +571,12 @@ struct SpotterView: View {
                          spacing: 8, alignment: .top)]
     }
 
-    private func profileTile<Actions: View>(
+    private func profileTile(
         _ member: SpotterMember,
         label: String,
-        metadata: String? = nil,
         isSelected: Bool = false,
         unreadCount: Int = 0,
-        action: @escaping () -> Void,
-        @ViewBuilder actions: () -> Actions
+        action: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button(action: action) {
@@ -524,11 +596,6 @@ struct SpotterView: View {
                             .font(FWBFont.subheadline.weight(.bold))
                             .foregroundStyle(isSelected ? Color.fwbFocus : Color.fwbHeading)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        if let metadata, !metadata.isEmpty {
-                            Text(metadata)
-                                .font(FWBFont.caption)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -538,7 +605,6 @@ struct SpotterView: View {
             .accessibilityLabel(label)
             .accessibilityValue(unreadCount > 1 ? "\(unreadCount) unread messages" : unreadCount == 1 ? "1 unread message" : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            actions()
         }
         .padding(8)
         .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
@@ -563,38 +629,25 @@ struct SpotterView: View {
     private func partnerAction(_ member: SpotterMember) -> some View {
         if let connection = store.connections.first(where: { $0.member.id == member.id }) {
             if connection.status == .accepted {
-                Button { openChat(connection.id) } label: { tileActionLabel("Chat") }
-                    .buttonStyle(.plain)
+                Button("Open chat") { openChat(connection.id) }
+                    .buttonStyle(FWBSecondaryButtonStyle())
             } else if connection.direction == .incoming {
-                Button { section = .requests } label: { tileActionLabel("View request") }
-                    .buttonStyle(.plain)
+                Button("View request") { section = .requests }
+                    .buttonStyle(FWBSecondaryButtonStyle())
             } else {
                 note("Request sent")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         } else {
-            Button {
+            Button("Connect") {
                 Task {
                     if await store.connect(memberID: member.id) { notice = "Request sent." }
                 }
-            } label: {
-                tileActionLabel("Connect", primary: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(FWBPrimaryButtonStyle())
             .disabled(store.isWorking)
-            .opacity(store.isWorking ? 0.45 : 1)
             .accessibilityIdentifier("spotter.discover.connect")
         }
-    }
-
-    private func tileActionLabel(_ title: String, primary: Bool = false) -> some View {
-        Text(title)
-            .font(FWBFont.subheadline.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(primary ? Color.fwbBrandPrimaryInk : Color.fwbFocus)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(primary ? Color.fwbBrandPrimary : Color.fwbCanvas, in: .rect(cornerRadius: 10))
     }
 
     private var requests: some View {
@@ -675,8 +728,6 @@ struct SpotterView: View {
                                     isSelected: connection.id == selectedChatID,
                                     unreadCount: connection.unreadCount) {
                             openChat(connection.id)
-                        } actions: {
-                            EmptyView()
                         }
                     }
                 }
@@ -798,16 +849,28 @@ struct SpotterView: View {
             .accessibilityIdentifier("spotter.member.viewProfile")
     }
 
-    private func memberCard(_ member: SpotterMember) -> some View {
+    private func memberCard(_ member: SpotterMember, showsPortrait: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if showsPortrait {
+                Button {
+                    profileDestination = .member(member)
+                } label: {
+                    SpotterPortraitTile(store: store, member: member)
+                        .clipShape(.rect(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+            }
             HStack(alignment: .center, spacing: 10) {
-                Text(member.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                    .map(String.init).joined().uppercased())
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .frame(width: 40, height: 40)
-                    .background(Color.fwbBrandPrimary, in: Circle())
-                    .accessibilityHidden(true)
+                if !showsPortrait {
+                    Text(member.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                        .map(String.init).joined().uppercased())
+                        .font(FWBFont.subheadline.weight(.bold))
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                        .frame(width: 40, height: 40)
+                        .background(Color.fwbBrandPrimary, in: Circle())
+                        .accessibilityHidden(true)
+                }
                 Text(member.name).font(FWBFont.title3.weight(.bold))
                 Spacer()
                 moderationMenu(member)
@@ -933,7 +996,7 @@ struct SpotterView: View {
         guard !Task.isCancelled else { return }
         switch section {
         case .discover:
-            await store.refreshMembers(gender: partnerGender.filter)
+            await refreshDiscovery()
         case .requests:
             break
         case .connections:
@@ -943,9 +1006,107 @@ struct SpotterView: View {
         }
     }
 
+    private var discoveryScope: DiscoveryScope {
+        DiscoveryScope(gender: partnerGender, zip: store.profile?.zip, area: store.profile?.searchArea,
+                       radius: store.profile?.searchArea == "radius" ? store.profile?.radius : nil)
+    }
+
+    private var discoveryMembers: [SpotterMember] {
+        // Preserve the backend’s matching order across pages.
+        return loadedDiscoveryGender == partnerGender ? store.members : []
+    }
+
+    private var discoveryIndex: Int? {
+        switch discoveryPosition {
+        case .nearest: discoveryMembers.indices.first
+        case .member(let id): discoveryMembers.firstIndex { $0.id == id }
+        case .after: nil
+        }
+    }
+
+    private func discoveryIndex(for direction: Int) -> Int? {
+        let members = discoveryMembers
+        let index: Int
+        if case .after(let precedingID) = discoveryPosition {
+            let preceding = members.firstIndex { $0.id == precedingID } ?? members.count - 1
+            index = direction < 0 ? preceding : preceding + 1
+        } else if let current = discoveryIndex {
+            index = current + direction
+        } else {
+            return nil
+        }
+        return members.indices.contains(index) ? index : nil
+    }
+
+    private var canLoadNextDiscoveryPage: Bool {
+        loadedDiscoveryGender == partnerGender && store.hasMoreMembers && !store.isLoadingMembers
+            && discoveryPageRequest == nil && !store.isWorking
+    }
+
+    private func resetDiscoveryPosition() {
+        discoveryPosition = .nearest
+        discoveryPageRequest = nil
+    }
+
+    private func reconcileDiscovery(previous: [UUID], current: [UUID]) {
+        guard loadedDiscoveryGender == partnerGender else { return }
+        switch discoveryPosition {
+        case .nearest:
+            if let nearest = current.first { discoveryPosition = .member(nearest) }
+        case .member(let id):
+            guard !current.contains(id), let oldIndex = previous.firstIndex(of: id) else { return }
+            let remainingIDs = Set(current)
+            if let next = previous.dropFirst(oldIndex + 1).first(where: remainingIDs.contains) {
+                discoveryPosition = .member(next)
+            } else {
+                let previousMatch = previous.prefix(oldIndex).last(where: remainingIDs.contains)
+                discoveryPosition = .after(previousMatch)
+            }
+        case .after(let id):
+            guard let id, !current.contains(id), let oldIndex = previous.firstIndex(of: id) else { return }
+            let remainingIDs = Set(current)
+            discoveryPosition = .after(previous.prefix(oldIndex).last(where: remainingIDs.contains))
+        }
+    }
+
+    private func refreshDiscovery() async {
+        let requestedGender = partnerGender
+        await store.refreshMembers(gender: requestedGender.filter)
+        guard !Task.isCancelled, partnerGender == requestedGender else { return }
+        loadedDiscoveryGender = requestedGender
+    }
+
+    private func moveDiscovery(by direction: Int) {
+        if let index = discoveryIndex(for: direction) {
+            showDiscoveryMember(discoveryMembers[index].id, direction: direction)
+        } else if direction > 0, canLoadNextDiscoveryPage {
+            let requestID = UUID()
+            let originalPosition = discoveryPosition
+            let scope = discoveryScope
+            let loadedIDs = Set(discoveryMembers.map(\.id))
+            discoveryPageRequest = requestID
+            Task {
+                await store.loadMoreMembers()
+                guard discoveryPageRequest == requestID else { return }
+                discoveryPageRequest = nil
+                guard !Task.isCancelled, section == .discover, discoveryScope == scope,
+                      discoveryPosition == originalPosition,
+                      let next = discoveryMembers.first(where: { !loadedIDs.contains($0.id) }) else { return }
+                showDiscoveryMember(next.id, direction: direction)
+            }
+        }
+    }
+
+    private func showDiscoveryMember(_ id: UUID, direction: Int) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+            discoveryDirection = direction
+            discoveryPosition = .member(id)
+        }
+    }
+
     private func saveProfile() {
         let isEditing = editingProfile
-        guard isEditing || confirmsAdult && agreesToWaiver else { return }
+        guard isEditing || confirmsAdult && agreesToWaiver && trainingDetailsDraft.isValidTrainingDetails else { return }
         var profile = draft
         if !isEditing { profile.active = true }
         if profile.gym != "I have a gym membership" {
@@ -961,6 +1122,20 @@ struct SpotterView: View {
             agreesToWaiver = false
             editingProfile = false
             open(isEditing ? profileStage : .activated)
+            if !isEditing { await saveActivationDetails() }
+        }
+    }
+
+    private func saveActivationDetails() async {
+        guard stage == .activated, !isSavingActivationDetails, trainingDetailsDraft.hasOptionalContent else { return }
+        isSavingActivationDetails = true
+        activationDetailsFailed = false
+        defer { isSavingActivationDetails = false }
+        do {
+            _ = try await store.saveProfileDetails(trainingDetailsDraft)
+            trainingDetailsDraft = SpotterProfileDetails()
+        } catch {
+            activationDetailsFailed = true
         }
     }
 
@@ -975,17 +1150,19 @@ struct SpotterView: View {
         Task {
             guard await store.setActive(active) else { return }
             closeChat()
+            resetDiscoveryPosition()
             open(profileStage)
         }
     }
 
     private func changeSearchCoverage(_ area: String, radius: Int? = nil) {
         guard var profile = store.profile else { return }
+        guard profile.searchArea != area || (radius != nil && profile.radius != radius) else { return }
         profile.searchArea = area
         if let radius { profile.radius = radius }
         Task {
             guard await store.saveProfile(profile) else { return }
-            await store.refreshMembers(gender: partnerGender.filter)
+            await refreshDiscovery()
         }
     }
 
@@ -1047,6 +1224,7 @@ struct SpotterView: View {
             !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && draft.name.unicodeScalars.count <= SpotterStore.displayNameLimit
                 && draft.about.unicodeScalars.count <= SpotterStore.aboutLimit
+                && (editingProfile || trainingDetailsDraft.isValidTrainingDetails)
         }
     }
 
@@ -1156,6 +1334,19 @@ private extension SpotterView {
     enum Section: String, CaseIterable, Identifiable {
         case discover = "Discover", requests = "Requests", connections = "Connections"
         var id: Self { self }
+    }
+
+    enum DiscoveryPosition: Equatable {
+        case nearest
+        case member(UUID)
+        case after(UUID?)
+    }
+
+    struct DiscoveryScope: Equatable {
+        let gender: PartnerGender
+        let zip: String?
+        let area: String?
+        let radius: Int?
     }
 
     enum ProfileDestination: Hashable {
