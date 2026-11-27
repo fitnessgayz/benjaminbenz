@@ -430,11 +430,15 @@ struct SpotterView: View {
     private var ageGate: some View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Before you set up", icon: "doc.text")
-            Text("Spotter liability waiver")
-                .font(FWBFont.title2.weight(.bold))
-            Text("Meeting and exercising with other members is voluntary and involves risks, including injury. Spotter connects members. You decide where, how, and with whom you train.")
-            Text("To the extent permitted by law, you assume those risks and release GRUNTR from claims arising from your voluntary participation in workouts or meetups you arrange through Spotter.")
             Text("Spotter is for adults 18 and older.")
+            Button {
+                waiverPresentation = .review
+            } label: {
+                Label("Review waiver", systemImage: "doc.text")
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .accessibilityIdentifier("spotter.waiver.review")
+
             Toggle("I’m 18 or older", isOn: $confirmsAdult)
                 .accessibilityIdentifier("spotter.age.confirm")
             Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
@@ -594,6 +598,7 @@ struct SpotterView: View {
                     Button("Done") {
                         waiverPresentation = nil
                     }
+                    .accessibilityIdentifier("spotter.waiver.done")
                 }
             }
         }
