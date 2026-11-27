@@ -64,27 +64,48 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         if let iconAsset {
             Image(iconAsset).renderingMode(.template).resizable().scaledToFit()
         } else {
-            SpotterRadarMark().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+            GRUNTRPulseMark().fill()
         }
     }
 }
 
-private struct SpotterRadarMark: Shape {
+private struct GRUNTRPulseMark: Shape {
     func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height) / 2 - 1.6
-        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let size = min(rect.width, rect.height)
+        let origin = CGPoint(x: rect.midX - size / 2, y: rect.midY - size / 2)
 
-        func ring(_ scale: CGFloat) -> CGRect {
-            let r = radius * scale
-            return CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + x * size, y: origin.y + y * size)
         }
 
         return Path { path in
-            path.addEllipse(in: ring(1))
-            path.addEllipse(in: ring(0.55))
-            path.addEllipse(in: ring(0.065))
-            path.move(to: center)
-            path.addLine(to: CGPoint(x: center.x + 0.7 * radius, y: center.y - 0.7 * radius))
+            let center = point(0.5, 0.48)
+            let outerRadius = 0.41 * size
+            let innerRadius = 0.34 * size
+
+            // The ring opens where the pulse passes through it.
+            for (start, end) in [(176.0, 364.0), (16.0, 164.0)] {
+                let startAngle = Angle.degrees(start)
+                let endAngle = Angle.degrees(end)
+                path.move(to: CGPoint(x: center.x + outerRadius * cos(startAngle.radians),
+                                      y: center.y + outerRadius * sin(startAngle.radians)))
+                path.addRelativeArc(center: center, radius: outerRadius,
+                                    startAngle: startAngle, delta: .degrees(end - start))
+                path.addRelativeArc(center: center, radius: innerRadius,
+                                    startAngle: endAngle, delta: .degrees(start - end))
+                path.closeSubpath()
+            }
+
+            // Keep the original tapered pulse readable at dock size.
+            path.addLines([
+                point(0.03, 0.54), point(0.23, 0.51), point(0.36, 0.28), point(0.39, 0.25),
+                point(0.43, 0.27), point(0.47, 0.58), point(0.55, 0.38), point(0.59, 0.36),
+                point(0.64, 0.52), point(0.70, 0.43), point(0.73, 0.42), point(0.78, 0.51),
+                point(0.97, 0.54), point(0.76, 0.57), point(0.72, 0.51), point(0.65, 0.63),
+                point(0.62, 0.63), point(0.57, 0.49), point(0.48, 0.74), point(0.45, 0.76),
+                point(0.42, 0.72), point(0.37, 0.44), point(0.29, 0.58), point(0.24, 0.57)
+            ])
+            path.closeSubpath()
         }
     }
 }

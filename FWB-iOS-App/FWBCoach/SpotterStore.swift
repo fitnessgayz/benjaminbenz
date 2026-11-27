@@ -103,6 +103,17 @@ struct SpotterConnection: Decodable, Identifiable, Equatable {
         case updatedAt = "updated_at"
         case unreadMessages = "unread_count"
     }
+
+    #if DEBUG
+    init(auditMember: SpotterMember, direction: Direction, status: Status) {
+        id = UUID()
+        member = auditMember
+        self.direction = direction
+        self.status = status
+        updatedAt = ""
+        unreadMessages = nil
+    }
+    #endif
 }
 
 struct SpotterMessage: Decodable, Identifiable, Equatable {
@@ -382,15 +393,27 @@ final class SpotterStore: ObservableObject {
         sample.active = true
         sample.name = "Alex"
         applyProfile(sample)
-        members = [
-            SpotterMember(
-                id: UUID(), name: "Mateo",
-                about: "I usually train after work and like sticking to a steady lifting schedule.",
-                goals: ["Build strength"], preferences: ["A regular workout buddy", "Accountability"],
-                availability: ["Weekday evenings"], level: "Intermediate", gym: "I have a gym membership",
-                frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
-            )
-        ]
+        let member = SpotterMember(
+            id: UUID(), name: "Mateo",
+            about: "I usually train after work and like sticking to a steady lifting schedule.",
+            goals: ["Build strength"], preferences: ["A regular workout buddy", "Accountability"],
+            availability: ["Weekday evenings"], level: "Intermediate", gym: "I have a gym membership",
+            frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
+        )
+        members = [member]
+        if ProcessInfo.processInfo.arguments.contains("--spotter-audit-requests") {
+            let outgoing = SpotterMember(id: UUID(), name: "Quinn", about: "", goals: [], preferences: [],
+                                          availability: [], level: "", gym: "", frequency: "",
+                                          gender: "undisclosed", portraitPath: nil)
+            let match = SpotterMember(id: UUID(), name: "Jamie", about: "", goals: [], preferences: [],
+                                      availability: [], level: "", gym: "", frequency: "",
+                                      gender: "undisclosed", portraitPath: nil)
+            connections = [
+                .init(auditMember: member, direction: .incoming, status: .pending),
+                .init(auditMember: outgoing, direction: .outgoing, status: .pending),
+                .init(auditMember: match, direction: .incoming, status: .accepted)
+            ]
+        }
         let fixture: [(String, Int)] = [
             ("running", 18), ("pickleball", 12), ("volleyball", 9), ("tennis", 14), ("hiking", 16),
             ("cycling", 11), ("basketball", 13), ("soccer", 15), ("frisbee", 8), ("swimming", 10)
