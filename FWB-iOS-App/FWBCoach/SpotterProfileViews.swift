@@ -472,9 +472,11 @@ private struct SpotterPhotoSlot: View {
 struct SpotterPortraitTile: View {
     let store: SpotterStore
     let member: SpotterMember
+    var fillsFrame = false
 
     var body: some View {
-        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: 1)
+        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name,
+                          aspectRatio: fillsFrame ? nil : 1)
     }
 }
 
@@ -482,12 +484,11 @@ private struct SpotterPhotoImage: View {
     let store: SpotterStore
     let path: String?
     let name: String
-    let aspectRatio: CGFloat
+    let aspectRatio: CGFloat?
     @State private var photo: UIImage?
 
     var body: some View {
-        Color.fwbSurfaceRaised
-            .aspectRatio(aspectRatio, contentMode: .fit)
+        photoSurface
             .overlay {
                 GeometryReader { geometry in
                     if let photo {
@@ -515,6 +516,15 @@ private struct SpotterPhotoImage: View {
                 photo = UIImage(data: data)
             }
             .onDisappear { photo = nil }
+    }
+
+    @ViewBuilder
+    private var photoSurface: some View {
+        if let aspectRatio {
+            Color.fwbSurfaceRaised.aspectRatio(aspectRatio, contentMode: .fit)
+        } else {
+            Color.fwbSurfaceRaised
+        }
     }
 }
 
@@ -915,38 +925,156 @@ private struct SpotterProfileStats: View {
     }
 }
 
-struct SpotterDiscoveryPager: View {
+struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.18)))
+    private var dragOffset: CGFloat = 0
+    let isDemo: Bool
     let canGoBack: Bool
     let canGoForward: Bool
     let onPrevious: () -> Void
     let onNext: () -> Void
+    @ViewBuilder let portrait: () -> Portrait
+    @ViewBuilder let summary: () -> Summary
+    @ViewBuilder let options: () -> Options
 
     var body: some View {
-        if canGoBack || canGoForward {
-            HStack(spacing: 6) {
-                pageButton("Previous profile", icon: "chevron.left", enabled: canGoBack, action: onPrevious)
-                Text("Swipe left or right")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbMuted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                pageButton("Next profile", icon: "chevron.right", enabled: canGoForward, action: onNext)
+        Color.fwbSurfaceRaised
+            .overlay { portrait() }
+            .overlay(alignment: .bottomLeading) {
+                summary()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        LinearGradient(stops: [.init(color: .clear, location: 0),
+                                               .init(color: .black.opacity(0.72), location: 0.53),
+                                               .init(color: .black.opacity(0.96), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .padding(.top, -48)
+                    }
             }
-            .accessibilityIdentifier("spotter.discover.pager")
+            .overlay(alignment: .topLeading) {
+                if isDemo { demoBadge.padding(12) }
+            }
+            .overlay(alignment: .topTrailing) { options().padding(8) }
+            .overlay { pageButtons }
+            .clipShape(.rect(cornerRadius: 20))
+            .contentShape(Rectangle())
+            .offset(x: reduceMotion ? 0 : dragOffset)
+            .simultaneousGesture(profileSwipe)
+    }
+
+    private var demoBadge: some View {
+        Text("Demo")
+            .font(FWBFont.caption.weight(.bold))
+            .foregroundStyle(Color.fwbBrandPrimaryInk)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.fwbBrandPrimary, in: Capsule())
+            .accessibilityLabel("Demo profile")
+    }
+
+    private var pageButtons: some View {
+        HStack {
+            pageButton("Previous profile", icon: "chevron.left", enabled: canGoBack, action: onPrevious)
+            Spacer(minLength: 0)
+            pageButton("Next profile", icon: "chevron.right", enabled: canGoForward, action: onNext)
         }
+        .padding(.horizontal, 3)
     }
 
     private func pageButton(_ title: String, icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(enabled ? Color.fwbFocus : Color.fwbMuted)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: 30, height: 30)
+                .background(.black.opacity(0.34), in: Circle())
                 .frame(width: 44, height: 44)
-                .background(Color.fwbSurfaceRaised, in: .circle)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
         .accessibilityLabel(title)
+    }
+
+    private var profileSwipe: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .updating($dragOffset) { gesture, offset, _ in
+                let horizontal = gesture.translation.width
+                let canPage = horizontal < 0 ? canGoForward : canGoBack
+                if canPage, abs(horizontal) > abs(gesture.translation.height) * 1.25 {
+                    offset = max(-96, min(96, horizontal * 0.7))
+                }
+            }
+            .onEnded { gesture in
+                let horizontal = gesture.translation.width
+                guard abs(horizontal) >= 46,
+                      abs(horizontal) > abs(gesture.translation.height) * 1.25 else { return }
+                if horizontal < 0, canGoForward { onNext() }
+                if horizontal > 0, canGoBack { onPrevious() }
+            }
+    }
+}
+
+struct SpotterDiscoveryProfileSummary: View {
+    let name: String
+    let focus: String
+    let brief: String
+    let profileLabel: String
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: 12) {
+                identity.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                openButton.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                identity
+                openButton
+            }
+        }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name)
+                .font(FWBFont.title.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if !focus.isEmpty {
+                Text(focus)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbFocus)
+                    .lineLimit(1)
+            }
+            if !brief.isEmpty && !dynamicTypeSize.isAccessibilitySize {
+                Text(brief)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(.white.opacity(0.84))
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var openButton: some View {
+        Button(action: onOpen) {
+            Label("View profile", systemImage: "person.crop.circle")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(.white.opacity(0.13), in: Capsule())
+                .overlay { Capsule().strokeBorder(.white.opacity(0.24)) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(profileLabel)
     }
 }
 
@@ -955,8 +1083,8 @@ struct SpotterDemoProfilesDeck: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let hiddenIDs: Set<Int>
     @Binding var selectedID: Int?
-    let onHideAll: () -> Void
     @State private var openedExample: Example?
+    @State private var direction = 1
 
     static let profileIDs = Set(Example.all.map(\.id))
 
@@ -966,30 +1094,18 @@ struct SpotterDemoProfilesDeck: View {
 
     var body: some View {
         let profiles = Self.visibleProfiles(excluding: hiddenIDs)
-        let visibleIndex = profiles.firstIndex { $0.id == selectedID } ?? profiles.startIndex
-        VStack(alignment: .leading, spacing: 8) {
-            SpotterDiscoveryPager(
-                canGoBack: profiles.indices.contains(visibleIndex - 1),
-                canGoForward: profiles.indices.contains(visibleIndex + 1),
-                onPrevious: { move(in: profiles, to: visibleIndex - 1) },
-                onNext: { move(in: profiles, to: visibleIndex + 1) }
-            )
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(profiles) { example in
-                        card(example)
-                            .containerRelativeFrame(.horizontal)
-                            .id(example.id)
-                    }
-                }
-                .scrollTargetLayout()
+        Group {
+            if let index = profiles.firstIndex(where: { $0.id == selectedID }) ?? profiles.indices.first {
+                let example = profiles[index]
+                card(example, profiles: profiles, index: index)
+                    .id(example.id)
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .offset(x: CGFloat(direction) * 42).combined(with: .opacity),
+                        removal: .offset(x: CGFloat(direction) * -42).combined(with: .opacity)
+                    ))
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $selectedID)
-            .scrollIndicators(.hidden)
-            hideAllButton
         }
-        .frame(maxWidth: 470, alignment: .leading)
+        .clipped()
         .sheet(item: $openedExample) { example in
             NavigationStack {
                 ScrollView {
@@ -1014,66 +1130,31 @@ struct SpotterDemoProfilesDeck: View {
         }
     }
 
-    private func card(_ example: Example) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return VStack(alignment: .leading, spacing: 9) {
-            layout {
-                examplePortrait(example)
-                    .frame(width: 112)
-                    .clipShape(.rect(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Demo")
-                        .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.fwbBrandPrimary, in: Capsule())
-                        .accessibilityLabel("Demo profile")
-                    Text(example.name)
-                        .font(FWBFont.title3.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    Text(example.focus)
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbHeading)
-                        .lineLimit(1)
-                    Text(example.about)
-                        .font(FWBFont.subheadline)
-                        .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private func card(_ example: Example, profiles: [Example], index: Int) -> some View {
+        SpotterDiscoveryPhotoCard(isDemo: true,
+                                  canGoBack: index > profiles.startIndex,
+                                  canGoForward: index + 1 < profiles.endIndex,
+                                  onPrevious: { move(in: profiles, from: index, by: -1) },
+                                  onNext: { move(in: profiles, from: index, by: 1) }) {
+            examplePortrait(example, fillsFrame: true)
+        } summary: {
+            SpotterDiscoveryProfileSummary(name: example.name, focus: example.focus, brief: example.lookingFor,
+                                           profileLabel: "View \(example.name)’s demo profile") {
+                openedExample = example
             }
-            Text(example.availability)
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-                .lineLimit(1)
-            Button("View profile", systemImage: "person.crop.circle") { openedExample = example }
-                .font(FWBFont.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityLabel("View \(example.name)’s demo profile")
+        } options: {
+            EmptyView()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.fwbCard, in: .rect(cornerRadius: 20))
         .accessibilityIdentifier("spotter.demos.card.\(example.id)")
     }
 
-    private func move(in profiles: [Example], to index: Int) {
-        guard profiles.indices.contains(index) else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selectedID = profiles[index].id }
-    }
-
-    private var hideAllButton: some View {
-        Button(action: onHideAll) {
-            Text("Hide all demos")
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+    private func move(in profiles: [Example], from index: Int, by distance: Int) {
+        let next = index + distance
+        guard profiles.indices.contains(next) else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            direction = distance
+            selectedID = profiles[next].id
         }
-        .font(FWBFont.subheadline.weight(.semibold))
-        .foregroundStyle(Color.fwbHeading)
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("spotter.demos.hideAll")
     }
 
     private func sampleStats(_ example: Example) -> some View {
@@ -1128,16 +1209,26 @@ struct SpotterDemoProfilesDeck: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func examplePortrait(_ example: Example) -> some View {
-        Color.fwbSurfaceRaised.aspectRatio(1, contentMode: .fit)
-            .overlay {
+    private func examplePortrait(_ example: Example, fillsFrame: Bool = false) -> some View {
+        Group {
+            if fillsFrame { Color.fwbSurfaceRaised }
+            else { Color.fwbSurfaceRaised.aspectRatio(1, contentMode: .fit) }
+        }
+        .overlay {
+            GeometryReader { geometry in
                 if let image = example.image {
-                    Image(uiImage: image).resizable().scaledToFit()
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
                 } else {
-                    Text(example.name.prefix(1)).font(.largeTitle.bold()).foregroundStyle(Color.fwbMuted)
+                    Text(example.name.prefix(1))
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
     }
 
     struct Example: Identifiable {
