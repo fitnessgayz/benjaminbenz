@@ -1863,7 +1863,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             if coachAccountID == nil {
-                if firstWorkoutTourStep == nil { WorkoutMusicToolbarItem() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { finishWorkoutLater() } label: {
                         Image(systemName: "tray.and.arrow.down")
@@ -2642,7 +2641,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             NavigationStack {
                 Group {
                     if section == .settings {
-                        WorkoutSettingsView(showsReminders: false)
+                        WorkoutSettingsView(showsReminders: false, showsMusic: coachAccountID == nil)
                             .withoutClientTabDock()
                     } else {
                         ScrollView {

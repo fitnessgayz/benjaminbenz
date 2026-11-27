@@ -125,6 +125,7 @@ enum WorkoutRestTimerPreference {
 
 struct WorkoutSettingsView: View {
     private let showsReminders: Bool
+    private let showsMusic: Bool
 
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
@@ -157,8 +158,9 @@ struct WorkoutSettingsView: View {
         ReminderDay(symbol: "S", fullName: "Saturday", weekday: 7)
     ]
 
-    init(showsReminders: Bool = true) {
+    init(showsReminders: Bool = true, showsMusic: Bool = false) {
         self.showsReminders = showsReminders
+        self.showsMusic = showsMusic
     }
 
     var body: some View {
@@ -281,6 +283,18 @@ struct WorkoutSettingsView: View {
 
     private var workoutTools: some View {
         settingsGroup("Workout tools", icon: "wrench.and.screwdriver") {
+            if showsMusic {
+                NavigationLink {
+                    WorkoutMusicView()
+                } label: {
+                    workoutToolRow("Workout Music", detail: "Connect Apple Music or open a Spotify playlist.")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.settings.music")
+
+                FWBRule()
+            }
+
             Toggle(isOn: $workoutKeepScreenAwake) {
                 settingLabel("Keep screen awake", detail: "Keep the display on while logging a workout.")
             }
@@ -292,20 +306,24 @@ struct WorkoutSettingsView: View {
             Button {
                 showsPlateCalculator = true
             } label: {
-                HStack(spacing: 12) {
-                    settingLabel("Plate calculator", detail: "Find the plates to load on each side of the bar.")
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                workoutToolRow("Plate calculator", detail: "Find the plates to load on each side of the bar.")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workout.settings.plateCalculator")
         }
+    }
+
+    private func workoutToolRow(_ title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            settingLabel(title, detail: detail)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private var feedbackSettings: some View {

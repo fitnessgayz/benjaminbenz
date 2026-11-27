@@ -26,13 +26,19 @@ private struct WorkoutMusicButton: View {
         .accessibilityLabel("Music")
         .accessibilityIdentifier("workout.music")
         .sheet(isPresented: $showsMusic) {
-            WorkoutMusicView()
+            NavigationStack {
+                WorkoutMusicView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showsMusic = false }
+                        }
+                    }
+            }
         }
     }
 }
 
-private struct WorkoutMusicView: View {
-    @Environment(\.dismiss) private var dismiss
+struct WorkoutMusicView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("workoutMusicSpotifyPlaylistURL") private var savedSpotifyLink = ""
     @State private var spotifyLink = ""
@@ -41,85 +47,78 @@ private struct WorkoutMusicView: View {
     @State private var isRequestingAuthorization = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Apple Music") {
-                    switch authorization {
-                    case .authorized:
-                        WorkoutAppleMusicView()
-                    case .notDetermined:
-                        Button("Connect Apple Music", action: connectAppleMusic)
-                            .disabled(isRequestingAuthorization)
-                            .accessibilityIdentifier("workout.music.apple.connect")
-                    case .denied:
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            Link("Allow Apple Music in Settings", destination: url)
-                        }
-                    case .restricted:
-                        Text("Apple Music access is restricted on this device.")
-                            .foregroundStyle(Color.fwbMuted)
-                    @unknown default:
-                        Text("Apple Music is unavailable.")
-                            .foregroundStyle(Color.fwbMuted)
+        Form {
+            Section("Apple Music") {
+                switch authorization {
+                case .authorized:
+                    WorkoutAppleMusicView()
+                case .notDetermined:
+                    Button("Connect Apple Music", action: connectAppleMusic)
+                        .disabled(isRequestingAuthorization)
+                        .accessibilityIdentifier("workout.music.apple.connect")
+                case .denied:
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Allow Apple Music in Settings", destination: url)
                     }
+                case .restricted:
+                    Text("Apple Music access is restricted on this device.")
+                        .foregroundStyle(Color.fwbMuted)
+                @unknown default:
+                    Text("Apple Music is unavailable.")
+                        .foregroundStyle(Color.fwbMuted)
                 }
+            }
 
-                Section {
-                    if let playlist = WorkoutMusicLink.spotifyPlaylist(savedSpotifyLink) {
-                        Link(destination: playlist) {
-                            Label("Open Playlist in Spotify", systemImage: "arrow.up.right")
-                        }
-                        .accessibilityIdentifier("workout.music.spotify.open")
-                    } else if let spotify = URL(string: "https://open.spotify.com/") {
-                        Link(destination: spotify) {
-                            Label("Open Spotify", systemImage: "arrow.up.right")
-                        }
+            Section {
+                if let playlist = WorkoutMusicLink.spotifyPlaylist(savedSpotifyLink) {
+                    Link(destination: playlist) {
+                        Label("Open Playlist in Spotify", systemImage: "arrow.up.right")
                     }
-                    TextField("Spotify playlist link", text: $spotifyLink)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onChange(of: spotifyLink) { _, _ in spotifyError = false }
-                        .accessibilityIdentifier("workout.music.spotify.link")
-                    if spotifyError {
-                        Text("Copy a playlist link from Spotify and paste it here.")
-                            .foregroundStyle(Color.fwbRed)
-                            .accessibilityIdentifier("workout.music.spotify.error")
+                    .accessibilityIdentifier("workout.music.spotify.open")
+                } else if let spotify = URL(string: "https://open.spotify.com/") {
+                    Link(destination: spotify) {
+                        Label("Open Spotify", systemImage: "arrow.up.right")
                     }
-                    Button("Save Playlist Link", action: saveSpotifyPlaylist)
-                        .disabled(spotifyLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("workout.music.spotify.save")
-                    if !savedSpotifyLink.isEmpty {
-                        Button("Remove Saved Link", role: .destructive) {
-                            savedSpotifyLink = ""
-                            spotifyLink = ""
-                        }
-                        .accessibilityIdentifier("workout.music.spotify.remove")
-                    }
-                } header: {
-                    Text("Spotify")
-                } footer: {
-                    Text("Open your playlist in Spotify, then return to GRUNTR for your workout.")
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.fwbBackground.ignoresSafeArea())
-            .tint(Color.fwbLime)
-            .navigationTitle("Workout Music")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                TextField("Spotify playlist link", text: $spotifyLink)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: spotifyLink) { _, _ in spotifyError = false }
+                    .accessibilityIdentifier("workout.music.spotify.link")
+                if spotifyError {
+                    Text("Copy a playlist link from Spotify and paste it here.")
+                        .foregroundStyle(Color.fwbRed)
+                        .accessibilityIdentifier("workout.music.spotify.error")
                 }
+                Button("Save Playlist Link", action: saveSpotifyPlaylist)
+                    .disabled(spotifyLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("workout.music.spotify.save")
+                if !savedSpotifyLink.isEmpty {
+                    Button("Remove Saved Link", role: .destructive) {
+                        savedSpotifyLink = ""
+                        spotifyLink = ""
+                    }
+                    .accessibilityIdentifier("workout.music.spotify.remove")
+                }
+            } header: {
+                Text("Spotify")
+            } footer: {
+                Text("Open your playlist in Spotify, then return to GRUNTR for your workout.")
             }
-            .onAppear {
-                authorization = MusicAuthorization.currentStatus
-                spotifyLink = savedSpotifyLink
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { authorization = MusicAuthorization.currentStatus }
-            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .tint(Color.fwbLime)
+        .navigationTitle("Workout Music")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            authorization = MusicAuthorization.currentStatus
+            spotifyLink = savedSpotifyLink
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { authorization = MusicAuthorization.currentStatus }
         }
     }
 
