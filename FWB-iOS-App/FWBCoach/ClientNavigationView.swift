@@ -1006,15 +1006,6 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         }
                     }
                 }
-                if !account.isCoach {
-                    Button {
-                        isImportingWorkoutCSV = true
-                    } label: {
-                        profileLink("Import workout CSV", icon: "square.and.arrow.up")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.importWorkoutCSV")
-                }
                 VStack(spacing: 8) {
                     if !account.isCoach && (!programs.isPreview || sample != nil) {
                         ClientProfileMeasurementsCard(account: account, store: sample?.measurements)
@@ -1028,6 +1019,11 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { profileShortcuts }
                         .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 12) { profileHistoryShortcuts }
+                        HStack(spacing: 12) { profileCalendarShortcuts }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 2) { profileShortcuts }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1152,6 +1148,11 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     }
 
     @ViewBuilder private var profileShortcuts: some View {
+        profileHistoryShortcuts
+        profileCalendarShortcuts
+    }
+
+    @ViewBuilder private var profileHistoryShortcuts: some View {
         NavigationLink {
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true)
         } label: {
@@ -1162,6 +1163,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         } label: {
             profileLink("Progress", icon: "chart.xyaxis.line")
         }
+    }
+
+    @ViewBuilder private var profileCalendarShortcuts: some View {
         NavigationLink {
             ClientWorkoutCalendarView(
                 clientEmail: account.email,
@@ -1171,6 +1175,14 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             )
         } label: {
             profileLink("Calendar", icon: "calendar").accessibilityLabel("Workout calendar")
+        }
+        if !account.isCoach {
+            Button {
+                isImportingWorkoutCSV = true
+            } label: {
+                profileLink("Import Workout", icon: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("profile.importWorkoutCSV")
         }
     }
 

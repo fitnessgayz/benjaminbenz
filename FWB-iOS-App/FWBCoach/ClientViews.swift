@@ -2753,16 +2753,6 @@ struct AccountView: View {
                         Divider()
                     }
 
-                    if !account.isCoach, matches("Import Workout CSV Import workout history CSV Upload CSV Hevy Fitbod") {
-                        Button {
-                            isImportingWorkoutCSV = true
-                        } label: {
-                            SettingsRow(title: "Import Workout", icon: "square.and.arrow.up", trailingIcon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.importWorkoutCSV")
-                    }
-
                     SettingsGroup(title: "ACCOUNT") {
                         if !account.isCoach, !programStore.isPreview, matches("Weekly coach check-in") {
                             WeeklyCoachCheckInLink(clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted)
@@ -2791,6 +2781,15 @@ struct AccountView: View {
                             settingsLink(.workoutSettings, title: "Workout settings", icon: "dumbbell") {
                                 WorkoutSettingsView()
                             }
+                        }
+                        if !account.isCoach, matches("Import Workout CSV Import workout history CSV Upload CSV Hevy Fitbod") {
+                            Button {
+                                isImportingWorkoutCSV = true
+                            } label: {
+                                SettingsRow(title: "Import Workout", icon: "square.and.arrow.up", trailingIcon: "chevron.right")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("settings.importWorkoutCSV")
                         }
                         if matches("Sessions") {
                             settingsLink(.sessions, title: "Sessions", icon: "calendar") {
