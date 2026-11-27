@@ -282,14 +282,22 @@ struct SpotterView: View {
         case .preferences:
             multiChoice(["Accountability", "A regular workout buddy", "Shared motivation", "Learning from each other"], selection: $draft.preferences)
         case .availability:
-            multiChoice(["Weekday mornings", "Weekday afternoons", "Weekday evenings", "Weekend mornings", "Weekend afternoons", "Weekend evenings"], selection: $draft.availability)
+            if editingProfile {
+                multiChoice(["Weekday mornings", "Weekday afternoons", "Weekday evenings", "Weekend mornings", "Weekend afternoons", "Weekend evenings"], selection: $draft.availability)
+            } else {
+                SpotterAvailabilityFields(schedule: $trainingDetailsDraft.availabilitySchedule)
+            }
         case .level:
             singleChoice(["Beginner", "Intermediate", "Advanced"], selection: $draft.level)
         case .gym:
             singleChoice(["I have a gym membership", "I’m open to any gym", "Home or outdoors"], selection: $draft.gym)
             if draft.gym == "I have a gym membership" {
-                TextField("Gym name (optional)", text: $draft.gymName)
-                    .textFieldStyle(.roundedBorder)
+                if editingProfile {
+                    TextField("Gym name (optional)", text: $draft.gymName)
+                        .textFieldStyle(.roundedBorder)
+                } else {
+                    SpotterGymsFields(names: $trainingDetailsDraft.gymNames, share: $trainingDetailsDraft.shareGyms)
+                }
                 Toggle("Open to a different gym", isOn: $draft.otherGym)
             }
         case .location:
@@ -1106,9 +1114,15 @@ struct SpotterView: View {
 
     private func saveProfile() {
         let isEditing = editingProfile
-        guard isEditing || confirmsAdult && agreesToWaiver && trainingDetailsDraft.isValidTrainingDetails else { return }
         var profile = draft
-        if !isEditing { profile.active = true }
+        if !isEditing {
+            guard confirmsAdult, agreesToWaiver, trainingDetailsDraft.isValidTrainingDetails,
+                  isComplete(.availability), isComplete(.gym) else { return }
+            profile.active = true
+            profile.availability = trainingDetailsDraft.legacyAvailability
+            // Keep the shared gym list subject to its own visibility setting.
+            profile.gymName = ""
+        }
         if profile.gym != "I have a gym membership" {
             profile.gymName = ""
             profile.otherGym = false
@@ -1117,6 +1131,10 @@ struct SpotterView: View {
         Task {
             guard await store.saveProfile(profile, adult: !isEditing && adult,
                 waiverVersion: isEditing ? nil : SpotterStore.waiverVersion) else { return }
+            if !isEditing && profile.gym != "I have a gym membership" {
+                trainingDetailsDraft.gymNames = []
+                trainingDetailsDraft.shareGyms = false
+            }
             showsWaiver = false
             confirmsAdult = false
             agreesToWaiver = false
@@ -1213,11 +1231,15 @@ struct SpotterView: View {
         switch step {
         case .goals: !draft.goals.isEmpty
         case .preferences: !draft.preferences.isEmpty
-        case .availability: !draft.availability.isEmpty
+        case .availability:
+            editingProfile ? !draft.availability.isEmpty
+                : !trainingDetailsDraft.availabilitySchedule.isEmpty && trainingDetailsDraft.isValidAvailability
         case .level: !draft.level.isEmpty
         case .gym:
             !draft.gym.isEmpty && (draft.gym != "I have a gym membership"
-                || draft.gymName.unicodeScalars.count <= SpotterStore.gymNameLimit)
+                || (editingProfile
+                    ? draft.gymName.unicodeScalars.count <= SpotterStore.gymNameLimit
+                    : trainingDetailsDraft.isValidGyms))
         case .location: draft.zip.utf8.count == 5 && draft.zip.utf8.allSatisfy { (48...57).contains($0) }
         case .frequency: !draft.frequency.isEmpty
         case .profile:

@@ -102,6 +102,69 @@ struct SpotterPhoto: Decodable, Equatable, Identifiable {
     var id: Int { slot }
 }
 
+enum SpotterAvailabilityDay: String, CaseIterable, Codable, Identifiable {
+    case mon, tue, wed, thu, fri, sat, sun
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .mon: "Monday"
+        case .tue: "Tuesday"
+        case .wed: "Wednesday"
+        case .thu: "Thursday"
+        case .fri: "Friday"
+        case .sat: "Saturday"
+        case .sun: "Sunday"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .mon: "M"
+        case .tue: "T"
+        case .wed: "W"
+        case .thu: "Th"
+        case .fri: "F"
+        case .sat: "Sa"
+        case .sun: "Su"
+        }
+    }
+
+    var isWeekend: Bool { self == .sat || self == .sun }
+}
+
+enum SpotterAvailabilityPeriod: String, CaseIterable, Codable, Identifiable {
+    case morning, afternoon, evening
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+}
+
+struct SpotterAvailabilitySlot: Codable, Equatable, Identifiable {
+    var day: SpotterAvailabilityDay
+    var periods: [SpotterAvailabilityPeriod] = []
+    var startMinute: Int?
+    var endMinute: Int?
+
+    var id: SpotterAvailabilityDay { day }
+
+    var isValid: Bool {
+        guard !periods.isEmpty, Set(periods).count == periods.count else { return false }
+        switch (startMinute, endMinute) {
+        case (nil, nil): return true
+        case (let start?, let end?): return (0...1439).contains(start) && (0...1439).contains(end) && start < end
+        default: return false
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case day, periods
+        case startMinute = "start_minute"
+        case endMinute = "end_minute"
+    }
+}
+
 struct SpotterProfileDetails: Decodable, Equatable {
     var bodyType = ""
     var supplements = ""
@@ -109,6 +172,9 @@ struct SpotterProfileDetails: Decodable, Equatable {
     var heightInches: Int?
     var weightPounds: Double?
     var shareMeasurements: Bool?
+    var availabilitySchedule: [SpotterAvailabilitySlot] = []
+    var gymNames: [String] = []
+    var shareGyms = false
     var sharedStats = SpotterSharedStats()
     var photos: [SpotterPhoto] = []
 
@@ -119,6 +185,9 @@ struct SpotterProfileDetails: Decodable, Equatable {
         case heightInches = "height_inches"
         case weightPounds = "weight_lb"
         case shareMeasurements = "share_measurements"
+        case availabilitySchedule = "availability_schedule"
+        case gymNames = "gym_names"
+        case shareGyms = "share_gyms"
         case sharedStats = "shared_stats"
     }
 
@@ -126,6 +195,34 @@ struct SpotterProfileDetails: Decodable, Equatable {
         !bodyType.isEmpty || !supplements.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !currentProgram.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || heightInches != nil || weightPounds != nil || !sharedStats.isEmpty
+            || !availabilitySchedule.isEmpty || !gymNames.isEmpty
+    }
+
+    var legacyAvailability: [String] {
+        [false, true].flatMap { weekend in
+            SpotterAvailabilityPeriod.allCases.compactMap { period in
+                guard availabilitySchedule.contains(where: { $0.day.isWeekend == weekend && $0.periods.contains(period) }) else {
+                    return nil
+                }
+                return "\(weekend ? "Weekend" : "Weekday") \(period.rawValue)s"
+            }
+        }
+    }
+
+    var isValidAvailability: Bool {
+        availabilitySchedule.count <= 7
+            && Set(availabilitySchedule.map(\.day)).count == availabilitySchedule.count
+            && availabilitySchedule.allSatisfy(\.isValid)
+    }
+
+    var cleanedGymNames: [String] {
+        gymNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    var isValidGyms: Bool {
+        let names = cleanedGymNames
+        return names.count <= 5 && Set(names.map { $0.lowercased() }).count == names.count
+            && names.allSatisfy { $0.unicodeScalars.count <= 80 }
     }
 
     var isValidTrainingDetails: Bool {
@@ -511,6 +608,9 @@ final class SpotterStore: ObservableObject {
             let p_height_inches: Int?
             let p_weight_lb: Double?
             let p_share_measurements: Bool
+            let p_availability_schedule: [SpotterAvailabilitySlot]
+            let p_gym_names: [String]
+            let p_share_gyms: Bool
         }
         return try await rpc("spotter_save_profile_details", params: Parameters(
             p_body_type: details.bodyType,
@@ -519,7 +619,10 @@ final class SpotterStore: ObservableObject {
             p_shared_stats: details.sharedStats,
             p_height_inches: details.heightInches,
             p_weight_lb: details.weightPounds,
-            p_share_measurements: details.shareMeasurements == true
+            p_share_measurements: details.shareMeasurements == true,
+            p_availability_schedule: details.availabilitySchedule,
+            p_gym_names: details.cleanedGymNames,
+            p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty
         ))
     }
 

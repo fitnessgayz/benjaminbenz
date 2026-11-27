@@ -22,15 +22,15 @@ struct SpotterProfileEditor: View {
                 if let details {
                     heading(details)
                     photoEditor(details)
-                    SpotterTrainingDetailsFields(details: Binding(
-                        get: { self.details ?? SpotterProfileDetails() },
-                        set: { self.details = $0 }
-                    ))
+                    SpotterTrainingDetailsFields(details: profileFields)
+                    SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
+                    SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
                     statsEditor(details)
                     errorLabel
                     Button("Save profile", action: save)
                         .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(isBusy || !details.isValidTrainingDetails)
+                        .disabled(isBusy || !details.isValidTrainingDetails
+                            || !details.isValidAvailability || !details.isValidGyms)
                 } else if let error {
                     Text(error).foregroundStyle(Color.fwbMuted)
                     Button("Try again") { loadID = UUID() }
@@ -52,6 +52,10 @@ struct SpotterProfileEditor: View {
         .task { latestStats = await store.loadShareableStats() }
     }
 
+    private var profileFields: Binding<SpotterProfileDetails> {
+        Binding(get: { details ?? SpotterProfileDetails() }, set: { details = $0 })
+    }
+
     private func heading(_ details: SpotterProfileDetails) -> some View {
         HStack(spacing: 16) {
             SpotterPhotoImage(store: store, path: details.photos.first { $0.slot == 0 }?.path,
@@ -70,7 +74,7 @@ struct SpotterProfileEditor: View {
     private func photoEditor(_ details: SpotterProfileDetails) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Photos").font(FWBFont.headline.bold())
-            Text("A profile photo helps workout partners recognize you. You can add up to three more. Photos appear after review.")
+            Text("A profile photo helps workout partners recognize you. Accepted connections can see up to three additional photos after review.")
                 .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 145 : 112), spacing: 6)], spacing: 8) {
                 ForEach(0..<4) { slot in
@@ -523,6 +527,7 @@ struct SpotterMemberProfileView: View {
             }
             if let details {
                 if !details.currentProgram.isEmpty { info("Current program", details.currentProgram) }
+                if !details.gymNames.isEmpty { info("Gyms", details.gymNames.joined(separator: " · ")) }
                 if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
                 if !details.supplements.isEmpty { info("Current supplements", details.supplements) }
                 if let value = details.heightInches { info("Height", "\(value / 12) ft \(value % 12) in") }
@@ -539,6 +544,7 @@ struct SpotterMemberProfileView: View {
                     }
                 }
             }
+            availability
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
         }
         .task(id: member.id) {
@@ -573,6 +579,43 @@ struct SpotterMemberProfileView: View {
         } message: { _ in
             Text("The photo will be sent to GRUNTR’s moderation team for review.")
         }
+    }
+
+    @ViewBuilder
+    private var availability: some View {
+        if let schedule = details?.availabilitySchedule, !schedule.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Availability").font(FWBFont.headline.weight(.semibold))
+                ForEach(SpotterAvailabilityDay.allCases) { day in
+                    if let slot = schedule.first(where: { $0.day == day }) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(day.title).font(FWBFont.subheadline.weight(.semibold))
+                            Text(SpotterAvailabilityPeriod.allCases.filter { slot.periods.contains($0) }
+                                .map(\.title).joined(separator: " · "))
+                            if let start = slot.startMinute, let end = slot.endMinute {
+                                Text("\(Self.timeLabel(start)) – \(Self.timeLabel(end))")
+                            }
+                        }
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        } else if !member.availability.isEmpty {
+            info("Availability", member.availability.joined(separator: " · "))
+        }
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
+    private static func timeLabel(_ minute: Int) -> String {
+        timeFormatter.string(from: Date(timeIntervalSinceReferenceDate: Double(minute * 60)))
     }
 
     private func info(_ title: String, _ value: String) -> some View {
@@ -654,6 +697,9 @@ struct SpotterExampleProfilesView: View {
                 SpotterBodyTypeField(value: example.bodyType)
             }
             Divider()
+            sampleStat("Looking for", value: example.lookingFor)
+            sampleStat("Availability", value: example.availability)
+            if !example.gyms.isEmpty { sampleStat("Gyms", value: example.gyms) }
             sampleStat("Current program", value: example.program)
         }
         .padding(16)
@@ -691,6 +737,9 @@ struct SpotterExampleProfilesView: View {
         let weight: String
         let bodyType: String
         let program: String
+        let lookingFor: String
+        let availability: String
+        let gyms: String
 
         var image: UIImage? {
             let portraits = Self.portraits
@@ -711,22 +760,28 @@ struct SpotterExampleProfilesView: View {
         static let all = [
             Example(id: 0, name: "Mateo", focus: "Strength · Weekdays",
                     about: "I’m on a four-day strength split and usually train after work.",
-                    height: "5 ft 10 in", weight: "181 lb", bodyType: "Mesomorph", program: "Four-day upper/lower strength"),
+                    height: "5 ft 10 in", weight: "181 lb", bodyType: "Mesomorph", program: "Four-day upper/lower strength",
+                    lookingFor: "A regular workout buddy", availability: "M · W · F evenings, 6–8 PM", gyms: "Northside Strength · Harbor Barbell"),
             Example(id: 1, name: "Janelle", focus: "Powerlifting · Mornings",
                     about: "I’m getting ready for my first meet and looking for an early-morning training partner.",
-                    height: "5 ft 7 in", weight: "150 lb", bodyType: "Mixed", program: "Powerlifting meet prep"),
+                    height: "5 ft 7 in", weight: "150 lb", bodyType: "Mixed", program: "Powerlifting meet prep",
+                    lookingFor: "A training partner for meet prep", availability: "T · Th mornings, 6:30–8 AM", gyms: "Iron Yard"),
             Example(id: 2, name: "Ari", focus: "Basketball · Evenings",
                     about: "I mix pickup games with two full-body gym sessions each week.",
-                    height: "5 ft 9 in", weight: "162 lb", bodyType: "Ectomorph", program: "Basketball strength and mobility"),
+                    height: "5 ft 9 in", weight: "162 lb", bodyType: "Ectomorph", program: "Basketball strength and mobility",
+                    lookingFor: "Pick-up games and gym sessions", availability: "W · F evenings, 6–8 PM", gyms: "Court Lab"),
             Example(id: 3, name: "Theo", focus: "Running · Weekends",
                     about: "I’m building up to a half marathon and do a strength session on Saturdays.",
-                    height: "6 ft 1 in", weight: "176 lb", bodyType: "Ectomorph", program: "Half marathon + full-body strength"),
+                    height: "6 ft 1 in", weight: "176 lb", bodyType: "Ectomorph", program: "Half marathon + full-body strength",
+                    lookingFor: "A weekend running partner", availability: "Sa · Su mornings, 8–10 AM", gyms: ""),
             Example(id: 4, name: "Avery", focus: "Mobility · Weekdays",
                     about: "I’m working on consistency and prefer a slower-paced session.",
-                    height: "5 ft 6 in", weight: "168 lb", bodyType: "Mixed", program: "Three-day full-body + mobility"),
+                    height: "5 ft 6 in", weight: "168 lb", bodyType: "Mixed", program: "Three-day full-body + mobility",
+                    lookingFor: "Accountability", availability: "M · W afternoons", gyms: ""),
             Example(id: 5, name: "Jordan", focus: "Full body · Evenings",
                     about: "I’m following a beginner program and looking for someone to train with after work.",
-                    height: "5 ft 11 in", weight: "192 lb", bodyType: "Endomorph", program: "Beginner full-body strength")
+                    height: "5 ft 11 in", weight: "192 lb", bodyType: "Endomorph", program: "Beginner full-body strength",
+                    lookingFor: "A regular workout buddy", availability: "T · Th evenings, 7–8:30 PM", gyms: "Eastside Gym")
         ]
     }
 }
