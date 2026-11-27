@@ -884,11 +884,19 @@ struct SpotterDemoProfilesDeck: View {
 
     private func card(_ example: Example, profiles: [Example], index: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Demo profile · Fictional")
-                .font(FWBFont.caption.weight(.semibold))
-                .foregroundStyle(Color.fwbLime)
             hideAllButton
-            examplePortrait(example).clipShape(.rect(cornerRadius: 18))
+            examplePortrait(example)
+                .clipShape(.rect(cornerRadius: 18))
+                .overlay(alignment: .topLeading) {
+                    Text("Demo")
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.fwbBrandPrimary, in: Capsule())
+                        .padding(10)
+                        .accessibilityLabel("Demo profile")
+                }
             Text(example.name)
                 .font(FWBFont.title.bold())
                 .accessibilityAddTraits(.isHeader)
