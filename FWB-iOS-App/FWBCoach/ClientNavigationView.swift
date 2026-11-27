@@ -698,7 +698,12 @@ struct ClientRootView: View {
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
         case .spotter:
-            SpotterView(account: account, previewMode: programStore.isPreview, onExit: exitSpotter)
+            SpotterView(
+                account: account, previewMode: programStore.isPreview,
+                notificationUnreadCount: notificationStore.unreadCount,
+                onOpenNotifications: { showNotificationModal(.notifications) },
+                onExit: exitSpotter
+            )
                 .id(account.id)
         case .logs:
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness)

@@ -2979,7 +2979,7 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-private struct NotificationInboxBadge: View {
+struct NotificationInboxBadge: View {
     let unreadCount: Int
 
     private var badgeLabel: String {

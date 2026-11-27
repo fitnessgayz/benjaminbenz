@@ -192,16 +192,8 @@ struct SpotterTrainingDetailsFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             Text("Training details").font(FWBFont.headline.bold())
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    height
-                    weight
-                }
-                VStack(spacing: 10) {
-                    height
-                    weight
-                }
-            }
+            height
+            weight
             SpotterBodyTypeField(value: details.bodyType, selection: $details.bodyType)
             TextField("Current workout program (optional)", text: $details.currentProgram)
                 .textFieldStyle(.roundedBorder)
@@ -216,17 +208,55 @@ struct SpotterTrainingDetailsFields: View {
             .tint(Color.fwbBrandPrimary)
             .disabled(details.heightInches == nil && details.weightPounds == nil)
             if !details.isValidTrainingDetails {
-                Text("Use 36–96 inches for height, 40–900 lb for weight, and keep training details brief.")
+                Text("Use a height between 3 ft and 8 ft, a weight between 40 and 900 lb, and keep training details brief.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             }
         }
     }
 
     private var height: some View {
-        TextField("Height (inches)", value: $details.heightInches, format: .number.grouping(.never))
-            .keyboardType(.numberPad)
-            .textFieldStyle(.roundedBorder)
-            .accessibilityIdentifier("spotter.profile.height")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Height (optional)")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 12) {
+                Picker("Feet", selection: heightFeet) {
+                    Text("Not set").tag(nil as Int?)
+                    ForEach(3...8, id: \.self) { feet in
+                        Text("\(feet) ft").tag(Optional(feet))
+                    }
+                }
+                .accessibilityIdentifier("spotter.profile.height")
+                Picker("Inches", selection: heightRemainder) {
+                    ForEach(0...(heightFeet.wrappedValue == 8 ? 0 : 11), id: \.self) { inches in
+                        Text("\(inches) in").tag(inches)
+                    }
+                }
+                .disabled(details.heightInches == nil || heightFeet.wrappedValue == 8)
+                .accessibilityIdentifier("spotter.profile.height.inches")
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    private var heightFeet: Binding<Int?> {
+        Binding(
+            get: { details.heightInches.map { $0 / 12 } },
+            set: { feet in
+                details.heightInches = feet.map { $0 * 12 + ($0 == 8 ? 0 : heightRemainder.wrappedValue) }
+            }
+        )
+    }
+
+    private var heightRemainder: Binding<Int> {
+        Binding(
+            get: { (details.heightInches ?? 0) % 12 },
+            set: { inches in
+                if let feet = heightFeet.wrappedValue {
+                    details.heightInches = feet * 12 + inches
+                }
+            }
+        )
     }
 
     private var weight: some View {
@@ -764,6 +794,7 @@ struct SpotterOwnProfileView: View {
 struct SpotterMemberProfileView: View {
     let store: SpotterStore
     let member: SpotterMember
+    let onMessage: (() -> Void)?
 
     @State private var details: SpotterProfileDetails?
     @State private var selectedPhoto: SpotterPhoto?
@@ -825,6 +856,14 @@ struct SpotterMemberProfileView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(extras) { memberPhoto($0, aspectRatio: 1) }
                 }
+            }
+            if let onMessage {
+                Button(action: onMessage) {
+                    Label("Message", systemImage: "bubble.left")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityLabel("Message \(member.name)")
+                .accessibilityIdentifier("spotter.member.message")
             }
             if !member.about.isEmpty { Text(member.about).foregroundStyle(Color.fwbWarmWhite) }
             if !member.goals.isEmpty { SpotterProfileField("Goals", member.goals.joined(separator: " · ")) }
