@@ -1299,10 +1299,18 @@ struct SpotterDemoProfilesDeck: View {
         let gyms: String
 
         var image: UIImage? {
+            if let asset = Self.profilePhotoAssets[id], let photo = UIImage(named: asset) {
+                return photo
+            }
             let portraits = Self.portraits
             guard portraits.indices.contains(id) else { return nil }
             return portraits[id]
         }
+
+        private static let profilePhotoAssets = [
+            0: "SpotterDemoMateo",
+            1: "SpotterDemoJanelle"
+        ]
 
         private static let portraits: [UIImage] = {
             guard let sheet = UIImage(named: "SpotterExamplePortraits")?.cgImage else { return [] }
