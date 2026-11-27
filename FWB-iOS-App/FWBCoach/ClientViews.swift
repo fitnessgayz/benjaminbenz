@@ -3565,6 +3565,12 @@ struct ClientWorkoutCalendarView: View {
     @State private var entries: [CalendarWorkoutEntry] = []
     @State private var savedGenerated: [GeneratedWorkoutLaunch] = []
     @State private var savedPrograms: [GeneratedWorkoutProgram] = []
+    @State private var scheduleLoadRequest = UUID()
+    @State private var savedPlansLoadRequest = UUID()
+    @State private var hasLoadedSchedule = false
+    @State private var scheduleLoadFailed = false
+    @State private var isLoadingSavedPlans = false
+    @State private var savedPlansLoadFailed = false
     @StateObject private var historyStore = WorkoutHistoryStore()
     @State private var showingPlanPicker = false
     @State private var movingEntry: CalendarWorkoutEntry?
@@ -3596,12 +3602,12 @@ struct ClientWorkoutCalendarView: View {
     private var selectedEntries: [CalendarWorkoutEntry] {
         entries.filter { $0.date == selectedKey }.sorted { $0.plan.title < $1.plan.title }
     }
-    private var completedSessions: [WorkoutHistorySession] {
-        historyStore.sessions.filter { $0.entryDate == selectedKey }
-    }
-
     var body: some View {
-        ScrollView {
+        let completedCounts = historyStore.sessions.reduce(into: [String: Int]()) { counts, session in
+            counts[session.entryDate, default: 0] += 1
+        }
+        let completedCount = completedCounts[selectedKey, default: 0]
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Button { changeMonth(-1) } label: {
@@ -3623,30 +3629,17 @@ struct ClientWorkoutCalendarView: View {
                 .foregroundStyle(Color.fwbWarmWhite)
                 .accessibilityIdentifier("workout.calendar.month")
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 6) {
-                    ForEach(["M", "T", "W", "T", "F", "S", "S"].indices, id: \.self) { index in
-                        Text(["M", "T", "W", "T", "F", "S", "S"][index])
-                            .font(FWBFont.caption.weight(.bold))
-                            .foregroundStyle(Color.fwbMuted)
-                    }
-                    ForEach(0..<(leadingDays + dayCount), id: \.self) { slot in
-                        if slot < leadingDays {
-                            Color.clear.frame(height: 48)
-                        } else {
-                            dayButton(slot - leadingDays + 1)
-                        }
-                    }
-                }
+                monthGrid(completedCounts: completedCounts)
 
                 Divider().overlay(Color.fwbLine.opacity(0.6))
                 Text(selectedDate.formatted(date: .complete, time: .omitted))
                     .font(FWBFont.headline.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
-                if !completedSessions.isEmpty {
+                if completedCount > 0 {
                     NavigationLink {
                         WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
                     } label: {
-                        Label("\(completedSessions.count) completed \(completedSessions.count == 1 ? "workout" : "workouts") in Logs", systemImage: "checkmark.circle.fill")
+                        Label("\(completedCount) completed \(completedCount == 1 ? "workout" : "workouts") in Logs", systemImage: "checkmark.circle.fill")
                             .font(FWBFont.subheadline.weight(.semibold))
                             .foregroundStyle(Color.fwbLime)
                     }
@@ -3702,12 +3695,19 @@ struct ClientWorkoutCalendarView: View {
                     Divider().overlay(Color.fwbLine.opacity(0.6))
                 }
                 Button {
-                    reloadSaved()
+                    isLoadingSavedPlans = !previewMode
                     showingPlanPicker = true
                 } label: {
                     Label("Add workout to this day", systemImage: "plus")
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(!previewMode && !hasLoadedSchedule)
+                if scheduleLoadFailed {
+                    Button("Retry loading planned workouts") { scheduleLoadRequest = UUID() }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                } else if !previewMode && !hasLoadedSchedule {
+                    ProgressView("Loading planned workouts…")
+                }
                 if let errorMessage {
                     Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                 }
@@ -3743,6 +3743,11 @@ struct ClientWorkoutCalendarView: View {
                         }
                         if assignedWorkouts.isEmpty { Text("No coach workouts assigned yet.") }
                     }
+                    if isLoadingSavedPlans {
+                        ProgressView("Loading saved plans…")
+                    } else if savedPlansLoadFailed {
+                        Button("Retry loading saved plans") { savedPlansLoadRequest = UUID() }
+                    }
                     Section("Saved weekly programs") {
                         ForEach(savedPrograms) { program in
                             Button("Schedule full week · \(program.title)") { addWeek(program) }
@@ -3753,13 +3758,15 @@ struct ClientWorkoutCalendarView: View {
                                 }
                             }
                         }
-                        if savedPrograms.isEmpty { Text("Your saved weekly programs will appear here.") }
+                        if savedPrograms.isEmpty && !isLoadingSavedPlans && !savedPlansLoadFailed {
+                            Text("Your saved weekly programs will appear here.")
+                        }
                     }
                     Section("Saved single workouts") {
-                        ForEach(savedGenerated.filter { !$0.isArchived }) { launch in
+                        ForEach(savedGenerated) { launch in
                             Button(launch.title) { add(.init(launch)) }
                         }
-                        if savedGenerated.filter({ !$0.isArchived }).isEmpty {
+                        if savedGenerated.isEmpty && !isLoadingSavedPlans && !savedPlansLoadFailed {
                             Text("Generate a workout and tap Save plan to use it here.")
                         }
                     }
@@ -3776,6 +3783,7 @@ struct ClientWorkoutCalendarView: View {
                         }
                     }
                 }
+                .task(id: savedPlansLoadRequest) { await reloadSavedPlans() }
                 .navigationTitle("Choose workout")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingPlanPicker = false } } }
             }
@@ -3799,7 +3807,7 @@ struct ClientWorkoutCalendarView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { movingEntry = nil } } }
             }
         }
-        .onAppear { reload() }
+        .task(id: scheduleLoadRequest) { await reloadSchedule() }
         .task {
             guard !previewMode else { return }
             await historyStore.loadIfNeeded(email: clientEmail)
@@ -3809,16 +3817,49 @@ struct ClientWorkoutCalendarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             if !previewMode { Task { await historyStore.reload(email: clientEmail) } }
         }
-        .onReceive(NotificationCenter.default.publisher(for: CalendarWorkoutStorage.didChange)) { _ in reload() }
-        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in reloadSaved() }
+        .onReceive(NotificationCenter.default.publisher(for: CalendarWorkoutStorage.didChange)) { _ in
+            scheduleLoadRequest = UUID()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in
+            if showingPlanPicker { savedPlansLoadRequest = UUID() }
+        }
     }
 
-    private func dayButton(_ day: Int) -> some View {
-        let date = Calendar.current.date(byAdding: .day, value: day - 1, to: monthStart) ?? monthStart
-        let key = dateKey(date)
-        let planned = entries.filter { $0.date == key }
-        let completedCount = historyStore.sessions.filter { $0.entryDate == key }.count
-        let isSelected = selectedKey == key
+    private func monthGrid(completedCounts: [String: Int]) -> some View {
+        let plannedByDay = Dictionary(grouping: entries, by: \.date)
+        let weekdays = ["M", "T", "W", "T", "F", "S", "S"]
+        let firstDay = monthStart
+        let leading = leadingDays
+        let days = dayCount
+        let selection = selectedKey
+        return Grid(horizontalSpacing: 5, verticalSpacing: 6) {
+            GridRow {
+                ForEach(weekdays.indices, id: \.self) { index in
+                    Text(weekdays[index])
+                        .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            ForEach(0..<((leading + days + 6) / 7), id: \.self) { week in
+                GridRow {
+                    ForEach(0..<7, id: \.self) { column in
+                        let day = week * 7 + column - leading + 1
+                        if (1...days).contains(day) {
+                            let date = Calendar.current.date(byAdding: .day, value: day - 1, to: firstDay) ?? firstDay
+                            let key = dateKey(date)
+                            dayButton(day, date: date, key: key, planned: plannedByDay[key, default: []],
+                                      completedCount: completedCounts[key, default: 0], isSelected: key == selection)
+                        } else {
+                            Color.clear.frame(height: 46).accessibilityHidden(true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func dayButton(_ day: Int, date: Date, key: String, planned: [CalendarWorkoutEntry],
+                           completedCount: Int, isSelected: Bool) -> some View {
         return Button {
             selectedDate = date
         } label: {
@@ -3885,23 +3926,45 @@ struct ClientWorkoutCalendarView: View {
         }
     }
 
-    private func reload() {
-        if !previewMode {
-            do {
-                entries = try CalendarWorkoutStorage.load(clientEmail: clientEmail)
-                errorMessage = nil
-            } catch {
-                errorMessage = "Your planned workouts could not be loaded. Please try again."
-            }
+    private func reloadSchedule() async {
+        guard !previewMode else { return }
+        let request = scheduleLoadRequest
+        let email = clientEmail
+        scheduleLoadFailed = false
+        do {
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                try CalendarWorkoutStorage.load(clientEmail: email)
+            }.value
+            guard !Task.isCancelled, scheduleLoadRequest == request else { return }
+            entries = loaded
+            hasLoadedSchedule = true
+        } catch {
+            guard !Task.isCancelled, scheduleLoadRequest == request else { return }
+            scheduleLoadFailed = true
         }
-        reloadSaved()
     }
 
-    private func reloadSaved() {
+    private func reloadSavedPlans() async {
         guard !previewMode else { return }
+        let request = savedPlansLoadRequest
+        let email = clientEmail
+        isLoadingSavedPlans = true
+        savedPlansLoadFailed = false
+        defer {
+            if savedPlansLoadRequest == request && !Task.isCancelled { isLoadingSavedPlans = false }
+        }
         do {
-            savedGenerated = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
-            savedPrograms = try GeneratedWorkoutProgramStore().load(clientEmail: clientEmail)
-        } catch { errorMessage = "Saved generated workouts could not be loaded." }
+            let (workouts, programs) = try await Task.detached(priority: .userInitiated) {
+                let workouts = try GeneratedWorkoutLaunchStore().load(clientEmail: email).filter { !$0.isArchived }
+                let programs = try GeneratedWorkoutProgramStore().load(clientEmail: email)
+                return (workouts, programs)
+            }.value
+            guard !Task.isCancelled, savedPlansLoadRequest == request else { return }
+            savedGenerated = workouts
+            savedPrograms = programs
+        } catch {
+            guard !Task.isCancelled, savedPlansLoadRequest == request else { return }
+            savedPlansLoadFailed = true
+        }
     }
 }
