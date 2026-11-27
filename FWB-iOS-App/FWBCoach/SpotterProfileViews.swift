@@ -74,8 +74,7 @@ struct SpotterProfileEditor: View {
     private func photoEditor(_ details: SpotterProfileDetails) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Photos").font(FWBFont.headline.bold())
-            Text("A profile photo helps workout partners recognize you. Accepted connections can see up to three additional photos after review.")
-                .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+            SpotterPrimaryPhotoStatus(status: details.photos.first { $0.slot == 0 }?.status)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 145 : 112), spacing: 6)], spacing: 8) {
                 ForEach(0..<4) { slot in
                     let photo = details.photos.first { $0.slot == slot }
@@ -88,6 +87,9 @@ struct SpotterProfileEditor: View {
             }
             .padding(4)
             .background(.black, in: RoundedRectangle(cornerRadius: 12))
+            Text("Only accepted connections can see your additional photos after approval.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
         }
     }
 
@@ -412,6 +414,54 @@ private enum SpotterMetric: CaseIterable {
     }
 }
 
+private struct SpotterPrimaryPhotoStatus: View {
+    let status: SpotterPhoto.Status?
+
+    private var message: (title: String, detail: String, icon: String, color: Color) {
+        switch status {
+        case .pending:
+            ("Profile photo in review", "Only you can see it until it’s approved for Discover.",
+             "clock", .fwbBrandPrimary)
+        case .approved:
+            ("Profile photo approved", "Your photo can appear in Discover while your Spotter profile is active.",
+             "checkmark.circle", .fwbSuccessText)
+        case .rejected:
+            ("Profile photo not approved", "Upload a different photo to show in Discover after approval.",
+             "exclamationmark.circle", .fwbRed)
+        case nil:
+            ("No profile photo", "Add a Spotter profile photo to show on your Discover card after approval.",
+             "person.crop.circle", .fwbHeading)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(message.title, systemImage: message.icon)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(message.color)
+            Text(message.detail)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("spotter.profile.photo.visibility")
+    }
+}
+
+private extension SpotterPhoto {
+    var galleryReviewBadge: String? {
+        guard slot > 0 else { return nil }
+        switch status {
+        case .pending: return "In review"
+        case .approved: return nil
+        case .rejected: return "Not approved"
+        }
+    }
+}
+
 private struct SpotterPhotoSlot: View {
     let store: SpotterStore
     let slot: Int
@@ -457,8 +507,8 @@ private struct SpotterPhotoSlot: View {
                     .disabled(disabled).accessibilityLabel("Remove \(title.lowercased())")
                 }
             }
-            if let photo, photo.status != .approved {
-                Text(photo.status == .pending ? "In review" : "Not approved")
+            if let badge = photo?.galleryReviewBadge {
+                Text(badge)
                     .font(.caption2).foregroundStyle(.white.opacity(0.8))
             }
         }
@@ -596,6 +646,7 @@ struct SpotterOwnProfileView: View {
                     .clipShape(.circle)
             }
             if let details {
+                SpotterPrimaryPhotoStatus(status: details.photos.first { $0.slot == 0 }?.status)
                 gallery(details.photos.filter { $0.slot > 0 }.sorted { $0.slot < $1.slot })
             }
             Text(displayName)
@@ -661,6 +712,9 @@ struct SpotterOwnProfileView: View {
         if !photos.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Photos").font(FWBFont.headline.bold()).accessibilityAddTraits(.isHeader)
+                Text("Only accepted connections can see your approved photos here.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(photos) { photo in photoButton(photo, aspectRatio: 1) }
                 }
@@ -669,14 +723,14 @@ struct SpotterOwnProfileView: View {
     }
 
     private func photoButton(_ photo: SpotterPhoto, aspectRatio: CGFloat) -> some View {
-        let status = photo.status == .pending ? "In review" : photo.status == .rejected ? "Not approved" : ""
+        let badge = photo.galleryReviewBadge
         return Button {
             selectedPhoto = photo
         } label: {
             SpotterPhotoImage(store: store, path: photo.path, name: displayName, aspectRatio: aspectRatio)
                 .overlay(alignment: .bottomLeading) {
-                    if !status.isEmpty {
-                        Text(status)
+                    if let badge {
+                        Text(badge)
                             .font(FWBFont.caption.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 5)
@@ -690,7 +744,7 @@ struct SpotterOwnProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(photo.slot == 0 ? "Open profile photo" : "Open photo \(photo.slot + 1)")
-        .accessibilityValue(status)
+        .accessibilityValue(badge ?? "")
     }
 
     private func loadDetails() async {
@@ -1245,10 +1299,18 @@ struct SpotterDemoProfilesDeck: View {
         let gyms: String
 
         var image: UIImage? {
+            if let asset = Self.profilePhotoAssets[id], let photo = UIImage(named: asset) {
+                return photo
+            }
             let portraits = Self.portraits
             guard portraits.indices.contains(id) else { return nil }
             return portraits[id]
         }
+
+        private static let profilePhotoAssets = [
+            0: "SpotterDemoMateo",
+            1: "SpotterDemoJanelle"
+        ]
 
         private static let portraits: [UIImage] = {
             guard let sheet = UIImage(named: "SpotterExamplePortraits")?.cgImage else { return [] }

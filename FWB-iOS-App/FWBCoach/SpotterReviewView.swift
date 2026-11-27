@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct SpotterView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,8 +19,13 @@ struct SpotterView: View {
     @State private var editingProfile = false
     @State private var setupMovesForward = true
     @State private var confirmsAdult = false
-    @State private var showsWaiver = false
+    @State private var waiverPresentation: WaiverPresentation?
     @State private var agreesToWaiver = false
+    @State private var selectedSetupPhoto: PhotosPickerItem?
+    @State private var setupPhotoPreview: UIImage?
+    @State private var setupPhotoIsUploading = false
+    @State private var setupPhotoUploaded = false
+    @State private var setupPhotoError: String?
     @State private var section = Section.discover
     @State private var expandsProfileRequests = false
     @State private var profileDestination: ProfileDestination?
@@ -79,7 +86,7 @@ struct SpotterView: View {
                 profileScreen(destination)
             }
             .navigationDestination(item: $clubBoardID) { clubBoardScreen($0) }
-            .sheet(isPresented: $showsWaiver) { waiver }
+            .sheet(item: $waiverPresentation) { _ in waiver }
             .sheet(isPresented: $showsDiscoveryFilters) {
                 DiscoveryFilterSheet(filters: appliedDiscoveryFilters,
                                      showsDemos: !discoveryPreferences.demosAreHidden,
@@ -322,15 +329,47 @@ struct SpotterView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("Find a workout partner", icon: "person.2.fill")
-            Text("Find someone who shares your training goals, schedule, and gym preferences.")
-            Button("Create Spotter Profile") {
+            GeometryReader { geometry in
+                HStack(spacing: 2) {
+                    Image("SpotterDemoMateo")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width * 0.56 - 1, height: 220)
+                        .clipped()
+                    Image("SpotterDemoJanelle")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width * 0.44 - 1, height: 220)
+                        .clipped()
+                }
+            }
+                .frame(height: 220)
+                .overlay(alignment: .bottomLeading) {
+                    Text("SAMPLE PROFILES")
+                        .font(FWBFont.caption.weight(.bold))
+                        .padding(8)
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 7))
+                        .padding(12)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+                .accessibilityHidden(true)
+            heading("Find your next workout partner", icon: "person.2.fill")
+            Text("Meet people who share your training goals, schedule, and gym preferences.")
+            Label("Discover nearby workout partners", systemImage: "location.fill")
+            Label("Connect through groups and local clubs", systemImage: "person.3.fill")
+            Label("Chat when you both agree to connect", systemImage: "bubble.left.and.bubble.right.fill")
+            note("You’ll confirm your age and accept the waiver before answering eight matching questions. A Spotter photo is optional.")
+            Button("Sign up for Spotter") {
                 draft = SpotterProfile()
                 draftPartnerGender = partnerGender
                 trainingDetailsDraft = SpotterProfileDetails()
                 activationDetailsFailed = false
                 editingProfile = false
                 confirmsAdult = false
+                agreesToWaiver = false
+                setupPhotoPreview = nil
+                setupPhotoUploaded = false
+                setupPhotoError = nil
                 open(.age)
             }
             .buttonStyle(FWBPrimaryButtonStyle())
@@ -340,13 +379,19 @@ struct SpotterView: View {
 
     private var ageGate: some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("Confirm your age", icon: "person.crop.circle.badge.checkmark")
+            heading("Before you set up", icon: "doc.text")
+            Text("Spotter liability waiver")
+                .font(FWBFont.title2.weight(.bold))
+            Text("Meeting and exercising with other members is voluntary and involves risks, including injury. Spotter connects members. You decide where, how, and with whom you train.")
+            Text("To the extent permitted by law, you assume those risks and release GRUNTR from claims arising from your voluntary participation in workouts or meetups you arrange through Spotter.")
             Text("Spotter is for adults 18 and older.")
             Toggle("I’m 18 or older", isOn: $confirmsAdult)
                 .accessibilityIdentifier("spotter.age.confirm")
-            Button("Continue") { open(.setup(.goals)) }
+            Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
+                .accessibilityIdentifier("spotter.waiver.agree")
+            Button("Agree and continue") { open(.setup(.goals)) }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(!confirmsAdult)
+                .disabled(!confirmsAdult || !agreesToWaiver)
                 .accessibilityIdentifier("spotter.age.continue")
             backButton { open(.welcome) }
         }
@@ -386,14 +431,11 @@ struct SpotterView: View {
                 removal: .opacity
             ))
 
-            Button(step == .profile ? (editingProfile ? "Save profile" : "Review waiver") : "Continue") {
+            Button(step == .profile ? (editingProfile ? "Save profile" : "Finish questions") : "Continue") {
                 if let next = Step(rawValue: step.rawValue + 1) {
                     open(.setup(next))
-                } else if editingProfile {
-                    saveProfile()
                 } else {
-                    agreesToWaiver = false
-                    showsWaiver = true
+                    saveProfile()
                 }
             }
             .buttonStyle(FWBPrimaryButtonStyle())
@@ -477,7 +519,7 @@ struct SpotterView: View {
             if !editingProfile {
                 FWBRule()
                 SpotterTrainingDetailsFields(details: $trainingDetailsDraft)
-                note("A profile photo helps others recognize you. You can add one after activation.")
+                note("You can add a separate Spotter profile photo after these questions. It will be reviewed before appearing in Discover.")
             }
         }
     }
@@ -489,13 +531,6 @@ struct SpotterView: View {
                     heading("Spotter liability waiver", icon: "doc.text")
                     Text("Meeting and exercising with other members is voluntary and involves risks, including injury. Spotter connects members. You decide where, how, and with whom you train.")
                     Text("To the extent permitted by law, you assume those risks and release GRUNTR from claims arising from your voluntary participation in workouts or meetups you arrange through Spotter.")
-                    Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
-                        .accessibilityIdentifier("spotter.waiver.agree")
-                    statusMessages
-                    Button("Agree and activate") { saveProfile() }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(!agreesToWaiver || !confirmsAdult || store.isWorking)
-                        .accessibilityIdentifier("spotter.waiver.activate")
                 }
                 .frame(maxWidth: 520)
                 .padding(FWBLayout.pagePadding)
@@ -506,16 +541,56 @@ struct SpotterView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showsWaiver = false }.disabled(store.isWorking)
+                    Button("Done") {
+                        waiverPresentation = nil
+                    }
                 }
             }
         }
-        .interactiveDismissDisabled(store.isWorking)
     }
 
     private var activation: some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("Your profile is ready", icon: "person.crop.circle.badge.checkmark")
+            heading("Add a Spotter photo", icon: "person.crop.square")
+            Text("This photo is separate from your client profile and is optional.")
+            ZStack {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(Color.fwbSurfaceRaised)
+                if let setupPhotoPreview {
+                    Image(uiImage: setupPhotoPreview)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 178, height: 178)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                } else {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: 52))
+                        .foregroundStyle(Color.fwbMuted)
+                }
+            }
+            .frame(width: 178, height: 178)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+            note("Your photo is reviewed before it appears in Discover. Other photos in your gallery are shared only with accepted connections.")
+            PhotosPicker(selection: $selectedSetupPhoto, matching: .images) {
+                Label("Choose Spotter photo", systemImage: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .disabled(setupPhotoIsUploading || isSavingActivationDetails || setupPhotoUploaded)
+            .accessibilityIdentifier("spotter.activation.photo")
+            .onChange(of: selectedSetupPhoto) { _, selected in
+                guard let selected else { return }
+                selectedSetupPhoto = nil
+                uploadSetupPhoto(selected)
+            }
+            if setupPhotoIsUploading { ProgressView("Submitting photo for review…") }
+            if setupPhotoUploaded { note("Photo submitted for review. You can browse while it is being reviewed.") }
+            if let setupPhotoError {
+                Text(setupPhotoError).foregroundStyle(Color.fwbRed)
+                    .accessibilityIdentifier("spotter.activation.photoError")
+            }
             if isSavingActivationDetails {
                 ProgressView("Saving optional training details…")
             } else if activationDetailsFailed {
@@ -523,19 +598,45 @@ struct SpotterView: View {
                 Button("Retry saving details") { Task { await saveActivationDetails() } }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("spotter.activation.retryDetails")
-            } else {
-                Button("Personalize profile") { profileDestination = .own(firstActivation: true) }
-                    .buttonStyle(FWBPrimaryButtonStyle())
-                    .accessibilityIdentifier("spotter.activation.personalize")
             }
-            Button("Browse profiles") {
+            Button(setupPhotoUploaded ? "Continue to Discover" : "Skip photo and browse") {
                 trainingDetailsDraft = SpotterProfileDetails()
                 activationDetailsFailed = false
                 open(.browse)
             }
             .buttonStyle(FWBSecondaryButtonStyle())
-            .disabled(isSavingActivationDetails)
+            .disabled(isSavingActivationDetails || setupPhotoIsUploading)
             .accessibilityIdentifier("spotter.activation.browse")
+            Button("Personalize profile") { profileDestination = .own(firstActivation: true) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.fwbFocus)
+                .disabled(isSavingActivationDetails || setupPhotoIsUploading)
+                .accessibilityIdentifier("spotter.activation.personalize")
+        }
+    }
+
+    private func uploadSetupPhoto(_ item: PhotosPickerItem) {
+        guard !setupPhotoIsUploading else { return }
+        setupPhotoIsUploading = true
+        setupPhotoError = nil
+        Task {
+            defer { setupPhotoIsUploading = false }
+            do {
+                guard let bytes = try await item.loadTransferable(type: Data.self) else {
+                    throw ProfilePhotoProcessor.ProcessingError.invalidImage
+                }
+                let jpeg = try await Task.detached(priority: .userInitiated) {
+                    try ProfilePhotoProcessor.jpegData(from: bytes, cropToAvatar: true)
+                }.value
+                try await store.uploadProfilePhoto(jpeg, slot: 0, replacing: nil)
+                setupPhotoPreview = UIImage(data: jpeg)
+                setupPhotoUploaded = true
+            } catch is CancellationError { }
+            catch let problem as ProfilePhotoProcessor.ProcessingError {
+                setupPhotoError = problem.errorDescription
+            } catch {
+                setupPhotoError = "The photo could not be submitted. Try again or skip for now."
+            }
         }
     }
 
@@ -550,9 +651,7 @@ struct SpotterView: View {
             Button("My Spotter Profile") { profileDestination = .own(firstActivation: false) }
                 .buttonStyle(FWBSecondaryButtonStyle())
                 .accessibilityIdentifier("spotter.profile.open")
-            Button("Edit matching preferences", action: editProfile)
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .disabled(store.isWorking)
+            profileSetupActions
         }
     }
 
@@ -814,6 +913,7 @@ struct SpotterView: View {
     private var spotterProfileTab: some View {
         VStack(alignment: .leading, spacing: 12) {
             profileActions
+            profileSetupActions
             if expandsProfileRequests {
                 requests
             }
@@ -882,9 +982,37 @@ struct SpotterView: View {
         .background(Color.fwbCard, in: .rect(cornerRadius: 13))
     }
 
+    private var profileSetupActions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button(action: editProfile) {
+                Label("Matching questionnaire", systemImage: "list.bullet.clipboard")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(store.isWorking || previewMode)
+            .accessibilityIdentifier("spotter.profile.questionnaire")
+
+            Button {
+                waiverPresentation = .review
+            } label: {
+                Label("View waiver", systemImage: "doc.text")
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("spotter.profile.waiver")
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.fwbFocus)
+        .padding(.horizontal, 12)
+        .background(Color.fwbCard, in: .rect(cornerRadius: 13))
+    }
+
     private var profileOptions: some View {
         Menu {
-            Button("Edit matching preferences", systemImage: "slider.horizontal.3", action: editProfile)
             Menu {
                 Button("Same ZIP") { changeSearchCoverage("same_zip") }
                 ForEach(Self.radii, id: \.self) { radius in
@@ -2150,7 +2278,7 @@ struct SpotterView: View {
                 trainingDetailsDraft.gymNames = []
                 trainingDetailsDraft.shareGyms = false
             }
-            showsWaiver = false
+            waiverPresentation = nil
             confirmsAdult = false
             agreesToWaiver = false
             editingProfile = false
@@ -2648,6 +2776,12 @@ private extension SpotterView {
                 }
             })
         }
+    }
+
+    enum WaiverPresentation: String, Identifiable {
+        case review
+
+        var id: Self { self }
     }
 
     enum Stage: Hashable {
