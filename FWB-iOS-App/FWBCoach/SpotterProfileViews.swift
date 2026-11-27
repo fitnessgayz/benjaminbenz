@@ -544,7 +544,6 @@ struct SpotterOwnProfileView: View {
             SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: profile.availability)
             if let details {
                 SpotterProfileStats(stats: details.sharedStats)
-                gallery(details.photos.filter { $0.slot > 0 }.sorted { $0.slot < $1.slot })
             }
             if loadFailed {
                 Text("Spotter couldn’t load your profile details.")
@@ -585,6 +584,9 @@ struct SpotterOwnProfileView: View {
                 SpotterPhotoImage(store: store, path: nil, name: displayName, aspectRatio: 1)
                     .frame(width: 72, height: 72)
                     .clipShape(.circle)
+            }
+            if let details {
+                gallery(details.photos.filter { $0.slot > 0 }.sorted { $0.slot < $1.slot })
             }
             Text(displayName)
                 .font(FWBFont.title2.bold())
@@ -649,7 +651,7 @@ struct SpotterOwnProfileView: View {
         if !photos.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Photos").font(FWBFont.headline.bold()).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(photos) { photo in photoButton(photo, aspectRatio: 1) }
                 }
             }
@@ -705,41 +707,14 @@ struct SpotterMemberProfileView: View {
     @State private var photoNotice: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let details, !details.photos.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 4)], spacing: 4) {
-                    ForEach(details.photos) { photo in
-                        Button { selectedPhoto = photo } label: {
-                            SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: 1)
-                                .clipShape(.rect(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(photo.slot == 0 ? "Open profile photo" : "Open photo \(photo.slot + 1)")
-                        .contextMenu {
-                            Button("Report photo", systemImage: "flag") { reportingPhoto = photo }
-                        }
-                    }
-                }
-                .padding(4)
-                .background(.black, in: RoundedRectangle(cornerRadius: 12))
-            } else {
-                SpotterPortraitTile(store: store, member: member)
-                    .frame(maxWidth: 210).clipShape(.rect(cornerRadius: 16))
-            }
-            if let details {
-                if !details.currentProgram.isEmpty { SpotterProfileField("Current program", details.currentProgram) }
-                if !details.gymNames.isEmpty { SpotterProfileField("Gyms", details.gymNames.joined(separator: " · ")) }
-                if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
-                if !details.supplements.isEmpty { SpotterProfileField("Current supplements", details.supplements) }
-                if let value = details.heightInches { SpotterProfileField("Height", "\(value / 12) ft \(value % 12) in") }
-                if let value = details.weightPounds {
-                    SpotterProfileField("Weight", "\(value.formatted(.number.precision(.fractionLength(0...1)))) lb")
-                }
-                SpotterProfileStats(stats: details.sharedStats)
-            }
-            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: member.availability)
-            if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
+        ScrollView {
+            profileContent
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity)
         }
+        .navigationTitle(member.name)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: member.id) {
             details = nil
             let fetched = try? await store.profileDetails(memberID: member.id)
@@ -774,6 +749,53 @@ struct SpotterMemberProfileView: View {
         }
     }
 
+    private var profileContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let photo = details?.photos.first(where: { $0.slot == 0 }) {
+                memberPhoto(photo, aspectRatio: 4.0 / 3.0)
+            } else {
+                SpotterPortraitTile(store: store, member: member)
+                    .frame(maxWidth: 210).clipShape(.rect(cornerRadius: 16))
+            }
+            if let extras = details?.photos.filter({ $0.slot > 0 }).sorted(by: { $0.slot < $1.slot }), !extras.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(extras) { memberPhoto($0, aspectRatio: 1) }
+                }
+            }
+            if !member.about.isEmpty { Text(member.about).foregroundStyle(Color.fwbWarmWhite) }
+            if !member.goals.isEmpty { SpotterProfileField("Goals", member.goals.joined(separator: " · ")) }
+            if !member.preferences.isEmpty {
+                SpotterProfileField("Looking for", member.preferences.joined(separator: " · "))
+            }
+            let training = [member.level, member.gym, member.frequency].filter { !$0.isEmpty }
+            if !training.isEmpty { SpotterProfileField("Training", training.joined(separator: " · ")) }
+            if let details {
+                if !details.currentProgram.isEmpty { SpotterProfileField("Current program", details.currentProgram) }
+                if !details.gymNames.isEmpty { SpotterProfileField("Gyms", details.gymNames.joined(separator: " · ")) }
+                if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
+                if !details.supplements.isEmpty { SpotterProfileField("Current supplements", details.supplements) }
+                if let value = details.heightInches { SpotterProfileField("Height", "\(value / 12) ft \(value % 12) in") }
+                if let value = details.weightPounds {
+                    SpotterProfileField("Weight", "\(value.formatted(.number.precision(.fractionLength(0...1)))) lb")
+                }
+                SpotterProfileStats(stats: details.sharedStats)
+            }
+            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: member.availability)
+            if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
+        }
+    }
+
+    private func memberPhoto(_ photo: SpotterPhoto, aspectRatio: CGFloat) -> some View {
+        Button { selectedPhoto = photo } label: {
+            SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: aspectRatio)
+                .clipShape(.rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(photo.slot == 0 ? "Open profile photo" : "Open photo \(photo.slot + 1)")
+        .contextMenu {
+            Button("Report photo", systemImage: "flag") { reportingPhoto = photo }
+        }
+    }
 }
 
 private struct SpotterProfileAvailability: View {
@@ -782,27 +804,69 @@ private struct SpotterProfileAvailability: View {
 
     var body: some View {
         if !schedule.isEmpty {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Availability").font(FWBFont.headline.weight(.semibold))
-                ForEach(SpotterAvailabilityDay.allCases) { day in
-                    if let slot = schedule.first(where: { $0.day == day }) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(day.title).font(FWBFont.subheadline.weight(.semibold))
-                            Text(SpotterAvailabilityPeriod.allCases.filter { slot.periods.contains($0) }
-                                .map(\.title).joined(separator: " · "))
-                            if let start = slot.startMinute, let end = slot.endMinute {
-                                Text("\(Self.timeLabel(start)) – \(Self.timeLabel(end))")
-                            }
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(groups) { group in
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            daysLabel(group).fixedSize()
+                            Spacer(minLength: 0)
+                            timesLabel(group).fixedSize()
                         }
-                        .font(FWBFont.footnote)
-                        .foregroundStyle(Color.fwbMuted)
-                        .accessibilityElement(children: .combine)
+                        VStack(alignment: .leading, spacing: 3) {
+                            daysLabel(group)
+                            timesLabel(group)
+                        }
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 8))
+                    .accessibilityElement(children: .combine)
                 }
             }
         } else if !fallback.isEmpty {
             SpotterProfileField("Availability", fallback.joined(separator: " · "))
         }
+    }
+
+    private struct Group: Identifiable {
+        let slot: SpotterAvailabilitySlot
+        var days: [SpotterAvailabilityDay]
+        var id: SpotterAvailabilityDay { slot.day }
+    }
+
+    private var groups: [Group] {
+        SpotterAvailabilityDay.allCases.compactMap { day in
+            schedule.first { $0.day == day }
+        }.reduce(into: []) { groups, slot in
+            if let index = groups.firstIndex(where: { group in
+                Set(group.slot.periods) == Set(slot.periods)
+                    && group.slot.startMinute == slot.startMinute && group.slot.endMinute == slot.endMinute
+            }) {
+                groups[index].days.append(slot.day)
+            } else {
+                groups.append(Group(slot: slot, days: [slot.day]))
+            }
+        }
+    }
+
+    private func daysLabel(_ group: Group) -> some View {
+        Text(group.days.map { String($0.title.prefix(3)) }.joined(separator: ", "))
+            .font(FWBFont.footnote.weight(.semibold))
+            .accessibilityLabel(group.days.map(\.title).joined(separator: ", "))
+    }
+
+    private func timesLabel(_ group: Group) -> some View {
+        let slot = group.slot
+        let periods = SpotterAvailabilityPeriod.allCases.filter { slot.periods.contains($0) }.map(\.title)
+        let time = slot.startMinute.flatMap { start in
+            slot.endMinute.map { "\(Self.timeLabel(start)) – \(Self.timeLabel($0))" }
+        }
+        return Text((periods + (time.map { [$0] } ?? [])).joined(separator: " · "))
+            .font(FWBFont.footnote)
+            .foregroundStyle(Color.fwbMuted)
     }
 
     private static let timeFormatter: DateFormatter = {
@@ -851,12 +915,48 @@ private struct SpotterProfileStats: View {
     }
 }
 
+struct SpotterDiscoveryPager: View {
+    let canGoBack: Bool
+    let canGoForward: Bool
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+
+    var body: some View {
+        if canGoBack || canGoForward {
+            HStack(spacing: 6) {
+                pageButton("Previous profile", icon: "chevron.left", enabled: canGoBack, action: onPrevious)
+                Text("Swipe left or right")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                pageButton("Next profile", icon: "chevron.right", enabled: canGoForward, action: onNext)
+            }
+            .accessibilityIdentifier("spotter.discover.pager")
+        }
+    }
+
+    private func pageButton(_ title: String, icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(enabled ? Color.fwbFocus : Color.fwbMuted)
+                .frame(width: 44, height: 44)
+                .background(Color.fwbSurfaceRaised, in: .circle)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(title)
+    }
+}
+
 struct SpotterDemoProfilesDeck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let hiddenIDs: Set<Int>
     @Binding var selectedID: Int?
     let onHideAll: () -> Void
+    @State private var openedExample: Example?
 
     static let profileIDs = Set(Example.all.map(\.id))
 
@@ -866,60 +966,102 @@ struct SpotterDemoProfilesDeck: View {
 
     var body: some View {
         let profiles = Self.visibleProfiles(excluding: hiddenIDs)
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(profiles.enumerated()), id: \.element.id) { index, example in
-                    card(example, profiles: profiles, index: index)
-                        .containerRelativeFrame(.horizontal)
-                        .id(example.id)
+        let visibleIndex = profiles.firstIndex { $0.id == selectedID } ?? profiles.startIndex
+        VStack(alignment: .leading, spacing: 8) {
+            SpotterDiscoveryPager(
+                canGoBack: profiles.indices.contains(visibleIndex - 1),
+                canGoForward: profiles.indices.contains(visibleIndex + 1),
+                onPrevious: { move(in: profiles, to: visibleIndex - 1) },
+                onNext: { move(in: profiles, to: visibleIndex + 1) }
+            )
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(profiles) { example in
+                        card(example)
+                            .containerRelativeFrame(.horizontal)
+                            .id(example.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $selectedID)
+            .scrollIndicators(.hidden)
+            hideAllButton
+        }
+        .frame(maxWidth: 470, alignment: .leading)
+        .sheet(item: $openedExample) { example in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        examplePortrait(example)
+                            .clipShape(.rect(cornerRadius: 16))
+                        Text(example.focus).font(FWBFont.headline)
+                        Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
+                        sampleStats(example)
+                    }
+                    .frame(maxWidth: 460)
+                    .padding(FWBLayout.pagePadding)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(Color.fwbCanvas.ignoresSafeArea())
+                .navigationTitle(example.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { openedExample = nil } }
                 }
             }
-            .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $selectedID)
-        .scrollIndicators(.hidden)
-        .frame(maxWidth: 470, alignment: .leading)
     }
 
-    private func card(_ example: Example, profiles: [Example], index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            hideAllButton
-            examplePortrait(example)
-                .clipShape(.rect(cornerRadius: 18))
-                .overlay(alignment: .topLeading) {
+    private func card(_ example: Example) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return VStack(alignment: .leading, spacing: 9) {
+            layout {
+                examplePortrait(example)
+                    .frame(width: 112)
+                    .clipShape(.rect(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 5) {
                     Text("Demo")
                         .font(FWBFont.caption.weight(.bold))
                         .foregroundStyle(Color.fwbBrandPrimaryInk)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.fwbBrandPrimary, in: Capsule())
-                        .padding(10)
                         .accessibilityLabel("Demo profile")
+                    Text(example.name)
+                        .font(FWBFont.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(example.focus)
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbHeading)
+                        .lineLimit(1)
+                    Text(example.about)
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                        .lineLimit(2)
                 }
-            Text(example.name)
-                .font(FWBFont.title.bold())
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityActions {
-                    if index > profiles.startIndex {
-                        Button("Previous demo profile") { select(profiles[index - 1].id) }
-                    }
-                    if index + 1 < profiles.endIndex {
-                        Button("Next demo profile") { select(profiles[index + 1].id) }
-                    }
-                }
-            Text(example.focus).font(FWBFont.headline).foregroundStyle(Color.fwbHeading)
-            Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
-            sampleStats(example)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text(example.availability)
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+                .lineLimit(1)
+            Button("View profile", systemImage: "person.crop.circle") { openedExample = example }
+                .font(FWBFont.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .accessibilityLabel("View \(example.name)’s demo profile")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .background(Color.fwbCard, in: .rect(cornerRadius: 20))
         .accessibilityIdentifier("spotter.demos.card.\(example.id)")
     }
 
-    private func select(_ id: Int?) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selectedID = id }
+    private func move(in profiles: [Example], to index: Int) {
+        guard profiles.indices.contains(index) else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selectedID = profiles[index].id }
     }
 
     private var hideAllButton: some View {

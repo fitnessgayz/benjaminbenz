@@ -9,7 +9,6 @@ struct SpotterView: View {
     @StateObject private var store: SpotterStore
     private var duoLayout = ClientDuoLayout()
     private let onExit: () -> Void
-    @State private var discoveryFooterHeight: CGFloat = 76
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
     @State private var trainingDetailsDraft = SpotterProfileDetails()
@@ -108,12 +107,10 @@ struct SpotterView: View {
                 spotterNavigation
                 scrollContent
                     .scrollDismissesKeyboard(.interactively)
-                    .overlay(alignment: .bottom) {
-                        if hasDiscoveryFooter {
-                            floatingDiscoveryActions
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { discoveryFooterHeight = $0 }
-                        }
-                    }
+                    .scrollBounceBehavior(hasDiscoveryFooter ? .basedOnSize : .automatic)
+                if hasDiscoveryFooter {
+                    floatingDiscoveryActions
+                }
             }
         )
         .background { spotterBackdrop }
@@ -293,7 +290,7 @@ struct SpotterView: View {
                     .frame(maxWidth: stage == .browse && duoLayout.showsColumns ? 900 : 520)
                     .padding(.horizontal, 14)
                     .padding(.top, 6)
-                    .padding(.bottom, hasDiscoveryFooter ? discoveryFooterHeight + 12 : 20)
+                    .padding(.bottom, hasDiscoveryFooter ? 12 : 20)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
@@ -1102,7 +1099,14 @@ struct SpotterView: View {
             } else {
                 if let index = discoveryIndex {
                     let member = members[index]
-                    memberCard(member, showsPortrait: true)
+                    SpotterDiscoveryPager(
+                        canGoBack: discoveryIndex(for: -1) != nil,
+                        canGoForward: discoveryIndex(for: 1) != nil || canLoadNextDiscoveryPage
+                            || (canShowDemoProfiles && discoveryMatchesExhausted),
+                        onPrevious: { moveDiscovery(by: -1) },
+                        onNext: { moveDiscovery(by: 1) }
+                    )
+                    discoveryMemberCard(member)
                         .offset(x: reduceMotion ? 0 : discoveryDrag)
                         .id(member.id)
                         .transition(reduceMotion ? .identity : .asymmetric(
@@ -1110,8 +1114,6 @@ struct SpotterView: View {
                             removal: .offset(x: CGFloat(discoveryDirection) * -42).combined(with: .opacity)
                         ))
                         .simultaneousGesture(discoverySwipe)
-                    memberProfileButton(member)
-                        .accessibilityActions { discoveryAccessibilityActions }
                 } else if store.isLoadingMembers || store.isWorking || discoveryPageRequest != nil {
                     ProgressView("Finding partners…")
                 } else {
@@ -1660,28 +1662,58 @@ struct SpotterView: View {
             .accessibilityIdentifier("spotter.member.viewProfile")
     }
 
-    private func memberCard(_ member: SpotterMember, showsPortrait: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if showsPortrait {
-                Button {
-                    profileDestination = .member(member)
-                } label: {
+    private func discoveryMemberCard(_ member: SpotterMember) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return VStack(alignment: .leading, spacing: 9) {
+            layout {
+                Button { profileDestination = .member(member) } label: {
                     SpotterPortraitTile(store: store, member: member)
+                        .frame(width: 112)
                         .clipShape(.rect(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
-            }
-            HStack(alignment: .center, spacing: 10) {
-                if !showsPortrait {
-                    Text(member.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                        .map(String.init).joined().uppercased())
-                        .font(FWBFont.subheadline.weight(.bold))
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                        .frame(width: 40, height: 40)
-                        .background(Color.fwbBrandPrimary, in: Circle())
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 4) {
+                        Text(member.name)
+                            .font(FWBFont.title3.weight(.bold))
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .accessibilityAddTraits(.isHeader)
+                            .layoutPriority(1)
+                        Spacer(minLength: 0)
+                        moderationMenu(member)
+                    }
+                    if !member.about.isEmpty {
+                        Text(member.about)
+                            .font(FWBFont.subheadline)
+                            .foregroundStyle(Color.fwbMuted)
+                            .lineLimit(2)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            profileLine("Goals", values: member.goals, lineLimit: 1)
+            profileLine("Availability", values: member.availability, lineLimit: 1)
+            memberProfileButton(member)
+                .accessibilityActions { discoveryAccessibilityActions }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+    }
+
+    private func memberCard(_ member: SpotterMember) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(member.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                    .map(String.init).joined().uppercased())
+                    .font(FWBFont.subheadline.weight(.bold))
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+                    .frame(width: 40, height: 40)
+                    .background(Color.fwbBrandPrimary, in: Circle())
+                    .accessibilityHidden(true)
                 Text(member.name).font(FWBFont.title3.weight(.bold))
                 Spacer()
                 moderationMenu(member)
@@ -1698,12 +1730,13 @@ struct SpotterView: View {
     }
 
     @ViewBuilder
-    private func profileLine(_ title: String, values: [String]) -> some View {
+    private func profileLine(_ title: String, values: [String], lineLimit: Int? = nil) -> some View {
         let parts = values.filter { !$0.isEmpty }
         if !parts.isEmpty {
             Text("\(title): \(parts.joined(separator: " · "))")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
+                .lineLimit(lineLimit)
         }
     }
 
