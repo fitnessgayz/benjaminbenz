@@ -3,6 +3,7 @@
 
   const photoBucket = "spotter-profile-photos";
   const waiverVersion = "spotter-waiver-v1";
+  const outsidePilotMessage = "Workout partner matching isn’t available in your area yet. You can still join city clubs.";
   const goals = ["Build strength", "Gain muscle", "Improve endurance", "Stay consistent", "Improve overall fitness", "Manage weight"];
   const preferences = ["Accountability", "A regular workout buddy", "Shared motivation", "Learning from each other"];
   const levels = ["Beginner", "Intermediate", "Advanced"];
@@ -24,7 +25,7 @@
     ["working_sets", "Working sets in the last 30 days"],
     ["streak_weeks", "Current training streak in weeks"]
   ];
-  const steps = ["Training goals", "Partner preferences", "Availability", "Training level", "Gym preferences", "Training location", "Sessions per week", "Your Spotter profile"];
+  const steps = ["Training location", "Training goals", "Partner preferences", "Availability", "Training level", "Gym preferences", "Sessions per week", "Your Spotter profile"];
   const storeDefaults = () => ({ name: "", about: "", goals: [], preferences: [], availability: [], level: "", gym: "", gym_name: "", other_gym: false, zip: "", search_area: "same_zip", radius: 5, frequency: "", gender: "undisclosed" });
   const formatClock = minutes => Number.isInteger(minutes)
     ? `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}` : "";
@@ -279,17 +280,17 @@
     }
 
     function startSetup(profile) {
-      isNew = !profile;
+      isNew = !profile || profile.clubs_only === true;
       profileDraft = { ...storeDefaults(), ...profile };
       detailsDraft = draftDetails(details || {});
       if (!detailsDraft.gym_names.length && profile?.gym_name) {
         detailsDraft.gym_names = [profile.gym_name];
       }
-      acceptedAge = false;
-      acceptedWaiver = false;
+      acceptedAge = profile?.clubs_only === true;
+      acceptedWaiver = acceptedAge;
       partnerGender = getPreferredGender?.() || "";
       step = 0;
-      show(isNew ? "consent" : "setup");
+      show(profile ? "setup" : "consent");
     }
 
     function welcome() {
@@ -429,13 +430,13 @@
       content.prepend(progress);
       const set = key => value => { profileDraft[key] = value; };
       switch (step) {
-        case 0: content.append(choices("What are your training goals?", goals, profileDraft.goals, set("goals"))); break;
-        case 1: content.append(choices("What are you looking for?", preferences, profileDraft.preferences, set("preferences")),
+        case 1: content.append(choices("What are your training goals?", goals, profileDraft.goals, set("goals"))); break;
+        case 2: content.append(choices("What are you looking for?", preferences, profileDraft.preferences, set("preferences")),
           select("Preferred partner gender", partnerGenders, partnerGender, value => { partnerGender = value; })); break;
-        case 2: content.append(availabilityFields()); break;
-        case 3: content.append(select("Experience", [["", "Choose one"], ...levels.map(value => [value, value])], profileDraft.level, set("level"))); break;
-        case 4: content.append(gymFields()); break;
-        case 5: {
+        case 3: content.append(availabilityFields()); break;
+        case 4: content.append(select("Experience", [["", "Choose one"], ...levels.map(value => [value, value])], profileDraft.level, set("level"))); break;
+        case 5: content.append(gymFields()); break;
+        case 0: {
           const radius = select("Search radius", [5, 10, 25, 50].map(value => [String(value), `${value} miles`]),
             String(profileDraft.radius), value => set("radius")(Number(value)));
           radius.hidden = profileDraft.search_area !== "radius";
@@ -459,9 +460,10 @@
       form.append(...content.children);
       const next = button(step === 7 ? (isNew ? "Create Spotter profile" : "Save profile") : "Continue", () => {}, true);
       next.type = "submit";
-      form.append(actions(button(step || isNew ? "Back" : "Cancel", () => {
+      const creatingProfile = isNew && !getProfile();
+      form.append(actions(button(step || creatingProfile ? "Back" : "Cancel", () => {
         if (step) { step--; show("setup"); }
-        else show(isNew ? "consent" : "view");
+        else show(creatingProfile ? "consent" : "view");
       }), next));
       form.addEventListener("submit", event => { event.preventDefault(); advance(); });
       content.append(form);
@@ -471,18 +473,38 @@
     function advance() {
       const schedule = schedulePayload(detailsDraft);
       error = [
+        (!/^\d{5}$/.test(profileDraft.zip.trim()) || profileDraft.zip.trim() === "00000") && "Enter a five-digit training ZIP.",
         !profileDraft.goals.length && "Choose at least one training goal.",
         !profileDraft.preferences.length && "Choose what you’re looking for in a partner.",
         !validSchedule(schedule) ? "Enter both times for a day and make the latest time later than the earliest."
           : !schedule.length && (!profileDraft.availability.length || details?.availability_schedule?.length) && "Choose at least one day and time.",
         !profileDraft.level && "Choose your experience level.",
         !profileDraft.gym && "Choose your gym access.",
-        (!/^\d{5}$/.test(profileDraft.zip.trim()) || profileDraft.zip.trim() === "00000") && "Enter a five-digit training ZIP.",
         !profileDraft.frequency && "Choose how often you train.",
         !profileDraft.name.trim() && "Enter a display name."
       ][step] || "";
       if (error) { status(); return; }
-      if (step + 1 < steps.length) { step++; show("setup"); }
+      if (step === 0 && (isNew || profileDraft.zip.trim() !== getProfile()?.zip)) {
+        void act(async () => {
+          let eligibility;
+          try {
+            eligibility = await rpc("spotter_matching_eligibility", { p_zip: profileDraft.zip.trim() });
+          } catch (failure) {
+            if (failure?.code !== "PGRST202") throw failure;
+            eligibility = "eligible";
+          }
+          if (!alive()) return;
+          switch (eligibility) {
+            case "eligible": step++; break;
+            case "outside_pilot":
+              if (isNew) show("outside-pilot");
+              else error = outsidePilotMessage;
+              break;
+            case "invalid_zip": error = "Enter a valid U.S. training ZIP."; break;
+            default: throw new Error("Unexpected Spotter eligibility response.");
+          }
+        }, "Spotter couldn’t check your training ZIP. Try again.");
+      } else if (step + 1 < steps.length) { step++; show("setup"); }
       else void save(schedule);
     }
 
@@ -500,6 +522,41 @@
         busy = false;
         render();
       }
+    }
+
+    function outsidePilot() {
+      const content = card("City clubs");
+      const displayName = input("Display name for city clubs", profileDraft.name, value => { profileDraft.name = value; }, { maxLength: 60 });
+      const field = displayName.querySelector("input");
+      const continueButton = button("Continue to city clubs", () => {
+        if (!(acceptedAge && acceptedWaiver)) return;
+        void act(async () => {
+          const updated = await rpc("spotter_enable_clubs", {
+            p_zip: profileDraft.zip.trim(),
+            p_display_name: profileDraft.name.trim(),
+            p_adult: acceptedAge,
+            p_waiver_version: waiverVersion
+          });
+          if (!alive()) return;
+          if (updated?.clubs_only !== true && updated?.active !== true) throw new Error("Club access was not confirmed.");
+          mode = "view";
+          updateProfile(updated);
+          showTab("groups");
+        }, "Spotter couldn’t set up club access. Try again.");
+      }, true);
+      const update = () => { continueButton.disabled = busy || !field.value.trim(); };
+      field.addEventListener("input", update);
+      update();
+      content.append(node("p", outsidePilotMessage), displayName,
+        actions(button("Change training ZIP", () => show("setup")), continueButton));
+      return content;
+    }
+
+    function clubProfile(profile) {
+      const content = card(profile.name || "Your city clubs");
+      content.append(actions(button("Open Groups", () => showTab("groups"), true),
+        button("Set up workout partner matching", () => startSetup(profile))));
+      return content;
     }
 
     async function save(schedule) {
@@ -738,8 +795,10 @@
       const profile = getProfile();
       if (mode === "consent") root.append(consent());
       else if (mode === "setup") root.append(setup());
+      else if (mode === "outside-pilot") root.append(outsidePilot());
       else if (mode === "photos" && profile) root.append(photoEditor(profile));
       else if (!profile) root.append(welcome());
+      else if (profile.clubs_only === true) root.append(clubProfile(profile));
       else {
         root.append(readOnlyProfile(profile));
         if (details) root.append(photoEditor(profile));

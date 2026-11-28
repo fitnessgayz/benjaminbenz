@@ -1,6 +1,7 @@
 {
   "version": 1,
   "migrations": [
+    "20261128180234_spotter_matching_pilot_and_club_access.sql",
     "20261127180114_gruntr_owner_spotter_summary.sql",
     "20261127161736_gruntr_owner_spotter_moderation.sql",
     "20261127161611_spotter_city_groups.sql",

@@ -18,9 +18,9 @@ const partner = {
 };
 const activeProfile = { active: true, name: "Synthetic client", goals: [], preferences: [], availability: [], zip: "94103" };
 
-async function useFixtures(page, profile, signedIn = true) {
-  await page.addInitScript(({ account, partner, profile, signedIn }) => {
-    window.spotterFixture = { calls: [], profile, signedIn, members: [partner] };
+async function useFixtures(page, profile, signedIn = true, pilotEnabled = false) {
+  await page.addInitScript(({ account, partner, profile, signedIn, pilotEnabled }) => {
+    window.spotterFixture = { calls: [], profile, signedIn, members: [partner], joined: false };
     const holder = window.spotterFixture;
     const session = { access_token: "synthetic", user: account };
     const auth = {
@@ -36,20 +36,34 @@ async function useFixtures(page, profile, signedIn = true) {
         holder.calls.push({ name, args });
         switch (name) {
           case "spotter_get_profile": return { data: holder.profile };
+          case "spotter_matching_eligibility":
+            if (!pilotEnabled) return { error: { code: "PGRST202" } };
+            return { data: { "94612": "outside_pilot", "94103": "eligible" }[args.p_zip] || "invalid_zip" };
+          case "spotter_enable_clubs":
+            if (!args.p_adult || args.p_waiver_version !== "spotter-waiver-v1") throw new Error("Missing fixture consent");
+            holder.profile = { zip: args.p_zip, name: args.p_display_name, clubs_only: true, active: false };
+            return { data: holder.profile };
           case "spotter_discover_filtered": return { data: holder.members };
           case "spotter_profile_details": return { data: { body_type: "mixed", current_program: "Strength 3× a week", photos: [
             { slot: 1, path: "private/under-review.jpg", status: "pending" }
           ] } };
           case "spotter_connect": holder.members = []; return { data: true };
           case "spotter_connections": return { data: [] };
-          case "spotter_group_cities": return { data: { default_city: { id: "sf", name: "San Francisco", region: "CA", country: "US" }, cities: [] } };
-          case "spotter_local_clubs": return { data: [{ id: "running", member_count: 2, joined: false }] };
+          case "spotter_group_cities": {
+            const city = holder.profile?.clubs_only
+              ? { id: "oakland", name: "Oakland", region: "CA", country: "US" }
+              : { id: "sf", name: "San Francisco", region: "CA", country: "US" };
+            return { data: { default_city: city, cities: [] } };
+          }
+          case "spotter_accept_club_waiver_and_join": holder.joined = true; return { data: true };
+          case "spotter_local_clubs": return { data: [{ id: "running", member_count: 2, joined: holder.joined, waiver_accepted: holder.joined }] };
+          case "spotter_club_posts": return { data: [] };
           case "spotter_joined_city_clubs": return { data: [] };
           default: return { error: { message: "Unexpected fixture RPC " + name } };
         }
       }
     }) };
-  }, { account: user, partner, profile, signedIn });
+  }, { account: user, partner, profile, signedIn, pilotEnabled });
 
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
@@ -173,6 +187,44 @@ async function useFixtures(page, profile, signedIn = true) {
     assert.equal(await welcome.getByRole("navigation", { name: "Spotter sections" }).count(), 0);
     assert.equal(await welcome.getByRole("button", { name: "Agree and continue" }).isDisabled(), true);
     assert.deepEqual(await welcome.evaluate(() => spotterFixture.calls.map(call => call.name)), ["spotter_get_profile"]);
+
+    const pilot = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const session = await pilot.context().newCDPSession(pilot);
+    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    await useFixtures(pilot, null, true, true);
+    await pilot.goto(host + "/client-spotter.html");
+    const pilotButton = name => pilot.getByRole("button", {name, exact: true});
+    await pilotButton("Sign up for Spotter").click();
+    await pilot.getByLabel("I’m 18 or older").check();
+    await pilot.getByLabel("I have read and agree to the Spotter waiver.").check();
+    await pilotButton("Agree and continue").click();
+    await pilot.getByLabel("Training ZIP code").fill("99999");
+    await pilotButton("Continue").click();
+    await pilot.getByRole("alert").filter({ hasText: "Enter a valid U.S. training ZIP." }).waitFor();
+    await pilot.getByLabel("Training ZIP code").fill("94612");
+    await pilotButton("Continue").click();
+    await pilot.getByText("Workout partner matching isn’t available in your area yet. You can still join city clubs.", {exact: true}).waitFor();
+    assert.equal(await pilotButton("Continue to city clubs").isDisabled(), true);
+    await pilot.getByLabel("Display name for city clubs").fill("Synthetic club member");
+    await pilotButton("Continue to city clubs").click();
+    await pilot.getByRole("heading", {name: "Oakland Run Club", exact: true}).waitFor();
+    const pilotNav = pilot.getByRole("navigation", {name: "Spotter sections"});
+    assert.deepEqual(await pilotNav.getByRole("button").allTextContents().then(labels => labels.map(label => label.trim())), ["Groups", "Profile"]);
+    assert.equal(await pilot.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await pilotButton("Review waiver to join").first().click();
+    assert.equal(await pilotButton("Agree and join").isDisabled(), true);
+    await pilot.getByLabel("I’ve read and agree to this club waiver.").check();
+    await pilotButton("Agree and join").click();
+    await pilotButton("Open club board").click();
+    await pilot.getByText("No posts yet. Start the conversation with your club.").waitFor();
+    assert.equal(await pilot.evaluate(() => spotterFixture.calls.some(call => ["spotter_save_profile", "spotter_discover_filtered"].includes(call.name))), false);
+    await pilotNav.getByRole("button", {name: "Profile"}).click();
+    await pilotButton("Set up workout partner matching").click();
+    assert.equal(await pilot.getByLabel("Training ZIP code").inputValue(), "94612");
+    await pilot.getByLabel("Training ZIP code").fill("94103");
+    await pilotButton("Continue").click();
+    await pilot.getByRole("heading", {name: "Training goals", exact: true}).waitFor();
+    console.log("PASS Spotter pilot eligibility, club-only enrollment and waiver at mobile width in standalone emulation");
 
     const signedOut = await browser.newPage();
     await useFixtures(signedOut, null, false);
