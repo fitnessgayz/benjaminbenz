@@ -36,11 +36,31 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.benjaminbenz.fwb")
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            let mark = try XCTUnwrap(UIImage(named: "BrandMark", in: .main, compatibleWith: traits))
-            let image = try XCTUnwrap(mark.cgImage)
-            XCTAssertEqual(image.width, 256)
-            XCTAssertEqual(image.height, 256)
-            XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
+            for (asset, size) in [("BrandMark", 256), ("ApprovedGRUNTRIcon", 1024)] {
+                let mark = try XCTUnwrap(UIImage(named: asset, in: .main, compatibleWith: traits))
+                let image = try XCTUnwrap(mark.cgImage)
+                XCTAssertEqual(image.width, size)
+                XCTAssertEqual(image.height, size)
+                XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
+
+                // Compare the artwork backing away from the pulse line in each appearance.
+                let pixelRect = CGRect(x: size / 10, y: size / 10, width: 1, height: 1)
+                let pixel = try XCTUnwrap(image.cropping(to: pixelRect))
+                let context = try XCTUnwrap(CGContext(
+                    data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                ))
+                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                let rgba = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+                for channel in 0..<3 {
+                    if style == .light {
+                        XCTAssertGreaterThan(rgba[channel], 235, asset)
+                    } else {
+                        XCTAssertLessThan(rgba[channel], 40, asset)
+                    }
+                }
+            }
         }
     }
 

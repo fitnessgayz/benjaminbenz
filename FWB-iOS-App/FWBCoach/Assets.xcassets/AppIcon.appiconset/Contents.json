@@ -1,6 +1,15 @@
 {
   "images" : [
     {
+      "filename" : "GRUNTR-AppIcon-Light-1024.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    },
+    {
+      "appearances" : [
+        { "appearance" : "luminosity", "value" : "dark" }
+      ],
       "filename" : "GRUNTR-AppIcon-1024.png",
       "idiom" : "universal",
       "platform" : "ios",
