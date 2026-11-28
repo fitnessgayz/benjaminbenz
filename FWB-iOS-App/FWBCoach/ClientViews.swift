@@ -1146,7 +1146,6 @@ struct WorkoutLibraryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            if section == .trainer || showsBothLibrarySections { WorkoutMusicToolbarItem() }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if let messagingStore {
                     WorkoutMessagingToolbarLink(store: messagingStore)
