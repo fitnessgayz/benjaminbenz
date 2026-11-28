@@ -12,7 +12,7 @@ platform :ios do
       project: File.join(APP_DIRECTORY, "FWBCoach.xcodeproj"),
       scheme: "FWBCoach",
       configuration: "Debug",
-      devices: ["iPhone 17 (26.5)"],
+      devices: [ENV.fetch("GRUNTR_TEST_DEVICE", "iPhone 17 (27.2)")],
       ensure_devices_found: true,
       clean: true,
       disable_package_automatic_updates: true,
@@ -327,7 +327,7 @@ platform :ios do
         disable_package_automatic_updates: true,
         xcargs: Shellwords.join(arguments),
         export_options: {
-          # Fastlane 2.240.1 requires this alias, which Xcode 26.6 still accepts.
+          # Fastlane 2.240.1 requires this alias, which Xcode 27 still accepts.
           method: "app-store",
           signingStyle: "manual",
           signingCertificate: signing.identity,

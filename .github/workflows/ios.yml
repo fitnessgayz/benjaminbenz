@@ -38,7 +38,6 @@ permissions:
   contents: read
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   FASTLANE_SKIP_UPDATE_CHECK: 'true'
   FASTLANE_OPT_OUT_USAGE: 'true'
   FASTLANE_HIDE_CHANGELOG: 'true'
@@ -48,7 +47,9 @@ jobs:
   tests:
     name: Unsigned simulator tests
     if: github.event_name != 'workflow_dispatch' || contains(fromJSON('["upload","distribute"]'), inputs.qa_action)
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -90,7 +91,9 @@ jobs:
        (github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
         github.event_name == 'workflow_dispatch' &&
         inputs.qa_action == 'upload'))
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
     # Private/main/event checks also run inside the release lane before upload.
@@ -162,6 +165,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       inputs.qa_action == 'distribute'
     runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 90
     concurrency:
       group: ios-testflight-fwb-client
