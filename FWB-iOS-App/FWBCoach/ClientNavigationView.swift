@@ -69,7 +69,7 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     }
 }
 
-private struct GRUNTRPulseMark: Shape {
+struct GRUNTRPulseMark: Shape {
     func path(in rect: CGRect) -> Path {
         let size = min(rect.width, rect.height)
         let origin = CGPoint(x: rect.midX - size / 2, y: rect.midY - size / 2)

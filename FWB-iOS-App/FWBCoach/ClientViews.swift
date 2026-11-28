@@ -4,6 +4,7 @@ import UIKit
 import UserNotifications
 
 struct ClientDashboardView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var store: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
@@ -74,10 +75,18 @@ struct ClientDashboardView: View {
         .toolbar {
             let profileItem = ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: openProfile) {
-                    FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
-                        .accessibilityHidden(true)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
+                    Group {
+                        if colorScheme == .light {
+                            GRUNTRPulseMark()
+                                .fill(Color.fwbInk)
+                                .frame(width: 34, height: 34)
+                        } else {
+                            FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
                 }
                 .accessibilityLabel("Open your profile")
                 .accessibilityIdentifier("home.profile")

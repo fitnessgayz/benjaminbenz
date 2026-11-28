@@ -98,6 +98,7 @@ struct SpotterView: View {
             .sheet(item: $waiverPresentation) { _ in waiver }
             .sheet(isPresented: $showsDiscoveryFilters) {
                 DiscoveryFilterSheet(filters: appliedDiscoveryFilters,
+                                     searchRadius: discoverySearchRadius,
                                      showsDemos: !discoveryPreferences.demosAreHidden,
                                      hasHiddenDemos: !hiddenDemoIDs.isEmpty,
                                      onApply: applyDiscoveryFilters)
@@ -1087,14 +1088,14 @@ struct SpotterView: View {
     private var profileOptions: some View {
         Menu {
             Menu {
-                Button("Same ZIP") { changeSearchCoverage("same_zip") }
+                Button("Same ZIP") { changeSearchCoverage(nil) }
                 ForEach(Self.radii, id: \.self) { radius in
-                    Button("Within \(radius) miles") { changeSearchCoverage("radius", radius: radius) }
+                    Button("Within \(radius) miles") { changeSearchCoverage(radius) }
                 }
             } label: {
                 Label("Search coverage", systemImage: "location.circle")
             }
-            .accessibilityValue(store.profile?.searchArea == "radius" ? "Within \(store.profile?.radius ?? 5) miles" : "Same ZIP")
+            .accessibilityValue(discoverySearchRadius.map { "Within \($0) miles" } ?? "Same ZIP")
             .accessibilityIdentifier("spotter.discover.coverage")
             if !discoveryPreferences.hiddenMembers.isEmpty {
                 Button("Show hidden profiles", systemImage: "eye") {
@@ -2224,9 +2225,14 @@ struct SpotterView: View {
         }
     }
 
+    private var discoverySearchRadius: Int? {
+        guard let profile = store.profile, profile.searchArea == "radius" else { return nil }
+        return profile.radius
+    }
+
     private var discoveryScope: DiscoveryScope {
         DiscoveryScope(filters: appliedDiscoveryFilters, zip: store.profile?.zip, area: store.profile?.searchArea,
-                       radius: store.profile?.searchArea == "radius" ? store.profile?.radius : nil)
+                       radius: discoverySearchRadius)
     }
 
     private var discoveryMembers: [SpotterMember] {
@@ -2392,7 +2398,15 @@ struct SpotterView: View {
         if isGlassAudit { loadedDiscoveryScope = discoveryScope }
     }
 
-    private func applyDiscoveryFilters(_ filters: SpotterDiscoveryFilters, showsDemos: Bool, restoresHiddenDemos: Bool) {
+    private func applyDiscoveryFilters(_ filters: SpotterDiscoveryFilters, searchRadius: Int?,
+                                       showsDemos: Bool, restoresHiddenDemos: Bool) async -> String? {
+        let coverageChanged = searchRadius != discoverySearchRadius
+        if coverageChanged {
+            guard await saveSearchCoverage(searchRadius) else {
+                return store.errorMessage ?? "Couldn’t save your search area. Try again."
+            }
+            resetDiscoveryPosition()
+        }
         let filtersChanged = filters != appliedDiscoveryFilters
         var updated = discoveryPreferences
         if filtersChanged {
@@ -2407,6 +2421,8 @@ struct SpotterView: View {
         saveDiscoveryPreferences(updated)
         if !showsDemos { returnToMatches() }
         if filtersChanged && isGlassAudit { loadedDiscoveryScope = discoveryScope }
+        if coverageChanged && !filtersChanged { await refreshDiscovery() }
+        return nil
     }
 
     private func hideDemoProfile(_ id: Int) {
@@ -2520,15 +2536,20 @@ struct SpotterView: View {
         }
     }
 
-    private func changeSearchCoverage(_ area: String, radius: Int? = nil) {
-        guard !previewMode, var profile = store.profile else { return }
-        guard profile.searchArea != area || (radius != nil && profile.radius != radius) else { return }
-        profile.searchArea = area
-        if let radius { profile.radius = radius }
+    private func changeSearchCoverage(_ radius: Int?) {
+        guard radius != discoverySearchRadius else { return }
         Task {
-            guard await store.saveProfile(profile) else { return }
+            guard await saveSearchCoverage(radius) else { return }
+            resetDiscoveryPosition()
             await refreshDiscovery()
         }
+    }
+
+    private func saveSearchCoverage(_ radius: Int?) async -> Bool {
+        guard !previewMode, var profile = store.profile else { return false }
+        profile.searchArea = radius == nil ? "same_zip" : "radius"
+        if let radius { profile.radius = radius }
+        return await store.saveProfile(profile)
     }
 
     private func respond(to connection: SpotterConnection, accept: Bool) {
@@ -2872,14 +2893,18 @@ private extension SpotterView {
     struct DiscoveryFilterSheet: View {
         @Environment(\.dismiss) private var dismiss
         @State private var filters: SpotterDiscoveryFilters
+        @State private var searchRadius: Int?
+        @State private var isApplying = false
+        @State private var saveError: String?
         @State private var showsDemos: Bool
         @State private var restoresHiddenDemos = false
         let hasHiddenDemos: Bool
-        let onApply: (SpotterDiscoveryFilters, Bool, Bool) -> Void
+        let onApply: (SpotterDiscoveryFilters, Int?, Bool, Bool) async -> String?
 
-        init(filters: SpotterDiscoveryFilters, showsDemos: Bool, hasHiddenDemos: Bool,
-             onApply: @escaping (SpotterDiscoveryFilters, Bool, Bool) -> Void) {
+        init(filters: SpotterDiscoveryFilters, searchRadius: Int?, showsDemos: Bool, hasHiddenDemos: Bool,
+             onApply: @escaping (SpotterDiscoveryFilters, Int?, Bool, Bool) async -> String?) {
             _filters = State(initialValue: filters)
+            _searchRadius = State(initialValue: searchRadius)
             _showsDemos = State(initialValue: showsDemos)
             self.hasHiddenDemos = hasHiddenDemos
             self.onApply = onApply
@@ -2888,6 +2913,22 @@ private extension SpotterView {
         var body: some View {
             NavigationStack {
                 Form {
+                    SwiftUI.Section {
+                        Picker("Search area", selection: $searchRadius) {
+                            Text("Same ZIP").tag(nil as Int?)
+                            ForEach(SpotterView.radii, id: \.self) { miles in
+                                Text("Within \(miles) miles").tag(Optional(miles))
+                            }
+                        }
+                        .accessibilityIdentifier("spotter.filters.searchArea")
+                    } footer: {
+                        Text("Distances are approximate and based on your training ZIP.")
+                    }
+                    if let saveError {
+                        Text(saveError)
+                            .foregroundStyle(Color.fwbRed)
+                            .accessibilityIdentifier("spotter.filters.saveError")
+                    }
                     SwiftUI.Section {
                         Toggle("Profiles with a photo only", isOn: $filters.photosOnly)
                             .accessibilityIdentifier("spotter.filters.photosOnly")
@@ -2949,23 +2990,32 @@ private extension SpotterView {
                 }
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
+                .disabled(isApplying)
                 .background(Color.fwbCanvas.ignoresSafeArea())
                 .tint(Color.fwbFocus)
                 .navigationTitle("Filters")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.disabled(isApplying)
+                    }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Apply") {
+                        Button(isApplying ? "Applying…" : "Apply") {
                             filters.gym = trimmedGymName
-                            onApply(filters, showsDemos, restoresHiddenDemos)
-                            dismiss()
+                            isApplying = true
+                            saveError = nil
+                            Task {
+                                saveError = await onApply(filters, searchRadius, showsDemos, restoresHiddenDemos)
+                                isApplying = false
+                                if saveError == nil { dismiss() }
+                            }
                         }
-                        .disabled(!gymNameIsValid)
+                        .disabled(!gymNameIsValid || isApplying)
                         .accessibilityIdentifier("spotter.filters.apply")
                     }
                 }
             }
+            .interactiveDismissDisabled(isApplying)
         }
 
         private var partnerGenderSelection: Binding<PartnerGender> {
