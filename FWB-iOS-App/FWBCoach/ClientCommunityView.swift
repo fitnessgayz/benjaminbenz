@@ -212,12 +212,13 @@ struct ClientCommunityView: View {
                 if isSocialRoot { sharingOptionsLink }
 
                 if usesDuoCommunityLayout {
-                    HStack(alignment: .top, spacing: 20) {
+                    HStack(alignment: .top, spacing: duoLayout.columnSpacing) {
                         VStack(alignment: .leading, spacing: 14) {
                             sectionPicker
                             selectedSectionContent
                         }
                         .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .frame(width: duoLayout.leadingColumnWidth)
                         connectionsContent
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
