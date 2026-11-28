@@ -21,13 +21,23 @@ struct SpotterProfile: Codable, Equatable {
     var frequency = ""
     var gender = "undisclosed"
     var active = false
+    var clubsOnly: Bool?
+
+    var canAccessClubs: Bool { active || clubsOnly == true }
 
     enum CodingKeys: String, CodingKey {
         case name, about, goals, preferences, availability, level, gym, zip, radius, frequency, gender, active
         case gymName = "gym_name"
         case otherGym = "other_gym"
         case searchArea = "search_area"
+        case clubsOnly = "clubs_only"
     }
+}
+
+enum SpotterMatchingEligibility: String, Decodable {
+    case eligible
+    case outsidePilot = "outside_pilot"
+    case invalidZIP = "invalid_zip"
 }
 
 struct SpotterMember: Decodable, Identifiable, Equatable {
@@ -322,6 +332,8 @@ struct SpotterProfileDetails: Decodable, Equatable {
 @MainActor
 final class SpotterStore: ObservableObject {
     static let waiverVersion = "spotter-waiver-v1"
+    static let outsidePilotMessage = "Workout partner matching isn’t available in your area yet. You can still join city clubs."
+    static let invalidTrainingZIPMessage = "Enter a valid U.S. training ZIP."
     static let clubWaiverVersion = "spotter-club-waiver-v1"
     static let clubPostLimit = 1_000
     static let messageLimit = 1_000
@@ -472,6 +484,10 @@ final class SpotterStore: ObservableObject {
                 .init(auditMember: match, direction: .incoming, status: .accepted)
             ]
         }
+        seedAuditClubs()
+    }
+
+    private func seedAuditClubs() {
         let fixture: [(String, Int)] = [
             ("running", 18), ("pickleball", 12), ("volleyball", 9), ("tennis", 14), ("hiking", 16),
             ("cycling", 11), ("basketball", 13), ("soccer", 15), ("frisbee", 8), ("swimming", 10)
@@ -483,7 +499,7 @@ final class SpotterStore: ObservableObject {
             }
         }
         supportsCityGroups = true
-        defaultGroupCity = Self.auditGroupCities.first
+        defaultGroupCity = profile?.clubsOnly == true ? Self.auditGroupCities.last : Self.auditGroupCities.first
         selectedGroupCity = defaultGroupCity
         localClubs = selectedGroupCity.flatMap { auditClubsByCity[$0.id] } ?? []
     }
@@ -510,6 +526,53 @@ final class SpotterStore: ObservableObject {
             applyProfile(updated)
         } catch {
             if profileRequestID == requestID { showError(error, fallback: "Spotter couldn’t load. Try again.") }
+        }
+    }
+
+    func checkMatchingEligibility(zip: String) async -> SpotterMatchingEligibility? {
+        struct Parameters: Encodable { let p_zip: String }
+        #if DEBUG
+        if isGlassAudit {
+            return zip == "94103" ? .eligible : (zip == "94612" ? .outsidePilot : .invalidZIP)
+        }
+        #endif
+        var eligibility: SpotterMatchingEligibility?
+        _ = await mutation("Spotter couldn’t check your training ZIP. Try again.") {
+            do {
+                eligibility = try await rpc("spotter_matching_eligibility", params: Parameters(p_zip: zip))
+            } catch let failure as PostgrestError where failure.code == "PGRST202" {
+                // Keep setup usable with the previous backend during the staged rollout.
+                eligibility = .eligible
+            }
+        }
+        return eligibility
+    }
+
+    func enableClubs(zip: String, displayName: String) async -> Bool {
+        struct Parameters: Encodable {
+            let p_zip: String
+            let p_display_name: String
+            let p_adult: Bool
+            let p_waiver_version: String
+        }
+
+        #if DEBUG
+        if isGlassAudit {
+            var sample = SpotterProfile()
+            sample.zip = zip
+            sample.name = displayName
+            sample.clubsOnly = true
+            applyProfileMutation(sample)
+            seedAuditClubs()
+            return true
+        }
+        #endif
+        return await mutation("Spotter couldn’t set up club access. Try again.") {
+            let updated: SpotterProfile = try await rpc("spotter_enable_clubs", params: Parameters(
+                p_zip: zip, p_display_name: displayName, p_adult: true, p_waiver_version: Self.waiverVersion
+            ))
+            guard updated.canAccessClubs else { throw SpotterError.notConfirmed }
+            applyProfileMutation(updated)
         }
     }
 
@@ -598,7 +661,7 @@ final class SpotterStore: ObservableObject {
             return
         }
         #endif
-        guard profile?.active == true else { return }
+        guard profile?.canAccessClubs == true else { return }
         let requestID = UUID()
         clubsRequestID = requestID
         isLoadingClubs = true
@@ -628,7 +691,7 @@ final class SpotterStore: ObservableObject {
     }
 
     func selectGroupCity(_ city: SpotterGroupCity) async {
-        guard profile?.active == true, supportsCityGroups, selectedGroupCity?.id != city.id else { return }
+        guard profile?.canAccessClubs == true, supportsCityGroups, selectedGroupCity?.id != city.id else { return }
         selectedGroupCity = city
         localClubs = []
         await refreshLocalClubs()
@@ -641,7 +704,7 @@ final class SpotterStore: ObservableObject {
             return Self.auditGroupCities.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
         }
         #endif
-        guard profile?.active == true else { throw CancellationError() }
+        guard profile?.canAccessClubs == true else { throw CancellationError() }
         let result: GroupCitySearchResult = try await rpc("spotter_group_cities", params: GroupCitySearchParameters(p_query: query))
         return result.cities
     }
@@ -653,7 +716,7 @@ final class SpotterStore: ObservableObject {
             return
         }
         #endif
-        guard profile?.active == true else { return }
+        guard profile?.canAccessClubs == true else { return }
         let requestID = UUID()
         joinedClubsRequestID = requestID
         isLoadingJoinedClubs = true
@@ -776,7 +839,7 @@ final class SpotterStore: ObservableObject {
             }
             guard confirmed else { throw SpotterError.notConfirmed }
 
-            guard profile?.active == true else { return }
+            guard profile?.canAccessClubs == true else { return }
             invalidateClubListRequests()
             updateLocalClub(club, joined: joined, acceptedWaiver: joined && waiverVersion != nil)
             if club.city?.id == selectedGroupCity?.id { await refreshLocalClubs() }
@@ -816,7 +879,7 @@ final class SpotterStore: ObservableObject {
         struct Parameters: Encodable { let p_club: String; let p_city_id: String? }
 
         let key = club.key
-        guard profile?.active == true, let current = localClub(withKey: key),
+        guard profile?.canAccessClubs == true, let current = localClub(withKey: key),
               current.joined && current.waiverAccepted else {
             if selectedClubID == key { closeClubBoard() }
             return
@@ -1284,11 +1347,12 @@ final class SpotterStore: ObservableObject {
             nextMemberOffset = 0
             members = []
         }
-        if updated?.active != true || trainingZIPChanged {
+        let canAccessClubs = updated?.canAccessClubs == true
+        if !canAccessClubs || trainingZIPChanged {
             invalidateClubListRequests()
-            if selectedGroupCity?.id == defaultGroupCity?.id || updated?.active != true { selectedGroupCity = nil }
+            if selectedGroupCity?.id == defaultGroupCity?.id || !canAccessClubs { selectedGroupCity = nil }
             defaultGroupCity = nil
-            if updated?.active != true { supportsCityGroups = false }
+            if !canAccessClubs { supportsCityGroups = false }
             localClubs = []
             joinedLocalClubs = []
             pendingClubPosts.removeAll()
@@ -1380,6 +1444,10 @@ final class SpotterStore: ObservableObject {
             switch failure.code {
             case "PGRST202", "42883":
                 errorMessage = "Spotter is temporarily unavailable."
+            case "22023" where failure.details == SpotterMatchingEligibility.outsidePilot.rawValue:
+                errorMessage = Self.outsidePilotMessage
+            case "22023" where failure.details == SpotterMatchingEligibility.invalidZIP.rawValue:
+                errorMessage = Self.invalidTrainingZIPMessage
             case "42501", "P0002":
                 errorMessage = "This Spotter activity is no longer available."
             default:

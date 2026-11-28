@@ -19,6 +19,7 @@ struct SpotterView: View {
     @State private var isSavingActivationDetails = false
     @State private var activationDetailsFailed = false
     @State private var editingProfile = false
+    @State private var trainingZIPError: String?
     @State private var setupMovesForward = true
     @State private var confirmsAdult = false
     @State private var waiverPresentation: WaiverPresentation?
@@ -364,6 +365,8 @@ struct SpotterView: View {
         case .activated: activation
         case .paused: paused
         case .browse: browse
+        case .outsidePilot: outsidePilot
+        case .clubsOnly: clubsOnly
         }
     }
 
@@ -410,19 +413,7 @@ struct SpotterView: View {
             Label("Connect through groups and local clubs", systemImage: "person.3.fill")
             Label("Chat when you both agree to connect", systemImage: "bubble.left.and.bubble.right.fill")
             note("You’ll confirm your age and accept the waiver before answering eight matching questions. A Spotter photo is optional.")
-            Button("Sign up for Spotter") {
-                draft = SpotterProfile()
-                draftPartnerGender = partnerGender
-                trainingDetailsDraft = SpotterProfileDetails()
-                activationDetailsFailed = false
-                editingProfile = false
-                confirmsAdult = false
-                agreesToWaiver = false
-                setupPhotoPreview = nil
-                setupPhotoUploaded = false
-                setupPhotoError = nil
-                open(.age)
-            }
+            Button("Sign up for Spotter") { beginSetup() }
             .buttonStyle(FWBPrimaryButtonStyle())
             .accessibilityIdentifier("spotter.beginSetup")
         }
@@ -444,7 +435,7 @@ struct SpotterView: View {
                 .accessibilityIdentifier("spotter.age.confirm")
             Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
                 .accessibilityIdentifier("spotter.waiver.agree")
-            Button("Agree and continue") { open(.setup(.goals)) }
+            Button("Agree and continue") { open(.setup(.location)) }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(!confirmsAdult || !agreesToWaiver)
                 .accessibilityIdentifier("spotter.age.continue")
@@ -487,11 +478,7 @@ struct SpotterView: View {
             ))
 
             Button(step == .profile ? (editingProfile ? "Save profile" : "Finish questions") : "Continue") {
-                if let next = Step(rawValue: step.rawValue + 1) {
-                    open(.setup(next))
-                } else {
-                    saveProfile()
-                }
+                advanceSetup(step)
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .disabled(!isComplete(step) || store.isWorking)
@@ -501,9 +488,49 @@ struct SpotterView: View {
                 if let previous = Step(rawValue: step.rawValue - 1) {
                     open(.setup(previous))
                 } else {
-                    open(editingProfile ? profileStage : .age)
+                    open(editingProfile || store.profile?.clubsOnly == true ? profileStage : .age)
                 }
             }
+        }
+    }
+
+    private var outsidePilot: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            heading("City clubs", icon: "person.3")
+            Text(SpotterStore.outsidePilotMessage)
+                .accessibilityIdentifier("spotter.pilot.outside")
+            TextField("Display name for city clubs", text: $draft.name)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("spotter.pilot.clubName")
+            Button("Continue to city clubs") { enableClubs() }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || draft.name.unicodeScalars.count > SpotterStore.displayNameLimit || store.isWorking)
+                .accessibilityIdentifier("spotter.pilot.openClubs")
+            Button("Change training ZIP") {
+                store.clearError()
+                open(.setup(.location))
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+            .disabled(store.isWorking)
+        }
+    }
+
+    private var clubsOnly: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            groups
+            let otherClubs = store.joinedLocalClubs.filter { $0.city?.id != store.selectedGroupCity?.id }
+            if !otherClubs.isEmpty {
+                FWBRule()
+                heading("Joined groups in other cities", icon: "person.3")
+                ForEach(otherClubs, id: \.key) { club in
+                    localClubRow(club)
+                }
+            }
+            Button("Set up workout partner matching") { beginSetup(clubProfile: store.profile) }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .disabled(store.isWorking)
+                .accessibilityIdentifier("spotter.pilot.startMatching")
         }
     }
 
@@ -543,7 +570,14 @@ struct SpotterView: View {
                 .keyboardType(.numberPad)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("spotter.setup.zip")
+                .onChange(of: draft.zip) { _, _ in trainingZIPError = nil }
             note("Your ZIP code is used for matching and hidden from other members.")
+            if let trainingZIPError {
+                Text(trainingZIPError)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbRed)
+                    .accessibilityIdentifier("spotter.setup.zipError")
+            }
             Picker("Search coverage", selection: $draft.searchArea) {
                 Text("Same ZIP").tag("same_zip")
                 Text("Radius").tag("radius")
@@ -975,8 +1009,11 @@ struct SpotterView: View {
     }
 
     private func loadLocalClubs() async {
-        guard contentLoad.active, section == .groups else { return }
+        guard contentLoad.active, contentLoad.section == .groups else { return }
         await store.refreshLocalClubs()
+        if !Task.isCancelled && stage == .clubsOnly && store.errorMessage == nil {
+            await store.refreshJoinedLocalClubs()
+        }
     }
 
     private var spotterProfileTab: some View {
@@ -2144,12 +2181,15 @@ struct SpotterView: View {
 
     private var profileStage: Stage {
         guard let profile = store.profile else { return .welcome }
+        if profile.clubsOnly == true { return .clubsOnly }
         return profile.active ? .browse : .paused
     }
 
     private var contentLoad: ContentLoad {
-        ContentLoad(active: isSpotterActive && !showsInbox, section: section, filters: appliedDiscoveryFilters,
-                    trainingZIP: section == .groups || section == .profile ? store.profile?.zip : nil)
+        let groupsOnly = stage == .clubsOnly
+        return ContentLoad(active: (isSpotterActive && !showsInbox) || (groupsOnly && isSelectedTab && !previewMode),
+                           section: groupsOnly ? .groups : section, filters: appliedDiscoveryFilters,
+                           trainingZIP: groupsOnly || section == .groups || section == .profile ? store.profile?.zip : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
@@ -2187,7 +2227,7 @@ struct SpotterView: View {
 
     private func loadCurrentSection() async {
         guard contentLoad.active else { return }
-        switch section {
+        switch contentLoad.section {
         case .groups:
             await loadLocalClubs()
         case .profile:
@@ -2471,6 +2511,60 @@ struct SpotterView: View {
         }
     }
 
+    private func beginSetup(clubProfile: SpotterProfile? = nil) {
+        draft = clubProfile ?? SpotterProfile()
+        draftPartnerGender = partnerGender
+        trainingDetailsDraft = SpotterProfileDetails()
+        activationDetailsFailed = false
+        editingProfile = false
+        confirmsAdult = clubProfile != nil
+        agreesToWaiver = clubProfile != nil
+        setupPhotoPreview = nil
+        setupPhotoUploaded = false
+        setupPhotoError = nil
+        trainingZIPError = nil
+        store.clearError()
+        open(clubProfile == nil ? .age : .setup(.location))
+    }
+
+    private func advanceSetup(_ step: Step) {
+        guard let next = Step(rawValue: step.rawValue + 1) else {
+            saveProfile()
+            return
+        }
+        guard step == .location, !editingProfile || draft.zip != store.profile?.zip else {
+            open(.setup(next))
+            return
+        }
+        let zip = draft.zip
+        trainingZIPError = nil
+        Task {
+            let eligibility = await store.checkMatchingEligibility(zip: zip)
+            guard stage == .setup(.location), draft.zip == zip else { return }
+            switch eligibility {
+            case .eligible: open(.setup(next))
+            case .outsidePilot:
+                if editingProfile { trainingZIPError = SpotterStore.outsidePilotMessage }
+                else { open(.outsidePilot) }
+            case .invalidZIP: trainingZIPError = SpotterStore.invalidTrainingZIPMessage
+            case nil: break
+            }
+        }
+    }
+
+    private func enableClubs() {
+        guard confirmsAdult, agreesToWaiver else { return }
+        let zip = draft.zip
+        let displayName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            guard await store.enableClubs(zip: zip, displayName: displayName) else { return }
+            confirmsAdult = false
+            agreesToWaiver = false
+            section = .groups
+            open(profileStage)
+        }
+    }
+
     private func saveProfile() {
         let isEditing = editingProfile
         var profile = draft
@@ -2490,7 +2584,13 @@ struct SpotterView: View {
         let preferredGender = draftPartnerGender
         Task {
             guard await store.saveProfile(profile, adult: !isEditing && adult,
-                waiverVersion: isEditing ? nil : SpotterStore.waiverVersion) else { return }
+                waiverVersion: isEditing ? nil : SpotterStore.waiverVersion) else {
+                if !isEditing && store.errorMessage == SpotterStore.outsidePilotMessage {
+                    store.clearError()
+                    open(.outsidePilot)
+                }
+                return
+            }
             setPartnerGender(preferredGender)
             if !isEditing && profile.gym != "I have a gym membership" {
                 trainingDetailsDraft.gymNames = []
@@ -2500,6 +2600,7 @@ struct SpotterView: View {
             confirmsAdult = false
             agreesToWaiver = false
             editingProfile = false
+            if !isEditing { section = .discover }
             open(isEditing ? profileStage : .activated)
             if !isEditing { await saveActivationDetails() }
         }
@@ -2523,7 +2624,8 @@ struct SpotterView: View {
         draft = profile
         draftPartnerGender = partnerGender
         editingProfile = true
-        open(.setup(.goals))
+        trainingZIPError = nil
+        open(.setup(.location))
     }
 
     private func changeActive(_ active: Bool) {
@@ -3048,12 +3150,12 @@ private extension SpotterView {
     }
 
     enum Stage: Hashable {
-        case welcome, age, setup(Step), activated, paused, browse
+        case welcome, age, setup(Step), activated, paused, browse, outsidePilot, clubsOnly
 
         var isEnrolling: Bool {
             switch self {
-            case .age, .setup, .activated: true
-            case .welcome, .paused, .browse: false
+            case .age, .setup, .activated, .outsidePilot: true
+            case .welcome, .paused, .browse, .clubsOnly: false
             }
         }
     }
@@ -3162,7 +3264,7 @@ private extension SpotterView {
     }
 
     enum Step: Int, CaseIterable {
-        case goals, preferences, availability, level, gym, location, frequency, profile
+        case location, goals, preferences, availability, level, gym, frequency, profile
 
         var title: String {
             switch self {
