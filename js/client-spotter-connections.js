@@ -604,7 +604,8 @@
 
     async function render(tab) {
       if (!["groups", "matches", "inbox", "requests"].includes(tab)) return;
-      if (!getProfile()?.active) {
+      const profile = getProfile();
+      if (!profile?.active && !(tab === "groups" && profile?.clubs_only === true)) {
         const panel = page({groups: "Groups", matches: "Matches", inbox: "Inbox", requests: "Requests"}[tab]);
         panel.append(element("p", "Set up your Spotter profile to use this section.", "spotter-muted"));
         panel.append(button("Go to Spotter profile", () => showTab("profile"), true));

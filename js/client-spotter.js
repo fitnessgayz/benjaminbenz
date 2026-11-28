@@ -165,8 +165,7 @@
     more = false;
     cursor = 0;
     clearImages();
-    nav.hidden = profile?.active !== true;
-    if (profile?.active !== true && tab !== "profile") showTab("profile");
+    if (tab) showTab(tab);
   }
 
   function currentRequestedTab() {
@@ -176,7 +175,9 @@
 
   function showTab(value) {
     if (closed || !profileView || !networkView) return;
-    const next = profile?.active === true && tabs.has(value) ? value : "profile";
+    const clubsOnly = profile?.clubs_only === true;
+    const next = clubsOnly ? (value === "profile" ? "profile" : "groups")
+      : profile?.active === true && tabs.has(value) ? value : "profile";
     if (next !== tab) {
       if (dialog.open) dialog.close();
       if (tab === "discover") clearImages();
@@ -188,8 +189,10 @@
       }
     }
     tab = next;
-    nav.hidden = profile?.active !== true;
+    nav.hidden = profile?.active !== true && !clubsOnly;
+    nav.toggleAttribute("data-clubs-only", clubsOnly);
     nav.querySelectorAll("[data-spotter-tab]").forEach(node => {
+      node.hidden = clubsOnly && !["groups", "profile"].includes(node.dataset.spotterTab);
       if (node.dataset.spotterTab === (next === "requests" ? "profile" : next)) node.setAttribute("aria-current", "page");
       else node.removeAttribute("aria-current");
     });

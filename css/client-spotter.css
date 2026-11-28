@@ -77,9 +77,10 @@
   -webkit-backdrop-filter: blur(12px) saturate(120%);
   backdrop-filter: blur(12px) saturate(120%);
 }
+.spotter-navigation[data-clubs-only] { --spotter-tab-count: 2; }
 .spotter-navigation-buttons {
   display: grid;
-  grid-template-columns: repeat(5, minmax(max-content, 1fr));
+  grid-template-columns: repeat(var(--spotter-tab-count, 5), minmax(max-content, 1fr));
   gap: .12rem;
   overflow-x: auto;
   scrollbar-width: thin;
