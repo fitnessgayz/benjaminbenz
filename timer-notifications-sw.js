@@ -54,7 +54,8 @@ function timerNotificationContent(event) {
     return (text || fallback).slice(0, maximumLength);
   };
   const url = timerNotificationDestination(timerNotificationUrl(event));
-  const isCoachDestination = /^\/(?:coach-|fwb-coach-)/.test(new URL(url).pathname);
+  const pathname = new URL(url).pathname;
+  const isCoachDestination = pathname === "/gruntr-admin.html" || /^\/(?:coach-|fwb-coach-)/.test(pathname);
   const artwork = isCoachDestination ? coachNotificationArtwork : defaultTimerNotification;
   const artworkPath = (candidate, fallback) => {
     if (typeof candidate !== "string" || !/^\/(?![/\\])/.test(candidate)) return fallback;

@@ -133,3 +133,20 @@ test("previous workout personalization and its title/body bounds remain unchange
   assert.equal(compatibility.safePushTitle("workout_completed", long).length, 160);
   assert.equal(compatibility.safePushBody("workout_completed", long).length, 240);
 });
+
+test("approval device alerts use fixed, private copy for the matching coach queue", () => {
+  const request = { title: "Private trainee", body: privateBody };
+  const cases = [
+    ["account_approval", "/coach-admin.html?tab=clients&section=approvals",
+      "Account request needs approval", "Open Coach to review the sign-up request."],
+    ["spotter_photo_approval", "/gruntr-admin.html?tab=approvals",
+      "Spotter photo needs approval", "Open Coach to review the pending Spotter photo."]
+  ];
+  for (const [category, action_url, title, body] of cases) {
+    const copy = modern.pushCopy({ ...request, recipient_role: "coach", kind: "general", action_url });
+    assert.equal(copy.title, title);
+    assert.equal(copy.body, body);
+    assert.equal(compatibility.safePushTitle(category, request), title);
+    assert.equal(compatibility.safePushBody(category, request), body);
+  }
+});

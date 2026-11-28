@@ -3965,7 +3965,9 @@ async function loadCoachSpotterSummary() {
   const summary = workspace?.querySelector("[data-coach-spotter-summary]");
   if (!coachSupabase || workspace?.hidden || !summary || summary.hidden || summary.getAttribute("aria-busy") === "true") return;
 
-  const metrics = [...summary.querySelectorAll("[data-spotter-count]")];
+  const photoShortcut = workspace.querySelector("[data-coach-home-photo-approvals]");
+  const photoCount = photoShortcut?.querySelector("[data-spotter-count]");
+  const metrics = [...summary.querySelectorAll("[data-spotter-count]"), ...(photoCount ? [photoCount] : [])];
   const status = summary.querySelector("[data-spotter-summary-status]");
   summary.setAttribute("aria-busy", "true");
   status.hidden = true;
@@ -3974,6 +3976,7 @@ async function loadCoachSpotterSummary() {
     const { data, error } = await coachSupabase.rpc("gruntr_admin_spotter_summary");
     if (error?.code === "42501") {
       summary.hidden = true;
+      if (photoShortcut) photoShortcut.hidden = true;
       return;
     }
     const values = metrics.map((metric) => data?.[metric.dataset.spotterCount]);
@@ -3981,7 +3984,9 @@ async function loadCoachSpotterSummary() {
       throw new Error("Spotter summary unavailable");
     }
     metrics.forEach((metric, index) => { metric.textContent = values[index].toLocaleString(); });
+    if (photoShortcut) photoShortcut.hidden = data.pending_photos === 0;
   } catch {
+    if (photoShortcut) photoShortcut.hidden = true;
     for (const metric of metrics) metric.textContent = "—";
     status.textContent = "Spotter summary is unavailable.";
     status.hidden = false;
@@ -4756,7 +4761,10 @@ function handleCoachClientWorkspace() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || document.getElementById("coach-admin-workspace")?.hidden) return;
     if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
-    if (activeAdminTab === "home") void loadClientAccessRequests();
+    if (activeAdminTab === "home") {
+      void loadClientAccessRequests();
+      void loadCoachSpotterSummary();
+    }
   });
   renderCoachClientWorkspace();
 }

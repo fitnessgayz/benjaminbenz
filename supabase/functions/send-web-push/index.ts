@@ -219,6 +219,14 @@ function preferenceColumn(notification: NotificationRow) {
 }
 
 function pushCopy(notification: NotificationRow) {
+  if (notification.recipient_role === "coach" && notification.kind === "general") {
+    if (notification.action_url === "/coach-admin.html?tab=clients&section=approvals") {
+      return { title: "Account request needs approval", body: "Open Coach to review the sign-up request." };
+    }
+    if (notification.action_url === "/gruntr-admin.html?tab=approvals") {
+      return { title: "Spotter photo needs approval", body: "Open Coach to review the pending Spotter photo." };
+    }
+  }
   if (notification.recipient_role === "coach" && notification.kind === "progress_submitted"
       && notification.title === "Client uploaded a progress photo") {
     return {
