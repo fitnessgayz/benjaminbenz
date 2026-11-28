@@ -1382,6 +1382,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         HStack(spacing: 0) {
             if usesDuoWorkoutLayout {
                 duoExerciseSidebar
+                Color.clear.frame(width: duoLayout.leadingColumnWidth == nil ? 0 : duoLayout.columnSpacing)
             }
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
@@ -1689,7 +1690,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .padding(10)
         }
         // Give long exercise names more room while reserving 460 points for set entry.
-        .frame(width: min(310, max(250, duoViewportWidth - 460)))
+        .frame(width: duoLayout.leadingColumnWidth ?? min(310, max(250, duoViewportWidth - 460)))
         .background(Color.fwbBackground)
         .overlay(alignment: .trailing) { Color.fwbLine.frame(width: 1) }
         .accessibilityIdentifier("workout.duo.sidebar")

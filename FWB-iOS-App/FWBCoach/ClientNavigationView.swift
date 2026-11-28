@@ -1005,7 +1005,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             records: sessions.flatMap(\.records), today: AchievementDisplay.today
         ) : nil
         let layout = duoLayout.showsColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         duoLayout.measuring(ScrollView {
             layout {
@@ -1047,6 +1047,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
                 VStack(alignment: .leading, spacing: 18) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { profileShortcuts }
@@ -1566,6 +1567,9 @@ private struct ClientNavigationDock: View {
         let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight(labelSize: labelSize)
         GeometryReader { geometry in
             let width = isMinimized ? ClientDockMetrics.compactSize : min(geometry.size.width, ClientDockMetrics.maximumWidth)
+            let fold = ClientDuoLayout.fold(in: geometry)
+            let dockCenter = fold.map { max(width / 2, min(geometry.size.width - width / 2, $0.midX / 2)) }
+                ?? geometry.size.width / 2
             ZStack {
                 if isMinimized {
                     Button(action: expand) {
@@ -1586,7 +1590,7 @@ private struct ClientNavigationDock: View {
             .clipShape(Capsule())
             .overlay { Capsule().strokeBorder(ClientDockStyle.border).allowsHitTesting(false) }
             .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
-            .position(x: isMinimized ? width / 2 : geometry.size.width / 2, y: height / 2)
+            .position(x: isMinimized ? width / 2 : dockCenter, y: height / 2)
         }
         .frame(height: height)
         .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: isMinimized)

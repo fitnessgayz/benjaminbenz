@@ -247,6 +247,26 @@ struct ClientDuoLayout: DynamicProperty {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hasRoom = false
+    @State private var fold: CGRect?
+    @State private var measuredWidth: CGFloat = 0
+
+    // The inner display's safe area is asymmetric because system controls live
+    // on one side. Split content at the actual fold, not at half the safe width.
+    var columnSpacing: CGFloat { fold.map { max(44, $0.width + 32) } ?? 24 }
+
+    var leadingColumnWidth: CGFloat? {
+        guard let fold, measuredWidth >= 700 else { return nil }
+        let width = fold.midX - columnSpacing / 2
+        guard width >= 260, measuredWidth - width - columnSpacing >= 260 else { return nil }
+        return width
+    }
+
+    static func fold(in geometry: GeometryProxy) -> CGRect? {
+        if #available(iOS 27.1, *) {
+            return geometry.reservedRegions(kind: .division, options: .includeInactive).first?.frame
+        }
+        return nil
+    }
 
     var showsColumns: Bool {
         !dynamicTypeSize.isAccessibilitySize && showsLoggerColumns
@@ -260,13 +280,20 @@ struct ClientDuoLayout: DynamicProperty {
     }
 
     func measuring<Content: View>(_ content: Content) -> some View {
-        content.onGeometryChange(for: Bool.self) { geometry in
+        content.onGeometryChange(for: DuoMeasurement.self) { geometry in
+            DuoMeasurement(width: geometry.size.width, fold: Self.fold(in: geometry))
+        } action: { measurement in
+            measuredWidth = measurement.width
+            fold = measurement.fold
             // Leave room for either two reading columns or the logger sidebar and set table.
-            geometry.size.width >= 700
-        } action: { wide in
-            hasRoom = wide
+            hasRoom = measurement.width >= 700
         }
     }
+}
+
+private struct DuoMeasurement: Equatable {
+    let width: CGFloat
+    let fold: CGRect?
 }
 
 struct FWBCardModifier: ViewModifier {

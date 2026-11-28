@@ -372,10 +372,12 @@ private struct ClientHomeWeekPlanner: View {
 
     var body: some View {
         let layout = duoLayout.showsColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         return duoLayout.measuring(layout {
-            weekOverview.frame(maxWidth: .infinity, alignment: .topLeading)
+            weekOverview
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
             VStack(alignment: .leading, spacing: 16) {
             if let activeSession {
                 resumeSection(activeSession)
@@ -1215,7 +1217,7 @@ struct WorkoutLibraryView: View {
                     if showsBothLibrarySections {
                         let layout = stacksLibrarySections
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
-                            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
                         layout {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Routines")
@@ -1225,6 +1227,7 @@ struct WorkoutLibraryView: View {
                                 routineShortcuts(suggestedExercises: suggestedExercises)
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .frame(width: stacksLibrarySections ? nil : duoLayout.leadingColumnWidth)
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("GRUNTR Trainer")
                                     .font(FWBFont.title2.weight(.bold))
