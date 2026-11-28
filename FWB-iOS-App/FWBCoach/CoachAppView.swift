@@ -226,7 +226,7 @@ private struct LaunchView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Color("LaunchBlack")
 
             // Match the center and width of the system launch image in Info.plist.
             // The loading label is an overlay, so its appearance never shifts the logo.
@@ -234,7 +234,7 @@ private struct LaunchView: View {
                 minimumInterval: 1.0 / 30,
                 paused: slowLoadStartedAt == nil || reduceMotion || scenePhase != .active
             )) { context in
-                Image("BrandMark")
+                Image("LaunchPulseMark")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 96, height: 96)
