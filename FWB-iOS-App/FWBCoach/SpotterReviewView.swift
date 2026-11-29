@@ -140,18 +140,9 @@ struct SpotterView: View {
                 }
             }
         )
-        .background { spotterBackdrop }
+        .background(Color.fwbCanvas.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .tint(Color.fwbFocus)
-    }
-
-    private var spotterBackdrop: some View {
-        ZStack {
-            Color(red: 16 / 255, green: 17 / 255, blue: 19 / 255)
-            RadialGradient(colors: [Color(red: 36 / 255, green: 43 / 255, blue: 58 / 255), .clear],
-                           center: .topTrailing, startRadius: 8, endRadius: 325)
-        }
-        .ignoresSafeArea()
     }
 
     private var showsSpotterNavigation: Bool {
@@ -1301,7 +1292,7 @@ struct SpotterView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let club { clubComposer(club) }
         }
-        .background { spotterBackdrop }
+        .background(Color.fwbCanvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Club Message Board")
         .navigationBarTitleDisplayMode(.inline)
