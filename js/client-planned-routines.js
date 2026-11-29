@@ -13,6 +13,19 @@
   let dialog, context, draft;
   let rows = [];
   let busy = false;
+  let arranging = false;
+
+  function routineOrder(current) {
+    try {
+      const order = JSON.parse(root.localStorage.getItem(`gruntr-routine-order:${current.userId}`));
+      return new Map((Array.isArray(order) ? order : []).map((id, index) => [id, index]));
+    } catch { return new Map(); }
+  }
+
+  function saveOrder(current) {
+    try { root.localStorage.setItem(`gruntr-routine-order:${current.userId}`, JSON.stringify(rows.map(row => row.id))); }
+    catch { /* Ordering is still available for this view when storage is disabled. */ }
+  }
 
   const escaped = value => String(value ?? "").replace(/[&<>"']/g, character =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -117,12 +130,17 @@
       loaded.push(...(data || []).map(routineRow).filter(Boolean));
       if (!data || data.length < 100) break;
     }
-    rows = loaded;
+    const order = routineOrder(current);
+    rows = loaded.sort((left, right) => (order.get(left.id) ?? -1) - (order.get(right.id) ?? -1));
     return true;
   }
 
   function render() {
     const content = dialog.querySelector("[data-routine-content]");
+    const organize = dialog.querySelector("[data-routine-organize]");
+    organize.hidden = Boolean(draft) || !rows.length && !arranging;
+    organize.textContent = arranging ? "Done" : "Edit";
+    organize.setAttribute("aria-label", arranging ? "Finish editing routine order" : "Edit routine order");
     if (draft) {
       content.innerHTML = `<form data-routine-form><fieldset class="routine-editor">
         <label>Routine name<input name="title" value="${escaped(draft.title)}" required></label>
@@ -142,15 +160,20 @@
       </fieldset></form>`;
       return;
     }
-    content.innerHTML = `<button type="button" class="plan-primary" data-routine-new>New Routine</button>
-      ${rows.length ? `<div class="saved-plan-days">${rows.map(row => `<section class="saved-plan-day">
+    content.innerHTML = `${arranging ? "" : `<button type="button" class="plan-primary" data-routine-new>New Routine</button>
+      ${context.onOpenSavedPlans ? `<section class="saved-plan-day"><h3>Saved Plans</h3>
+        <button type="button" data-routine-saved-plans>Open Saved Plans</button></section>` : ""}`}
+      <section aria-labelledby="planned-routines-list-heading"><h3 id="planned-routines-list-heading">My Routines</h3>
+      ${rows.length ? `<div class="saved-plan-days">${rows.map((row, index) => `<section class="saved-plan-day">
         <h3>${escaped(row.launch.title)}</h3>
         <p>${row.launch.exercises.length} ${row.launch.exercises.length === 1 ? "exercise" : "exercises"} · ${escaped(formats[row.launch.formatRaw] || formats.single)}</p>
+        ${arranging ? `<button type="button" data-routine-sort="${index}" data-routine-sort-step="-1" aria-label="Move ${escaped(row.launch.title)} up" ${index === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" data-routine-sort="${index}" data-routine-sort-step="1" aria-label="Move ${escaped(row.launch.title)} down" ${index === rows.length - 1 ? "disabled" : ""}>↓</button>
+        <button type="button" data-routine-delete="${escaped(row.id)}" aria-label="Delete ${escaped(row.launch.title)}">Delete</button>` : `
         <ul>${row.launch.exercises.map(exercise => `<li>${escaped(exercise.name)}</li>`).join("")}</ul>
         <button type="button" class="plan-primary" data-routine-start="${escaped(row.id)}">Start Workout</button>
-        <button type="button" data-routine-edit="${escaped(row.id)}">Edit</button>
-        <button type="button" data-routine-delete="${escaped(row.id)}">Delete</button>
-      </section>`).join("")}</div>` : '<p class="plan-empty">Choose the exercises you want to do and save them for your next gym visit.</p>'}`;
+        <button type="button" data-routine-edit="${escaped(row.id)}">Edit</button>`}
+      </section>`).join("")}</div>` : '<p class="plan-empty">Choose the exercises you want to do and save them for your next gym visit.</p>'}</section>`;
   }
 
   function begin(seed = {}) {
@@ -206,11 +229,11 @@
           : "Could not save this routine. Please try again.", true);
         return;
       }
-      rows = [saved, ...rows.filter(row => row.id !== saved.id)];
+      rows = draft.row ? rows.map(row => row.id === saved.id ? saved : row) : [saved, ...rows];
       draft = null;
       current.onSaved?.();
       render();
-      status("Saved to Plan Your Routine.");
+      status("Saved to Plan Your Routine. Find it in Workouts → Routines → Plan Your Routine → My Routines.");
     } catch { if (isCurrent(current)) status("Could not save this routine. Please try again.", true); }
     finally { if (context === current) setBusy(false); }
   }
@@ -230,6 +253,7 @@
         return;
       }
       rows = rows.filter(saved => saved.id !== row.id);
+      saveOrder(current);
       render();
       status("Routine deleted.");
     } catch { if (isCurrent(current)) status("Could not delete this routine. Please try again.", true); }
@@ -241,6 +265,22 @@
     const current = context;
     if (busy || !button || !current || !isCurrent(current)) return;
     if (button.hasAttribute("data-routine-close")) { dialog.close(); return; }
+    if (button.hasAttribute("data-routine-saved-plans")) {
+      current.onOpenSavedPlans?.(button, () => { current.returnFocus = null; dialog.close(); });
+      return;
+    }
+    if (button.hasAttribute("data-routine-organize")) { arranging = !arranging; status(""); render(); button.focus(); return; }
+    if (button.hasAttribute("data-routine-sort")) {
+      const from = Number(button.dataset.routineSort);
+      const to = from + Number(button.dataset.routineSortStep);
+      if (!rows[from] || !rows[to]) return;
+      [rows[from], rows[to]] = [rows[to], rows[from]];
+      saveOrder(current);
+      render();
+      const preferred = dialog.querySelector(`[data-routine-sort="${to}"][data-routine-sort-step="${button.dataset.routineSortStep}"]:not(:disabled)`);
+      (preferred || dialog.querySelector(`[data-routine-sort="${to}"]:not(:disabled)`))?.focus();
+      return;
+    }
     if (button.hasAttribute("data-routine-new")) { status(""); begin(); return; }
     if (button.hasAttribute("data-routine-cancel")) { draft = null; status(""); render(); return; }
     const { routineEdit, routineDelete, routineStart, routineMove, routineRemove, routineStep } = button.dataset;
@@ -281,7 +321,8 @@
     dialog.className = "client-workout-plan-dialog client-planned-routines-dialog";
     dialog.setAttribute("aria-labelledby", "planned-routines-heading");
     dialog.innerHTML = `<div class="plan-dialog-top"><h2 id="planned-routines-heading">Plan Your Routine</h2>
-      <button type="button" data-routine-close data-plan-close aria-label="Close">×</button></div>
+      <div class="plan-dialog-actions"><button type="button" data-routine-organize hidden>Edit</button>
+      <button type="button" data-routine-close data-plan-close aria-label="Close">×</button></div></div>
       <p data-routine-status data-plan-status role="status" aria-live="polite"></p><div data-routine-content></div>`;
     dialog.addEventListener("close", () => {
       const opener = context?.returnFocus;
@@ -311,6 +352,8 @@
     context = current;
     rows = [];
     draft = null;
+    arranging = false;
+    dialog.querySelector("[data-routine-organize]").hidden = true;
     dialog.querySelector("[data-routine-content]").textContent = "";
     dialog.showModal();
     status("Loading routines…");

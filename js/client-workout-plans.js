@@ -88,6 +88,35 @@
         && workout.exercises.every((exercise) => typeof exercise?.name === "string" && exercise.name.length > 0));
   }
 
+  function readSavedPlan(row) {
+    if (validPlan(row.plan)) return { ...row, canSoftDelete: row.plan.source === "gruntr_chatgpt" };
+    if (row.plan_kind !== "program") return null;
+    let snapshot = row.plan;
+    if (!Array.isArray(snapshot?.sessions)) {
+      try { snapshot = JSON.parse(row.snapshot_json); } catch { return null; }
+    }
+    if (!snapshot || String(snapshot.id).toLowerCase() !== String(row.id).toLowerCase() ||
+        !Array.isArray(snapshot.sessions) || snapshot.sessions.length < 1 || snapshot.sessions.length > 7) return null;
+    const workouts = snapshot.sessions.map(session => {
+      const launch = session?.launch;
+      if (typeof launch?.title !== "string" || !Array.isArray(launch.exercises) || !launch.exercises.length ||
+          launch.exercises.some((exercise) => typeof exercise?.name !== "string" || !exercise.name.trim())) return null;
+      const cardioIndex = launch.exercises.findIndex(exercise => exercise.code === "CARDIO");
+      const exercises = launch.exercises.filter(exercise => exercise.code !== "CARDIO").map(exercise => ({
+        ...exercise, instructions: Array.isArray(exercise.instructions) ? exercise.instructions.join(" ") : exercise.instructions
+      }));
+      if (!exercises.length) return null;
+      return { ...launch, exercises, format: launch.formatRaw || "single", nativeSavedPlan: true,
+        ...(cardioIndex === -1 ? {} : {cardioPlacement: cardioIndex === 0 ? "before" : "after"}) };
+    });
+    if (workouts.some(workout => !workout)) return null;
+    const { answers } = snapshot;
+    return { ...row, canSoftDelete: true, plan: { title: row.title, days: workouts.length, workouts,
+      minutes: Number(answers?.minutes) || 0, format: answers?.formatRaw || "single",
+      warmUpCount: answers?.warmUpCount, workingSetCount: answers?.workingSetCount,
+      cardioPlacement: answers?.cardioPlacementRaw } };
+  }
+
   function status(message, error = false) {
     const node = dialog?.querySelector("[data-plan-status]");
     if (node) { node.textContent = message; node.classList.toggle("is-error", error); }
@@ -139,7 +168,7 @@
         <p>${workout.exercises.length} exercises · About ${Math.round(Number(workout.estimatedMinutes) || plan.minutes)} minutes</p>
         <ul>${workout.exercises.map((exercise) => `<li>${escape(exercise.name)} <span>${escape(workout.workingSetCount === undefined ? (exercise.prescription || `${exercise.sets} sets`) : String(exercise.prescription || `${exercise.sets} sets`).replace(/ x \d+ sets$/i, ` x ${workout.workingSetCount} sets`))}</span></li>`).join("")}</ul>
         ${savedId ? `<button type="button" data-plan-start="${escape(savedId)}" data-plan-day="${index}">Start this workout</button>` : ""}</section>`).join("")}</div>
-      ${savedId ? `<button type="button" class="plan-delete" data-plan-delete="${escape(savedId)}">Delete this plan</button>` : '<button type="button" class="plan-primary" data-plan-save>Save FWB workout</button>'}</article>`;
+      ${savedId ? `<button type="button" class="plan-delete" data-plan-delete="${escape(savedId)}">Delete this plan</button>` : '<button type="button" class="plan-primary" data-plan-save>Save Plan</button>'}</article>`;
   }
 
   function ensureDialog() {
@@ -148,7 +177,7 @@
     dialog.className = "client-workout-plan-dialog";
     dialog.setAttribute("aria-labelledby", "client-workout-plan-heading");
     dialog.innerHTML = `<div class="plan-dialog-top"><div><p class="plan-kicker">Your training</p><h2 id="client-workout-plan-heading">Workout plans</h2></div><button type="button" data-plan-close aria-label="Close">×</button></div>
-      <nav aria-label="Workout plan views"><button type="button" data-plan-view="saved">Saved workouts</button><button type="button" data-plan-view="generate">GRUNTR Trainer</button></nav>
+      <nav aria-label="Workout plan views"><button type="button" data-plan-view="saved">Saved Plans</button><button type="button" data-plan-view="generate">GRUNTR Trainer</button></nav>
       <p data-plan-status role="status" aria-live="polite"></p><div data-plan-body></div>`;
     dialog.addEventListener("close", () => { returnFocus?.focus?.({ preventScroll: true }); context = null; preview = null; });
     dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
@@ -187,17 +216,25 @@
   }
 
   async function load() {
-    const userId = context?.userId;
+    const current = context;
+    const userId = current?.userId;
     if (!userId) throw new Error("Sign in to open your saved workout plans.");
-    const { data, error } = await context.supabase.from(table).select("id,title,plan,created_at")
-      .eq("user_id", userId).eq("is_deleted", false).order("created_at", { ascending: false }).limit(50);
-    if (error) throw error;
-    if (context?.userId !== userId) return;
-    saved = (data || []).filter((row) => validPlan(row.plan));
+    const loaded = [];
+    for (let start = 0; ; start += 100) {
+      const { data, error } = await current.supabase.from(table).select("id,title,plan,snapshot_json,plan_kind,created_at")
+        .eq("user_id", userId).eq("is_deleted", false).order("created_at", { ascending: false }).order("id")
+        .range(start, start + 99);
+      if (context !== current || !dialog.open) return;
+      if (error) throw error;
+      loaded.push(...(data || []).map(readSavedPlan).filter(Boolean));
+      if (!data || data.length < 100) break;
+    }
+    saved = loaded;
   }
 
   async function open(view, options) {
     ensureDialog();
+    if (dialog.open) return;
     context = options;
     returnFocus = options.returnFocus;
     saved = [];
@@ -227,7 +264,7 @@
     try {
       preview = build(readForm(event.target), root.FWB_WORKOUT_GENERATOR);
       dialog.querySelector("[data-plan-preview]").innerHTML = planMarkup(preview, "", event.target.elements.bodyWeight.value);
-      status("Review your plan, then save it in GRUNTR Trainer.");
+      status("Review your plan before saving it to Plan Your Routine.");
       dialog.querySelector("[data-plan-preview]").scrollIntoView({ block: "start", behavior: "smooth" });
     } catch (error) { preview = null; dialog.querySelector("[data-plan-preview]").innerHTML = ""; status(error.message, true); }
   }
@@ -270,7 +307,7 @@
         saved.unshift(data); preview = null;
         setBusy(false); showView("saved");
         dialog.querySelector(`[data-plan-open="${data.id}"]`)?.click();
-        status("Your plan is saved under GRUNTR Trainer. Choose a day to start.");
+        status("Plan saved. Find it in Workouts → Routines → Plan Your Routine → Saved Plans.");
       } catch (error) { setBusy(false); status(`Could not save plan: ${error.message}`, true); }
       return;
     }
@@ -299,7 +336,7 @@
       setBusy(true); status("Deleting plan…");
       try {
         const tableQuery = context.supabase.from(table);
-        const deletion = row.plan.source === "gruntr_chatgpt" ? tableQuery.update({ is_deleted: true }) : tableQuery.delete();
+        const deletion = row.canSoftDelete ? tableQuery.update({ is_deleted: true }) : tableQuery.delete();
         const { error } = await deletion.eq("id", row.id).eq("user_id", context.userId);
         if (error) throw error;
         saved = saved.filter((item) => item.id !== row.id);
@@ -308,5 +345,5 @@
     }
   }
 
-  return { build, validPlan, open };
+  return { build, validPlan, readSavedPlan, open };
 }));

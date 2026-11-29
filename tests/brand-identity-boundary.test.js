@@ -46,11 +46,11 @@ test("client and coach manifests use approved installed identities", () => {
   assert.equal(coach.background_color, "#f2f4f6");
   assert.equal(coach.theme_color, "#f2f4f6");
   assert.ok(client.icons.every((icon) => icon.src.startsWith("/images/gruntr/client-pulse-1380/")));
-  assert.ok(coach.icons.every((icon) => icon.src.startsWith("/images/gruntr/client-22e30eae/")));
+  assert.ok(coach.icons.every((icon) => icon.src.startsWith("/images/gruntr/client-pulse-light/")));
   assert.deepEqual(website.icons, client.icons.filter((icon) => icon.purpose === "any"));
   assert.notDeepEqual(coach.icons, client.icons);
   const exact = fs.readFileSync(path.join(root, "images/gruntr/client-pulse-1380/icon-1024.png"));
-  assert.equal(createHash("sha256").update(exact).digest("hex"), "5d97fb736db7f652e33a5c03f04c6b0f5a3bb9aa3b42646963139d5cff775052");
+  assert.equal(createHash("sha256").update(exact).digest("hex"), "15be4fa5e8c6f25005c2a684ff93d1f5ec897f2af3d2f8912c79b57a9b8f32b8");
   assert.deepEqual(client.shortcuts.map(({ name }) => name), ["Start training", "View progress", "Message your coach"]);
   assert.deepEqual(coach.shortcuts.map(({ name }) => name), ["Coach home", "Coach inbox", "Manage clients", "Log a workout", "Exercise library"]);
 });
@@ -58,11 +58,11 @@ test("client and coach manifests use approved installed identities", () => {
 test("client auth and onboarding stay inside the GRUNTR identity", () => {
   for (const file of ["client-login.html", "client-signup.html", "client-invite.html"]) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=pulse-1380"/);
+    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=electric-gold-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR"/);
     assert.match(html, /application-name" content="GRUNTR"/);
-    assert.match(html, /rel="apple-touch-icon"[^>]*href="\/images\/gruntr\/client-pulse-1380\/icon-180\.png\?v=charcoal-1"/);
-    assert.match(html, /<a class="brand" href="index\.html#top" aria-label="GRUNTR">\s*<img src="\/images\/gruntr\/client-pulse-1380\/icon-192\.png"[^>]*alt=""[^>]*>\s*<strong>GRUNTR<\/strong>/);
+    assert.match(html, /rel="apple-touch-icon"[^>]*href="\/images\/gruntr\/client-pulse-1380\/icon-180\.png\?v=electric-gold-1"/);
+    assert.match(html, /<a class="brand" href="index\.html#top" aria-label="GRUNTR">\s*<img src="\/images\/gruntr\/client-pulse-light\/icon-192\.png\?v=electric-gold-1"[^>]*alt=""[^>]*>\s*<strong>GRUNTR<\/strong>/);
   }
 
   const login = read("client-login.html");
@@ -78,7 +78,7 @@ test("installed entry pages expose the same product names and deep-ink browser c
   assert.match(clientDashboard, /apple-mobile-web-app-title" content="GRUNTR"/);
   assert.match(clientDashboard, /application-name" content="GRUNTR"/);
   assert.match(clientDashboard, /<title>GRUNTR<\/title>/);
-  assert.match(clientDashboard, /<p class="client-dashboard-nav-title"><img src="\/images\/gruntr\/client-pulse-1380\/icon-192\.png"[^>]*> GRUNTR<\/p>/);
+  assert.match(clientDashboard, /<p class="client-dashboard-nav-title"><img src="\/images\/gruntr\/client-pulse-light\/icon-192\.png\?v=electric-gold-1"[^>]*> GRUNTR<\/p>/);
   assert.doesNotMatch(clientDashboard, /user-scalable=no|maximum-scale=1/);
 
   for (const file of ["coach-login.html", "coach-admin.html", "coach-workout-log.html"]) {
@@ -88,7 +88,7 @@ test("installed entry pages expose the same product names and deep-ink browser c
     assert.match(html, /theme-color" content="#f2f4f6"/);
   }
 
-  assert.match(read("coach-admin.html"), /rel="manifest" href="\/coach\.webmanifest"/);
+  assert.match(read("coach-admin.html"), /rel="manifest" href="\/coach\.webmanifest\?v=electric-gold-1"/);
   assert.match(read("coach-admin.html"), /<h1>Your coaching workspace<\/h1>/);
   assert.match(read("coach-workout-log.html"), /<h1 id="coach-workout-page-title">Log Workout<\/h1>/);
   assert.doesNotMatch(read("coach-workout-log.html"), /user-scalable=no|maximum-scale=1/);
@@ -128,9 +128,7 @@ test("PWA manifests provide correctly sized product icons", () => {
     assert.ok(sizes.every((size) => icons.some((icon) => icon.sizes === size && icon.purpose === "any")));
     for (const icon of icons) {
       const url = new URL(icon.src, "https://benjaminbenz.com");
-      if (filename !== "coach.webmanifest") {
-        assert.equal(url.searchParams.get("v"), "charcoal-1");
-      }
+      assert.equal(url.searchParams.get("v"), "electric-gold-1");
       const png = fs.readFileSync(path.join(root, url.pathname));
       assert.equal(png.toString("ascii", 1, 4), "PNG");
       assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);

@@ -233,6 +233,9 @@
 
 .client-workout-plan-dialog::backdrop { background: #000b; }
 .client-workout-plan-dialog .plan-dialog-top { display: flex; align-items: start; justify-content: space-between; gap: 20px; }
+.client-planned-routines-dialog .plan-dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+.client-planned-routines-dialog [data-routine-organize] { min-height: 44px; padding-inline: .65rem; }
+.client-planned-routines-dialog [data-routine-saved-plans] { margin-block-start: .35rem; }
 .client-workout-plan-dialog .plan-kicker { margin: 0 0 4px; color: #a4c598; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
 .client-workout-plan-dialog h2 { margin: 0; color: #fff; font-size: 24px; }
 .client-workout-plan-dialog [data-plan-close] { width: 34px; height: 34px; border: 1px solid #464b4c; border-radius: 50%; background: #292d2f; color: #fff; font-size: 25px; line-height: 1; }

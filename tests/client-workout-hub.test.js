@@ -41,7 +41,7 @@ test('workout chooser has centered Routines and GRUNTR Trainer tiles', () => {
   ].map(declaration).join('\n'), context);
   const markup = context.clientWorkoutListMarkup([{ isCardio: true, panelIndex: 8 }]);
   for (const title of ['Routines', 'GRUNTR Trainer', 'Start Workout', 'Plan Your Routine', 'Previous Workout',
-    'Explore Routines', 'Workout Calendar', 'Trainer Program', 'Start with GRUNTR Trainer', 'Saved FWB Workout', 'Benjamin’s Routine']) {
+    'Explore Routines', 'Workout Calendar', 'Trainer Program', 'Start with GRUNTR Trainer', 'Benjamin’s Routine']) {
     assert.ok(markup.includes(title), `${title} is shown`);
   }
   const routines = markup.match(/id="workout-hub-routines"[\s\S]*?<\/section>/)[0];
@@ -62,7 +62,7 @@ test('workout chooser has centered Routines and GRUNTR Trainer tiles', () => {
   assert.doesNotMatch(markup, /workout-choice-cover/);
   assert.doesNotMatch(markup, /Form Checks/);
   assert.match(markup, /data-preview-program="0"/);
-  assert.match(trainer, /data-client-saved-workout-plans/);
+  assert.doesNotMatch(trainer, /data-client-saved-workout-plans|Saved FWB Workout/);
   assert.doesNotMatch(declaration('customWorkoutPanelMarkup'), /data-client-saved-workout-plans/);
   assert.match(markup, /data-client-workout-picker-choose="0"/);
   assert.match(markup, /<dialog[^>]*data-client-workout-choice-dialog[^>]*>\s*<button[^>]*class="lifthardr-profile-return"[^>]*data-client-workout-choice-close="explore"[^>]*>Close<\/button>/);

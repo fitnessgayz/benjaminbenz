@@ -102,12 +102,13 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       const button = value => page.getByRole("button", { name: value, exact: true });
       await heading(partner.name).waitFor();
       assert.equal(await page.locator("html").getAttribute("data-client-theme"), theme);
-      const iconFolder = theme === "light" ? "client-pulse-light" : "client-pulse-1380";
-      const iconURLs = await page.locator("[data-client-light-icon]").evaluateAll(icons =>
-        icons.map(icon => new URL(icon.tagName === "LINK" ? icon.href : icon.src).pathname)
-      );
-      assert.deepEqual(iconURLs, [32, 180, 192].map(size => "/images/gruntr/" + iconFolder + "/icon-" + size + ".png"));
-      await page.locator(".spotter-header img").evaluate(logo => logo.decode());
+      assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"),
+        "/images/gruntr/client-pulse-1380/icon-32.png?v=electric-gold-1");
+      assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),
+        "/images/gruntr/client-pulse-1380/icon-180.png?v=electric-gold-1");
+      const logo = page.locator(".spotter-header img");
+      assert.equal(await logo.getAttribute("src"), "/images/gruntr/client-pulse-light/icon-192.png?v=electric-gold-1");
+      await logo.evaluate(image => image.decode());
       assert.equal(await page.getByLabel("Light").count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       const navigation = page.getByRole("navigation", { name: "Spotter sections" });

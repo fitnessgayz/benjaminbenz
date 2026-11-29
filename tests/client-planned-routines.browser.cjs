@@ -25,8 +25,10 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("dialog", popup => popup.accept());
-      await page.setContent("<main><button id=launch>Plan Your Routine</button></main>");
+      await page.route("https://routine.test/", route => route.fulfill({ contentType: "text/html", body: "<main><button id=launch>Plan Your Routine</button></main>" }));
+      await page.goto("https://routine.test/");
       await page.addScriptTag({ path: path.join(__dirname, "../js/client-planned-routines.js") });
+      await page.addScriptTag({ path: path.join(__dirname, "../js/client-workout-plans.js") });
       await page.evaluate(() => {
         let sequence = 0;
         const nextId = () => `63dae9de-5ca2-438a-98b2-${String(++sequence).padStart(12, "0")}`;
@@ -38,7 +40,7 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
         const rows = window.testRows = [
           { id: nativeID.toLowerCase(), user_id: "me", title: native.title, plan: native, plan_kind: "session", is_deleted: false, updated_at: "1" },
           { id: "someone-else", user_id: "other", title: native.title, plan: { ...native, id: "someone-else" }, plan_kind: "session", is_deleted: false, updated_at: "2" },
-          { id: "weekly", user_id: "me", title: "Weekly", plan: { title: "Weekly" }, plan_kind: "program", is_deleted: false, updated_at: "2" },
+          { id: "weekly", user_id: "me", title: "Weekly", plan: { id: "weekly", sessions: [{ launch: native }, { launch: native }] }, plan_kind: "program", is_deleted: false, updated_at: "2" },
         ];
         const supabase = { from(table) {
           if (table !== "client_saved_workout_plans") throw new Error(`unexpected table: ${table}`);
@@ -71,6 +73,7 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
           userId: "me", supabase, returnFocus: document.getElementById("launch"), isCurrentAccount: () => true,
           library: [{ name: "Bench Press" }, { name: "Lat Pulldown" }],
           onStart: launch => { window.started = launch; return true; },
+          onOpenSavedPlans: button => window.FWB_CLIENT_WORKOUT_PLANS.open("saved", { userId: "me", supabase, returnFocus: button }),
         };
         document.getElementById("launch").onclick = () => window.FWB_CLIENT_PLANNED_ROUTINES.open(window.testOptions);
       });
@@ -78,6 +81,11 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
       await page.getByRole("heading", { name: "From iPhone" }).waitFor();
       assert.equal(await page.getByRole("heading", { name: "From iPhone" }).count(), 1);
       assert.equal(await page.getByRole("heading", { name: "Weekly" }).count(), 0);
+      await page.getByRole("button", { name: "Open Saved Plans" }).click();
+      const savedPlans = page.getByRole("dialog", { name: "Workout plans" });
+      await savedPlans.getByRole("button", { name: /Weekly/ }).click();
+      await savedPlans.getByRole("button", { name: "Start this workout" }).first().waitFor();
+      await savedPlans.getByRole("button", { name: "Close", exact: true }).click();
 
       await page.getByRole("button", { name: "New Routine" }).click();
       await page.getByLabel("Routine name").fill("From Web");
@@ -87,7 +95,7 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
       await page.getByLabel("Add an exercise").press("Enter");
       await page.getByRole("button", { name: "Move Bench Press up" }).click();
       await page.getByRole("button", { name: "Save Routine" }).click();
-      await page.getByText("Saved to Plan Your Routine.").waitFor();
+      await page.getByText(/Saved to Plan Your Routine.*My Routines/).waitFor();
       const saved = await page.evaluate(() => testRows.find(row => row.title === "From Web"));
       assert.equal(saved.plan_kind, "session");
       assert.equal(saved.user_id, "me");
@@ -110,7 +118,18 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
 
       await page.getByRole("button", { name: "Plan Your Routine" }).click();
       const webCard = page.locator("section.saved-plan-day").filter({ has: page.getByRole("heading", { name: "From Web" }) });
-      await webCard.getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("button", { name: "Edit routine order" }).click();
+      const nextMove = webCard.getByRole("button", { name: "Move From Web down" });
+      const otherMove = webCard.getByRole("button", { name: "Move From Web up" });
+      const expected = await nextMove.isEnabled() ? ["From iPhone", "From Web"] : ["From Web", "From iPhone"];
+      await (await nextMove.isEnabled() ? nextMove : otherMove).click();
+      await page.getByRole("button", { name: "Finish editing routine order" }).click();
+      await page.getByRole("dialog", { name: "Plan Your Routine" }).getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("button", { name: "Plan Your Routine" }).click();
+      await webCard.waitFor();
+      assert.deepEqual(await page.getByRole("region", {name: "My Routines"}).locator(".saved-plan-day h3").allTextContents(), expected);
+      await page.getByRole("button", { name: "Edit routine order" }).click();
+      await webCard.getByRole("button", { name: "Delete From Web" }).click();
       await page.getByText("Routine deleted.").waitFor();
       assert.equal(await page.evaluate(() => testRows.find(row => row.title === "From Web").is_deleted), true);
       assert.deepEqual(errors, []);

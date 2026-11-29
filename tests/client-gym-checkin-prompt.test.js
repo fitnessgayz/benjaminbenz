@@ -11,6 +11,8 @@ function setup({ visits = [], checked = false, failRead = false } = {}) {
   let saves = 0;
   let focused = 0;
   let selectedGym;
+  const selectedName = { value: "" };
+  const history = { children: [], append(item) { this.children.push(item); } };
   const page = {
     visibilityState: "visible",
     body: { children: [], append(element) { this.children.push(element); } },
@@ -20,10 +22,13 @@ function setup({ visits = [], checked = false, failRead = false } = {}) {
       return this.body.children.find((child) => child.open) || null;
     },
     createElement(tag) {
+      if (tag === "button") return { dataset: {} };
       assert.equal(tag, "dialog");
       const elements = new Map([
         ["[data-gym-prompt-status]", { textContent: "" }],
-        ["[data-gym-prompt-checkin]", { disabled: false, focus() { focused++; } }]
+        ["[data-gym-prompt-checkin]", { disabled: false, focus() { focused++; } }],
+        ["[data-gym-prompt-name]", selectedName],
+        ["[data-gym-prompt-history]", history]
       ]);
       return {
         open: false, listeners: new Map(), attributes: {},
@@ -38,12 +43,10 @@ function setup({ visits = [], checked = false, failRead = false } = {}) {
   };
   const activity = {
     isCheckedIn: () => checked,
-    async readRows(_client, table, columns, email, range) {
+    async loadGymVisits(_client, email, date) {
       reads++;
-      assert.equal(table, "client_gym_checkins");
-      assert.equal(columns, "entry_date");
       assert.equal(email, "client@example.com");
-      assert.deepEqual(range, { start: "2026-10-06", end: "2026-10-06" });
+      assert.equal(date, "2026-10-06");
       if (failRead) throw new Error("offline");
       return visits;
     },
@@ -59,12 +62,12 @@ function setup({ visits = [], checked = false, failRead = false } = {}) {
     returnFocus: { focus() { focused++; } }, isCurrent: () => true
   };
   return {
-    prompt, page, context, storage, listeners,
+    prompt, page, context, storage, listeners, history, selectedName,
     reads: () => reads, saves: () => saves, focused: () => focused, selectedGym: () => selectedGym,
     setVisits(value) { visits = value; }, setChecked(value) { checked = value; }, setFailRead(value) { failRead = value; },
-    click(attribute) {
+    click(attribute, target = {}) {
       const dialog = page.body.children.at(-1);
-      dialog.listeners.get("click")({ target: { closest: (selector) => selector.includes(attribute) ? {} : null } });
+      dialog.listeners.get("click")({ target: { closest: (selector) => selector.includes(attribute) ? target : null } });
     }
   };
 }
@@ -110,10 +113,21 @@ test("check-in action uses the existing gym flow and closes after save", async (
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(h.saves(), 1);
-  assert.equal(h.selectedGym(), undefined);
+  assert.equal(h.selectedGym(), "");
   assert.equal(h.page.body.children.length, 0);
   assert.equal(h.focused(), 2);
-  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "../js/client-gym-checkin-prompt.js"), "utf8"), /data-gym-prompt-name/);
+});
+
+test("tapping a recent gym stores that name only when the visitor confirms check-in", async () => {
+  const h = setup({ visits: [{ entry_date: "2026-09-30", gym_name: "Waterfront Gym" }] });
+  await h.prompt.maybeShow({ ...h.context, recentGyms: () => ["Club Studio", "waterfront gym"] });
+  assert.deepEqual(h.history.children.map(button => button.textContent), ["Club Studio", "waterfront gym"]);
+  h.click("data-gym-prompt-pick", h.history.children[1]);
+  assert.equal(h.selectedName.value, "waterfront gym");
+  assert.equal(h.saves(), 0);
+  h.click("data-gym-prompt-checkin");
+  await Promise.resolve();
+  assert.equal(h.selectedGym(), "waterfront gym");
 });
 
 test("a gym check-in saved elsewhere closes an already open prompt", async () => {

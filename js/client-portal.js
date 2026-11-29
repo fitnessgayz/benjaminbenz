@@ -5449,6 +5449,7 @@ function syncExerciseNamePreview(logElement, nextName, options = {}) {
     delete logElement.dataset.generatedVideo;
     logElement.dataset.exercisePrescription = "Custom sets";
     logElement.dataset.exerciseRest = "";
+    logElement.querySelectorAll("[data-set-reps]").forEach(input => { input.dataset.defaultPlaceholder = ""; });
     const generatedTarget = card?.querySelector("[data-generated-workout-target]");
     if (generatedTarget) generatedTarget.hidden = true;
   }
@@ -6375,7 +6376,9 @@ function forgetWorkoutGymHistory(name) {
 
 function recentWorkoutGymLocations() {
   const hidden = storedWorkoutGymNames("hidden");
+  const checkins = window.FWB_WEEKLY_ACTIVITY?.recentGyms?.(normalizeClientEmail(activeClientEmail)) || [];
   const names = [...storedWorkoutGymNames("recent"),
+    ...checkins.map(normalizeWorkoutGymName),
     ...trainingLogs.map((log) => normalizeWorkoutGymName(log.gym_name))];
   return [...new Map(names.filter((gym) => gym && !hidden.some((item) => sameWorkoutGym(item, gym)))
     .map((gym) => [gym.toLocaleLowerCase(), gym])).values()].slice(0, 12);
@@ -6424,7 +6427,7 @@ function storedWorkoutGymLocation(title, date = todayDate()) {
   }
   return normalizeWorkoutGymName(trainingLogs.find((log) => (
     log.workout_title === title && log.entry_date === date && log.gym_name
-  ))?.gym_name) || defaultWorkoutGymName();
+  ))?.gym_name) || normalizeWorkoutGymName(window.FWB_WEEKLY_ACTIVITY?.checkedInGym?.(normalizeClientEmail(activeClientEmail), date)) || defaultWorkoutGymName();
 }
 
 function rememberWorkoutGymLocation(panel) {
@@ -9164,6 +9167,7 @@ function workoutCompletionSharePromptMarkup() {
         <div class="workout-completion-atari is-celebrating" data-workout-share-atari aria-hidden="true"><img src="assets/mascots/atari-expressions.png" alt="" /></div>
         <p class="workout-completion-atari-message"><span>Atari says:</span> <span data-workout-share-atari-message>You did it! I’m doing a happy dance for you.</span></p>
         <section class="achievement-celebration" data-workout-achievements aria-label="New workout achievements" hidden></section>
+        <section class="workout-completion-next-workout" data-workout-share-next aria-labelledby="workout-share-next-title" hidden></section>
         <article class="workout-completion-share-card" aria-label="Workout completion share preview">
           <span class="workout-completion-share-brand">GRUNTR</span>
           <p data-workout-share-state>Workout complete</p>
@@ -9260,7 +9264,18 @@ function openWorkoutCompletionSharePrompt(summary, returnFocus = null, achieveme
   overlay.querySelector("[data-workout-share-status]").textContent = "Preparing your workout card…";
   const analyzeButton = overlay.querySelector("[data-client-analyze-workout]");
   analyzeButton.dataset.clientAnalyzeWorkout = summary.historyKey || "";
-  analyzeButton.hidden = !summary.isComplete || !completedWorkoutAnalysisLogs(summary.historyKey).length;
+  const analysisLogs = summary.isComplete ? completedWorkoutAnalysisLogs(summary.historyKey) : [];
+  analyzeButton.hidden = !analysisLogs.length;
+  const nextWorkout = overlay.querySelector("[data-workout-share-next]");
+  if (nextWorkout) {
+    const controller = window.FWB_WORKOUT_ANALYSIS_PROGRESSION;
+    const next = analysisLogs.length && controller?.nextWorkoutPreview?.(
+      workoutAnalysisNumbers(analysisLogs).exercises, workoutAnalysisModel(analysisLogs));
+    nextWorkout.hidden = !next;
+    nextWorkout.innerHTML = next ? `<h3 id="workout-share-next-title">Next workout</h3>
+      <p><strong>${escapeHtml(next.action)}</strong> · ${escapeHtml(next.name)}</p>
+      <p>${escapeHtml(next.detail)}</p>` : "";
+  }
   overlay.querySelector("[data-workout-share-apple]").hidden = !summary.historyKey || isCoachDashboardPreview || !window.FWBAppleWorkout;
   overlay.querySelector("[data-workout-share-apple]").textContent = summary.appleWorkout ? "Edit Apple Workout" : "Add Apple Workout";
   overlay.hidden = false;
@@ -10610,7 +10625,7 @@ function customWorkoutCardMarkup(exercise, workoutTitle, index = 0, options = {}
         ${exerciseLogFields({
           code: exercise.code,
           name: exerciseName,
-          prescription: exercise.prescription || "Custom sets",
+          prescription: (exercise.generated && exercise.prescription) || "Custom sets",
           rest: exercise.rest || "",
           generated: Boolean(exercise.generated),
           image_url: exercise.image_url,
@@ -10940,6 +10955,7 @@ function customWorkoutGroupedFieldMarkup(field, value, context, placeholder = ""
 function customWorkoutGroupedSetRowMarkup(row, code, exerciseIndex, setType, roundNumber, exerciseName) {
   const values = setRowInputValues(row);
   const weightInput = row?.querySelector("[data-set-weight]");
+  const repsInput = row?.querySelector("[data-set-reps]");
   const isWarmUp = setType === warmUpSetType;
   const kind = row?.dataset.timedSet === "true" ? "timed" : row?.dataset.specialSetType;
   const specialLabels = { drop: ["D", "Drop set"], failure: ["F", "Failure set"], timed: ["T", "Timed set"] };
@@ -10965,7 +10981,7 @@ function customWorkoutGroupedSetRowMarkup(row, code, exerciseIndex, setType, rou
         : `<span class="ios-log-previous" aria-label="${escapeHtml(row?.dataset.personalRecordDescription || "No personal record")}">${escapeHtml(row?.dataset.personalRecordLabel || "—")}</span>`}
       ${customWorkoutGroupedFieldMarkup("weight", values.weightRaw, context, weightInput?.placeholder || "",
         weightInput?.dataset.historyHint || "", "", weightInput?.dataset.historyWeightSuggestion === "true")}
-      ${customWorkoutGroupedFieldMarkup("reps", values.repsRaw, context, row?.dataset.timedSet === "true" ? "Seconds" : row?.querySelector("[data-set-reps]")?.placeholder || "", "", row?.dataset.timedSet === "true" ? "Seconds" : "")}
+      ${customWorkoutGroupedFieldMarkup("reps", values.repsRaw, context, row?.dataset.timedSet === "true" ? "Seconds" : repsInput?.placeholder || "", repsInput?.title || "", row?.dataset.timedSet === "true" ? "Seconds" : "")}
       <button class="custom-workout-grouped-log-check" type="button" data-custom-grouped-set-toggle
         aria-label="${escapeHtml(complete ? `Edit ${context}` : `Log ${context}`)}" aria-pressed="${complete}">
         <span aria-hidden="true">${complete ? "✓" : ""}</span>
@@ -11148,12 +11164,12 @@ function syncCustomWorkoutGroupedHistoryPlaceholders(logElement) {
         const source = canonicalRow?.querySelector(`[data-set-${field}]`);
         input.placeholder = source?.placeholder || "";
         if (field === "weight") {
-          const hint = source?.dataset.historyHint || "";
           input.dataset.historyWeightSuggestion = source?.dataset.historyWeightSuggestion || "false";
-          input.title = hint;
-          if (hint) input.setAttribute("aria-description", hint);
-          else input.removeAttribute("aria-description");
         }
+        const hint = source?.title || "";
+        input.title = hint;
+        if (hint) input.setAttribute("aria-description", hint);
+        else input.removeAttribute("aria-description");
       }
     });
   });
@@ -15324,7 +15340,6 @@ function clientWorkoutListMarkup(workouts) {
       `)}
       ${panel("trainer", `
         ${card('data-client-workout-choice-menu="generate"', "sparkles", "Start with GRUNTR Trainer", "Build a weekly plan or a workout for today.", "workout-fwb-trainer", "workout-choice-quick")}
-        ${card("data-client-saved-workout-plans", "bookmark", "Saved FWB Workout", "Open a program you’ve saved.", "workout-fwb-saved")}
         ${card(access.state === "available" ? `data-preview-program="${clientAvailablePrograms.indexOf(programs[0])}"` : 'disabled',
           access.state === "available" ? "list" : "saved", "Trainer Program", trainerProgramDescription, "workout-personal")}
         ${card("data-client-workout-calendar-open", "calendarPlus", "Workout Calendar", "Plan sessions from your coach or saved workouts.", "workout-calendar")}
@@ -15709,6 +15724,18 @@ function activateClientWorkoutPanel(nextIndex, options = {}) {
     panel.classList.toggle("is-active", isActive);
     panel.hidden = !isActive;
   });
+  const gymInput = activePanel.querySelector("[data-workout-gym]");
+  if (gymInput && !gymInput.readOnly && !workoutElapsedTimerState &&
+      (!gymInput.value || sameWorkoutGym(gymInput.value, defaultWorkoutGymName()))) {
+    const date = activePanel.querySelector("[data-workout-date]")?.value || todayDate();
+    const gym = storedWorkoutGymLocation(activePanel.dataset.customWorkoutTitle, date);
+    if (gym && !sameWorkoutGym(gymInput.value, gym)) {
+      gymInput.value = gym;
+      syncGroupedWorkoutGymInputs(activePanel);
+      refreshWorkoutGymControls(activePanel);
+      activePanel.querySelectorAll("[data-exercise-log]").forEach(renderPreviousExerciseWeights);
+    }
+  }
   syncFloatingWorkoutFinishButtons();
   syncClientWorkoutSelectionSummary(activeCard);
   if (summary) {
@@ -16558,11 +16585,16 @@ function updateSetHistoryPlaceholders(logElement, logs = logsForExerciseDisplay(
     }
 
     if (repsInput) {
-      const prescribedReps = setType === workingSetType
+      const prescribedReps = setType === workingSetType && row.dataset.timedSet !== "true"
         ? String(repsInput.dataset.defaultPlaceholder || "").trim()
         : "";
-      repsInput.placeholder = historyPlaceholder(previousLog?.reps,
-        prescribedReps && prescribedReps !== "0" ? prescribedReps : repsInput.dataset.defaultPlaceholder || "");
+      const previousReps = historyPlaceholder(previousLog?.reps);
+      repsInput.placeholder = previousReps || repsInput.dataset.defaultPlaceholder || "";
+      const hint = row.dataset.timedSet === "true" ? "" : previousReps ? `Previous workout: ${previousReps} reps`
+        : prescribedReps && prescribedReps !== "0" ? `Planned reps: ${prescribedReps}` : "";
+      repsInput.title = hint;
+      if (hint) repsInput.setAttribute("aria-description", hint);
+      else repsInput.removeAttribute("aria-description");
     }
   });
   syncCustomWorkoutGroupedHistoryPlaceholders(logElement);
@@ -17590,6 +17622,18 @@ function workoutAnalysisProgressionMarkup(analysis) {
   </div>`;
 }
 
+function workoutAnalysisModel(rows) {
+  const progressionController = window.FWB_WORKOUT_ANALYSIS_PROGRESSION;
+  return progressionController?.prepare(rows, trainingLogs, {
+    owner: activeClientEmail,
+    historyComplete: clientAchievementHistoryStatus === "ready",
+    canonicalName: progressionController.canonicalExerciseNames(exerciseLibraryEntries, (name) =>
+      exerciseNameMatcher?.normalizeName(name) || String(name || "").trim().toLowerCase()),
+    sameGym: sameWorkoutGym,
+    sessionKey: clientWorkoutHistorySessionKey
+  });
+}
+
 function openClientWorkoutAnalysis(button) {
   const sessionKey = button?.dataset.clientAnalyzeWorkout;
   const rows = completedWorkoutAnalysisLogs(sessionKey);
@@ -17606,15 +17650,7 @@ function openClientWorkoutAnalysis(button) {
   const achievementKey = engine?.sessionKey(rows[0]);
   const records = clientAchievementSnapshot()?.events.filter((event) => event.kind === "pr" && event.sessionId === achievementKey) || [];
   const displayTitle = automaticCustomWorkoutDisplayTitle(rows[0].workout_title, rows);
-  const progressionController = window.FWB_WORKOUT_ANALYSIS_PROGRESSION;
-  const progression = progressionController?.prepare(rows, trainingLogs, {
-    owner: activeClientEmail,
-    historyComplete: clientAchievementHistoryStatus === "ready",
-    canonicalName: progressionController.canonicalExerciseNames(exerciseLibraryEntries, (name) =>
-      exerciseNameMatcher?.normalizeName(name) || String(name || "").trim().toLowerCase()),
-    sameGym: sameWorkoutGym,
-    sessionKey: clientWorkoutHistorySessionKey
-  });
+  const progression = workoutAnalysisModel(rows);
   const exercises = summary.exercises.filter((exercise) => exercise.sets || exercise.timedSeconds ||
     exercise.cardio.some((row) => row.weight_used || workoutAnalysisPositiveNumber(row.reps) ||
       workoutAnalysisPositiveNumber(parseCardioNotes(row.notes).calories)));
@@ -18744,6 +18780,50 @@ function ownedWorkoutHistoryActionLogs(sessionKey) {
   return ownedWorkoutHistoryLogs(sessionKey).filter(isCopyableWorkoutHistoryLog);
 }
 
+function openClientWeeklyWorkoutPlans(button, view, onStarted) {
+  if (isCoachDashboardPreview || !activeDashboardUser?.id) {
+    window.alert("Sign in as a client to manage saved workout plans.");
+    return;
+  }
+  const plans = window.FWB_CLIENT_WORKOUT_PLANS;
+  if (!plans) {
+    window.alert("Workout plans could not load. Refresh the page and try again.");
+    return;
+  }
+  const clientEmail = activeClientEmail;
+  const userId = activeDashboardUser.id;
+  const programId = currentProgram?.id;
+  void plans.open(view, {
+    supabase: supabaseClient, userId, returnFocus: button,
+    library: exerciseLibraryEntries,
+    history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
+    onStart(workout) {
+      if (activeClientEmail !== clientEmail || activeDashboardUser?.id !== userId || currentProgram?.id !== programId) {
+        throw new Error("Your selected program changed. Reopen your saved plan to start a workout.");
+      }
+      const draft = workout.nativeSavedPlan ? generatedCustomWorkoutDraft({ ...workout,
+        exercises: workout.exercises.map(exercise => ({ ...exercise, sets: setCountFromPrescription(exercise.prescription) }))
+      }) : null;
+      if (draft) {
+        const groups = new Map();
+        draft.exercises.forEach((exercise, index) => {
+          const entry = workout.exercises[index];
+          if (entry.groupID) {
+            if (!groups.has(entry.groupID)) groups.set(entry.groupID, groups.size);
+            exercise.group = groups.get(entry.groupID);
+            exercise.groupType = normalizeCustomWorkoutInlineGroupType(entry.groupKind || draft.format);
+          } else if (workout.exercises.some(item => item.groupID)) {
+            exercise.groupType = "single";
+          }
+        });
+      }
+      const accepted = useGeneratedClientWorkout(workout, draft);
+      if (accepted) onStarted?.();
+      return accepted;
+    }
+  });
+}
+
 function openClientPlannedRoutines(button, logKey = null) {
   const planner = window.FWB_CLIENT_PLANNED_ROUTINES;
   const userId = activeDashboardUser?.id;
@@ -18764,6 +18844,7 @@ function openClientPlannedRoutines(button, logKey = null) {
 
   void planner.open({
     supabase: supabaseClient, userId, isCurrentAccount, returnFocus: button, library: exerciseLibraryEntries,
+    onOpenSavedPlans: (opener, closePlanner) => openClientWeeklyWorkoutPlans(opener, "saved", closePlanner),
     onSaved() {
       setClientDashboardTab("workouts");
       selectClientWorkoutHubSection("routines");
@@ -20224,6 +20305,7 @@ function maybeShowClientHomeCheckinPrompt() {
     email,
     user: activeDashboardUser,
     day,
+    recentGyms: recentWorkoutGymLocations,
     returnFocus: document.getElementById("client-gym-checkin"),
     isCurrent: () => activeClientEmail === email && activeDashboardUser?.id === userId && todayDate() === day
   });
@@ -21589,7 +21671,6 @@ function handleWorkoutInteractions() {
       openExerciseMedia(exerciseMediaOpen);
       return;
     }
-    const savedPlanButton = event.target.closest("[data-client-saved-workout-plans]");
     const calendarButton = event.target.closest("[data-client-workout-calendar-open]");
     if (calendarButton) {
       event.preventDefault();
@@ -21637,31 +21718,9 @@ function handleWorkoutInteractions() {
       return;
     }
     const generatePlanButton = event.target.closest("[data-client-generate-workout-plan]");
-    if (savedPlanButton || generatePlanButton) {
+    if (generatePlanButton) {
       event.preventDefault();
-      if (isCoachDashboardPreview || !activeDashboardUser?.id) {
-        window.alert("Sign in as a client to manage saved workout plans.");
-        return;
-      }
-      const plans = window.FWB_CLIENT_WORKOUT_PLANS;
-      if (!plans) {
-        window.alert("Workout plans could not load. Refresh the page and try again.");
-        return;
-      }
-      const clientEmail = activeClientEmail;
-      const userId = activeDashboardUser.id;
-      const programId = currentProgram?.id;
-      void plans.open(savedPlanButton ? "saved" : "generate", {
-        supabase: supabaseClient, userId, returnFocus: savedPlanButton || generatePlanButton,
-        library: exerciseLibraryEntries,
-        history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
-        onStart(workout) {
-          if (activeClientEmail !== clientEmail || activeDashboardUser?.id !== userId || currentProgram?.id !== programId) {
-            throw new Error("Your selected program changed. Reopen your saved plan to start a workout.");
-          }
-          return useGeneratedClientWorkout(workout);
-        }
-      });
+      openClientWeeklyWorkoutPlans(generatePlanButton, "generate");
       return;
     }
     const generateWorkoutButton = event.target.closest("[data-generate-workout]");

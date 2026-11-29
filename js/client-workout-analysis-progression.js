@@ -147,5 +147,34 @@
     };
   }
 
-  return { canonicalExerciseNames, prepare };
+  function nextWorkoutPreview(exercises, analyze) {
+    const choices = {
+      review: { priority: 0, action: "Review your plan" },
+      increase: { priority: 1, action: "Increase weight" },
+      reps: { priority: 2, action: "Add one rep" },
+      hold: { priority: 3, action: "Repeat your working sets" },
+      baseline: { priority: 4, action: "Repeat your working sets" }
+    };
+    let selected;
+    for (const exercise of exercises) {
+      const analysis = analyze(exercise.rows);
+      const choice = choices[analysis?.kind];
+      if (!choice || selected && selected.priority <= choice.priority) continue;
+      const {kind, targets, reason} = analysis;
+      if (!targets.length && kind !== "review") continue;
+      let detail = reason;
+      const targetText = target => `${target.weight.toLocaleString("en-US", { maximumFractionDigits: 4 })} lb × ${target.reps} ${target.reps === 1 ? "rep" : "reps"}`;
+      if (kind === "review") detail = "Keep the same weight and review your rest times or rep targets.";
+      else if (kind === "reps") {
+        const changed = targets.find(target => exercise.rows.some(row => row.set_number === target.setNumber && row.reps < target.reps));
+        if (changed) detail = `Set ${changed.setNumber} · ${targetText(changed)}`;
+      } else if (targets.every(target => target.weight === targets[0].weight && target.reps === targets[0].reps)) {
+        detail = `${targets.length > 1 ? `${targets.length} sets of ` : ""}${targetText(targets[0])}`;
+      }
+      selected = { ...choice, name: exercise.name, detail };
+    }
+    return selected || null;
+  }
+
+  return { canonicalExerciseNames, prepare, nextWorkoutPreview };
 }));

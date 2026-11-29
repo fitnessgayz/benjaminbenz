@@ -1,9 +1,17 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {timing, progress, logRow} = require("../js/client-hiit.js");
+const {timing, progress, logRow, cueSettings} = require("../js/client-hiit.js");
 
 const plan = {type: "general", work: 2, rest: 1, rounds: 2, movements: ["Squat", "Push-up"]};
 const session = {plan, runningSince: 0, accumulated: 0, endedAt: null};
+
+test("legacy HIIT plans keep their beep setting and new preferences validate cues per phase", () => {
+  assert.deepEqual(cueSettings({ sounds: true }), { sounds: true, workSound: "work", restSound: "rest", cueVolume: 100 });
+  assert.deepEqual(cueSettings({ sounds: true, workSound: "three-beeps", restSound: "whistle", cueVolume: 0 }),
+    { sounds: true, workSound: "three-beeps", restSound: "whistle", cueVolume: 0 });
+  assert.deepEqual(cueSettings({ sounds: "false", workSound: "whistle", restSound: "../work", cueVolume: -5 }),
+    { sounds: false, workSound: "work", restSound: "rest", cueVolume: 100 });
+});
 
 test("existing HIIT round semantics omit rest after the final round", () => {
   assert.equal(timing(plan).total, 9);

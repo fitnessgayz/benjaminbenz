@@ -87,6 +87,21 @@ test("the compact gym picker collapses history and lets clients remove gyms", ()
   assert.deepEqual(api.recentWorkoutGymLocations(), []);
 });
 
+test("new workouts use today's confirmed gym before the default and preserve explicit or stored gym choices", () => {
+  const current = "2026-10-07";
+  let storage = null;
+  const load = Function("window", "activeClientEmail", "trainingLogs", "workoutGymStorageKey", "normalizeClientEmail", "defaultWorkoutGymName", "todayDate",
+    `${sourceForFunction("normalizeWorkoutGymName")}\n${sourceForFunction("storedWorkoutGymLocation")}; return storedWorkoutGymLocation;`)(
+      { localStorage: { getItem: () => storage }, FWB_WEEKLY_ACTIVITY: { checkedInGym: (owner, date) => owner === "client@example.com" && date === current ? "Visited gym" : "" } },
+      "Client@example.com", [{ workout_title: "Saved session", entry_date: current, gym_name: "Gym on saved log" }], () => "key", email => email.toLowerCase(), () => "Default gym", () => current
+    );
+  assert.equal(load("New session"), "Visited gym");
+  assert.equal(load("New session", "2026-10-06"), "Default gym");
+  assert.equal(load("Saved session"), "Gym on saved log");
+  storage = "Selected manually";
+  assert.equal(load("New session"), "Selected manually");
+});
+
 test("an exercise without a demo photo uses highlighted muscle artwork", () => {
   const render = Function("exerciseMedia", "approvedExerciseForName", "normalizeMuscle",
     "inferExerciseMuscles", "muscleMeta", "escapeHtml",

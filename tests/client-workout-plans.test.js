@@ -44,6 +44,24 @@ test('rejects unsupported schedules and reports which day cannot be generated', 
   } }), /Day 2: No exercises available/);
 });
 
+test('opens programs synced by native clients and preserves their prescriptions and grouping', () => {
+  const id = '6f6adc4d-bcea-4afb-b0f2-a50d78d8786a';
+  const launch = { title: 'From iPhone', formatRaw: 'superset', workingSetCount: 2, exercises: [
+    { code: 'CARDIO', name: 'Cardio' },
+    { name: 'Squat', prescription: '2 × 8–12', groupID: 'A', groupKind: 'superset', instructions: ['Stand tall.', 'Bend at the knees.'] },
+    { name: 'Press', prescription: '2 × 8–12', groupID: 'A', groupKind: 'superset' }
+  ] };
+  const snapshot = { id: id.toUpperCase(), sessions: [{ launch }, { launch }], answers: { minutes: 30, formatRaw: 'superset' } };
+  const row = { id, title: 'Weekly plan', plan_kind: 'program', plan: {}, snapshot_json: JSON.stringify(snapshot) };
+  const saved = plans.readSavedPlan(row);
+  assert.equal(saved.plan.title, 'Weekly plan');
+  assert.equal(saved.canSoftDelete, true);
+  assert.equal(saved.plan.workouts[0].cardioPlacement, 'before');
+  assert.deepEqual(saved.plan.workouts[0].exercises[0], { ...launch.exercises[1], instructions: 'Stand tall. Bend at the knees.' });
+  assert.equal(plans.readSavedPlan({ ...row, plan_kind: 'session' }), null);
+  assert.equal(plans.readSavedPlan({ ...row, plan: { ...snapshot, sessions: [null] } }), null);
+});
+
 test('weekly formats and selected set counts reach every generated day', () => {
   const calls = [];
   const engine = { generate(input) {
