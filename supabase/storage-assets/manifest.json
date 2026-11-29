@@ -133,7 +133,10 @@
     "20261123164824_repair_reused_workout_history_ids.sql",
     "20261124174837_coach_activity_comment_notifications.sql",
     "20261124185356_coach_fwb_monthly_session_totals.sql",
-    "20261124185622_coach_alex_fitness_session_history.sql"
+    "20261124185622_coach_alex_fitness_session_history.sql",
+    "20261129183833_add_booty_builder_machine_exercises.sql",
+    "20261129183854_publish_booty_builder_machine_exercises.sql",
+    "20261129184616_add_booty_builder_exercise_illustrations.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,
@@ -13157,6 +13160,41 @@
       "objectPath": "anatomy/2026-11-23/wide-grip-assisted-pull-up.webp",
       "contentType": "image/webp",
       "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-deadlift.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-deadlift.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-split-squat.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-split-squat.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-hip-thrust.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-hip-thrust.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-step-up.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-step-up.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-pendulum-hip-press.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-pendulum-hip-press.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
     }
   ],
   "exerciseMedia": [
@@ -13876,7 +13914,7 @@
     },
     {
       "name": "Glute Machine Bulgarian Split Squat",
-      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/glute-machine-bulgarian-split-squat.webp",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-split-squat.webp",
       "motionUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-videos/generated/2026-10-04/glute-squat-machine-bulgarian-split-squat.mp4"
     },
     {
@@ -14859,7 +14897,7 @@
     },
     {
       "name": "Hip Thrust Machine",
-      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/hip-thrust-machine.webp",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-hip-thrust.webp",
       "motionUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/hip-thrust-machine-anatomy.webp"
     },
     {
@@ -15296,6 +15334,18 @@
     {
       "name": "Supine Hamstring Stretch",
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/supine-hamstring-stretch.webp"
+    },
+    {
+      "name": "Machine Deadlift",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-deadlift.webp"
+    },
+    {
+      "name": "Machine Step-Up",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-step-up.webp"
+    },
+    {
+      "name": "Pendulum Hip Press",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-pendulum-hip-press.webp"
     }
   ]
 }
