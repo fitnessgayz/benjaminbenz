@@ -14,6 +14,16 @@
   const templateID = "3593e1d7-4c7d-5bf0-938b-5da4257cc855";
   const uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
   const inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+  const cueOptions = {work: ["work", "three-beeps", "chime", "muted"], rest: ["rest", "whistle", "chime", "muted"]};
+
+  function cueSettings(values) {
+    return {
+      sounds: values?.sounds === true,
+      workSound: cueOptions.work.includes(values?.workSound) ? values.workSound : "work",
+      restSound: cueOptions.rest.includes(values?.restSound) ? values.restSound : "rest",
+      cueVolume: inRange(values?.cueVolume, 0, 100) && values.cueVolume % 5 === 0 ? values.cueVolume : 100
+    };
+  }
 
   function timing(plan) {
     if (!plan || !Object.hasOwn(workoutTypes, plan.type)
@@ -110,7 +120,7 @@
   }
 
   if (typeof module === "object" && module.exports) {
-    module.exports = {timing, progress, logRow, localDay};
+    module.exports = {timing, progress, logRow, localDay, cueSettings};
     return;
   }
 
@@ -123,8 +133,12 @@
   const pause = find("pause");
   const saveState = find("save-state");
   const retry = find("retry");
+  const soundSettings = document.getElementById("hiit-sound-settings");
+  const previewButtons = soundSettings.querySelectorAll("[data-hiit-preview]");
   const auth = window.FWB_AUTH_SESSION;
   let client, user, session, timer, wakeLock, audio, starting, saving, lastInterval;
+  let cueSource, audioReady, cueRequest = 0;
+  const cueBuffers = new Map();
   let stopped = false;
   let requestingWake = false;
   let lastWakeNotice = "";
@@ -156,6 +170,13 @@
     } catch {
       return null;
     }
+  }
+
+  function cueStorageKey() { return `fwb-web-hiit-cues:${user.id}`; }
+
+  function readCuePreferences() {
+    try { return JSON.parse(localStorage.getItem(cueStorageKey())); }
+    catch { return null; }
   }
 
   function eligibleWake() {
@@ -204,40 +225,104 @@
   }
 
   function unlockAudio() {
-    if (!(session?.plan.sounds || setup.elements.sounds.checked)) return;
     try {
-      if (!audio) audio = new window.AudioContext();
-      void audio.resume().catch(() => {});
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      audio ||= new Audio();
+      audioReady = audio.state === "running" ? Promise.resolve() : audio.resume().catch(() => {});
     } catch { /* Sound is optional. */ }
   }
 
-  function sound(phase) {
-    if (!session.plan.sounds || !audio || audio.state !== "running" || document.visibilityState !== "visible") return;
-    const tone = audio.createOscillator();
+  function cueBuffer(cue) {
+    if (!cueBuffers.has(cue)) {
+      const request = fetch(`/js/hiit-cues/${cue}.wav`).then(response => {
+        if (!response.ok) throw new Error("Cue unavailable");
+        return response.arrayBuffer();
+      }).then(bytes => audio.decodeAudioData(bytes)).catch(() => {
+        cueBuffers.delete(cue);
+        return null;
+      });
+      cueBuffers.set(cue, request);
+    }
+    return cueBuffers.get(cue);
+  }
+
+  function stopCue() {
+    cueRequest += 1;
+    cueSource?.stop();
+    cueSource = null;
+  }
+
+  function prepareCues(preferences) {
+    if (!audio || !preferences.sounds || !preferences.cueVolume) return;
+    const cues = new Set([preferences.workSound, preferences.restSound, "finished"]);
+    cues.delete("muted");
+    cues.forEach(cueBuffer);
+  }
+
+  async function playCue(cue, values) {
+    stopCue();
+    const request = cueRequest;
+    const {sounds, cueVolume} = cueSettings(values);
+    if (!sounds || !cueVolume || cue === "muted" || !audio) return;
+    const [buffer] = await Promise.all([cueBuffer(cue), audioReady]);
+    if (!buffer || request !== cueRequest || stopped || audio.state !== "running" || document.visibilityState !== "visible") return;
+    const source = audio.createBufferSource();
     const gain = audio.createGain();
-    const start = audio.currentTime;
-    tone.frequency.value = phase === "work" ? 680 : phase === "rest" ? 420 : 860;
-    gain.gain.setValueAtTime(0.1, start);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(start);
-    tone.stop(start + 0.25);
+    source.buffer = buffer;
+    gain.gain.value = cueVolume / 100;
+    source.connect(gain);
+    gain.connect(audio.destination);
+    source.onended = () => {
+      if (cueSource === source) cueSource = null;
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+    cueSource = source;
+  }
+
+  function sound(phase) {
+    const preferences = cueSettings(session.plan);
+    const cue = phase === "work" ? preferences.workSound : phase === "rest" ? preferences.restSound : "finished";
+    void playCue(cue, preferences);
+  }
+
+  function readCues() {
+    const {sounds, workSound, restSound, cueVolume} = setup.elements;
+    return cueSettings({sounds: sounds.checked, workSound: workSound.value, restSound: restSound.value,
+      cueVolume: cueVolume.valueAsNumber});
+  }
+
+  function syncCueFields(values) {
+    const preferences = cueSettings(values);
+    const {sounds, workSound, restSound, cueVolume} = setup.elements;
+    sounds.checked = preferences.sounds;
+    workSound.value = preferences.workSound;
+    restSound.value = preferences.restSound;
+    cueVolume.value = preferences.cueVolume;
+    const volume = `${preferences.cueVolume}%`;
+    cueVolume.setAttribute("aria-valuetext", volume);
+    find("volume-label").textContent = volume;
+    soundSettings.hidden = !preferences.sounds;
+    previewButtons.forEach(button => {
+      button.disabled = !preferences.cueVolume || preferences[`${button.dataset.hiitPreview}Sound`] === "muted";
+    });
   }
 
   function readPlan() {
-    const {type, work, rest, rounds, movements, sounds} = setup.elements;
+    const {type, work, rest, rounds, movements} = setup.elements;
     return {type: type.value, work: work.valueAsNumber, rest: rest.valueAsNumber, rounds: rounds.valueAsNumber,
-      movements: movements.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean), sounds: sounds.checked};
+      movements: movements.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean), ...readCues()};
   }
 
   function populate(plan) {
-    const {type, work, rest, rounds, movements, sounds} = setup.elements;
+    const {type, work, rest, rounds, movements} = setup.elements;
     type.value = plan.type;
     work.value = plan.work;
     rest.value = plan.rest;
     rounds.value = plan.rounds;
     movements.value = plan.movements.join("\n");
-    sounds.checked = Boolean(plan.sounds);
+    syncCueFields(plan);
     showPlanTime();
   }
 
@@ -348,7 +433,6 @@
   function showTimer() {
     setSection(running);
     showStatus();
-    lastInterval = undefined;
     tick();
     clearInterval(timer);
     if (!session.endedAt && session.runningSince != null) {
@@ -360,6 +444,8 @@
   function enterSetup() {
     clearInterval(timer);
     releaseWake();
+    stopCue();
+    lastInterval = undefined;
     session = null;
     persist();
     showStatus();
@@ -371,10 +457,28 @@
     stopped = true;
     clearInterval(timer);
     releaseWake();
+    stopCue();
     window.location.replace("/client-login.html?return_to=" + encodeURIComponent("/client-hiit.html"));
   }
 
   setup.addEventListener("input", showPlanTime);
+  setup.addEventListener("input", event => {
+    if (!event.target.matches('[name="sounds"], #hiit-sound-settings input, #hiit-sound-settings select')) return;
+    const preferences = readCues();
+    syncCueFields(preferences);
+    if (!preferences.sounds || !preferences.cueVolume) stopCue();
+    else {
+      if (event.target.name === "sounds") unlockAudio();
+      prepareCues(preferences);
+    }
+    try { if (user) localStorage.setItem(cueStorageKey(), JSON.stringify(preferences)); }
+    catch { /* Setup remains usable without persisted preferences. */ }
+  });
+  previewButtons.forEach(button => button.addEventListener("click", () => {
+    const preferences = readCues();
+    unlockAudio();
+    void playCue(preferences[`${button.dataset.hiitPreview}Sound`], preferences);
+  }));
   setup.addEventListener("submit", (event) => {
     event.preventDefault();
     if (stopped || session || !user) return;
@@ -383,7 +487,10 @@
       showStatus("Use up to 12 movements with 100 characters each. Keep the total time within 24 hours.", true);
       return;
     }
-    unlockAudio();
+    if (plan.sounds && plan.cueVolume) {
+      unlockAudio();
+      prepareCues(plan);
+    }
     const start = Date.now();
     session = {id: crypto.randomUUID(), setID: crypto.randomUUID(), plan, entryDate: localDay(start),
       startedAt: start, runningSince: start, accumulated: 0, endedAt: null};
@@ -397,7 +504,7 @@
     const now = Date.now();
     if (progress(session, now).phase === "finished") return finishSession(now);
     if (session.runningSince == null) {
-      unlockAudio();
+      if (session.plan.sounds) unlockAudio();
       session.runningSince = now;
       showTimer();
     } else {
@@ -405,6 +512,7 @@
       session.runningSince = null;
       clearInterval(timer);
       releaseWake();
+      stopCue();
       tick();
     }
     persist();
@@ -426,9 +534,10 @@
       void acquireWake();
     } else {
       releaseWake();
+      stopCue();
     }
   });
-  window.addEventListener("pagehide", releaseWake);
+  window.addEventListener("pagehide", () => { releaseWake(); stopCue(); });
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted || !session) return;
     tick();
@@ -458,6 +567,7 @@
         if (session.endedAt != null) renderFinished();
         else showTimer();
       } else {
+        syncCueFields(readCuePreferences());
         enterSetup();
       }
     } catch {
