@@ -1,7 +1,7 @@
 update public.exercise_library
 set
     instructions = 'Set both pulleys high with a D-handle on each side. Step slightly forward into a staggered stance and hold your upper arms out near shoulder height. Keep your elbows in place as you curl the handles toward your temples, palms facing in at the finish. Slowly extend your arms to the start.',
-    image_url = 'https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/jesus-christ-curl.png',
+    image_url = 'https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/jesus-christ-curl.webp',
     demo_url = 'https://www.youtube.com/watch?v=YJV2omshaFY',
     updated_at = now()
 where id = '16f38a9d-d42e-44db-860c-fd8b6ffeab7f'::uuid

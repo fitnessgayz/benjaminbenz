@@ -1,7 +1,6 @@
 {
   "version": 1,
   "migrations": [
-    "20261129083700_keep_cable_curl_in_anatomy_view.sql",
     "20261129082600_correct_cable_curl_and_seated_dip_media.sql",
     "20261129080502_spotter_club_members_and_mentions.sql",
     "20261129080109_spotter_club_post_history.sql",
@@ -12821,13 +12820,6 @@
       "bucket": "exercise-images",
       "objectPath": "anatomy/2026-11-23/jesus-christ-curl.webp",
       "contentType": "image/webp",
-      "cacheControl": 31536000
-    },
-    {
-      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/jesus-christ-curl.png",
-      "bucket": "exercise-images",
-      "objectPath": "anatomy/2026-11-29/jesus-christ-curl.png",
-      "contentType": "image/png",
       "cacheControl": 31536000
     },
     {
