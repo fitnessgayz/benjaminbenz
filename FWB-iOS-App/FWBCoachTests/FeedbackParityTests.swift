@@ -81,6 +81,54 @@ final class WorkoutAnalysisTests: XCTestCase {
                        [.init(setNumber: 1, weight: 100, reps: 10)])
     }
 
+    func testFirstWorkoutUsesRecordedSetsAsTheNextWorkoutBaseline() throws {
+        let current = loggedPress(day: 20, effort: 3, planned: true)
+        let analysis = WorkoutAnalysis(session: current, historyComplete: true, now: analysisDate(day: 22))
+        let suggestion = try XCTUnwrap(analysis.nextWorkoutPreview?.comparison)
+
+        XCTAssertNil(suggestion.previous)
+        XCTAssertEqual(suggestion.nextWorkoutAction, "Repeat your working sets")
+        XCTAssertEqual(suggestion.next.targets, [.init(setNumber: 1, weight: 100, reps: 10)])
+    }
+
+    func testRepeatedMissedRepTargetsSuggestReviewWithoutInventingTargets() throws {
+        let current = loggedPress(day: 20, reps: 6, effort: 1, planned: true)
+        let previous = loggedPress(day: 18, reps: 7, effort: 1, planned: true)
+        let analysis = WorkoutAnalysis(session: current, history: [previous], historyComplete: true,
+                                       now: analysisDate(day: 22))
+        let suggestion = try XCTUnwrap(analysis.nextWorkoutPreview?.comparison)
+
+        XCTAssertEqual(suggestion.previous?.reps, 7)
+        XCTAssertEqual(suggestion.next.kind, "review")
+        XCTAssertEqual(suggestion.nextWorkoutAction, "Review your plan")
+        XCTAssertTrue(suggestion.next.targets.isEmpty)
+        XCTAssertTrue(suggestion.next.reason.contains("review your rest times or rep targets"))
+    }
+
+    func testNextWorkoutPreviewNamesTheSetThatGetsAnAdditionalRep() throws {
+        let name = "Incline Barbell Bench Press"
+        let sessionID = UUID()
+        let date = "2026-11-20"
+        var config = pressConfig(for: name)
+        config.plannedSets = 2
+        let records = [10.0, 8.0].enumerated().map { index, reps in
+            WorkoutHistoryRecord(sessionID: sessionID, entryDate: date, workoutTitle: "Workout", exerciseCode: "A1",
+                exerciseName: name, setNumber: index + 1, weightUsed: 100, reps: reps, notes: nil,
+                completedAt: analysisDate(day: 20), effortScale: .rir, effortValue: 3,
+                setType: .working, progressionTarget: config)
+        }
+        let session = WorkoutHistorySession(entryDate: date, workoutTitle: "Workout", records: records)
+        let analysis = WorkoutAnalysis(session: session, historyComplete: true, now: analysisDate(day: 22))
+        let suggestion = try XCTUnwrap(analysis.nextWorkoutPreview?.comparison)
+
+        XCTAssertEqual(suggestion.nextWorkoutAction, "Add one rep")
+        XCTAssertTrue(suggestion.previewDetail?.contains("Set 2") == true)
+        XCTAssertEqual(suggestion.next.targets, [
+            .init(setNumber: 1, weight: 100, reps: 10),
+            .init(setNumber: 2, weight: 100, reps: 9)
+        ])
+    }
+
     func testPostFinishSnapshotKeepsGymEffortAndAssignedProgression() throws {
         let exercise = Exercise(code: "A1", name: "Incline Barbell Bench Press")
         let config = pressConfig(for: exercise.name)
@@ -118,10 +166,10 @@ final class WorkoutAnalysisTests: XCTestCase {
     }
 
     private func loggedPress(day: Int, name: String = "Incline Barbell Bench Press", gym: String? = nil, weight: Double = 100,
-                             effort: Double? = nil, planned: Bool = false, completed: Bool = true) -> WorkoutHistorySession {
+                             reps: Double = 10, effort: Double? = nil, planned: Bool = false, completed: Bool = true) -> WorkoutHistorySession {
         let entry = String(format: "2026-11-%02d", day)
         let row = WorkoutHistoryRecord(sessionID: UUID(), entryDate: entry, workoutTitle: "Workout",
-            exerciseCode: "A1", exerciseName: name, gymName: gym, setNumber: 1, weightUsed: weight, reps: 10,
+            exerciseCode: "A1", exerciseName: name, gymName: gym, setNumber: 1, weightUsed: weight, reps: reps,
             notes: nil, completedAt: completed ? analysisDate(day: day) : nil, effortScale: effort == nil ? nil : .rir,
             effortValue: effort, setType: .working, progressionTarget: planned ? pressConfig(for: name) : nil)
         return WorkoutHistorySession(entryDate: entry, workoutTitle: "Workout", records: [row])

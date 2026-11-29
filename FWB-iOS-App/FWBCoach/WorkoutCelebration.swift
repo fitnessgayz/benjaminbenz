@@ -49,7 +49,55 @@ struct WorkoutAnalysisComparison {
 
     let current: Result?
     let previous: Result?
+    let loggedTargets: [WorkoutProgressionTarget]
     let next: WorkoutProgressionRecommendation
+
+    var nextWorkoutAction: String {
+        switch next.kind {
+        case "increase": "Increase weight"
+        case "reps": "Add one rep"
+        case "review": "Review your plan"
+        case "disabled": "Suggestions off"
+        case "unavailable": "Check your working sets"
+        default: next.targets.isEmpty ? "Build a baseline" : "Repeat your working sets"
+        }
+    }
+
+    var previewPriority: Int? {
+        switch next.kind {
+        case "review": 0
+        case "increase": 1
+        case "reps": 2
+        case "hold" where !next.targets.isEmpty: 3
+        default: nil
+        }
+    }
+
+    var previewDetail: String? {
+        switch next.kind {
+        case "review":
+            return "Keep the same weight and review your rest or rep targets."
+        case "increase":
+            return next.targets.first.map {
+                next.targets.count > 1 ? "\(next.targets.count) sets of \(Self.targetText($0))" : Self.targetText($0)
+            }
+        case "reps":
+            let changed = next.targets.first { target in
+                loggedTargets.contains { $0.setNumber == target.setNumber && $0.reps < target.reps }
+            }
+            return changed.map { "Set \($0.setNumber) · \(Self.targetText($0))" }
+        default:
+            return next.targets.count == 1 ? next.targets.first.map(Self.targetText) : nil
+        }
+    }
+
+    static func targetText(_ target: WorkoutProgressionTarget) -> String {
+        "\(load(target.weight)) × \(target.reps) \(target.reps == 1 ? "rep" : "reps")"
+    }
+
+    static func load(_ weight: Double) -> String {
+        "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb"
+    }
 }
 
 struct WorkoutAnalysis: Identifiable {
@@ -59,6 +107,12 @@ struct WorkoutAnalysis: Identifiable {
     let metrics: [WorkoutCelebrationMetric]
     let highlights: [String]
     let exercises: [WorkoutAnalysisExercise]
+
+    var nextWorkoutPreview: WorkoutAnalysisExercise? {
+        exercises.compactMap { exercise in
+            exercise.comparison?.previewPriority.map { (exercise, $0) }
+        }.min { $0.1 < $1.1 }?.0
+    }
 
     static func canAnalyze(_ session: WorkoutHistorySession) -> Bool {
         guard !session.records.isEmpty else { return false }
@@ -194,9 +248,10 @@ struct WorkoutAnalysis: Identifiable {
         } else {
             recommendation = .init(kind: "hold", reason: currentTargets.isEmpty
                 ? "Log a working set with weight and reps to get a target."
-                : "No progression plan was recorded. Repeat the working weights and reps you logged.", targets: currentTargets)
+                : "Use the sets you logged as a starting point. Set a rep range in Progression settings to get more specific suggestions.",
+                targets: currentTargets)
         }
-        return WorkoutAnalysisComparison(current: current, previous: previous, next: recommendation)
+        return WorkoutAnalysisComparison(current: current, previous: previous, loggedTargets: currentTargets, next: recommendation)
     }
 
     private static func sameGym(_ recordGym: String?, _ currentGym: String?) -> Bool {
@@ -232,12 +287,19 @@ struct WorkoutAnalysis: Identifiable {
         config: WorkoutProgressionConfig, current: [WorkoutHistoryRecord], prior: [[WorkoutHistoryRecord]],
         repeatTargets: [WorkoutProgressionTarget], historyComplete: Bool, now: Date
     ) -> WorkoutProgressionRecommendation {
+        guard historyComplete else {
+            let reason = repeatTargets.isEmpty
+                ? "Log a working set with weight and reps to get a target."
+                : "Use the sets you logged as a starting point while your recent history loads."
+            return .init(kind: "hold", reason: reason, targets: repeatTargets)
+        }
         let name = String(config.exerciseKey.dropFirst(5))
         let relevantCurrent = current.filter { !$0.isWarmUp }
         let inputs = (relevantCurrent + prior.flatMap { $0 }).map { WorkoutProgressionHistoryInput($0, matchingExerciseName: name) }
         let recommendation = WorkoutProgression.recommend(config: config, inputs: inputs, now: now,
-                                                          historyComplete: historyComplete, requiresRecordedEffort: true)
-        guard recommendation.kind == "increase" || recommendation.kind == "reps" else {
+                                                          requiresRecordedEffort: true)
+        let needsMultipleSessions = recommendation.kind == "increase" || recommendation.kind == "review"
+        guard needsMultipleSessions || recommendation.kind == "reps" else {
             return .init(kind: "hold", reason: recommendation.reason, targets: repeatTargets)
         }
         // Historical entry dates define precedence in Analyze. A late sync or edit
@@ -246,11 +308,16 @@ struct WorkoutAnalysis: Identifiable {
         let priorTimes = prior.map { $0.compactMap(\.completedAt).max() }
         let ranked = ([newest] + priorTimes).compactMap { $0 }
         guard newest != nil, zip(ranked, ranked.dropFirst()).allSatisfy({ $0.0 > $0.1 }),
-              recommendation.kind != "increase" || prior.prefix(config.requiredSessions - 1).allSatisfy({ rows in
+              !needsMultipleSessions || prior.prefix(config.requiredSessions - 1).allSatisfy({ rows in
                   hasDistinctWorkingSets(rows) && rows.allSatisfy { $0.completedAt != nil }
               }) else {
             return .init(kind: "hold", reason: "Repeat your recorded targets until recent sessions can be compared reliably.",
                          targets: repeatTargets)
+        }
+        if recommendation.kind == "review" {
+            return .init(kind: "review",
+                reason: "Recent sessions missed the lower rep target. Keep the same weight and review your rest times or rep targets.",
+                targets: [])
         }
         return recommendation
     }
@@ -816,12 +883,19 @@ private struct WorkoutAnalysisView: View {
                                 .foregroundStyle(Color.fwbLime)
                         }
                     }
+                    if analysis.exercises.contains(where: { $0.comparison != nil }) {
+                        Text("Next workout")
+                            .font(FWBFont.title3.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("workoutAnalysis.nextWorkout")
+                    }
                     ForEach(analysis.exercises) { exercise in
                         FWBRule()
                         Text(exercise.name.fwbTitleCased)
                             .font(FWBFont.headline.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         if let comparison = exercise.comparison {
+                            nextWorkoutTargets(comparison)
                             exerciseComparison(comparison)
                         }
                         metricGrid(exercise.metrics)
@@ -844,14 +918,41 @@ private struct WorkoutAnalysisView: View {
         }
     }
 
+    private func nextWorkoutTargets(_ comparison: WorkoutAnalysisComparison) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(comparison.nextWorkoutAction)
+                .font(FWBFont.subheadline.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
+            Text(comparison.next.reason)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            let targets = comparison.next.targets
+            if let first = targets.first, targets.count > 1,
+               targets.enumerated().allSatisfy({ index, target in
+                   target.setNumber == index + 1 && target.weight == first.weight && target.reps == first.reps
+               }) {
+                comparisonLine("\(targets.count) sets", WorkoutAnalysisComparison.targetText(first))
+            } else {
+                ForEach(targets, id: \.setNumber) { target in
+                    comparisonLine("Set \(target.setNumber)", WorkoutAnalysisComparison.targetText(target))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
+        .accessibilityElement(children: .contain)
+    }
+
     private func exerciseComparison(_ comparison: WorkoutAnalysisComparison) -> some View {
         let results = [
             comparison.previous.map {
                 WorkoutCelebrationMetric(title: "Previous · \(WorkoutHistoryFormat.date($0.entryDate))",
-                                         value: "\(load($0.weight)) × \($0.reps) reps")
+                                         value: "\(WorkoutAnalysisComparison.load($0.weight)) × \($0.reps)")
             },
             comparison.current.map {
-                WorkoutCelebrationMetric(title: "Top set this workout", value: "\(load($0.weight)) × \($0.reps) reps")
+                WorkoutCelebrationMetric(title: "Top set this workout", value: "\(WorkoutAnalysisComparison.load($0.weight)) × \($0.reps)")
             }
         ].compactMap { $0 }
 
@@ -866,26 +967,6 @@ private struct WorkoutAnalysisView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
-
-            if !comparison.next.targets.isEmpty {
-                Text("Next targets from this workout")
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .padding(.top, 4)
-            }
-            let targets = comparison.next.targets
-            if let first = targets.first, targets.count > 1,
-               targets.allSatisfy({ $0.weight == first.weight && $0.reps == first.reps }) {
-                comparisonLine("\(targets.count) sets", "\(load(first.weight)) × \(first.reps) reps")
-            } else {
-                ForEach(targets, id: \.setNumber) { target in
-                    comparisonLine("Set \(target.setNumber)", "\(load(target.weight)) × \(target.reps) reps")
-                }
-            }
-            Text(comparison.next.reason)
-                .font(FWBFont.footnote)
-                .foregroundStyle(Color.fwbMuted)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
     }
@@ -895,7 +976,7 @@ private struct WorkoutAnalysisView: View {
         var changes: [String] = []
         let weightDifference = current.weight - previous.weight
         if weightDifference != 0 {
-            changes.append("\(load(abs(weightDifference))) \(weightDifference > 0 ? "heavier" : "lighter")")
+            changes.append("\(WorkoutAnalysisComparison.load(abs(weightDifference))) \(weightDifference > 0 ? "heavier" : "lighter")")
         }
         let repDifference = current.reps - previous.reps
         if repDifference != 0 {
@@ -915,10 +996,6 @@ private struct WorkoutAnalysisView: View {
                 .monospacedDigit()
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func load(_ weight: Double) -> String {
-        "\(weight.formatted(.number.precision(.fractionLength(0...2)))) lb"
     }
 
     private func metricGrid(_ metrics: [WorkoutCelebrationMetric]) -> some View {
@@ -968,10 +1045,14 @@ struct WorkoutCelebrationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     celebrationHero
-                    summaryCard
                     if showsAnalysis, let analysis = celebration.analysis {
-                        WorkoutAnalysisButton(identifier: "celebration.analyze") { analysis }
+                        if let exercise = analysis.nextWorkoutPreview, let comparison = exercise.comparison {
+                            nextWorkoutCard(exercise: exercise, comparison: comparison, analysis: analysis)
+                        } else {
+                            WorkoutAnalysisButton(identifier: "celebration.analyze") { analysis }
+                        }
                     }
+                    summaryCard
                     if let progress = celebration.progress {
                         if celebration.earnedXP > 0 {
                             Label("+\(celebration.earnedXP) XP earned", systemImage: "sparkles")
@@ -1003,6 +1084,32 @@ struct WorkoutCelebrationView: View {
             UIAccessibility.post(notification: .announcement, argument: celebration.headline)
             await runCelebrationAnimation()
         }
+    }
+
+    private func nextWorkoutCard(exercise: WorkoutAnalysisExercise, comparison: WorkoutAnalysisComparison,
+                                 analysis: WorkoutAnalysis) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Next workout", systemImage: "arrow.forward.circle")
+                .font(FWBFont.headline.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("celebration.nextWorkout")
+            Text(exercise.name.fwbTitleCased)
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbWarmWhite)
+            Text(comparison.nextWorkoutAction)
+                .font(FWBFont.title3.weight(.bold))
+                .foregroundStyle(Color.fwbWarmWhite)
+            if let detail = comparison.previewDetail {
+                Text(detail)
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            WorkoutAnalysisButton(identifier: "celebration.analyze") { analysis }
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwbCard()
     }
 
     private var celebrationHero: some View {
