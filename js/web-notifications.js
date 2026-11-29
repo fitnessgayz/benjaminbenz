@@ -1,7 +1,7 @@
 (function attachFwbWebNotifications(global) {
   "use strict";
 
-  const defaultServiceWorkerUrl = "/timer-notifications-sw.js?v=web-push-notifications-4";
+  const defaultServiceWorkerUrl = "/timer-notifications-sw.js?v=wave-barbell-1";
   const modernFunctionName = "send-web-push";
   const deployedFunctionName = "fwb-web-push";
   const maximumInboxItems = 12;

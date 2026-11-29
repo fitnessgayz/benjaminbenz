@@ -62,7 +62,7 @@ test("mobile coach tabs use client-style icons, labels, and selected state", () 
 
   const ownerToolsMarkup = navMarkup.match(/<a[^>]+admin-tab-owner-tools[\s\S]*?<\/a>/)?.[0];
   assert.match(ownerToolsMarkup || "", /href="\/gruntr-admin\.html"[^>]*aria-label="GRUNTR Admin"/);
-  assert.match(ownerToolsMarkup, /src="\/images\/gruntr\/client-pulse-light\/icon-32\.png\?v=electric-gold-1"/);
+  assert.match(ownerToolsMarkup, /src="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
   assert.match(navMarkup, /data-admin-tab="home"[\s\S]*?admin-tab-owner-tools[\s\S]*?data-admin-tab="notifications"/);
   assert.equal((navMarkup.replace(ownerToolsMarkup, "").match(/<svg class="admin-nav-icon/g) || []).length, 8);
   assert.match(navMarkup, /data-admin-tab="inbox"[^>]*aria-label="Inbox"/);

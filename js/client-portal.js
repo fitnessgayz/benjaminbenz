@@ -211,7 +211,7 @@ const restTimerNotificationPreferenceStorageKey = "fwb_rest_timer_notifications_
 const autoRestTimerPreferenceStorageKey = "fwb_auto_rest_timer_v1";
 const autoCollapseCompletedExercisesStorageKey = "fwb_auto_collapse_completed_exercises_v1";
 const dailyCheckinPromptStorageKey = "fwb_daily_checkin_prompt_enabled_v1";
-const restTimerNotificationServiceWorkerUrl = "/timer-notifications-sw.js?v=gruntr-pulse-1380";
+const restTimerNotificationServiceWorkerUrl = "/timer-notifications-sw.js?v=wave-barbell-1";
 let exerciseLibraryEntries = [];
 const exerciseNameRefreshTimers = new WeakMap();
 const exerciseNameRefreshDelay = 120;
@@ -8364,8 +8364,8 @@ async function showRestTimerCompleteNotification() {
 
   const options = {
     body: "Your next set is ready.",
-    icon: "/images/gruntr/client-pulse-1380/icon-192.png",
-    badge: "/images/gruntr/client-pulse-1380/notification-badge-96.png",
+    icon: "/images/gruntr/wave-barbell-dark/icon-192.png",
+    badge: "/images/gruntr/wave-barbell-dark/notification-badge-96.png",
     tag: "fwb-rest-timer-complete",
     renotify: true,
     silent: false,

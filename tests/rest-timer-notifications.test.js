@@ -434,8 +434,9 @@ test("web push keeps coach artwork separate from client pulse artwork", async ()
 
   const coach = await push({ icon: "/fwb-brand-icon-gold-192-v5.png", badge: "/favicon-32.png",
     data: { url: "/coach-admin.html?tab=notifications" } });
-  assert.equal(coach.icon, "/images/gruntr/client-22e30eae/icon-192.png");
-  assert.equal(coach.badge, "/images/gruntr/client-22e30eae/notification-badge-96.png");
+  assert.equal(coach.icon, "/images/gruntr/wave-barbell-light/icon-192.png");
+  assert.equal(coach.badge, "/images/gruntr/wave-barbell-light/notification-badge-96.png");
+  for (const artwork of [coach.icon, coach.badge]) assert.ok(fs.existsSync(path.join(root, artwork)));
   assert.match(coach.data.url, /\/coach-admin\.html\?tab=notifications$/);
   const coachExplicit = await push({ icon: "/images/gruntr/client-22e30eae/icon-192.png",
     badge: "/images/gruntr/client-22e30eae/notification-badge-96.png",
@@ -456,9 +457,9 @@ test("client PWA opens at the dashboard and cache-busts notification assets", ()
   assert.equal(manifest.start_url, "/client-dashboard.html");
   assert.equal(manifest.display, "standalone");
   assert.match(dashboard, /href="\/client\.webmanifest(?:\?[^"\s]+)?"/);
-  assert.match(dashboard, /js\/web-notifications\.js\?[^"\s]+&amp;notification-artwork=2"/);
-  assert.match(dashboard, /js\/client-portal\.js\?[^"\s]+&amp;notification-artwork=2(?:&amp;[^"\s]+)?"/);
-  assert.match(dashboard, /js\/client-unfinished-workout-reminder\.js\?[^"\s]+&amp;notification-artwork=2(?:&amp;[^"\s]+)?"/);
+  assert.match(dashboard, /js\/web-notifications\.js\?[^"\s]+&amp;notification-artwork=3"/);
+  assert.match(dashboard, /js\/client-portal\.js\?[^"\s]+&amp;notification-artwork=3(?:&amp;[^"\s]+)?"/);
+  assert.match(dashboard, /js\/client-unfinished-workout-reminder\.js\?[^"\s]+&amp;notification-artwork=3(?:&amp;[^"\s]+)?"/);
 });
 
 test("Pages deployment includes the client manifest and timer service worker", () => {
