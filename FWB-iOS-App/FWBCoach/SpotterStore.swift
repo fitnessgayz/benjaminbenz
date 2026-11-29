@@ -105,11 +105,47 @@ struct SpotterClubPost: Decodable, Identifiable, Equatable {
     let body: String
     let createdAt: String
     let mine: Bool
+    var author: SpotterClubMember? = nil
+    var mentions: [SpotterClubMentionedMember]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, body, mine
+        case id, body, mine, author, mentions
         case authorName = "author_name"
         case createdAt = "created_at"
+    }
+}
+
+struct SpotterClubMentionedMember: Decodable, Equatable {
+    let id: UUID
+    let name: String
+}
+
+struct SpotterClubMember: Decodable, Identifiable, Hashable {
+    let id: UUID
+    let name: String
+    let portraitPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case portraitPath = "portrait_path"
+    }
+}
+
+struct SpotterClubMention: Encodable, Equatable {
+    let id: UUID
+    let label: String
+
+    func appears(in text: String) -> Bool {
+        let name = NSRegularExpression.escapedPattern(for: label)
+        return text.range(of: "(?<!\\S)@\(name)(?=$|[\\s\\p{P}])", options: .regularExpression) != nil
+    }
+
+    static func activeQuery(in text: String) -> (start: String.Index, query: String)? {
+        guard let at = text.lastIndex(of: "@"),
+              at == text.startIndex || text[text.index(before: at)].isWhitespace else { return nil }
+        let name = text[text.index(after: at)...]
+        guard name.count <= 60, !name.contains(where: \.isNewline), name.last?.isWhitespace != true else { return nil }
+        return (at, String(name))
     }
 }
 
@@ -364,6 +400,7 @@ final class SpotterStore: ObservableObject {
     @Published private(set) var isLoadingJoinedClubs = false
     @Published private(set) var clubPosts: [SpotterClubPost] = []
     @Published private(set) var isLoadingClubPosts = false
+    @Published private(set) var hasOlderClubPosts = false
     @Published private(set) var messages: [SpotterMessage] = []
     @Published private(set) var isLoadingMembers = false
     @Published private(set) var isLoadingConnections = false
@@ -392,7 +429,7 @@ final class SpotterStore: ObservableObject {
     private var joinedClubsRequestID = UUID()
     private var clubPostsRequestID = UUID()
     private var selectedClubID: String?
-    private var pendingClubPosts: [String: PendingMessage] = [:]
+    private var pendingClubPosts: [String: PendingClubPost] = [:]
     #if DEBUG
     private var isGlassAudit = false
     private var auditClubPosts: [String: [SpotterClubPost]] = [:]
@@ -413,6 +450,12 @@ final class SpotterStore: ObservableObject {
     private struct PendingMessage {
         let id = UUID()
         let body: String
+    }
+
+    private struct PendingClubPost {
+        let id = UUID()
+        let body: String
+        let mentions: [SpotterClubMention]
     }
 
     private final class CachedDiscoveryPortrait {
@@ -896,8 +939,14 @@ final class SpotterStore: ObservableObject {
         }
     }
 
-    func refreshClubPosts(_ club: SpotterLocalClub) async {
+    func refreshClubPosts(_ club: SpotterLocalClub, loadOlder: Bool = false) async {
         struct Parameters: Encodable { let p_club: String; let p_city_id: String? }
+        struct OlderParameters: Encodable {
+            let p_club: String
+            let p_city_id: String?
+            let p_before_at: String
+            let p_before_id: UUID
+        }
 
         let key = club.key
         guard profile?.canAccessClubs == true, let current = localClub(withKey: key),
@@ -905,6 +954,8 @@ final class SpotterStore: ObservableObject {
             if selectedClubID == key { closeClubBoard() }
             return
         }
+        let cursor = loadOlder ? clubPosts.last : nil
+        if loadOlder && (selectedClubID != key || isLoadingClubPosts || !hasOlderClubPosts || cursor == nil) { return }
         if selectedClubID != key {
             closeClubBoard()
             selectedClubID = key
@@ -930,15 +981,25 @@ final class SpotterStore: ObservableObject {
         defer { if clubPostsRequestID == requestID { isLoadingClubPosts = false } }
 
         do {
-            let posts: [SpotterClubPost] = try await rpc("spotter_club_posts", params: Parameters(
-                p_club: club.id, p_city_id: club.city?.id
-            ))
+            let posts: [SpotterClubPost]
+            if let cursor {
+                posts = try await rpc("spotter_older_club_posts", params: OlderParameters(
+                    p_club: club.id, p_city_id: club.city?.id, p_before_at: cursor.createdAt, p_before_id: cursor.id
+                ))
+            } else {
+                posts = try await rpc("spotter_club_posts", params: Parameters(p_club: club.id, p_city_id: club.city?.id))
+            }
             guard clubPostsRequestID == requestID, selectedClubID == key else { return }
-            clubPosts = posts
+            if loadOlder { clubPosts.append(contentsOf: posts) }
+            else { clubPosts = posts }
+            hasOlderClubPosts = posts.count == 40
         } catch {
             guard clubPostsRequestID == requestID, selectedClubID == key else { return }
-            clubPosts = []
-            showError(error, fallback: "Club posts couldn’t load. Try again.")
+            if !loadOlder {
+                clubPosts = []
+                hasOlderClubPosts = false
+            }
+            showError(error, fallback: loadOlder ? "Older posts couldn’t load. Try again." : "Club posts couldn’t load. Try again.")
         }
     }
 
@@ -946,15 +1007,47 @@ final class SpotterStore: ObservableObject {
         selectedClubID = nil
         clubPostsRequestID = UUID()
         isLoadingClubPosts = false
+        hasOlderClubPosts = false
         clubPosts = []
     }
 
-    func postToClub(_ club: SpotterLocalClub, body: String) async -> Bool {
+    func clubMembers(
+        _ club: SpotterLocalClub, query: String = "", offset: Int = 0, excludingSelf: Bool = false
+    ) async throws -> [SpotterClubMember] {
+        struct Parameters: Encodable {
+            let p_club: String
+            let p_city_id: String?
+            let p_query: String
+            let p_offset: Int
+        }
+
+        guard club.joined, club.waiverAccepted else { return [] }
+        #if DEBUG
+        if isGlassAudit {
+            let member = SpotterClubMember(id: UUID(uuidString: "6A077BB8-E496-4BC5-B46B-8FB6BBF5CB4E")!,
+                                           name: "Jordan", portraitPath: "spotter-glass-audit-mateo")
+            return offset == 0 && (query.isEmpty || member.name.localizedStandardContains(query)) ? [member] : []
+        }
+        #endif
+        let members: [SpotterClubMember] = try await rpc("spotter_club_members", params: Parameters(
+            p_club: club.id, p_city_id: club.city?.id, p_query: query, p_offset: offset
+        ))
+        return excludingSelf ? members.filter { $0.id != accountID } : members
+    }
+
+    func postToClub(_ club: SpotterLocalClub, body: String, mentions: [SpotterClubMention] = []) async -> Bool {
         struct Parameters: Encodable {
             let p_club: String
             let p_post_id: UUID
             let p_body: String
             let p_city_id: String?
+        }
+        struct MentionParameters: Encodable {
+            let p_club: String
+            let p_post_id: UUID
+            let p_body: String
+            let p_city_id: String?
+            let p_mentions: [SpotterClubMention]
         }
 
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -963,7 +1056,8 @@ final class SpotterStore: ObservableObject {
 
         #if DEBUG
         if isGlassAudit {
-            let post = SpotterClubPost(id: UUID(), authorName: "You", body: body, createdAt: "", mine: true)
+            let post = SpotterClubPost(id: UUID(), authorName: "You", body: body, createdAt: "", mine: true,
+                                      mentions: mentions.map { SpotterClubMentionedMember(id: $0.id, name: $0.label) })
             auditClubPosts[key, default: []].insert(post, at: 0)
             await refreshClubPosts(club)
             return true
@@ -971,12 +1065,20 @@ final class SpotterStore: ObservableObject {
         #endif
 
         return await mutation("Your club post couldn’t be sent. Try again.") {
-            let previous = pendingClubPosts[key].flatMap { $0.body == body ? $0 : nil }
-            let post = previous ?? PendingMessage(body: body)
+            let previous = pendingClubPosts[key].flatMap { $0.body == body && $0.mentions == mentions ? $0 : nil }
+            let post = previous ?? PendingClubPost(body: body, mentions: mentions)
             pendingClubPosts[key] = post
-            let confirmed: Bool = try await rpc("spotter_post_to_club", params: Parameters(
-                p_club: club.id, p_post_id: post.id, p_body: post.body, p_city_id: club.city?.id
-            ))
+            let confirmed: Bool
+            if post.mentions.isEmpty {
+                confirmed = try await rpc("spotter_post_to_club", params: Parameters(
+                    p_club: club.id, p_post_id: post.id, p_body: post.body, p_city_id: club.city?.id
+                ))
+            } else {
+                confirmed = try await rpc("spotter_post_to_club_with_mentions", params: MentionParameters(
+                    p_club: club.id, p_post_id: post.id, p_body: post.body,
+                    p_city_id: club.city?.id, p_mentions: post.mentions
+                ))
+            }
             guard confirmed else { throw SpotterError.notConfirmed }
             pendingClubPosts.removeValue(forKey: key)
             if selectedClubID == key { await refreshClubPosts(club) }

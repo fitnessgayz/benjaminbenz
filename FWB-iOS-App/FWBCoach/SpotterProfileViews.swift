@@ -558,6 +558,121 @@ struct SpotterPortraitTile: View {
     }
 }
 
+struct SpotterClubPortrait: View {
+    let store: SpotterStore
+    let path: String?
+    let name: String
+    var size: CGFloat
+
+    var body: some View {
+        SpotterPhotoImage(store: store, path: path, name: name, aspectRatio: 1)
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+    }
+}
+
+struct SpotterClubMemberCard: View {
+    let store: SpotterStore
+    let member: SpotterClubMember
+
+    var body: some View {
+        VStack(spacing: 14) {
+            SpotterClubPortrait(store: store, path: member.portraitPath, name: member.name, size: 120)
+            Text(member.name)
+                .font(FWBFont.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(Color.fwbInk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+        .background(Color.fwbCanvas)
+    }
+}
+
+struct SpotterClubMembersView: View {
+    let store: SpotterStore
+    let club: SpotterLocalClub
+    @Environment(\.dismiss) private var dismiss
+    @State private var members: [SpotterClubMember] = []
+    @State private var query = ""
+    @State private var selection: SpotterClubMember?
+    @State private var nextOffset = 0
+    @State private var hasMore = false
+    @State private var isLoading = true
+    @State private var loadError = false
+    @State private var requestID = UUID()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(members) { member in
+                    Button { selection = member } label: {
+                        HStack(spacing: 12) {
+                            SpotterClubPortrait(store: store, path: member.portraitPath, name: member.name, size: 44)
+                            Text(member.name).font(FWBFont.body)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                if isLoading {
+                    ProgressView("Loading members…")
+                } else if loadError {
+                    Button("Couldn’t load members. Retry") { Task { await load(query: query, offset: nextOffset) } }
+                } else if members.isEmpty {
+                    Text(query.isEmpty ? "No members to show." : "No members match your search.")
+                        .foregroundStyle(Color.fwbMuted)
+                } else if hasMore {
+                    Button("Load more members") { Task { await load(query: query, offset: nextOffset) } }
+                }
+            }
+            .searchable(text: $query, prompt: "Find a member")
+            .navigationTitle("Club Members")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $selection) { member in
+                SpotterClubMemberCard(store: store, member: member)
+                    .navigationTitle("Club Member")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+            .task(id: query) { await load(query: query, offset: 0) }
+        }
+    }
+
+    @MainActor
+    private func load(query: String, offset: Int) async {
+        guard offset == 0 || !isLoading else { return }
+        let request = UUID()
+        requestID = request
+        if offset == 0 {
+            nextOffset = 0
+            members = []
+        }
+        isLoading = true
+        loadError = false
+        defer { if requestID == request { isLoading = false } }
+
+        do {
+            if !query.isEmpty && offset == 0 { try await Task.sleep(for: .milliseconds(250)) }
+            let page = try await store.clubMembers(club, query: query, offset: offset)
+            guard !Task.isCancelled, requestID == request else { return }
+            let loadedIDs = Set(members.map(\.id))
+            members += page.filter { !loadedIDs.contains($0.id) }
+            nextOffset = offset + page.count
+            hasMore = page.count == 25
+        } catch {
+            if !Task.isCancelled, requestID == request { loadError = true }
+        }
+    }
+}
+
 struct SpotterDiscoveryPortrait: View {
     let store: SpotterStore
     let member: SpotterMember
@@ -1080,9 +1195,9 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
                 if isDemo { demoBadge.padding(12) }
             }
             .overlay(alignment: .topTrailing) { options().padding(8) }
-            .overlay { pageButtons }
+            .overlay(alignment: .trailing) { pageButtons }
             .clipShape(.rect(cornerRadius: 20))
-            .offset(x: reduceMotion ? 0 : dragOffset)
+            .offset(y: reduceMotion ? 0 : dragOffset)
     }
 
     private var demoBadge: some View {
@@ -1096,12 +1211,11 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
     }
 
     private var pageButtons: some View {
-        HStack {
-            pageButton("Previous profile", icon: "chevron.left", enabled: canGoBack, action: onPrevious)
-            Spacer(minLength: 0)
-            pageButton("Next profile", icon: "chevron.right", enabled: canGoForward, action: onNext)
+        VStack(spacing: 0) {
+            pageButton("Previous profile", icon: "chevron.up", enabled: canGoBack, action: onPrevious)
+            pageButton("Next profile", icon: "chevron.down", enabled: canGoForward, action: onNext)
         }
-        .padding(.horizontal, 3)
+        .padding(.trailing, 3)
     }
 
     private func pageButton(_ title: String, icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -1121,26 +1235,26 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
     }
 
     private var profileSwipe: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
             .updating($dragOffset) { gesture, offset, _ in
-                let horizontal = gesture.translation.width
-                let canPage = horizontal < 0 ? canGoForward : canGoBack
-                if canPage, isHorizontalSwipe(gesture.translation) {
-                    offset = max(-96, min(96, horizontal * 0.7))
+                let vertical = gesture.translation.height
+                let canPage = vertical < 0 ? canGoForward : canGoBack
+                if canPage, isVerticalSwipe(gesture.translation) {
+                    offset = max(-96, min(96, vertical * 0.7))
                 } else {
                     offset = 0
                 }
             }
             .onEnded { gesture in
-                let horizontal = gesture.translation.width
-                guard abs(horizontal) >= 60, isHorizontalSwipe(gesture.translation) else { return }
-                if horizontal < 0, canGoForward { onNext() }
-                if horizontal > 0, canGoBack { onPrevious() }
+                let vertical = gesture.translation.height
+                guard abs(vertical) >= 60, isVerticalSwipe(gesture.translation) else { return }
+                if vertical < 0, canGoForward { onNext() }
+                if vertical > 0, canGoBack { onPrevious() }
             }
     }
 
-    private func isHorizontalSwipe(_ translation: CGSize) -> Bool {
-        abs(translation.width) > abs(translation.height) * 1.5
+    private func isVerticalSwipe(_ translation: CGSize) -> Bool {
+        abs(translation.height) > abs(translation.width) * 1.5
     }
 }
 
@@ -1226,8 +1340,8 @@ struct SpotterDemoProfilesDeck: View {
                 card(example, profiles: profiles, index: index)
                     .id(example.id)
                     .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .offset(x: CGFloat(direction) * 42).combined(with: .opacity),
-                        removal: .offset(x: CGFloat(direction) * -42).combined(with: .opacity)
+                        insertion: .offset(y: CGFloat(direction) * 42).combined(with: .opacity),
+                        removal: .offset(y: CGFloat(direction) * -42).combined(with: .opacity)
                     ))
             }
         }

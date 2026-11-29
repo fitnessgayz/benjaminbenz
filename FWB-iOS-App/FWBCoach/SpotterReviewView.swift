@@ -12,6 +12,7 @@ struct SpotterView: View {
     private var duoLayout = ClientDuoLayout()
     private let onExit: () -> Void
     private let notificationUnreadCount: Int
+    private let requestsRoute: UUID?
     private let onOpenNotifications: () -> Void
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
@@ -46,9 +47,13 @@ struct SpotterView: View {
     @State private var discoveryDirection = 1
     @State private var showsInbox = false
     @State private var clubBoardID: String?
+    @State private var showsClubMembers = false
+    @State private var selectedClubAuthor: SpotterClubMember?
     @State private var showsGroupCityPicker = false
     @State private var clubWaiverRequest: ClubWaiverRequest?
     @State private var clubPostDraft = ""
+    @State private var selectedClubMentions: [SpotterClubMention] = []
+    @State private var clubMentionResults: [SpotterClubMember] = []
     @State private var reportingClubPost: ClubPostAction?
     @State private var deletingClubPost: ClubPostAction?
     @State private var clubReportReason = ""
@@ -68,12 +73,14 @@ struct SpotterView: View {
     @MainActor
     init(
         account: SignedInAccount, previewMode: Bool = false, notificationUnreadCount: Int,
+        requestsRoute: UUID? = nil,
         onOpenNotifications: @escaping () -> Void, onExit: @escaping () -> Void
     ) {
         _store = StateObject(wrappedValue: SpotterStore(accountID: account.id))
         self.previewMode = previewMode
         self.onExit = onExit
         self.notificationUnreadCount = notificationUnreadCount
+        self.requestsRoute = requestsRoute
         self.onOpenNotifications = onOpenNotifications
         let key = "gruntr.spotter.discovery.\(account.id.uuidString.lowercased())"
         discoveryPreferencesKey = key
@@ -202,7 +209,7 @@ struct SpotterView: View {
 
             HStack(spacing: 7) {
                 FWBMark(size: 26, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
-                Text("GRUNTR Spotter")
+                Text("Spotter")
                     .font(FWBFont.title3.weight(.bold))
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
@@ -260,6 +267,11 @@ struct SpotterView: View {
         .task(id: contentLoad) {
             guard contentLoad.active else { return }
             await loadCurrentSection()
+        }
+        .onChange(of: requestsRoute, initial: true) { _, route in
+            guard route != nil else { return }
+            expandsProfileRequests = true
+            section = .profile
         }
         .task(id: liveUpdates) {
             if let updates = liveUpdates, !updates.isInbox { await pollIncomingActivity(updates) }
@@ -353,6 +365,7 @@ struct SpotterView: View {
             }
             .onChange(of: stage) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: section) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
+            .onChange(of: requestsRoute) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
         }
     }
 
@@ -847,8 +860,8 @@ struct SpotterView: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
         return layout {
             if currentDiscoveryMember != nil || currentDiscoveryDemo != nil {
-                note("Swipe to browse")
-                    .lineLimit(1)
+                note("Swipe up/down to browse")
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("Discover")
@@ -1158,9 +1171,13 @@ struct SpotterView: View {
     private func changeClubMembership(_ club: SpotterLocalClub) {
         guard !previewMode || isGlassAudit else { return }
         if !club.joined && !club.waiverAccepted {
-            clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: false)
+            clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: true)
         } else {
-            Task { _ = await store.setLocalClubMembership(club, joined: !club.joined) }
+            Task {
+                guard await store.setLocalClubMembership(club, joined: !club.joined), !club.joined,
+                      let updated = store.localClub(withKey: club.key) else { return }
+                openClubBoard(updated)
+            }
         }
     }
 
@@ -1168,6 +1185,8 @@ struct SpotterView: View {
         guard club.joined else { return }
         if club.waiverAccepted {
             clubPostDraft = ""
+            selectedClubMentions = []
+            clubMentionResults = []
             clubBoardID = club.key
         } else if !previewMode || isGlassAudit {
             clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: true)
@@ -1225,6 +1244,14 @@ struct SpotterView: View {
                         }
                         clubPostRow(post, club: club)
                     }
+                    if store.hasOlderClubPosts {
+                        Button(store.isLoadingClubPosts ? "Loading posts…" : "Load older posts") {
+                            Task { await store.refreshClubPosts(club, loadOlder: true) }
+                        }
+                        .disabled(store.isLoadingClubPosts)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .accessibilityIdentifier("spotter.groups.posts.older")
+                    }
                 } else {
                     note("Join this group and agree to its club waiver to view posts.")
                 }
@@ -1249,6 +1276,14 @@ struct SpotterView: View {
         .task(id: isSpotterActive && accessibleClub(id) != nil) { await loadClubBoard(id) }
         .refreshable { await loadClubBoard(id) }
         .onDisappear { store.closeClubBoard() }
+        .sheet(isPresented: $showsClubMembers) {
+            if let club { SpotterClubMembersView(store: store, club: club) }
+        }
+        .sheet(item: $selectedClubAuthor) { member in
+            SpotterClubMemberCard(store: store, member: member)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(item: $reportingClubPost) { target in reportClubPostSheet(target) }
         .confirmationDialog(
             "Delete this post?",
@@ -1283,6 +1318,14 @@ struct SpotterView: View {
                         .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
                 }
+                Spacer(minLength: 4)
+                Button { showsClubMembers = true } label: {
+                    Label("Members", systemImage: "person.2")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .tint(Color.fwbHeading)
+                .accessibilityIdentifier("spotter.groups.members")
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, FWBLayout.pagePadding)
@@ -1295,21 +1338,81 @@ struct SpotterView: View {
 
     private func clubComposer(_ club: SpotterLocalClub) -> some View {
         let draft = clubPostDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return messageComposer(
-            "Write a club post", draft: $clubPostDraft, limit: SpotterStore.clubPostLimit,
-            identifier: "spotter.groups.post.draft"
-        ) {
-            Button("Post") {
-                Task {
-                    guard !previewMode || isGlassAudit, await store.postToClub(club, body: draft),
-                          clubPostDraft.trimmingCharacters(in: .whitespacesAndNewlines) == draft else { return }
-                    clubPostDraft = ""
+        let query = SpotterClubMention.activeQuery(in: clubPostDraft)?.query
+        return VStack(spacing: 0) {
+            if query != nil, !clubMentionResults.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(clubMentionResults) { member in
+                        Button { tagClubMember(member) } label: {
+                            HStack(spacing: 8) {
+                                SpotterClubPortrait(store: store, path: member.portraitPath, name: member.name, size: 28)
+                                Text(member.name)
+                                    .font(FWBFont.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.fwbInk)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Mention \(member.name)")
+                    }
                 }
+                .frame(maxWidth: 680)
+                .padding(.horizontal, FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity)
+                .background(Color.fwbCanvas)
             }
-            .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbBrandPrimary, expands: false))
-            .disabled(store.isWorking || draft.isEmpty || draft.unicodeScalars.count > SpotterStore.clubPostLimit)
-            .accessibilityIdentifier("spotter.groups.post.submit")
+            messageComposer(
+                "Write a club post", draft: $clubPostDraft, limit: SpotterStore.clubPostLimit,
+                identifier: "spotter.groups.post.draft"
+            ) {
+                Button("Post") {
+                    let mentions = selectedClubMentions.filter { $0.appears(in: draft) }
+                    Task {
+                        guard !previewMode || isGlassAudit,
+                              await store.postToClub(club, body: draft, mentions: mentions),
+                              clubPostDraft.trimmingCharacters(in: .whitespacesAndNewlines) == draft else { return }
+                        clubPostDraft = ""
+                        selectedClubMentions = []
+                    }
+                }
+                .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbBrandPrimary, expands: false))
+                .disabled(store.isWorking || draft.isEmpty || draft.unicodeScalars.count > SpotterStore.clubPostLimit)
+                .accessibilityIdentifier("spotter.groups.post.submit")
+            }
         }
+        .onChange(of: clubPostDraft) { _, body in
+            selectedClubMentions.removeAll { !$0.appears(in: body) }
+        }
+        .task(id: query) {
+            clubMentionResults = []
+            guard let query, selectedClubMentions.count < 10 else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled,
+                  let matches = try? await store.clubMembers(club, query: query, excludingSelf: true),
+                  !Task.isCancelled else { return }
+            clubMentionResults = Array(matches.prefix(3))
+        }
+    }
+
+    private func tagClubMember(_ member: SpotterClubMember) {
+        guard let token = SpotterClubMention.activeQuery(in: clubPostDraft), selectedClubMentions.count < 10 else { return }
+        let mention = SpotterClubMention(id: member.id, label: member.name)
+        clubPostDraft.replaceSubrange(token.start..., with: "@\(member.name) ")
+        selectedClubMentions.removeAll { $0.id == mention.id }
+        selectedClubMentions.append(mention)
+        clubMentionResults = []
+    }
+
+    private func clubPostText(_ post: SpotterClubPost) -> AttributedString {
+        var text = AttributedString(post.body)
+        for mention in post.mentions ?? [] {
+            if let range = text.range(of: "@\(mention.name)") {
+                text[range].foregroundColor = Color.fwbHeading
+            }
+        }
+        return text
     }
 
     private func clubPostDay(_ post: SpotterClubPost, after previousPost: SpotterClubPost?) -> String? {
@@ -1322,12 +1425,18 @@ struct SpotterView: View {
 
     private func clubPostRow(_ post: SpotterClubPost, club: SpotterLocalClub) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(String(post.authorName.prefix(1)).uppercased())
-                .font(FWBFont.subheadline.weight(.bold))
-                .foregroundStyle(Color.fwbHeading)
-                .frame(width: 34, height: 34)
-                .background(Color.fwbSurfaceRaised, in: Circle())
-                .accessibilityHidden(true)
+            if let author = post.author {
+                Button { selectedClubAuthor = author } label: {
+                    SpotterClubPortrait(store: store, path: author.portraitPath, name: author.name, size: 34)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View \(author.name)’s club profile")
+            } else {
+                SpotterClubPortrait(store: store, path: nil, name: post.authorName, size: 34)
+                    .frame(width: 44, height: 44)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(post.authorName)
@@ -1338,7 +1447,7 @@ struct SpotterView: View {
                             .foregroundStyle(Color.fwbMuted)
                     }
                 }
-                Text(post.body).font(FWBFont.subheadline).textSelection(.enabled)
+                Text(clubPostText(post)).font(FWBFont.subheadline).textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
@@ -1417,8 +1526,8 @@ struct SpotterView: View {
                     discoveryMemberCard(member, nextMember: nextMember)
                         .id(member.id)
                         .transition(reduceMotion ? .identity : .asymmetric(
-                            insertion: .offset(x: CGFloat(discoveryDirection) * 42).combined(with: .opacity),
-                            removal: .offset(x: CGFloat(discoveryDirection) * -42).combined(with: .opacity)
+                            insertion: .offset(y: CGFloat(discoveryDirection) * 42).combined(with: .opacity),
+                            removal: .offset(y: CGFloat(discoveryDirection) * -42).combined(with: .opacity)
                         ))
                 } else if store.isLoadingMembers || store.isWorking || discoveryPageRequest != nil {
                     ProgressView("Finding partners…")
@@ -2180,7 +2289,8 @@ struct SpotterView: View {
         let groupsOnly = stage == .clubsOnly
         return ContentLoad(active: (isSpotterActive && !showsInbox) || (groupsOnly && isSelectedTab && !previewMode),
                            section: groupsOnly ? .groups : section, filters: appliedDiscoveryFilters,
-                           trainingZIP: groupsOnly || section == .groups || section == .profile ? store.profile?.zip : nil)
+                           trainingZIP: groupsOnly || section == .groups || section == .profile ? store.profile?.zip : nil,
+                           requestsRoute: section == .profile ? requestsRoute : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
@@ -3243,6 +3353,7 @@ private extension SpotterView {
         let section: Section
         let filters: SpotterDiscoveryFilters
         let trainingZIP: String?
+        let requestsRoute: UUID?
     }
 
     enum Step: Int, CaseIterable {

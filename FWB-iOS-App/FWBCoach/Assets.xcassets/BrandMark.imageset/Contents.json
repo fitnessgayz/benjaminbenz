@@ -4,14 +4,6 @@
       "filename" : "GRUNTR-BrandMark-Light-256.png",
       "idiom" : "universal",
       "scale" : "1x"
-    },
-    {
-      "appearances" : [
-        { "appearance" : "luminosity", "value" : "dark" }
-      ],
-      "filename" : "GRUNTR-BrandMark-256.png",
-      "idiom" : "universal",
-      "scale" : "1x"
     }
   ],
   "info" : { "author" : "xcode", "version" : 1 }

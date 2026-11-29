@@ -30,6 +30,36 @@ final class SquadNotificationRoutingTests: XCTestCase {
     }
 }
 
+final class SpotterNotificationRoutingTests: XCTestCase {
+    func testOnlyTheClientRecipientCanOpenTheExactSpotterRequestRoute() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let otherClient = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        let coach = SignedInAccount(id: account.id, email: account.email, role: .coach)
+        let route = "/client-spotter.html#requests"
+
+        func notification(kind: String = "general", url: String?) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: account.id, kind: kind, title: "Spotter connection request",
+                               body: "Review the request", createdAt: "2026-11-28T12:00:00Z", readAt: nil,
+                               webURL: url)
+        }
+
+        let request = notification(url: route)
+        XCTAssertEqual(request.category, .spotterRequest)
+        XCTAssertTrue(request.opensSpotterRequests(for: account))
+        XCTAssertFalse(request.opensSquadRequests(for: account))
+        XCTAssertFalse(request.opensSpotterRequests(for: otherClient))
+        XCTAssertFalse(request.opensSpotterRequests(for: coach))
+        XCTAssertFalse(notification(kind: "achievement", url: route).opensSpotterRequests(for: account))
+        XCTAssertFalse(notification(kind: "spotter_request", url: route).opensSpotterRequests(for: account))
+        XCTAssertFalse(notification(url: nil).opensSpotterRequests(for: account))
+        for url in ["https://example.invalid" + route, "//example.invalid" + route, "/client-spotter.html",
+                    "/client-spotter.html#discover", "/client-spotter.html?x=1#requests",
+                    "/client-dashboard.html?tab=community&squad=1"] {
+            XCTAssertFalse(notification(url: url).opensSpotterRequests(for: account), url)
+        }
+    }
+}
+
 final class CoachNotificationRoutingTests: XCTestCase {
     private let id = UUID(uuidString: "A1100000-0000-0000-0000-000000000001")!
 

@@ -219,6 +219,10 @@ private struct ClientOpenWorkoutsKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
+private struct ClientOpenSpotterRequestsKey: EnvironmentKey {
+    static let defaultValue: ((ClientNotification) -> Bool)? = nil
+}
+
 private struct ClientMotionDisabledKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -265,6 +269,11 @@ extension EnvironmentValues {
     var openClientWorkouts: (() -> Void)? {
         get { self[ClientOpenWorkoutsKey.self] }
         set { self[ClientOpenWorkoutsKey.self] = newValue }
+    }
+
+    var openClientSpotterRequests: ((ClientNotification) -> Bool)? {
+        get { self[ClientOpenSpotterRequestsKey.self] }
+        set { self[ClientOpenSpotterRequestsKey.self] = newValue }
     }
 
     var clientMotionDisabled: Bool {
@@ -318,6 +327,7 @@ struct ClientRootView: View {
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var returnFromSpotterTab: ClientRootTab = .today
+    @State private var spotterRequestsRoute: UUID?
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var tabsShowingRoot: Set<ClientRootTab> = []
     @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
@@ -610,6 +620,7 @@ struct ClientRootView: View {
         }
         .onChange(of: selectedTab) { previous, tab in
             if tab == .spotter, previous != .spotter { returnFromSpotterTab = previous }
+            if previous == .spotter, tab != .spotter { spotterRequestsRoute = nil }
             isDockMinimized = false
             if tab == .today { Task { await refreshCheckIns() } }
         }
@@ -637,6 +648,7 @@ struct ClientRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged")),
                    perform: updateWorkoutLoggerVisibility)
         .environment(\.workoutGymCheckIn, workoutGymCheckInContext)
+        .environment(\.openClientSpotterRequests, openSpotterRequests)
         .environment(\.clientMotionDisabled, true)
     }
 
@@ -725,6 +737,7 @@ struct ClientRootView: View {
             SpotterView(
                 account: account, previewMode: programStore.isPreview,
                 notificationUnreadCount: notificationStore.unreadCount,
+                requestsRoute: spotterRequestsRoute,
                 onOpenNotifications: { showNotificationModal(.notifications) },
                 onExit: exitSpotter
             )
@@ -861,6 +874,15 @@ struct ClientRootView: View {
     private func showNotificationModal(_ destination: Modal) {
         guard sessionStore.state == .signedIn(account) else { return }
         if modal == nil { modal = destination } else { pendingNotificationModal = destination }
+    }
+
+    private func openSpotterRequests(_ notification: ClientNotification) -> Bool {
+        guard sessionStore.state == .signedIn(account), notification.opensSpotterRequests(for: account) else { return false }
+        if case .notifications = modal { modal = nil }
+        if !tabsShowingRoot.contains(.spotter) { tabRootResetRequests[.spotter] = UUID() }
+        spotterRequestsRoute = UUID()
+        selectTab(.spotter)
+        return true
     }
 
     private func handleSquadNotificationTap() {

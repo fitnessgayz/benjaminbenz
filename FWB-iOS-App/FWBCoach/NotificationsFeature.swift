@@ -37,12 +37,22 @@ struct ClientNotification: Codable, Identifiable, Equatable {
         kind == "general" && webURL == "/client-dashboard.html?tab=community&squad=1"
     }
 
+    var isSpotterRequest: Bool {
+        kind == "general" && webURL == "/client-spotter.html#requests"
+    }
+
     func opensSquadRequests(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && isSquadRequest
     }
 
+    func opensSpotterRequests(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && isSpotterRequest
+    }
+
     var category: ClientNotificationCategory {
-        isSquadRequest ? .squadRequest : (ClientNotificationCategory(rawValue: kind) ?? .general)
+        if isSquadRequest { return .squadRequest }
+        if isSpotterRequest { return .spotterRequest }
+        return ClientNotificationCategory(rawValue: kind) ?? .general
     }
 
     var relativeDateLabel: String {
@@ -61,6 +71,7 @@ enum ClientNotificationCategory: String, CaseIterable {
     case weeklyCheckIn = "weekly_check_in"
     case monthlyReport = "monthly_report"
     case squadRequest = "squad_request"
+    case spotterRequest = "spotter_request"
     case general
 
     var label: String {
@@ -72,6 +83,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .weeklyCheckIn: "Weekly check-in"
         case .monthlyReport: "Monthly report"
         case .squadRequest: "Squad request"
+        case .spotterRequest: "Spotter request"
         case .general: "\(FWBBrand.productName) update"
         }
     }
@@ -84,7 +96,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "trophy.fill"
         case .weeklyCheckIn: "checklist"
         case .monthlyReport: "chart.bar.doc.horizontal"
-        case .squadRequest: "person.badge.plus"
+        case .squadRequest, .spotterRequest: "person.badge.plus"
         case .general: "bell.fill"
         }
     }
@@ -201,6 +213,14 @@ final class NotificationInboxStore: ObservableObject {
     func loadIfNeeded() async {
         guard state == .idle else { return }
         await reload()
+    }
+
+    func refreshOnOpen(for account: SignedInAccount?) async {
+        if account?.id == accountID, client.auth.currentUser?.id == accountID {
+            await reload()
+        } else {
+            await loadIfNeeded()
+        }
     }
 
     func reload() async {
@@ -557,6 +577,7 @@ struct NotificationInboxView: View {
         var id: String { rawValue }
     }
 
+    @Environment(\.openClientSpotterRequests) private var openSpotterRequests
     @ObservedObject var store: NotificationInboxStore
     var account: SignedInAccount? = nil
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
@@ -595,7 +616,7 @@ struct NotificationInboxView: View {
             }
         }
         .task {
-            await store.loadIfNeeded()
+            await store.refreshOnOpen(for: account)
         }
     }
 
@@ -667,31 +688,19 @@ struct NotificationInboxView: View {
             } else {
                 Section {
                     ForEach(visibleNotifications) { notification in
-                        NavigationLink {
-                            if let account, notification.opensSquadRequests(for: account) {
-                                ClientCommunityView(account: account, opensSquadRequests: true)
-                                    .task { await store.markRead(notification.id) }
-                            } else {
-                                NotificationDetailView(
-                                    notification: notification, store: store, account: account,
-                                    onWeeklyCheckInCompleted: onWeeklyCheckInCompleted
-                                )
-                            }
-                        } label: {
-                            NotificationRow(notification: notification)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.fwbBackground)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            if notification.isUnread {
-                                Button {
-                                    Task { await store.markRead(notification.id) }
-                                } label: {
-                                    Label("Mark Read", systemImage: "envelope.open.fill")
+                        notificationLink(for: notification)
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.fwbBackground)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                if notification.isUnread {
+                                    Button {
+                                        Task { await store.markRead(notification.id) }
+                                    } label: {
+                                        Label("Mark Read", systemImage: "envelope.open.fill")
+                                    }
+                                    .tint(Color.fwbLime)
                                 }
-                                .tint(Color.fwbLime)
                             }
-                        }
                     }
                 } header: {
                     Text("LATEST")
@@ -706,6 +715,35 @@ struct NotificationInboxView: View {
         .observesClientTabDockScroll()
         .refreshable {
             await store.reload()
+        }
+    }
+
+    @ViewBuilder
+    private func notificationLink(for notification: ClientNotification) -> some View {
+        if let account, notification.opensSpotterRequests(for: account), let openSpotterRequests {
+            Button {
+                guard openSpotterRequests(notification) else { return }
+                Task { await store.markRead(notification.id) }
+            } label: {
+                NotificationRow(notification: notification)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHint("Opens your Spotter requests")
+            .accessibilityIdentifier("notifications.openSpotterRequests")
+        } else {
+            NavigationLink {
+                if let account, notification.opensSquadRequests(for: account) {
+                    ClientCommunityView(account: account, opensSquadRequests: true)
+                        .task { await store.markRead(notification.id) }
+                } else {
+                    NotificationDetailView(
+                        notification: notification, store: store, account: account,
+                        onWeeklyCheckInCompleted: onWeeklyCheckInCompleted
+                    )
+                }
+            } label: {
+                NotificationRow(notification: notification)
+            }
         }
     }
 }

@@ -47,7 +47,7 @@ final class WorkoutLayoutTests: XCTestCase {
                 XCTAssertEqual(image.height, size)
                 XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
 
-                // Compare the artwork backing away from the pulse line in each appearance.
+                // The in-app mark has a white background across system appearances.
                 let pixelRect = CGRect(x: size / 10, y: size / 10, width: 1, height: 1)
                 let pixel = try XCTUnwrap(image.cropping(to: pixelRect))
                 let context = try XCTUnwrap(CGContext(
@@ -58,11 +58,7 @@ final class WorkoutLayoutTests: XCTestCase {
                 context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
                 let rgba = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
                 for channel in 0..<3 {
-                    if style == .light {
-                        XCTAssertGreaterThan(rgba[channel], 235, asset)
-                    } else {
-                        XCTAssertLessThan(rgba[channel], 40, asset)
-                    }
+                    XCTAssertGreaterThan(rgba[channel], 235, asset)
                 }
             }
         }
