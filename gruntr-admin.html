@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=4">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=5">
   <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=4">
 </head>
 <body class="gruntr-owner">
@@ -39,15 +39,11 @@
         <h1 id="owner-groups-title" tabindex="-1">City groups</h1>
         <div class="owner-groups">
           <section class="owner-card owner-city-browser" aria-labelledby="owner-city-title">
-            <h2 id="owner-city-title">Cities</h2>
-            <form class="owner-city-search" data-owner-city-search>
-              <label for="owner-city-query">Find a city</label>
-              <input id="owner-city-query" name="query" type="search" placeholder="City or state" autocomplete="off" maxlength="80">
-              <button class="button button-ghost" type="submit">Search</button>
-            </form>
-            <p class="owner-status" role="status" data-owner-city-status></p>
-            <ul class="owner-list" data-owner-city-list></ul>
-            <button class="button button-ghost" type="button" data-owner-more-cities hidden>More cities</button>
+            <h2 id="owner-city-title"><label for="owner-city-picker">City</label></h2>
+            <select class="owner-city-picker" id="owner-city-picker" data-owner-city-picker aria-describedby="owner-city-status" disabled>
+              <option value="">All cities</option>
+            </select>
+            <p class="owner-status" id="owner-city-status" role="status" data-owner-city-status></p>
           </section>
           <section class="owner-card owner-spotter-users" data-owner-spotter-users aria-labelledby="owner-users-title">
             <h2 id="owner-users-title">Spotter users</h2>
@@ -129,6 +125,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=3"></script>
+  <script src="/js/gruntr-owner-admin.js?v=4"></script>
 </body>
 </html>
