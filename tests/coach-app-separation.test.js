@@ -39,7 +39,7 @@ test("every coach surface stays inside the coach app install identity", () => {
     assert.match(html, /application-name" content="GRUNTR Coach"/);
     assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/client-pulse-light\/icon-32\.png\?v=electric-gold-1"/);
     assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/client-pulse-light\/icon-180\.png\?v=electric-gold-1"/);
-    assert.match(html, /class="coach-brand-logo" src="\/images\/gruntr\/client-pulse-light\/icon-192\.png\?v=electric-gold-1" alt=""/);
+    assert.match(html, /class="coach-brand-logo" src="\/images\/gruntr\/client-pulse-light\/icon-192\.png\?v=electric-gold-1" alt=""[^>]*data-dark-icon="\/images\/gruntr\/client-pulse-1380\/icon-192\.png\?v=electric-gold-1"/);
   }
   assert.equal((coachAdmin.match(/class="coach-brand-logo"/g) || []).length, 2);
   assert.equal(coachManifest.short_name, "GRUNTR Coach");

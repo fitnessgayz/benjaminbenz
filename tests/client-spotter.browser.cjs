@@ -107,7 +107,8 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),
         "/images/gruntr/client-pulse-1380/icon-180.png?v=electric-gold-1");
       const logo = page.locator(".spotter-header img");
-      assert.equal(await logo.getAttribute("src"), "/images/gruntr/client-pulse-light/icon-192.png?v=electric-gold-1");
+      const iconFamily = theme === "light" ? "client-pulse-light" : "client-pulse-1380";
+      assert.equal(await logo.getAttribute("src"), `/images/gruntr/${iconFamily}/icon-192.png?v=electric-gold-1`);
       await logo.evaluate(image => image.decode());
       assert.equal(await page.getByLabel("Light").count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
