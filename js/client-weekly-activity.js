@@ -37,6 +37,11 @@
       if ((result.data || []).length < 500) return rows;
     }
   }
+  function loadGymVisits(client, email, end) {
+    const start = new Date(`${end}T12:00:00`);
+    start.setDate(start.getDate() - 90);
+    return readRows(client, 'client_gym_checkins', 'entry_date,gym_name', email, { start: dateKey(start), end });
+  }
   function requestSignal() {
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(15000);
     const controller = new AbortController();
@@ -72,7 +77,7 @@
     const find = id => document.getElementById(id);
     const homeButton = document.querySelector('[data-client-home-gym-action]');
     const homeStatus = document.querySelector('[data-client-home-gym-status]');
-    let client, email = '', preview = false, offset = 0, monthOffset = 0, busy = false, checkedDate = '', checkedGymName = '', generation = 0, monthGeneration = 0, timer;
+    let client, email = '', preview = false, offset = 0, monthOffset = 0, busy = false, checkedDate = '', checkedGymName = '', gymVisits = [], generation = 0, monthGeneration = 0, timer;
     const text = (id, value) => { const node = find(id); if (node) node.textContent = value; };
     const setHomeStatus = value => { if (homeStatus) homeStatus.textContent = value; };
     const shortDate = key => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -104,18 +109,24 @@
       find('client-weekly-days').replaceChildren(); find('client-weekly-list').replaceChildren();
       try {
         const today = dateKey(new Date());
-        const [logs, visits, todayVisits] = await Promise.all([
+        const [logsResult, visitsResult, gymResult] = await Promise.allSettled([
           readRows(client, 'client_workout_logs', 'id,entry_date,workout_title,workout_session_id,session_id', requestEmail, range),
           readRows(client, 'client_gym_checkins', 'entry_date', requestEmail, range),
-          readRows(client, 'client_gym_checkins', 'entry_date,gym_name', requestEmail, { start: today, end: today })
+          loadGymVisits(client, requestEmail, today)
         ]);
         if (request !== generation) return;
-        checkedDate = todayVisits.length ? today : '';
-        checkedGymName = gymName(todayVisits[0]?.gym_name);
-        buttonState();
-        if (checkedDate && !busy) setHomeStatus('You showed up. Check-in complete.');
-        if (checkedDate && !busy) text('client-gym-checkin-status', checkedGymName
-          ? `Checked in at ${checkedGymName}.` : 'You showed up. Check-in complete.');
+        if (gymResult.status === 'fulfilled') {
+          gymVisits = gymResult.value;
+          const todayVisit = gymVisits.find(visit => visit.entry_date === today);
+          checkedDate = todayVisit ? today : '';
+          checkedGymName = gymName(todayVisit?.gym_name);
+          buttonState();
+          if (checkedDate && !busy) setHomeStatus('You showed up. Check-in complete.');
+          if (checkedDate && !busy) text('client-gym-checkin-status', checkedGymName
+            ? `Checked in at ${checkedGymName}.` : 'You showed up. Check-in complete.');
+        }
+        if (logsResult.status === 'rejected' || visitsResult.status === 'rejected') throw new Error('Weekly activity is unavailable.');
+        const logs = logsResult.value, visits = visitsResult.value;
         const summary = summarize(logs, visits, range);
         text('client-weekly-workouts', summary.workouts); text('client-weekly-checkins', summary.checkins);
         text('client-weekly-checkins-summary', summary.checkins);
@@ -219,16 +230,19 @@
     };
     find('client-gym-checkin').onclick = () => checkIn().catch(() => {});
     homeButton?.addEventListener('click', () => { void checkIn().catch(() => {}); });
-    return { checkIn, isCheckedIn: () => checkedDate === dateKey(new Date()), configure(nextClient, nextEmail, isPreview) {
+    return { checkIn, loadGymVisits, isCheckedIn: () => checkedDate === dateKey(new Date()),
+      recentGyms: (owner) => !preview && email === owner ? gymVisits.slice().reverse().map(visit => gymName(visit.gym_name)) : [],
+      checkedInGym: (owner, day) => !preview && email === owner && checkedDate === day ? checkedGymName : '',
+      configure(nextClient, nextEmail, isPreview) {
       if (!nextClient || !nextEmail) return;
       const normalized = nextEmail.trim().toLowerCase();
-      if (email !== normalized) { offset = 0; monthOffset = 0; checkedDate = ''; checkedGymName = ''; setHomeStatus(''); generation++; monthGeneration++; }
+      if (email !== normalized) { offset = 0; monthOffset = 0; checkedDate = ''; checkedGymName = ''; gymVisits = []; setHomeStatus(''); generation++; monthGeneration++; }
       client = nextClient; email = normalized; preview = Boolean(isPreview); buttonState();
       if (preview) text('client-gym-checkin-status', 'Viewing client activity. Gym check-in is available to the client.');
       clearTimeout(timer); timer = setTimeout(() => void refresh(), 150);
     } };
   }
-  const api = { dateKey, weekRange, summarize, readRows, saveVisit, celebrateCheckIn, weeklyMarkText, gymName, mount };
+  const api = { dateKey, weekRange, summarize, readRows, loadGymVisits, saveVisit, celebrateCheckIn, weeklyMarkText, gymName, mount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root.document) root.FWB_WEEKLY_ACTIVITY = mount(root.document);
 })(typeof window !== 'undefined' ? window : globalThis);

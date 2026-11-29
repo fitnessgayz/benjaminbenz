@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { canonicalExerciseNames, prepare } = require("../js/client-workout-analysis-progression.js");
+const { canonicalExerciseNames, prepare, nextWorkoutPreview } = require("../js/client-workout-analysis-progression.js");
 
 const owner = "client@example.invalid";
 const displayName = "Dumbbell Shoulder Press";
@@ -60,6 +60,9 @@ test("offers a rep first and keeps unverified prior loads out of the comparison"
   assert.equal(result.previous, null);
   assert.equal(result.kind, "reps");
   assert.deepEqual(result.targets, [{ setNumber: 1, weight: 100, reps: 11 }, { setNumber: 2, weight: 100, reps: 10 }]);
+  const choice = nextWorkoutPreview([{ name: displayName, rows: current }], prepare(current, invalid, options));
+  assert.equal(choice.action, "Add one rep");
+  assert.equal(choice.detail, "Set 1 · 100 lb × 11 reps");
 });
 
 test("uses exact catalog names before aliases and never joins two machines through an ambiguous alias", () => {
@@ -110,6 +113,15 @@ test("uses actual working sets as a baseline when no training targets were recor
   assert.deepEqual(model([current[1]]).targets, [], "A missing first set cannot become the target");
   const loading = prepare(current, [], { ...options, historyComplete: false });
   assert.deepEqual(loading(current).targets, []);
+  assert.equal(nextWorkoutPreview([{ name: displayName, rows: current }], loading), null);
+});
+
+test("prioritizes a review over an increase and hides guidance for unsupported exercises", () => {
+  const exercises = [{ name: "Press", rows: ["increase"] }, { name: "Unsupported", rows: ["unavailable"] }, { name: "Squat", rows: ["review"] }];
+  const preview = nextWorkoutPreview(exercises, ([kind]) => ({ kind, reason: "Advice", targets: kind === "increase" ? [{ weight: 105, reps: 8 }] : [] }));
+  assert.equal(preview.name, "Squat");
+  assert.equal(preview.action, "Review your plan");
+  assert.equal(nextWorkoutPreview(exercises, () => null), null);
 });
 
 test("does not suggest targets for assisted, timed, bodyweight, disabled, or malformed plans", () => {

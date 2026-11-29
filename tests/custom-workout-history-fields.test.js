@@ -214,6 +214,27 @@ test("clearing an editable exercise name clears its old record hints", () => {
   assert.equal(f.carousel.visibleRows[0].fields.weight.attributes["aria-description"], undefined);
 });
 
+test("reps on a new exercise stay empty unless a workout has explicitly planned a target", () => {
+  const f = fixture("circuit");
+  const exercise = f.carousel.logs[0];
+  const input = exercise.rows[0].fields.reps;
+  const visible = f.carousel.visibleRows[0].fields.reps;
+  exercise.nameInput.value = "Lat pulldown";
+  f.updateSetHistoryPlaceholders(exercise);
+  assert.equal(input.value, "");
+  assert.equal(visible.placeholder, "0");
+  assert.equal(visible.attributes["aria-description"], undefined);
+  input.dataset.defaultPlaceholder = "8–12";
+  f.updateSetHistoryPlaceholders(exercise);
+  assert.equal(input.value, "");
+  assert.equal(visible.placeholder, "8–12");
+  assert.equal(visible.attributes["aria-description"], "Planned reps: 8–12");
+  exercise.nameInput.value = "Bench Press";
+  f.updateSetHistoryPlaceholders(exercise);
+  assert.equal(visible.placeholder, "8");
+  assert.equal(visible.attributes["aria-description"], "Previous workout: 8 reps");
+});
+
 test("personal best uses one eligible set, ranks by weight then reps, and keeps the first tied achievement", () => {
   const f = fixture();
   const base = { exercise_code: "A1", entry_date: "2026-09-19", set_number: 1, weight_used: 225, reps: 3 };
