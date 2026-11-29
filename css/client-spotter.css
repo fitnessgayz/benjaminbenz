@@ -1,5 +1,11 @@
+:root {
+  --spotter-canvas: #18191d;
+  background-color: var(--spotter-canvas);
+}
+:root[data-client-theme="light"] {
+  --spotter-canvas: #f4f5ef;
+}
 .spotter-page {
-  --spotter-canvas: #101113;
   --spotter-surface: #202329;
   --spotter-raised: #282c35;
   --spotter-line: #444951;
@@ -18,7 +24,6 @@
   text-size-adjust: 100%;
 }
 :root[data-client-theme="light"] .spotter-page {
-  --spotter-canvas: #f4f5ef;
   --spotter-surface: #fffefa;
   --spotter-raised: #eceee6;
   --spotter-line: #aaafa3;

@@ -12,7 +12,7 @@
 
 :root body.client-dashboard-page #client-workouts-panel.is-calendar-open {
   min-height: calc(100dvh - 150px);
-  background: #101113;
+  background: var(--client-dark-canvas, #101113);
   color: #f7f7f7;
   border-color: transparent;
   box-shadow: none;

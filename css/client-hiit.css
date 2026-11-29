@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --hiit-canvas: #101113;
+  --hiit-canvas: #18191d;
   --hiit-surface: #1b1d21;
   --hiit-raised: #26292e;
   --hiit-ink: #fbfaf7;
@@ -9,6 +9,7 @@
   --hiit-gold: #ffd400;
   --hiit-rest: #73c6ff;
   --hiit-error: #ff9d9a;
+  background-color: var(--hiit-canvas);
 }
 
 :root[data-client-theme="light"] {
