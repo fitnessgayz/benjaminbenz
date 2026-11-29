@@ -87,8 +87,7 @@
 .owner-city-browser { grid-area: cities; }
 .owner-spotter-users { grid-area: users; }
 .owner-boards { grid-area: boards; }
-.owner-city-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 13px; }
-.owner-city-search label { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
+.owner-city-picker { width: 100%; margin-top: 12px; }
 .gruntr-owner input, .gruntr-owner select {
   color: var(--ink);
   border: 1px solid var(--control-line);
@@ -102,7 +101,7 @@
 .owner-status { font-size: .93rem; color: var(--muted); margin: 9px 0; }
 .owner-status:empty { display: none; }
 .owner-list { margin: 10px 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.owner-list-item, .owner-club {
+.owner-club {
   width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -116,7 +115,7 @@
   cursor: pointer;
   text-align: left;
 }
-.owner-list-item[aria-pressed="true"], .owner-club[aria-pressed="true"] { border-color: var(--focus); }
+.owner-club[aria-pressed="true"] { border-color: var(--focus); }
 .owner-meta { color: var(--muted); font-size: .87rem; margin: 0; overflow-wrap: anywhere; }
 .owner-user-intro { margin-top: 5px; }
 .owner-user-list { max-height: 26rem; overflow: auto; margin: 12px 0; }
@@ -180,7 +179,6 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "cities" "users" "boards";
   }
-  .owner-city-browser .owner-list { max-height: 240px; overflow-y: auto; }
   .owner-main { width: calc(100% - 24px); }
 }
 @media (max-width: 405px) {

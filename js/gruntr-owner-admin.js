@@ -14,6 +14,8 @@
   const tabLinks = [...root.querySelectorAll("[data-owner-tab]")];
   const panels = [...root.querySelectorAll("[data-owner-panel]")];
   const element = (name) => root.querySelector(`[data-owner-${name}]`);
+  const cityPicker = element("city-picker");
+  const cityOptions = new Map();
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   const joinedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const clubNames = {
@@ -28,7 +30,7 @@
   let approvals = null;
   let selectedCity = null;
   let selectedClub = null;
-  let cityQuery = "";
+  let cityOptionsRequest = 0;
   let cityRequest = 0;
   let usersRequest = 0;
   let usersCursor = null;
@@ -91,10 +93,8 @@
     previous?.destroy();
     selectedCity = null;
     groupRows = [];
-    cityQuery = "";
     pendingAction = false;
-    element("city-search").reset();
-    cities.clear();
+    clearCityOptions();
     clearSpotterUsers();
     reports.clear();
     resetBoard();
@@ -136,7 +136,7 @@
   function paginatedList(key, pageSize, request, rowElement, empty, errorMessage) {
     const list = element(`${key}-list`);
     const status = element(`${key}-status`);
-    const more = element(`more-${key === "city" ? "cities" : key === "post" ? "posts" : "reports"}`);
+    const more = element(`more-${key}s`);
     let version = 0;
     let length = 0;
 
@@ -173,15 +173,35 @@
     return { clear, load };
   }
 
-  function cityRow(city) {
-    const row = create("li");
-    const control = button("", "owner-list-item");
-    control.dataset.cityId = city.id;
-    control.setAttribute("aria-pressed", String(city.id === selectedCity?.id));
-    control.append(create("strong", "", cityName(city)), create("span", "owner-meta", counts(city)));
-    control.addEventListener("click", () => selectCity(city));
-    row.append(control);
-    return row;
+  function clearCityOptions() {
+    cityOptionsRequest++;
+    cityOptions.clear();
+    cityPicker.length = 1;
+    cityPicker.value = "";
+    cityPicker.disabled = true;
+    element("city-status").textContent = "";
+  }
+
+  async function loadCityOptions() {
+    clearCityOptions();
+    const current = cityOptionsRequest;
+    const status = element("city-status");
+    status.textContent = "Loading cities…";
+    try {
+      const rows = await rpc("gruntr_admin_spotter_city_options");
+      if (current !== cityOptionsRequest) return;
+      if (!Array.isArray(rows)) throw new Error("Expected a city list.");
+      const options = document.createDocumentFragment();
+      for (const city of rows) {
+        cityOptions.set(city.id, city);
+        options.append(new Option(cityName(city), city.id));
+      }
+      cityPicker.append(options);
+      cityPicker.disabled = rows.length === 0;
+      status.textContent = rows.length ? "" : "City options will appear when Spotter has profiles or club activity.";
+    } catch (error) {
+      if (current === cityOptionsRequest) displayError(error, status, "Couldn’t load cities. Refresh to try again.");
+    }
   }
 
   function clearSpotterUsers() {
@@ -225,24 +245,26 @@
     more.disabled = true;
     status.textContent = append ? "Loading more users…" : "Loading Spotter users…";
     try {
-      const result = await rpc("gruntr_admin_spotter_users", {
-        p_city_query: cityQuery,
+      const params = {
         p_limit: 50,
         p_after_city: usersCursor?.city ?? null,
         p_after_name: usersCursor?.name ?? null,
         p_after_id: usersCursor?.id ?? null
-      });
+      };
+      const result = selectedCity
+        ? await rpc("gruntr_admin_spotter_users_in_city", { ...params, p_city_id: selectedCity.id })
+        : await rpc("gruntr_admin_spotter_users", params);
       if (current !== usersRequest) return;
       if (!Array.isArray(result?.users)) throw new Error("Expected a Spotter user list.");
       result.users.forEach(appendSpotterUser);
       usersCursor = result.next_cursor;
       element("user-list").hidden = userCities.size === 0;
       status.textContent = userCities.size ? "" :
-        cityQuery ? "No Spotter users match this city search." : "No Spotter profiles yet.";
+        selectedCity ? "No Spotter profiles in this city." : "No Spotter profiles yet.";
       more.hidden = !usersCursor;
     } catch (error) {
       if (current === usersRequest) {
-        displayError(error, status, "Couldn’t load Spotter users. Search to try again.");
+        displayError(error, status, "Couldn’t load Spotter users. Refresh to try again.");
       }
     } finally {
       if (current === usersRequest) more.disabled = false;
@@ -253,13 +275,15 @@
     selectedCity = city;
     const current = ++cityRequest;
     resetBoard();
-    for (const control of element("city-list").querySelectorAll("button[data-city-id]")) {
-      control.setAttribute("aria-pressed", String(control.dataset.cityId === city.id));
-    }
-    element("board-title").textContent = cityName(city);
     element("group-list").replaceChildren();
     groupRows = [];
+    loadSpotterUsers();
     const status = element("group-status");
+    element("board-title").textContent = city && city.id !== "unassigned" ? cityName(city) : "Club boards";
+    if (!city || city.id === "unassigned") {
+      status.textContent = city ? "Club boards are organized by city." : "Choose a city to see its clubs.";
+      return;
+    }
     status.textContent = "Loading clubs…";
     try {
       const rows = await rpc("gruntr_admin_spotter_groups", { p_city_id: city.id });
@@ -373,12 +397,6 @@
     return row;
   }
 
-  const cities = paginatedList(
-    "city", 50, (limit, offset) => rpc("gruntr_admin_spotter_cities", {
-      p_query: cityQuery, p_limit: limit, p_offset: offset
-    }), cityRow, () => cityQuery ? "No cities match your search." : "No city activity yet. Search to see a city’s clubs.",
-    "Couldn’t load cities. Search to try again."
-  );
   const posts = paginatedList(
     "post", 40, (limit, offset) => rpc("gruntr_admin_spotter_group_posts", {
       p_city_id: selectedCity.id, p_club_id: selectedClub.id, p_limit: limit, p_offset: offset
@@ -394,7 +412,7 @@
     if (!ownerId || activeTab === tab) return;
     if (activeTab === "groups") {
       cityRequest++;
-      cities.clear();
+      clearCityOptions();
       clearSpotterUsers();
       resetBoard();
       selectedCity = null;
@@ -410,11 +428,8 @@
     for (const panel of panels) panel.hidden = panel.dataset.ownerPanel !== tab;
     approvals?.setActive(tab === "approvals");
     if (tab === "groups") {
-      element("board-title").textContent = "Club boards";
-      element("group-status").textContent = "Choose a city to see its clubs.";
-      element("group-list").replaceChildren();
-      cities.load();
-      loadSpotterUsers();
+      loadCityOptions();
+      selectCity(null);
     }
     if (tab === "reports") reports.load();
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
@@ -473,12 +488,7 @@
   window.addEventListener("popstate", () => changeTab(requestedTab()));
   window.addEventListener("pagehide", clearWorkspace);
   window.addEventListener("pageshow", (event) => { if (event.persisted) verifyOwner(); });
-  element("city-search").addEventListener("submit", (event) => {
-    event.preventDefault();
-    cityQuery = new FormData(event.currentTarget).get("query").trim();
-    cities.load();
-    loadSpotterUsers();
-  });
+  cityPicker.addEventListener("change", () => selectCity(cityOptions.get(cityPicker.value) ?? null));
   element("user-more").addEventListener("click", () => loadSpotterUsers(true));
   element("refresh-posts").addEventListener("click", () => posts.load());
   element("refresh-reports").addEventListener("click", () => reports.load());
