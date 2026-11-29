@@ -77,7 +77,16 @@
 }
 .owner-nav a[aria-current="page"] { color: var(--gold-ink); border-color: var(--gold-line); background: var(--gold); font-weight: 700; }
 .owner-panel > h1, .owner-panel > .owner-heading-row { margin-bottom: 14px; }
-.owner-groups { display: grid; grid-template-columns: minmax(205px, .8fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+.owner-groups {
+  display: grid;
+  grid-template-columns: minmax(205px, .8fr) minmax(0, 2fr);
+  grid-template-areas: "cities users" "cities boards";
+  gap: 14px;
+  align-items: start;
+}
+.owner-city-browser { grid-area: cities; }
+.owner-spotter-users { grid-area: users; }
+.owner-boards { grid-area: boards; }
 .owner-city-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 13px; }
 .owner-city-search label { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
 .gruntr-owner input, .gruntr-owner select {
@@ -109,6 +118,21 @@
 }
 .owner-list-item[aria-pressed="true"], .owner-club[aria-pressed="true"] { border-color: var(--focus); }
 .owner-meta { color: var(--muted); font-size: .87rem; margin: 0; overflow-wrap: anywhere; }
+.owner-user-intro { margin-top: 5px; }
+.owner-user-list { max-height: 26rem; overflow: auto; margin: 12px 0; }
+.owner-user-city + .owner-user-city { margin-top: 14px; }
+.gruntr-owner .owner-user-city h3 { background: var(--surface-soft); padding: 8px 10px; border-radius: 6px; }
+.owner-user-city ul { list-style: none; margin: 0; padding: 0 10px; }
+.owner-user-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.owner-user-row + .owner-user-row { border-top: 1px solid var(--line); }
 .owner-club-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px; }
 .owner-heading-row, .gruntr-owner .admin-section-heading { justify-content: space-between; }
 .gruntr-owner .admin-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -152,7 +176,10 @@
 .gruntr-owner .coach-approval-card-actions .button { padding-inline: 4px; }
 
 @media (max-width: 690px) {
-  .owner-groups { grid-template-columns: minmax(0, 1fr); }
+  .owner-groups {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "cities" "users" "boards";
+  }
   .owner-city-browser .owner-list { max-height: 240px; overflow-y: auto; }
   .owner-main { width: calc(100% - 24px); }
 }

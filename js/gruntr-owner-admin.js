@@ -15,6 +15,7 @@
   const panels = [...root.querySelectorAll("[data-owner-panel]")];
   const element = (name) => root.querySelector(`[data-owner-${name}]`);
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const joinedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const clubNames = {
     running: "Run Club", pickleball: "Pickleball", volleyball: "Volleyball", tennis: "Tennis",
     hiking: "Hiking", cycling: "Cycling", basketball: "Basketball", soccer: "Soccer", frisbee: "Frisbee",
@@ -29,6 +30,9 @@
   let selectedClub = null;
   let cityQuery = "";
   let cityRequest = 0;
+  let usersRequest = 0;
+  let usersCursor = null;
+  const userCities = new Map();
   let groupRows = [];
   let pendingAction = false;
 
@@ -91,6 +95,7 @@
     pendingAction = false;
     element("city-search").reset();
     cities.clear();
+    clearSpotterUsers();
     reports.clear();
     resetBoard();
     element("group-list").replaceChildren();
@@ -177,6 +182,71 @@
     control.addEventListener("click", () => selectCity(city));
     row.append(control);
     return row;
+  }
+
+  function clearSpotterUsers() {
+    usersRequest++;
+    usersCursor = null;
+    userCities.clear();
+    const list = element("user-list");
+    list.replaceChildren();
+    list.hidden = true;
+    element("user-status").textContent = "";
+    element("user-more").hidden = true;
+    element("user-more").disabled = false;
+  }
+
+  function appendSpotterUser(user) {
+    let cityList = userCities.get(user.city_id);
+    if (!cityList) {
+      const city = cityName({ name: user.city_name, region: user.city_region, country: user.city_country });
+      const group = create("section", "owner-user-city");
+      cityList = create("ul");
+      group.append(create("h3", "", city), cityList);
+      element("user-list").append(group);
+      userCities.set(user.city_id, cityList);
+    }
+    const row = create("li", "owner-user-row");
+    const joined = new Date(user.accepted_at);
+    const metadata = [
+      user.clubs_only === true ? "Clubs only" : user.active === false ? "Inactive" : "",
+      user.accepted_at && !Number.isNaN(joined.valueOf()) ? `Joined ${joinedDate.format(joined)}` : ""
+    ].filter(Boolean);
+    row.append(create("strong", "", user.display_name || "Spotter member"));
+    if (metadata.length) row.append(create("span", "owner-meta", metadata.join(" · ")));
+    cityList.append(row);
+  }
+
+  async function loadSpotterUsers(append = false) {
+    if (!append) clearSpotterUsers();
+    const current = ++usersRequest;
+    const status = element("user-status");
+    const more = element("user-more");
+    more.disabled = true;
+    status.textContent = append ? "Loading more users…" : "Loading Spotter users…";
+    try {
+      const result = await rpc("gruntr_admin_spotter_users", {
+        p_city_query: cityQuery,
+        p_limit: 50,
+        p_after_city: usersCursor?.city ?? null,
+        p_after_name: usersCursor?.name ?? null,
+        p_after_id: usersCursor?.id ?? null
+      });
+      if (current !== usersRequest) return;
+      if (!Array.isArray(result?.users)) throw new Error("Expected a Spotter user list.");
+      result.users.forEach(appendSpotterUser);
+      usersCursor = result.next_cursor;
+      element("user-list").hidden = userCities.size === 0;
+      status.textContent = userCities.size ? "" :
+        cityQuery ? "No Spotter users match this city search." : "No Spotter profiles yet.";
+      more.hidden = !usersCursor;
+    } catch (error) {
+      if (current === usersRequest) {
+        displayError(error, status, "Couldn’t load Spotter users. Search to try again.");
+      }
+    } finally {
+      if (current === usersRequest) more.disabled = false;
+    }
   }
 
   async function selectCity(city) {
@@ -325,6 +395,7 @@
     if (activeTab === "groups") {
       cityRequest++;
       cities.clear();
+      clearSpotterUsers();
       resetBoard();
       selectedCity = null;
       groupRows = [];
@@ -343,6 +414,7 @@
       element("group-status").textContent = "Choose a city to see its clubs.";
       element("group-list").replaceChildren();
       cities.load();
+      loadSpotterUsers();
     }
     if (tab === "reports") reports.load();
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
@@ -405,7 +477,9 @@
     event.preventDefault();
     cityQuery = new FormData(event.currentTarget).get("query").trim();
     cities.load();
+    loadSpotterUsers();
   });
+  element("user-more").addEventListener("click", () => loadSpotterUsers(true));
   element("refresh-posts").addEventListener("click", () => posts.load());
   element("refresh-reports").addEventListener("click", () => reports.load());
   element("report-filter").addEventListener("change", () => reports.load());

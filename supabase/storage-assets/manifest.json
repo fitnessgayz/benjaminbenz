@@ -1,6 +1,7 @@
 {
   "version": 1,
   "migrations": [
+    "20261129224642_gruntr_admin_spotter_user_directory.sql",
     "20261129082600_correct_cable_curl_and_seated_dip_media.sql",
     "20261129080502_spotter_club_members_and_mentions.sql",
     "20261129080109_spotter_club_post_history.sql",
