@@ -156,6 +156,8 @@ struct WorkoutParityGroupView: View {
     let validationDraftID: UUID?
     let queuedLogIDs: Set<UUID>
     let requestedOpenExerciseCode: String?
+    let keyboardFocusRequest: WorkoutParityField?
+    let focusMountedRow: (WorkoutParityField) -> Void
     let exerciseMinimizeRequest: WorkoutExerciseMinimizeRequest?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
@@ -269,6 +271,12 @@ struct WorkoutParityGroupView: View {
         .onChange(of: requestedOpenExerciseCode) { _, code in
             guard let code, group.exercises.contains(where: { $0.code == code }) else { return }
             exerciseExpansionOverrides[code] = true
+            isCollapsed = false
+        }
+        .task(id: keyboardFocusRequest) {
+            guard let keyboardFocusRequest,
+                  let draft = groupDrafts.first(where: { $0.id == keyboardFocusRequest.draftID }) else { return }
+            exerciseExpansionOverrides[draft.exerciseCode] = true
             isCollapsed = false
         }
         .alert("Personal records", isPresented: $prHelpPresented) {
@@ -495,6 +503,12 @@ struct WorkoutParityGroupView: View {
                     .padding(.horizontal, setGutter)
                     .padding(.vertical, 5)
                     .id("workout.parity.draft.\(draft.id)")
+                    .task(id: keyboardFocusRequest?.draftID == draft.id ? keyboardFocusRequest : nil) {
+                        guard let keyboardFocusRequest, keyboardFocusRequest.draftID == draft.id else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        focusMountedRow(keyboardFocusRequest)
+                    }
                     if validationDraftID == draft.id, let validationMessage, !validationMessage.isEmpty {
                         Text(validationMessage)
                             .font(FWBFont.sized(12).weight(.semibold))
@@ -1215,29 +1229,29 @@ struct WorkoutParityGroupView: View {
 }
 
 struct WorkoutKeyboardActionBar: View {
+    let adjustment: WorkoutParityMetric?
+    let adjust: (Bool) -> Void
     let showsNext: Bool
     let onNext: () -> Void
     let onDone: () -> Void
     let showsLog: Bool
     let canLog: Bool
     let onLog: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            if showsNext {
-                actionButton("Next", action: onNext)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                adjustmentButtons
+                Spacer(minLength: 0)
+                actionButtons
             }
-            if showsLog {
-                actionButton("Log", minimumHeight: 44, action: onLog)
-                    .disabled(!canLog)
-                    .opacity(canLog ? 1 : 0.55)
-                    .accessibilityLabel("Log current set")
-                    .accessibilityIdentifier("workout.keyboard.log")
+            VStack(spacing: 4) {
+                adjustmentButtons.frame(maxWidth: .infinity, alignment: .leading)
+                actionButtons.frame(maxWidth: .infinity, alignment: .trailing)
             }
-            actionButton("Done", action: onDone)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
@@ -1252,14 +1266,64 @@ struct WorkoutKeyboardActionBar: View {
         .accessibilityIdentifier("workout.keyboard.actions")
     }
 
-    private func actionButton(_ title: String, minimumHeight: CGFloat = 38, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(FWBFont.sized(14).weight(.bold))
-            .foregroundStyle(WorkoutParityStyle.buttonInk)
-            .padding(.horizontal, 18)
-            .frame(minHeight: minimumHeight)
-            .background(WorkoutParityStyle.lime.opacity(0.92), in: Capsule())
-            .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
+    @ViewBuilder
+    private var adjustmentButtons: some View {
+        if let adjustment, let step = adjustment.keyboardStep {
+            HStack(spacing: 4) {
+                adjustmentButton("−\(step)", step: step, metric: adjustment, increasing: false)
+                adjustmentButton("+\(step)", step: step, metric: adjustment, increasing: true)
+            }
+            .fixedSize()
+        }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 6) {
+            if showsNext {
+                actionButton(action: onNext) { Text("Next") }
+            }
+            if showsLog {
+                actionButton(action: onLog) { Text("Log") }
+                    .disabled(!canLog)
+                    .opacity(canLog ? 1 : 0.55)
+                    .accessibilityLabel("Log current set")
+                    .accessibilityIdentifier("workout.keyboard.log")
+            }
+            actionButton(action: onDone) { Image(systemName: "xmark") }
+                .accessibilityLabel("Close keyboard")
+                .accessibilityIdentifier("workout.keyboard.close")
+        }
+        .fixedSize()
+    }
+
+    private func adjustmentButton(_ title: String, step: Int, metric: WorkoutParityMetric, increasing: Bool) -> some View {
+        Button { adjust(increasing) } label: {
+            Text(title)
+                .font(FWBFont.sized(14).weight(.bold))
+                .monospacedDigit()
+                .frame(minWidth: 44, minHeight: 44)
+                .foregroundStyle(Color.fwbHeading)
+                .background(Color.fwbSurface, in: Capsule())
+                .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(increasing ? "Increase" : "Decrease") \(metric.rawValue) by \(step)")
+        .accessibilityIdentifier(increasing ? "workout.keyboard.increase" : "workout.keyboard.decrease")
+    }
+
+    private func actionButton<Label: View>(action: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View {
+        Button(action: action) {
+            label()
+                .font(FWBFont.sized(14).weight(.bold))
+                .foregroundStyle(WorkoutParityStyle.buttonInk)
+                .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 6 : 9)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(WorkoutParityStyle.lime.opacity(0.92), in: Capsule())
+                .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1288,6 +1352,14 @@ enum WorkoutParityField: Hashable {
     var draftID: UUID {
         switch self {
         case .weight(let id), .reps(let id), .duration(let id), .rir(let id): id
+        }
+    }
+
+    func keyboardAdjustment(for draft: WorkoutSetDraft) -> WorkoutParityMetric? {
+        switch self {
+        case .weight: .weight
+        case .reps: draft.setType == .timed ? nil : .reps
+        case .duration, .rir: nil
         }
     }
 

@@ -575,6 +575,29 @@ struct WorkoutParityGroup: Identifiable, Equatable {
 
 enum WorkoutParityMetric: String, Equatable {
     case weight, reps, duration
+
+    var keyboardStep: Int? {
+        switch self {
+        case .weight: 5
+        case .reps: 1
+        case .duration: nil
+        }
+    }
+
+    func adjustKeyboardValue(in draft: inout WorkoutSetDraft, increasing: Bool) {
+        guard let keyboardStep else { return }
+        let text = (self == .weight ? draft.weight : draft.reps)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let value = text.isEmpty ? 0 : Double(text), value.isFinite else { return }
+        let delta = Double(increasing ? keyboardStep : -keyboardStep)
+        let adjusted = WorkoutParityModel.numberStringForDisplay(max(0, value + delta))
+        switch self {
+        case .weight: draft.weight = adjusted
+        case .reps: draft.reps = adjusted
+        case .duration: break
+        }
+    }
 }
 
 struct WorkoutParityCopyChange: Equatable {
@@ -924,6 +947,34 @@ enum WorkoutParityModel {
         return (1...count).first { round in
             roundDrafts(group: group, round: round, drafts: drafts).contains { !$0.isCompleted }
         }
+    }
+
+    static func nextKeyboardSetField(
+        after loggedID: UUID, groups: [WorkoutParityGroup], drafts: [WorkoutSetDraft],
+        excluding queuedIDs: Set<UUID> = []
+    ) -> WorkoutParityField? {
+        guard let logged = drafts.first(where: { $0.id == loggedID }),
+              let groupIndex = groups.firstIndex(where: { group in
+                  group.exercises.contains(where: { WorkoutSequencePlanner.matches(logged, $0) })
+              }) else { return nil }
+        for (index, group) in groups.enumerated().dropFirst(groupIndex) {
+            let rounds = 0...roundCount(group: group, drafts: drafts)
+            let rows = rounds.flatMap { roundDrafts(group: group, round: $0, drafts: drafts) }
+            let candidates: ArraySlice<WorkoutSetDraft>
+            if index == groupIndex {
+                guard let rowIndex = rows.firstIndex(where: { $0.id == loggedID }) else { return nil }
+                candidates = rows.dropFirst(rowIndex + 1)
+            } else {
+                candidates = rows[...]
+            }
+            if let next = candidates.first(where: {
+                !$0.isCompleted && !queuedIDs.contains($0.id)
+                    && !trimmed($0.exerciseName).isEmpty && (logged.isWarmUp || !$0.isWarmUp)
+            }) {
+                return next.setType == .timed ? .duration(next.id) : .weight(next.id)
+            }
+        }
+        return nil
     }
 
     /// Prefer another exercise with an unfinished set before returning to the
