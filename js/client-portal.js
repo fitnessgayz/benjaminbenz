@@ -15324,7 +15324,6 @@ function clientWorkoutListMarkup(workouts) {
       `)}
       ${panel("trainer", `
         ${card('data-client-workout-choice-menu="generate"', "sparkles", "Start with GRUNTR Trainer", "Build a weekly plan or a workout for today.", "workout-fwb-trainer", "workout-choice-quick")}
-        ${card("data-client-saved-workout-plans", "bookmark", "Saved FWB Workout", "Open a program you’ve saved.", "workout-fwb-saved")}
         ${card(access.state === "available" ? `data-preview-program="${clientAvailablePrograms.indexOf(programs[0])}"` : 'disabled',
           access.state === "available" ? "list" : "saved", "Trainer Program", trainerProgramDescription, "workout-personal")}
         ${card("data-client-workout-calendar-open", "calendarPlus", "Workout Calendar", "Plan sessions from your coach or saved workouts.", "workout-calendar")}
@@ -18744,6 +18743,50 @@ function ownedWorkoutHistoryActionLogs(sessionKey) {
   return ownedWorkoutHistoryLogs(sessionKey).filter(isCopyableWorkoutHistoryLog);
 }
 
+function openClientWeeklyWorkoutPlans(button, view, onStarted) {
+  if (isCoachDashboardPreview || !activeDashboardUser?.id) {
+    window.alert("Sign in as a client to manage saved workout plans.");
+    return;
+  }
+  const plans = window.FWB_CLIENT_WORKOUT_PLANS;
+  if (!plans) {
+    window.alert("Workout plans could not load. Refresh the page and try again.");
+    return;
+  }
+  const clientEmail = activeClientEmail;
+  const userId = activeDashboardUser.id;
+  const programId = currentProgram?.id;
+  void plans.open(view, {
+    supabase: supabaseClient, userId, returnFocus: button,
+    library: exerciseLibraryEntries,
+    history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
+    onStart(workout) {
+      if (activeClientEmail !== clientEmail || activeDashboardUser?.id !== userId || currentProgram?.id !== programId) {
+        throw new Error("Your selected program changed. Reopen your saved plan to start a workout.");
+      }
+      const draft = workout.nativeSavedPlan ? generatedCustomWorkoutDraft({ ...workout,
+        exercises: workout.exercises.map(exercise => ({ ...exercise, sets: setCountFromPrescription(exercise.prescription) }))
+      }) : null;
+      if (draft) {
+        const groups = new Map();
+        draft.exercises.forEach((exercise, index) => {
+          const entry = workout.exercises[index];
+          if (entry.groupID) {
+            if (!groups.has(entry.groupID)) groups.set(entry.groupID, groups.size);
+            exercise.group = groups.get(entry.groupID);
+            exercise.groupType = normalizeCustomWorkoutInlineGroupType(entry.groupKind || draft.format);
+          } else if (workout.exercises.some(item => item.groupID)) {
+            exercise.groupType = "single";
+          }
+        });
+      }
+      const accepted = useGeneratedClientWorkout(workout, draft);
+      if (accepted) onStarted?.();
+      return accepted;
+    }
+  });
+}
+
 function openClientPlannedRoutines(button, logKey = null) {
   const planner = window.FWB_CLIENT_PLANNED_ROUTINES;
   const userId = activeDashboardUser?.id;
@@ -18764,6 +18807,7 @@ function openClientPlannedRoutines(button, logKey = null) {
 
   void planner.open({
     supabase: supabaseClient, userId, isCurrentAccount, returnFocus: button, library: exerciseLibraryEntries,
+    onOpenSavedPlans: (opener, closePlanner) => openClientWeeklyWorkoutPlans(opener, "saved", closePlanner),
     onSaved() {
       setClientDashboardTab("workouts");
       selectClientWorkoutHubSection("routines");
@@ -21589,7 +21633,6 @@ function handleWorkoutInteractions() {
       openExerciseMedia(exerciseMediaOpen);
       return;
     }
-    const savedPlanButton = event.target.closest("[data-client-saved-workout-plans]");
     const calendarButton = event.target.closest("[data-client-workout-calendar-open]");
     if (calendarButton) {
       event.preventDefault();
@@ -21637,31 +21680,9 @@ function handleWorkoutInteractions() {
       return;
     }
     const generatePlanButton = event.target.closest("[data-client-generate-workout-plan]");
-    if (savedPlanButton || generatePlanButton) {
+    if (generatePlanButton) {
       event.preventDefault();
-      if (isCoachDashboardPreview || !activeDashboardUser?.id) {
-        window.alert("Sign in as a client to manage saved workout plans.");
-        return;
-      }
-      const plans = window.FWB_CLIENT_WORKOUT_PLANS;
-      if (!plans) {
-        window.alert("Workout plans could not load. Refresh the page and try again.");
-        return;
-      }
-      const clientEmail = activeClientEmail;
-      const userId = activeDashboardUser.id;
-      const programId = currentProgram?.id;
-      void plans.open(savedPlanButton ? "saved" : "generate", {
-        supabase: supabaseClient, userId, returnFocus: savedPlanButton || generatePlanButton,
-        library: exerciseLibraryEntries,
-        history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
-        onStart(workout) {
-          if (activeClientEmail !== clientEmail || activeDashboardUser?.id !== userId || currentProgram?.id !== programId) {
-            throw new Error("Your selected program changed. Reopen your saved plan to start a workout.");
-          }
-          return useGeneratedClientWorkout(workout);
-        }
-      });
+      openClientWeeklyWorkoutPlans(generatePlanButton, "generate");
       return;
     }
     const generateWorkoutButton = event.target.closest("[data-generate-workout]");
