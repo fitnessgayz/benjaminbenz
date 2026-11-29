@@ -136,7 +136,8 @@
     "20261124185622_coach_alex_fitness_session_history.sql",
     "20261129183833_add_booty_builder_machine_exercises.sql",
     "20261129183854_publish_booty_builder_machine_exercises.sql",
-    "20261129184616_add_booty_builder_exercise_illustrations.sql"
+    "20261129184616_add_booty_builder_exercise_illustrations.sql",
+    "20261129185143_add_booty_builder_standing_hip_thrust_illustration.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,
@@ -13195,6 +13196,13 @@
       "objectPath": "anatomy/2026-11-29/booty-builder-pendulum-hip-press.webp",
       "contentType": "image/webp",
       "cacheControl": 31536000
+    },
+    {
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/booty-builder-standing-hip-thrust.webp",
+      "bucket": "exercise-images",
+      "objectPath": "anatomy/2026-11-29/booty-builder-standing-hip-thrust.webp",
+      "contentType": "image/webp",
+      "cacheControl": 31536000
     }
   ],
   "exerciseMedia": [
@@ -15346,6 +15354,10 @@
     {
       "name": "Pendulum Hip Press",
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-pendulum-hip-press.webp"
+    },
+    {
+      "name": "Standing Hip Thrust Machine",
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/booty-builder-standing-hip-thrust.webp"
     }
   ]
 }
