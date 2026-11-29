@@ -1,3 +1,4 @@
+import AVFAudio
 import UIKit
 import SwiftUI
 import XCTest
@@ -25,9 +26,12 @@ final class WorkoutLayoutTests: XCTestCase {
         }
     }
 
-    func testIntervalSoundAssetsAreBundled() {
-        for phase: FWBHIITProgress.Phase in [.work, .rest, .finished] {
-            XCTAssertNotNil(Bundle.main.url(forResource: phase.rawValue, withExtension: "wav", subdirectory: "HIITCues"))
+    func testIntervalSoundAssetsAreBundled() throws {
+        for name in ["work", "rest", "finished", "three-beeps", "chime", "whistle"] {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "HIITCues"), name)
+            let cue = try AVAudioPlayer(contentsOf: url)
+            XCTAssertGreaterThan(cue.duration, 0, name)
+            XCTAssertLessThan(cue.duration, 0.8, name)
         }
     }
 
