@@ -387,7 +387,6 @@
       if (current !== authVersion) return;
       element("access").hidden = true;
       element("workspace").hidden = false;
-      element("sign-out").hidden = false;
       changeTab(requestedTab());
     } catch {
       if (current === authVersion) showAccess("Owner access couldn’t be checked. Try again.", { retry: true });
