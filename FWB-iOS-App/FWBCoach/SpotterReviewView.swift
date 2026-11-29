@@ -47,6 +47,7 @@ struct SpotterView: View {
     @State private var discoveryDirection = 1
     @State private var showsInbox = false
     @State private var clubBoardID: String?
+    @State private var clubToLeave: SpotterLocalClub?
     @State private var showsClubMembers = false
     @State private var selectedClubAuthor: SpotterClubMember?
     @State private var showsGroupCityPicker = false
@@ -960,35 +961,46 @@ struct SpotterView: View {
         .accessibilityIdentifier("spotter.groups.city")
     }
 
+    @ViewBuilder
     private func localClubRow(_ club: SpotterLocalClub) -> some View {
         let (title, icon) = localClubPresentation(club.id)
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            if club.joined {
-                Button { openClubBoard(club) } label: {
+        if club.joined {
+            Button { openClubBoard(club) } label: {
+                HStack(spacing: 12) {
                     localClubLabel(club, title: title, icon: icon)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbFocus)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the members’ message board")
-                .accessibilityIdentifier("spotter.groups.board.\(club.id)")
-            } else {
+                .frame(minHeight: 44)
+                .padding(12)
+                .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the club message board")
+            .accessibilityIdentifier("spotter.groups.board.\(club.id)")
+        } else {
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 localClubLabel(club, title: title, icon: icon)
+                Button("Join") { joinClub(club) }
+                    .buttonStyle(SpotterClubJoinButtonStyle(expands: stacked))
+                    .disabled(store.isWorking)
+                    .accessibilityLabel("Join \(title)")
+                    .accessibilityIdentifier("spotter.groups.membership.\(club.id)")
             }
-            Button(club.joined ? "Leave" : "Join") {
-                changeClubMembership(club)
-            }
-            .buttonStyle(SpotterClubMembershipButtonStyle(joined: club.joined, expands: stacked))
-            .disabled(store.isWorking)
-            .accessibilityLabel(club.joined ? "Leave \(title)" : "Join \(title)")
-            .accessibilityIdentifier("spotter.groups.membership.\(club.id)")
+            .padding(12)
+            .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
         }
-        .padding(12)
-        .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+    }
+
+    private func clubMemberCount(_ club: SpotterLocalClub) -> String {
+        club.memberCount == 1 ? "1 member" : "\(club.memberCount) members"
     }
 
     private func localClubLabel(_ club: SpotterLocalClub, title: String, icon: String) -> some View {
@@ -1003,7 +1015,8 @@ struct SpotterView: View {
                 Text(title)
                     .font(FWBFont.subheadline.weight(.semibold))
                     .foregroundStyle(club.joined ? Color.fwbFocus : Color.fwbHeading)
-                note(club.memberCount == 1 ? "1 member" : "\(club.memberCount) members")
+                let count = clubMemberCount(club)
+                note(club.joined ? "\(count) · Joined" : count)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1158,23 +1171,13 @@ struct SpotterView: View {
         .accessibilityLabel("Spotter profile options")
     }
 
-    private var groupExitButton: some View {
-        Button("GRUNTR") {
-            clubBoardID = nil
-            store.closeClubBoard()
-            onExit()
-        }
-        .accessibilityLabel("Back to GRUNTR")
-        .accessibilityIdentifier("spotter.groups.exit")
-    }
-
-    private func changeClubMembership(_ club: SpotterLocalClub) {
+    private func joinClub(_ club: SpotterLocalClub) {
         guard !previewMode || isGlassAudit else { return }
-        if !club.joined && !club.waiverAccepted {
-            clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: true)
+        if !club.waiverAccepted {
+            clubWaiverRequest = ClubWaiverRequest(club: club)
         } else {
             Task {
-                guard await store.setLocalClubMembership(club, joined: !club.joined), !club.joined,
+                guard await store.setLocalClubMembership(club, joined: true),
                       let updated = store.localClub(withKey: club.key) else { return }
                 openClubBoard(updated)
             }
@@ -1183,14 +1186,37 @@ struct SpotterView: View {
 
     private func openClubBoard(_ club: SpotterLocalClub) {
         guard club.joined else { return }
-        if club.waiverAccepted {
-            clubPostDraft = ""
-            selectedClubMentions = []
-            clubMentionResults = []
-            clubBoardID = club.key
-        } else if !previewMode || isGlassAudit {
-            clubWaiverRequest = ClubWaiverRequest(club: club, opensBoard: true)
+        clubPostDraft = ""
+        selectedClubMentions = []
+        clubMentionResults = []
+        clubBoardID = club.key
+    }
+
+    private func leaveClub(_ club: SpotterLocalClub) {
+        guard !previewMode || isGlassAudit else { return }
+        Task {
+            guard await store.setLocalClubMembership(club, joined: false),
+                  clubBoardID == club.key else { return }
+            clubBoardID = nil
         }
+    }
+
+    private func clubBoardOptions(_ club: SpotterLocalClub) -> some View {
+        Menu {
+            if club.waiverAccepted {
+                Button("Members", systemImage: "person.2") { showsClubMembers = true }
+                    .accessibilityIdentifier("spotter.groups.members")
+            }
+            Button("Leave club", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                clubToLeave = club
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuOrder(.fixed)
+        .disabled(store.isWorking || (previewMode && !isGlassAudit))
+        .accessibilityLabel("Club options")
+        .accessibilityIdentifier("spotter.groups.options")
     }
 
     private func clubWaiverSheet(_ request: ClubWaiverRequest) -> some View {
@@ -1202,16 +1228,20 @@ struct SpotterView: View {
                 guard await store.setLocalClubMembership(request.club, joined: true,
                                                          waiverVersion: SpotterStore.clubWaiverVersion) else { return }
                 clubWaiverRequest = nil
-                if request.opensBoard, let updated = store.localClub(withKey: request.club.key) {
+                if clubBoardID != request.club.key, let updated = store.localClub(withKey: request.club.key) {
                     openClubBoard(updated)
                 }
             }
         }
     }
 
-    private func accessibleClub(_ id: String) -> SpotterLocalClub? {
-        guard let club = store.localClub(withKey: id), club.joined, club.waiverAccepted else { return nil }
+    private func joinedClub(_ id: String) -> SpotterLocalClub? {
+        guard let club = store.localClub(withKey: id), club.joined else { return nil }
         return club
+    }
+
+    private var canLoadClubBoard: Bool {
+        isSelectedTab && (isGlassAudit || (!previewMode && (stage == .browse || stage == .clubsOnly)))
     }
 
     private func clubBoardTitle(_ club: SpotterLocalClub) -> String {
@@ -1220,7 +1250,8 @@ struct SpotterView: View {
     }
 
     private func clubBoardScreen(_ id: String) -> some View {
-        let club = accessibleClub(id)
+        let membership = joinedClub(id)
+        let club = membership.flatMap { $0.waiverAccepted ? $0 : nil }
         let posts = store.clubPosts
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
@@ -1252,8 +1283,11 @@ struct SpotterView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("spotter.groups.posts.older")
                     }
-                } else {
-                    note("Join this group and agree to its club waiver to view posts.")
+                } else if let membership {
+                    note("Agree to the club waiver to view posts and members.")
+                    Button("Review club waiver") { clubWaiverRequest = ClubWaiverRequest(club: membership) }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(store.isWorking || (previewMode && !isGlassAudit))
                 }
             }
             .frame(maxWidth: 680, alignment: .leading)
@@ -1261,7 +1295,7 @@ struct SpotterView: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let club { clubBoardHeader(club) }
+            if let membership { clubBoardHeader(membership) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let club { clubComposer(club) }
@@ -1272,8 +1306,12 @@ struct SpotterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { groupExitButton } }
-        .task(id: isSpotterActive && accessibleClub(id) != nil) { await loadClubBoard(id) }
+        .toolbar {
+            if let membership {
+                ToolbarItem(placement: .topBarTrailing) { clubBoardOptions(membership) }
+            }
+        }
+        .task(id: canLoadClubBoard && club != nil) { await loadClubBoard(id) }
         .refreshable { await loadClubBoard(id) }
         .onDisappear { store.closeClubBoard() }
         .sheet(isPresented: $showsClubMembers) {
@@ -1285,6 +1323,16 @@ struct SpotterView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $reportingClubPost) { target in reportClubPostSheet(target) }
+        .alert(
+            "Leave \(clubToLeave.map(clubBoardTitle) ?? "club")?",
+            isPresented: Binding(get: { clubToLeave != nil }, set: { if !$0 { clubToLeave = nil } }),
+            presenting: clubToLeave
+        ) { club in
+            Button("Stay in club", role: .cancel) {}
+            Button("Leave club", role: .destructive) { leaveClub(club) }
+        } message: { _ in
+            Text("You’ll lose access to the club’s message board until you join again.")
+        }
         .confirmationDialog(
             "Delete this post?",
             isPresented: Binding(get: { deletingClubPost != nil }, set: { if !$0 { deletingClubPost = nil } }),
@@ -1297,14 +1345,14 @@ struct SpotterView: View {
     }
 
     private func loadClubBoard(_ id: String) async {
-        guard isSpotterActive || (isGlassAudit && isSelectedTab), let club = accessibleClub(id) else { return }
+        guard canLoadClubBoard, let club = joinedClub(id), club.waiverAccepted else { return }
         await store.refreshClubPosts(club)
     }
 
     private func clubBoardHeader(_ club: SpotterLocalClub) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "dumbbell")
+                Image(systemName: localClubPresentation(club.id).icon)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Color.fwbBrandPrimary)
                     .frame(width: 44, height: 44)
@@ -1314,18 +1362,10 @@ struct SpotterView: View {
                     Text(clubBoardTitle(club))
                         .font(FWBFont.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Club members only")
+                    Text(clubMemberCount(club))
                         .font(FWBFont.caption)
                         .foregroundStyle(Color.fwbMuted)
                 }
-                Spacer(minLength: 4)
-                Button { showsClubMembers = true } label: {
-                    Label("Members", systemImage: "person.2")
-                        .font(FWBFont.caption.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-                .tint(Color.fwbHeading)
-                .accessibilityIdentifier("spotter.groups.members")
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, FWBLayout.pagePadding)
@@ -2971,20 +3011,18 @@ private struct SpotterDiscoveryButtonStyle: ButtonStyle {
     }
 }
 
-private struct SpotterClubMembershipButtonStyle: ButtonStyle {
+private struct SpotterClubJoinButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
-    let joined: Bool
     let expands: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10)
         return configuration.label
             .font(FWBFont.subheadline.weight(.bold))
-            .foregroundStyle(joined ? Color.fwbFocus : Color.fwbBrandPrimaryInk)
+            .foregroundStyle(Color.fwbBrandPrimaryInk)
             .padding(.horizontal, 10)
             .frame(minWidth: 62, maxWidth: expands ? .infinity : nil, minHeight: 44)
-            .background(joined ? Color.clear : Color.fwbBrandPrimary, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(joined ? 0.17 : 0)).allowsHitTesting(false) }
+            .background(Color.fwbBrandPrimary, in: shape)
             .opacity(isEnabled && !configuration.isPressed ? 1 : 0.55)
     }
 }
@@ -3074,8 +3112,7 @@ private extension SpotterView {
 
     struct ClubWaiverRequest: Identifiable {
         let club: SpotterLocalClub
-        let opensBoard: Bool
-        var id: String { club.id }
+        var id: String { club.key }
     }
 
     struct ClubPostAction: Identifiable {
