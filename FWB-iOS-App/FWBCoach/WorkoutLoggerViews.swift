@@ -3185,7 +3185,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             canReorder: coachAccountID != nil && exercises.count > group.exercises.count && !isWorkoutEntryLocked,
             isClientLogger: coachAccountID == nil,
             canReorderExercises: exercises.count > 1 && !isWorkoutEntryLocked,
-            showsSetSuggestions: !isHistoryCopy,
+            showsSetSuggestions: !isHistoryCopy && (!isQuickWorkout || didLoadSession),
             showsRepsInReserve: showsRepsInReserve,
             selectedWideIPadExerciseID: showsRepsInReserve && usesDuoWorkoutLayout ? duoEffectiveExerciseID : nil,
             workingRecords: Dictionary(group.exercises.compactMap { exercise in
@@ -3698,9 +3698,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         startedAt = active.startedAt
         paritySessionStarted = true
         parityFinishedAt = nil
-        exercises = active.snapshot.restoredExercisesIncludingLoggedSets
         gymName = active.snapshot.gymName ?? ""
-        drafts = active.snapshot.restoredDrafts
+        restoreWorkoutExercisesAndDrafts(from: active.snapshot)
         groupAssignments = active.snapshot.restoredGroupAssignments
         restSecondsOverridesByExerciseCode = active.snapshot.restoredRestTimerOverrides
         let restoredTitle = active.snapshot.workoutTitle
@@ -3717,6 +3716,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         restoredPersistenceToken = draftRecoveryToken
         store.claim(owner: activeWorkoutOwner)
         return true
+    }
+
+    private func restoreWorkoutExercisesAndDrafts(from snapshot: OfflineWorkoutSession) {
+        let restoredExercises = snapshot.restoredExercisesIncludingLoggedSets
+        let restoredDrafts = snapshot.restoredDrafts
+        if isQuickWorkout {
+            let restored = WorkoutProgressionIntegration.removingLegacyQuickWorkoutTargets(
+                exercises: restoredExercises, drafts: restoredDrafts
+            )
+            exercises = restored.exercises
+            drafts = restored.drafts
+        } else {
+            exercises = restoredExercises
+            drafts = restoredDrafts
+        }
     }
 
     @discardableResult
@@ -4004,6 +4018,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var usesSingleSetCustomDefaults: Bool {
         coachAccountID == nil && isCustomWorkout && !isGeneratedWorkout
+    }
+
+    private var isQuickWorkout: Bool {
+        usesSingleSetCustomDefaults && workout.focus == "Build your own"
     }
 
     private var addsAutomaticWarmUp: Bool {
@@ -5696,15 +5714,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         } ?? libraryTemplate(from: approvedExercise).flatMap {
             WorkoutAssistance.kind($0.name) == requestedKind ? $0 : nil
         } ?? ExerciseLibrary.exercise(named: resolvedName)
+        let prescriptionTemplate = isQuickWorkout ? nil : template
         let exercise = Exercise(
             code: code,
             name: resolvedName,
-            prescription: template?.prescription ?? "Custom sets",
+            prescription: prescriptionTemplate?.prescription ?? (isQuickWorkout ? "" : "Custom sets"),
             rest: template?.rest ?? "",
             instructions: template?.instructions ?? [],
             video: template?.video ?? "",
-            progression: template?.progression,
-            hasInvalidProgression: template?.hasInvalidProgression ?? false
+            progression: prescriptionTemplate?.progression,
+            hasInvalidProgression: prescriptionTemplate?.hasInvalidProgression ?? false
         )
         exercises.append(exercise)
         appendDefaultSets(for: exercise)
@@ -6182,8 +6201,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             sessionID = recovered.stableSessionID
             gymName = recovered.gymName ?? gymName
             baseRemoteUpdatedAt = recovered.baseRemoteUpdatedAt ?? baseRemoteUpdatedAt
-            exercises = recovered.restoredExercisesIncludingLoggedSets
-            drafts = recovered.restoredDrafts
+            restoreWorkoutExercisesAndDrafts(from: recovered)
             let validExerciseIDs = Set(exercises.map(\.id))
             let validRecoveredAssignments = recovered.restoredGroupAssignments.filter {
                 validExerciseIDs.contains($0.key)

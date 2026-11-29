@@ -41,6 +41,28 @@ enum WorkoutProgressionIntegration {
         return WorkoutProgression.defaultConfig(for: exercise, plannedSets: rows.count)
     }
 
+    /// Older quick-workout snapshots saved library prescriptions with manually added exercises.
+    static func removingLegacyQuickWorkoutTargets(
+        exercises: [Exercise], drafts: [WorkoutSetDraft]
+    ) -> (exercises: [Exercise], drafts: [WorkoutSetDraft]) {
+        var cleanedNamesByCode: [String: String] = [:]
+        let cleanedExercises = exercises.map { exercise -> Exercise in
+            let suffix = exercise.code.dropFirst(3)
+            guard exercise.code.hasPrefix("ADD"), !suffix.isEmpty, suffix.allSatisfy(\.isNumber),
+                  !exercise.prescription.isEmpty, exercise.progression == nil else { return exercise }
+            cleanedNamesByCode[exercise.code] = exercise.name
+            return Exercise(code: exercise.code, name: exercise.name, rest: exercise.rest,
+                            instructions: exercise.instructions, video: exercise.video)
+        }
+        let cleanedDrafts = drafts.map { draft -> WorkoutSetDraft in
+            guard cleanedNamesByCode[draft.exerciseCode] == draft.exerciseName else { return draft }
+            var cleaned = draft
+            cleaned.progressionTarget = nil
+            return cleaned
+        }
+        return (cleanedExercises, cleanedDrafts)
+    }
+
     static func freeze(exercises: [Exercise], drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
         var result = drafts
         for exercise in exercises {
