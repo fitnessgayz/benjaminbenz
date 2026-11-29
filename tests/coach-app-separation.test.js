@@ -23,7 +23,7 @@ test("coach app has a distinct install identity and coach entry point", () => {
   assert.equal(coachManifest.start_url, "/coach-admin.html");
   assert.equal(clientManifest.name, "GRUNTR");
   assert.notEqual(coachManifest.name, clientManifest.name);
-  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=electric-gold-1"/);
+  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1"/);
   assert.match(coachLogin, /id="coach-login-form"/);
   assert.doesNotMatch(coachLogin, /id="client-login-form"/);
   assert.match(clientLogin, /id="client-login-form"/);
@@ -34,17 +34,17 @@ test("coach app has a distinct install identity and coach entry point", () => {
 
 test("every coach surface stays inside the coach app install identity", () => {
   for (const html of [coachLogin, coachAdmin, coachWorkout, coachExerciseLibrary, ...coachDocs]) {
-    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=electric-gold-1"/);
+    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR Coach"/);
     assert.match(html, /application-name" content="GRUNTR Coach"/);
-    assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/client-pulse-light\/icon-32\.png\?v=electric-gold-1"/);
-    assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/client-pulse-light\/icon-180\.png\?v=electric-gold-1"/);
-    assert.match(html, /class="coach-brand-logo" src="\/images\/gruntr\/client-pulse-light\/icon-192\.png\?v=electric-gold-1" alt=""[^>]*data-dark-icon="\/images\/gruntr\/client-pulse-1380\/icon-192\.png\?v=electric-gold-1"/);
+    assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
+    assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/wave-barbell-light\/icon-180\.png\?v=wave-barbell-1"/);
+    assert.match(html, /class="coach-brand-logo" src="\/images\/gruntr\/wave-barbell-light\/icon-192\.png\?v=wave-barbell-1" alt=""[^>]*data-dark-icon="\/images\/gruntr\/wave-barbell-dark\/icon-192\.png\?v=wave-barbell-1"/);
   }
   assert.equal((coachAdmin.match(/class="coach-brand-logo"/g) || []).length, 2);
   assert.equal(coachManifest.short_name, "GRUNTR Coach");
-  assert.ok(coachManifest.icons.every(({ src }) => src.startsWith("/images/gruntr/client-pulse-light/")));
-  assert.ok(clientManifest.icons.every(({ src }) => src.startsWith("/images/gruntr/client-pulse-1380/")));
+  assert.ok(coachManifest.icons.every(({ src }) => src.startsWith("/images/gruntr/wave-barbell-light/")));
+  assert.ok(clientManifest.icons.every(({ src }) => src.startsWith("/images/gruntr/wave-barbell-dark/")));
   assert.notDeepEqual(coachManifest.icons, clientManifest.icons);
   assert.match(adminScript, /const coachLoginUrl = "coach-login\.html/);
   assert.match(workoutScript, /const coachWorkoutLoginUrl = "coach-login\.html/);
