@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=3">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=4">
   <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=4">
 </head>
 <body class="gruntr-owner">
@@ -48,6 +48,13 @@
             <p class="owner-status" role="status" data-owner-city-status></p>
             <ul class="owner-list" data-owner-city-list></ul>
             <button class="button button-ghost" type="button" data-owner-more-cities hidden>More cities</button>
+          </section>
+          <section class="owner-card owner-spotter-users" data-owner-spotter-users aria-labelledby="owner-users-title">
+            <h2 id="owner-users-title">Spotter users</h2>
+            <p class="owner-meta owner-user-intro">All Spotter profiles, grouped by training city.</p>
+            <p class="owner-status" role="status" data-owner-user-status></p>
+            <div class="owner-user-list" data-owner-user-list role="region" aria-label="Spotter users by city" tabindex="0" hidden></div>
+            <button class="button button-ghost" type="button" data-owner-user-more hidden>Load more users</button>
           </section>
           <section class="owner-card owner-boards" aria-labelledby="owner-board-title">
             <h2 id="owner-board-title" data-owner-board-title>Club boards</h2>
@@ -122,6 +129,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=2"></script>
+  <script src="/js/gruntr-owner-admin.js?v=3"></script>
 </body>
 </html>
