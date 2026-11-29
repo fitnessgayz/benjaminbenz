@@ -222,6 +222,7 @@ struct SpotterView: View {
                 if showsSpotterNavigation {
                     Button(action: onOpenNotifications) {
                         NotificationInboxBadge(unreadCount: notificationUnreadCount)
+                            .imageScale(.large)
                             .foregroundStyle(Color.fwbFocus)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
