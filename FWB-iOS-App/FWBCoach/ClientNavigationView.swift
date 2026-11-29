@@ -642,7 +642,7 @@ struct ClientRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await programStore.reload() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: observeOtherGymCheckIn)
+        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: handleConfirmedGymCheckIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
         }
@@ -659,16 +659,24 @@ struct ClientRootView: View {
     private var workoutGymCheckInContext: WorkoutGymCheckInContext {
         WorkoutGymCheckInContext(accountID: account.id, todayVisit: gymCheckIn.todayVisit,
                                  recentGymNames: gymCheckIn.recentGymNames,
-                                 loggerID: workoutGymLoggerIDs[selectedTab.rawValue],
                                  loadRecentGymNames: gymCheckIn.loadRecentNamedVisits)
     }
 
-    private func observeOtherGymCheckIn(_ notification: Notification) {
+    private func handleConfirmedGymCheckIn(_ notification: Notification) {
         let sender = notification.object as? GymCheckInStore
         let owner = notification.userInfo?["accountID"] as? UUID
-        guard sender !== gymCheckIn, owner == account.id,
+        guard owner == account.id, sessionStore.state == .signedIn(account),
               let visit = notification.userInfo?["visit"] as? GymVisit else { return }
-        gymCheckIn.observeConfirmedVisit(visit)
+        if sender !== gymCheckIn { gymCheckIn.observeConfirmedVisit(visit) }
+        guard WorkoutGym.cleaned(visit.gymName) != nil else { return }
+
+        let activeSessionID = activeWorkout.applyGymCheckIn(visit)
+        let loggerID = workoutGymLoggerIDs[selectedTab.rawValue]
+        guard activeSessionID != nil || loggerID != nil else { return }
+        let selection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                    activeSessionID: activeSessionID, visit: visit)
+        NotificationCenter.default.post(name: .fwbWorkoutGymSelectedAtCheckIn, object: nil,
+                                        userInfo: ["selection": selection])
     }
 
     private func updateWorkoutLoggerVisibility(_ notification: Notification) {

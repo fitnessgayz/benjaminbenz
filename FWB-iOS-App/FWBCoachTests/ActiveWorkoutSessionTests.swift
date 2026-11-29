@@ -82,6 +82,46 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertNil(store.storageError)
     }
 
+    func testConfirmedGymCheckInUpdatesAnActiveWorkoutBeforeItsLoggerReopens() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 25, hour: 12)))
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
+        let original = fixture(restTimerOverrides: ["CW01": 60], date: today)
+        let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", previewMode: true, directory: directory)
+        store.start(original)
+        let originalLogger = UUID()
+        store.claim(owner: originalLogger)
+
+        let checkIn = GymVisit(clientEmail: "client@example.com", entryDate: "2026-09-25", gymName: "New Gym")
+        let wrongClient = GymVisit(clientEmail: "someone@example.com", entryDate: "2026-09-25", gymName: "Other Gym")
+        let noGym = GymVisit(clientEmail: "client@example.com", entryDate: "2026-09-25")
+        XCTAssertNil(store.applyGymCheckIn(wrongClient, now: today, calendar: calendar))
+        XCTAssertNil(store.applyGymCheckIn(noGym, now: today, calendar: calendar))
+        XCTAssertNil(store.applyGymCheckIn(checkIn, now: tomorrow, calendar: calendar))
+        XCTAssertEqual(store.session, original)
+
+        XCTAssertEqual(store.applyGymCheckIn(checkIn, now: today, calendar: calendar), original.id)
+        let reopened = ActiveWorkoutSessionStore(clientEmail: "client@example.com", previewMode: true,
+                                                 directory: directory)
+        let updated = try XCTUnwrap(reopened.session)
+        XCTAssertEqual(updated.snapshot.gymName, "New Gym")
+        XCTAssertEqual(updated.snapshot.gymWasChosen, true)
+        XCTAssertEqual(updated.drafts, original.drafts)
+        XCTAssertEqual(updated.workout, original.workout)
+        XCTAssertEqual(updated.snapshot.restoredRestTimerOverrides, original.snapshot.restoredRestTimerOverrides)
+        XCTAssertTrue(store.isCurrentLogger(originalLogger, for: original.id))
+
+        var manual = original
+        manual.snapshot.gymName = "Home"
+        manual.snapshot.gymWasChosen = true
+        store.start(manual)
+        XCTAssertNil(store.applyGymCheckIn(checkIn, now: today, calendar: calendar))
+        XCTAssertEqual(store.session?.snapshot.gymName, "Home")
+    }
+
     func testLatestRestChoicesSurviveFinishLaterAndReopeningFromDisk() throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -439,7 +479,8 @@ final class ActiveWorkoutSessionTests: XCTestCase {
     }
 
     private func fixture(email: String = "client@example.com", id: UUID = UUID(), weight: String = "40",
-                         restTimerOverrides: [String: Int] = [:]) -> ActiveWorkoutSession {
+                         restTimerOverrides: [String: Int] = [:],
+                         date: Date = Date(timeIntervalSince1970: 1_790_000_000)) -> ActiveWorkoutSession {
         let exercise = Exercise(code: "CW01", name: "Press", prescription: "3 x 8", rest: "90 sec",
                                 instructions: ["Move slowly."], video: "https://example.com/demo.mp4")
         let blank = Exercise(code: "CW02", name: "", prescription: "3 sets")
@@ -449,7 +490,6 @@ final class ActiveWorkoutSessionTests: XCTestCase {
             WorkoutSetDraft(exercise: exercise, setNumber: 2, weight: "42.5", reps: "6", notes: "Unlogged entry"),
             WorkoutSetDraft(exercise: blank, setNumber: 1)
         ]
-        let date = Date(timeIntervalSince1970: 1_790_000_000)
         let workoutID = UUID()
         let snapshot = OfflineWorkoutSession(clientEmail: email, sessionID: id, workoutTemplateID: workoutID,
             entryDate: "2026-09-25", workoutTitle: "Custom workout · Full body · generated-id",

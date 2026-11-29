@@ -163,7 +163,9 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let workoutTemplateID: UUID?
     let entryDate: String
     let workoutTitle: String
-    let gymName: String?
+    var gymName: String?
+    // Older drafts only stored the gym name, including any inherited default.
+    var gymWasChosen: Bool?
     let exercises: [ExerciseSnapshot]
     let sets: [SetSnapshot]
     // Missing in older snapshots. Zero is an explicit Off, not an unset timer.
@@ -187,6 +189,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         entryDate: String,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
@@ -208,6 +211,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.entryDate = entryDate
         self.workoutTitle = workoutTitle
         self.gymName = WorkoutGym.cleaned(gymName)
+        self.gymWasChosen = gymWasChosen
         self.exercises = exercises.map {
             ExerciseSnapshot($0, assignment: groupAssignments[$0.id])
         }
@@ -805,6 +809,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         workoutTemplateID: UUID?,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
@@ -820,6 +825,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             entryDate: entryDate,
             workoutTitle: workoutTitle,
             gymName: gymName,
+            gymWasChosen: gymWasChosen,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
@@ -865,6 +871,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         workoutTemplateID: UUID?,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
@@ -887,6 +894,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             entryDate: entryDate,
             workoutTitle: workoutTitle,
             gymName: gymName,
+            gymWasChosen: gymWasChosen,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,

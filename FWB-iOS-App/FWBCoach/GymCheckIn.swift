@@ -13,7 +13,6 @@ struct WorkoutGymCheckInContext {
     var accountID: UUID? = nil
     var todayVisit: GymVisit? = nil
     var recentGymNames: [String] = []
-    var loggerID: UUID? = nil
     var loadRecentGymNames: (@MainActor () async -> Void)? = nil
 
     static func gymName(for visit: GymVisit?, email: String, workoutDate: Date,
@@ -23,16 +22,24 @@ struct WorkoutGymCheckInContext {
               visit.entryDate == ReadinessCheckIn.localDateKey(for: now, calendar: calendar) else { return nil }
         return WorkoutGym.cleaned(visit.gymName)
     }
+
+    static func isInheritedGym(_ gym: String?, defaultGym: String?) -> Bool {
+        guard let gym = WorkoutGym.cleaned(gym) else { return true }
+        guard let defaultGym = WorkoutGym.cleaned(defaultGym) else { return false }
+        return WorkoutGym.matches(gym, selectedGym: defaultGym)
+    }
 }
 
 struct WorkoutGymCheckInSelection {
     let accountID: UUID
-    let loggerID: UUID
+    let loggerID: UUID?
+    let activeSessionID: UUID?
     let visit: GymVisit
 
-    func gymName(accountID: UUID?, loggerID: UUID, email: String, workoutDate: Date,
+    func gymName(accountID: UUID?, loggerID: UUID, sessionID: UUID, email: String, workoutDate: Date,
                  now: Date = .now, calendar: Calendar = .current) -> String? {
-        guard self.accountID == accountID, self.loggerID == loggerID else { return nil }
+        let matchesWorkout = activeSessionID.map { $0 == sessionID } ?? (self.loggerID == loggerID)
+        guard self.accountID == accountID, matchesWorkout else { return nil }
         return WorkoutGymCheckInContext.gymName(for: visit, email: email, workoutDate: workoutDate,
                                                now: now, calendar: calendar)
     }
@@ -498,7 +505,6 @@ struct GymCheckInPromptView: View {
     @ObservedObject var store: GymCheckInStore
     let close: () -> Void
     @State private var gymName = ""
-    @State private var loggerID: UUID?
     @State private var isConfirming = false
 
     var body: some View {
@@ -514,7 +520,6 @@ struct GymCheckInPromptView: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isConfirming)
         .accessibilityIdentifier("gym.prompt")
-        .onAppear { loggerID = workoutGymCheckIn.loggerID }
         .task {
             if let loadHistory = workoutGymCheckIn.loadRecentGymNames { await loadHistory() }
             else { await store.loadRecentNamedVisits() }
@@ -612,12 +617,7 @@ struct GymCheckInPromptView: View {
         isConfirming = true
         defer { isConfirming = false }
         gymNameFocused = false
-        guard let visit = await store.confirmCheckIn(gymName: gymName) else { return }
-        if let loggerID, WorkoutGym.cleaned(visit.gymName) != nil {
-            let selection = WorkoutGymCheckInSelection(accountID: store.account.id, loggerID: loggerID, visit: visit)
-            NotificationCenter.default.post(name: .fwbWorkoutGymSelectedAtCheckIn, object: nil,
-                                            userInfo: ["selection": selection])
-        }
+        guard await store.checkIn(gymName: gymName) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         close()
     }
