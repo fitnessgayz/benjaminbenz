@@ -1,4 +1,106 @@
+import AVKit
 import SwiftUI
+
+struct ClientTutorialVideoView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
+    @State private var player: AVPlayer?
+    @State private var hasStartedVideo = false
+    @State private var showsTranscript = false
+    @State private var videoUnavailable = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("The GRUNTR walkthrough")
+                    .font(FWBFont.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Start a workout, log sets, review your progress, and find workout partners.")
+                    .foregroundStyle(Color.fwbMuted)
+
+                if let player {
+                    VideoPlayer(player: player)
+                        .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                        .clipShape(.rect(cornerRadius: FWBLayout.cardRadius))
+                        .accessibilityLabel("GRUNTR app walkthrough video")
+                        .accessibilityIdentifier("client.tutorial.video")
+                        .overlay {
+                            if !hasStartedVideo {
+                                Button { player.play() } label: {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                                        .frame(width: 60, height: 60)
+                                        .background(Color.fwbBrandPrimary, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Play GRUNTR walkthrough")
+                                .accessibilityIdentifier("client.tutorial.play")
+                            }
+                        }
+                        .containerRelativeFrame(.vertical) { height, _ in
+                            min(710, max(220, height - 150 - dockBottomClearance))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .onReceive(player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main)) {
+                            if $0 == .playing { hasStartedVideo = true }
+                        }
+                } else if videoUnavailable {
+                    Text("The video is unavailable. You can read the walkthrough below.")
+                        .foregroundStyle(Color.fwbMuted)
+                }
+
+                DisclosureGroup("Read the walkthrough", isExpanded: $showsTranscript) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        walkthroughStep("Home", "Start your next workout, check in at your gym, or reopen your last workout.")
+                        walkthroughStep("Workout", "Start a workout from scratch, open Planned Routines, or browse Explore Routines.")
+                        walkthroughStep("Log Workout", "Enter your weight and reps, check off each set, then tap Finish Workout to save the session.")
+                        walkthroughStep("Workout history", "From Profile, open Logs and select a past workout. Tap Analyze Workout for next-session suggestions.")
+                        walkthroughStep("Social", "Browse shared workouts, see the leaderboard, and join community challenges.")
+                        walkthroughStep("Spotter", "Swipe up or down in Discover to browse workout partners. Open Groups to find clubs in your city.")
+                    }
+                    .padding(.vertical, 10)
+                }
+                .font(FWBFont.subheadline)
+                .padding(FWBLayout.pagePadding)
+                .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+                .accessibilityIdentifier("client.tutorial.transcript")
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(FWBLayout.pagePadding)
+            .padding(.bottom, dockBottomClearance)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .font(FWBFont.body)
+        .navigationTitle("How to use the app")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .task {
+            guard player == nil else { return }
+            if let url = Bundle.main.url(forResource: "GRUNTR-App-Tour", withExtension: "mp4") {
+                player = AVPlayer(url: url)
+            } else {
+                videoUnavailable = true
+            }
+        }
+        .onDisappear { player?.pause() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { player?.pause() }
+        }
+    }
+
+    private func walkthroughStep(_ title: String, _ instructions: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .fontWeight(.semibold)
+                .accessibilityAddTraits(.isHeader)
+            Text(instructions)
+                .foregroundStyle(Color.fwbMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 
 struct ClientTutorialView: View {
     @Environment(\.dismiss) private var dismiss

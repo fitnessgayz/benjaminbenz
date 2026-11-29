@@ -2847,9 +2847,9 @@ struct AccountView: View {
                             }
                             .accessibilityIdentifier("settings.workoutLoggingGuide")
                         }
-                        if matches("How to use the app") {
+                        if matches("How to use the app video walkthrough") {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
-                                ClientTutorialView(onFinish: {})
+                                ClientTutorialVideoView()
                             }.accessibilityIdentifier("settings.appTutorial")
                         }
                         Link(destination: AppConfiguration.clientWebPortalURL) {
