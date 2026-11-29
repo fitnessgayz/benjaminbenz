@@ -12823,10 +12823,10 @@
       "cacheControl": 31536000
     },
     {
-      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/jesus-christ-curl.png",
+      "source": "supabase/storage-assets/exercise-images/anatomy/2026-11-29/jesus-christ-curl.webp",
       "bucket": "exercise-images",
-      "objectPath": "anatomy/2026-11-29/jesus-christ-curl.png",
-      "contentType": "image/png",
+      "objectPath": "anatomy/2026-11-29/jesus-christ-curl.webp",
+      "contentType": "image/webp",
       "cacheControl": 31536000
     },
     {
@@ -15283,7 +15283,7 @@
     {
       "name": "Jesus Christ Curl",
       "demoUrl": "https://www.youtube.com/watch?v=YJV2omshaFY",
-      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/jesus-christ-curl.png"
+      "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-29/jesus-christ-curl.webp"
     },
     {
       "name": "Zottman Curl",
