@@ -501,7 +501,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Find your saved plan under Workout → GRUNTR Trainer → Saved FWB Workout. You can also schedule sessions in the Workout calendar.")
+                    Text("Find your saved plan under Workouts → Routines → Planned Routines. You can also schedule sessions in the Workout calendar.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
@@ -590,97 +590,18 @@ struct WorkoutProgramDetailView: View {
     }
 }
 
-struct SavedWorkoutPlansView: View {
-    let clientEmail: String
-    var suggestedExercises: [Exercise] = []
-    var previewMode = false
-    @State private var programs: [GeneratedWorkoutProgram] = []
-    @State private var programToDelete: GeneratedWorkoutProgram?
-    @State private var errorMessage: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let errorMessage {
-                    Text(errorMessage).font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
-                    Button("Retry", action: load).buttonStyle(FWBSecondaryButtonStyle())
-                } else if programs.isEmpty {
-                    Text("Your saved workout plans will appear here.")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                }
-                ForEach(programs) { program in
-                    NavigationLink {
-                        WorkoutProgramDetailView(
-                            program: program, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                            previewMode: previewMode, initiallySaved: true
-                        )
-                    } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(program.title).font(FWBFont.headline.weight(.bold))
-                                Text("\(program.answers.daysPerWeek) Workouts Per Week · \(program.answers.focus.title)")
-                                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(FWBFont.caption.weight(.semibold))
-                                .foregroundStyle(Color.fwbLime)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workout.program.saved.\(program.id)")
-                    .contextMenu {
-                        Button("Delete Plan", role: .destructive) { programToDelete = program }
-                    }
-                }
-            }
-            .padding(FWBLayout.pagePadding)
-        }
-        .observesClientTabDockScroll()
-        .background(Color.fwbBackground.ignoresSafeArea())
-        .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Your Workout Plans")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear(perform: load)
-        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
-        .refreshable { load() }
-        .alert("Delete Workout Plan?", isPresented: Binding(
-            get: { programToDelete != nil }, set: { if !$0 { programToDelete = nil } }
-        ), presenting: programToDelete) { program in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                do {
-                    try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
-                    if !previewMode { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
-                    load()
-                } catch { errorMessage = error.localizedDescription }
-            }
-        } message: { _ in
-            Text("This removes the saved plan from your account. Your logged workouts will be kept.")
-        }
-    }
-
-    private func load() {
-        do {
-            programs = try GeneratedWorkoutProgramStore().load(clientEmail: clientEmail)
-            errorMessage = nil
-        } catch { errorMessage = error.localizedDescription }
-    }
-}
-
 struct PlannedRoutinesView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
     let previewMode: Bool
     private let recentlySavedRoutine: GeneratedWorkoutLaunch?
     @StateObject private var exerciseLibrary: ExerciseLibraryStore
+    @State private var programs: [GeneratedWorkoutProgram] = []
     @State private var routines: [GeneratedWorkoutLaunch]
-    @State private var errorMessage: String?
+    @State private var planError: String?
+    @State private var routineError: String?
+    @State private var syncError: String?
+    @State private var programToDelete: GeneratedWorkoutProgram?
     @State private var routineToDelete: GeneratedWorkoutLaunch?
 
     init(clientEmail: String, suggestedExercises: [Exercise] = ExerciseLibrary.items.map(\.exercise),
@@ -698,7 +619,7 @@ struct PlannedRoutinesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let recentlySavedRoutine, routines.contains(where: { $0.id == recentlySavedRoutine.id }) {
-                    Label("Saved \(recentlySavedRoutine.title) to Plan Your Routine", systemImage: "checkmark.circle.fill")
+                    Label("Saved \(recentlySavedRoutine.title) to Planned Routines", systemImage: "checkmark.circle.fill")
                         .font(FWBFont.subheadline.weight(.semibold))
                         .foregroundStyle(Color.fwbSuccessText)
                         .accessibilityIdentifier("workout.plannedRoutines.savedFromLog")
@@ -711,41 +632,34 @@ struct PlannedRoutinesView: View {
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .accessibilityIdentifier("workout.plannedRoutines.new")
 
-                if let errorMessage {
-                    Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                if let syncError {
+                    Text(syncError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                 }
-                if routines.isEmpty, errorMessage == nil {
-                    Text("Choose the exercises you want to do and save them for your next gym visit.")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                }
-                ForEach(routines) { routine in
-                    NavigationLink {
-                        editor(for: routine)
-                    } label: {
-                        let count = routine.exercises.count
-                        WorkoutTrainingChoiceRow(title: routine.title,
-                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
-                                                 icon: "list.bullet")
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Delete Routine", systemImage: "trash", role: .destructive) {
-                            routineToDelete = routine
-                        }
-                    }
-                }
+                savedPlansSection
+                myRoutinesSection
             }
             .padding(FWBLayout.pagePadding)
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Plan Your Routine")
+        .navigationTitle("Planned Routines")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
         .task { await sync() }
         .task { if !previewMode { await exerciseLibrary.loadIfNeeded() } }
         .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
-        .refreshable { await sync() }
+        .refreshable {
+            load()
+            await sync()
+        }
+        .alert("Delete Workout Plan?", isPresented: Binding(
+            get: { programToDelete != nil }, set: { if !$0 { programToDelete = nil } }
+        ), presenting: programToDelete) { program in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { deletePlan(program) }
+        } message: { _ in
+            Text("This removes the saved plan from your account. Your logged workouts will be kept.")
+        }
         .alert("Delete Routine?", isPresented: Binding(
             get: { routineToDelete != nil }, set: { if !$0 { routineToDelete = nil } }
         ), presenting: routineToDelete) { routine in
@@ -756,19 +670,107 @@ struct PlannedRoutinesView: View {
         }
     }
 
+    private var savedPlansSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("Saved Plans")
+            if let planError {
+                Text(planError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                Button("Retry", action: loadPlans).buttonStyle(FWBSecondaryButtonStyle())
+            } else if programs.isEmpty {
+                Text("Weekly plans you save from GRUNTR Trainer will appear here.")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(programs) { program in
+                NavigationLink {
+                    WorkoutProgramDetailView(
+                        program: program, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                        previewMode: previewMode, initiallySaved: true
+                    )
+                } label: {
+                    let days = program.answers.daysPerWeek
+                    WorkoutTrainingChoiceRow(
+                        title: program.title,
+                        description: "\(days) \(days == 1 ? "workout" : "workouts") per week · \(program.answers.focus.title)",
+                        icon: "bookmark"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.program.saved.\(program.id)")
+                .contextMenu {
+                    Button("Delete Plan", systemImage: "trash", role: .destructive) { programToDelete = program }
+                }
+            }
+        }
+    }
+
+    private var myRoutinesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("My Routines")
+            if let routineError {
+                Text(routineError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            } else if routines.isEmpty {
+                Text("Choose the exercises you want to do and save them for your next gym visit.")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(routines) { routine in
+                NavigationLink {
+                    editor(for: routine)
+                } label: {
+                    let count = routine.exercises.count
+                    WorkoutTrainingChoiceRow(title: routine.title,
+                                             description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
+                                             icon: "list.bullet")
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Delete Routine", systemImage: "trash", role: .destructive) {
+                        routineToDelete = routine
+                    }
+                }
+            }
+        }
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(FWBFont.title3.weight(.bold))
+            .foregroundStyle(Color.fwbHeading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private func editor(for routine: GeneratedWorkoutLaunch?) -> some View {
         PlannedRoutineEditor(routine: routine, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
                              exerciseLibrary: exerciseLibrary, previewMode: previewMode, onSave: save)
     }
 
     private func load() {
+        loadPlans()
         guard !previewMode else { return }
         do {
             routines = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
                 .filter { $0.isPlannedRoutine && !$0.isArchived }
-            errorMessage = nil
+            routineError = nil
         } catch {
-            errorMessage = "Your routines couldn’t load. Pull down to retry."
+            routineError = "Your routines couldn’t load. Pull down to retry."
+        }
+    }
+
+    private func loadPlans() {
+        do {
+            programs = try GeneratedWorkoutProgramStore().load(clientEmail: clientEmail)
+            planError = nil
+        } catch {
+            planError = error.localizedDescription
+        }
+    }
+
+    private func deletePlan(_ program: GeneratedWorkoutProgram) {
+        do {
+            try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
+            loadPlans()
+            if !previewMode { Task { await sync() } }
+        } catch {
+            planError = error.localizedDescription
         }
     }
 
@@ -777,7 +779,7 @@ struct PlannedRoutinesView: View {
         routines.removeAll { $0.id == routine.id }
         routines.append(routine)
         routines.sort { $0.createdAt > $1.createdAt }
-        errorMessage = nil
+        routineError = nil
         if !previewMode { Task { await sync() } }
     }
 
@@ -785,18 +787,21 @@ struct PlannedRoutinesView: View {
         do {
             if !previewMode { _ = try GeneratedWorkoutLaunchStore().delete(id: routine.id, clientEmail: clientEmail) }
             routines.removeAll { $0.id == routine.id }
-            errorMessage = nil
+            routineError = nil
             if !previewMode { Task { await sync() } }
         } catch {
-            errorMessage = "This routine couldn’t be deleted. Please try again."
+            routineError = "This routine couldn’t be deleted. Please try again."
         }
     }
 
     private func sync() async {
         guard !previewMode else { return }
-        load()
-        do { try await WorkoutCloudSync.shared.syncPlans(email: clientEmail) }
-        catch { errorMessage = "Cloud sync is unavailable. Saved routines are still available on this device." }
+        do {
+            try await WorkoutCloudSync.shared.syncPlans(email: clientEmail)
+            syncError = nil
+        } catch {
+            syncError = "Cloud sync is unavailable. Plans and routines saved on this device are still available."
+        }
     }
 }
 

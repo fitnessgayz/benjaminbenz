@@ -1072,7 +1072,7 @@ struct WorkoutLibraryView: View {
     @State private var opensRequestedTrainerProgram: Bool
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
-    @State private var newlySavedProgramID: UUID?
+    @State private var newlySavedProgram: GeneratedWorkoutProgram?
     @StateObject private var exerciseLibraryStore: ExerciseLibraryStore
     @ObservedObject var store: ClientProgramStore
     let messagingStore: MessagingInboxStore?
@@ -1173,7 +1173,7 @@ struct WorkoutLibraryView: View {
             programSelected = false
             showsTrainerProgram = false
             opensRequestedTrainerProgram = false
-            newlySavedProgramID = nil
+            newlySavedProgram = nil
             isChoosingGenerator = false
             isGeneratingProgram = false
         }
@@ -1197,12 +1197,17 @@ struct WorkoutLibraryView: View {
                 suggestedExercises: suggestedExercises,
                 previewMode: store.isPreview,
                 onSaved: { program in
-                    section = .trainer
-                    newlySavedProgramID = program.id
+                    section = .routines
+                    newlySavedProgram = program
                     isGeneratingProgram = false
                     isChoosingGenerator = false
                 }
             )
+        }
+        .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in
+            guard let savedID = newlySavedProgram?.id,
+                  let programs = try? GeneratedWorkoutProgramStore().load(clientEmail: clientEmail) else { return }
+            newlySavedProgram = programs.first { $0.id == savedID }
         }
     }
 
@@ -1258,8 +1263,8 @@ struct WorkoutLibraryView: View {
             }
             .observesClientTabDockScroll(isEnabled: observesTabDock)
             .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: newlySavedProgramID) { _, id in
-                if id != nil { scrollProxy.scrollTo("workout.trainer.saved", anchor: .top) }
+            .onChange(of: newlySavedProgram?.id) { _, id in
+                if id != nil { scrollProxy.scrollTo("workout.program.savedLocation", anchor: .top) }
             }
         }
     }
@@ -1443,13 +1448,26 @@ struct WorkoutLibraryView: View {
 
     private func routineShortcuts(suggestedExercises: [Exercise]) -> some View {
         VStack(spacing: 10) {
+            if let program = newlySavedProgram {
+                NavigationLink {
+                    WorkoutProgramDetailView(program: program, clientEmail: clientEmail,
+                                             suggestedExercises: suggestedExercises, previewMode: store.isPreview,
+                                             initiallySaved: true)
+                } label: {
+                    WorkoutTrainingChoiceRow(title: "View Plan", description: "Saved to Planned Routines.",
+                                             icon: "checkmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .id("workout.program.savedLocation")
+                .accessibilityIdentifier("workout.program.savedLocation")
+            }
             workoutShortcutLayout {
                 workoutStartAction(suggestedExercises: suggestedExercises)
                 NavigationLink {
                     PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
                                         exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
                 } label: {
-                    WorkoutShortcutTile(title: "Plan Your Routine", icon: "list.bullet.clipboard")
+                    WorkoutShortcutTile(title: "Planned Routines", icon: "list.bullet.clipboard")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.planYourRoutine")
@@ -1530,39 +1548,22 @@ struct WorkoutLibraryView: View {
     }
 
     private func trainerOptions(suggestedExercises: [Exercise]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 10) {
+            Button {
+                isChoosingGenerator = true
+            } label: {
+                WorkoutShortcutTile(
+                    title: "Start with GRUNTR Trainer",
+                    description: "Build a weekly plan or create a workout for today.",
+                    icon: "sparkles",
+                    isPrimary: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.quickStart.generateChoices")
             workoutShortcutLayout {
-                Button {
-                    isChoosingGenerator = true
-                } label: {
-                    WorkoutShortcutTile(
-                        title: "Start with GRUNTR Trainer",
-                        description: "Build a weekly plan or create a workout for today.",
-                        icon: "sparkles",
-                        isPrimary: true
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.quickStart.generateChoices")
-
-                NavigationLink {
-                    SavedWorkoutPlansView(clientEmail: clientEmail, suggestedExercises: suggestedExercises, previewMode: store.isPreview)
-                } label: {
-                    WorkoutShortcutTile(
-                        title: "Saved FWB Workout", description: "Open a program you’ve saved.",
-                        icon: "bookmark"
-                    )
-                }
-                .buttonStyle(.plain)
-                .id("workout.trainer.saved")
                 trainerProgramLink
                 workoutCalendar(suggestedExercises: suggestedExercises)
-            }
-            if newlySavedProgramID != nil {
-                Text("Plan saved to Saved FWB Workout.")
-                    .font(FWBFont.footnote.weight(.semibold))
-                    .foregroundStyle(Color.fwbLime)
-                    .accessibilityIdentifier("workout.program.savedLocation")
             }
         }
     }

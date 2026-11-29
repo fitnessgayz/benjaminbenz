@@ -409,7 +409,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Open GRUNTR Trainer in Workout and tap Start with GRUNTR Trainer, then Generate Workout Plan. Choose your preferences and review the schedule. Your plan appears under Saved FWB Workout after you save it."
+            message: "Open GRUNTR Trainer in Workouts and tap Start with GRUNTR Trainer, then Generate Workout Plan. Choose your preferences and review the schedule. Find your saved plan under Workouts → Routines → Planned Routines."
         ),
         Self(
             icon: "sparkles",
@@ -425,7 +425,7 @@ private struct ClientTutorialPage {
                 .init(icon: "pencil", title: "Correct a result", detail: "On your own completed workout, tap the pencil next to an editable set to correct it."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
                 .init(icon: "arrow.clockwise", title: "Repeat a session", detail: "Tap Repeat Workout on a saved workout to start a fresh session now."),
-                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it under Workout → Routines → Plan Your Routine."),
+                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it under Workouts → Routines → Planned Routines."),
                 .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
             ]
         ),
@@ -512,7 +512,7 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
               instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
         .init(id: .review, title: "Find it in Logs",
-              instruction: "Open Profile → Logs and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in Plan Your Routine.",
+              instruction: "Open Profile → Logs and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in Planned Routines.",
               icon: "list.bullet.clipboard")
     ]
 }

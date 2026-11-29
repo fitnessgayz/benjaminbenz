@@ -2532,7 +2532,7 @@ private struct SaveWorkoutRoutineSheet: View {
                         Text(errorMessage).foregroundStyle(Color.fwbRed)
                     }
                 } footer: {
-                    Text("Save the exercises in their current order. Find the routine in Workouts → Routines → Plan Your Routine.")
+                    Text("Save the exercises in their current order. Find the routine in Workouts → Routines → Planned Routines.")
                 }
             }
             .scrollContentBackground(.hidden)
