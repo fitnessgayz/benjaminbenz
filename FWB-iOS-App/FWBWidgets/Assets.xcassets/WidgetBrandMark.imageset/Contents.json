@@ -4,6 +4,14 @@
       "filename" : "GRUNTR-WidgetMark-96.png",
       "idiom" : "universal",
       "scale" : "3x"
+    },
+    {
+      "appearances" : [
+        { "appearance" : "luminosity", "value" : "dark" }
+      ],
+      "filename" : "GRUNTR-WidgetMark-Dark-96.png",
+      "idiom" : "universal",
+      "scale" : "3x"
     }
   ],
   "info" : {

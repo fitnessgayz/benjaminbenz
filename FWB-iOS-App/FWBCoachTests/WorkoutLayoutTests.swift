@@ -40,15 +40,15 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.benjaminbenz.fwb")
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            for (asset, size) in [("BrandMark", 256), ("ApprovedGRUNTRIcon", 1024)] {
+            for (asset, size) in [("BrandMark", 256.0), ("ApprovedGRUNTRIcon", 1024.0), ("LaunchPulseMark", 96.0)] {
                 let mark = try XCTUnwrap(UIImage(named: asset, in: .main, compatibleWith: traits))
                 let image = try XCTUnwrap(mark.cgImage)
-                XCTAssertEqual(image.width, size)
-                XCTAssertEqual(image.height, size)
+                XCTAssertEqual(mark.size, CGSize(width: size, height: size))
+                XCTAssertEqual(image.width, Int(mark.size.width * mark.scale))
+                XCTAssertEqual(image.height, Int(mark.size.height * mark.scale))
                 XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
 
-                // The in-app mark has a white background across system appearances.
-                let pixelRect = CGRect(x: size / 10, y: size / 10, width: 1, height: 1)
+                let pixelRect = CGRect(x: image.width / 10, y: image.height / 10, width: 1, height: 1)
                 let pixel = try XCTUnwrap(image.cropping(to: pixelRect))
                 let context = try XCTUnwrap(CGContext(
                     data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
@@ -58,7 +58,11 @@ final class WorkoutLayoutTests: XCTestCase {
                 context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
                 let rgba = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
                 for channel in 0..<3 {
-                    XCTAssertGreaterThan(rgba[channel], 235, asset)
+                    if style == .light {
+                        XCTAssertGreaterThan(rgba[channel], 235, asset)
+                    } else {
+                        XCTAssertLessThan(rgba[channel], 40, asset)
+                    }
                 }
             }
         }
