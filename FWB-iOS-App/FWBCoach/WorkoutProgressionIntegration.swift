@@ -123,6 +123,14 @@ struct WorkoutSetFieldGuidance {
     let previous: WorkoutHistoryRecord?
     let weight: String
     let reps: String
+    let planRepTarget: String?
+
+    init(previous: WorkoutHistoryRecord?, weight: String, reps: String, planRepTarget: String? = nil) {
+        self.previous = previous
+        self.weight = weight
+        self.reps = reps
+        self.planRepTarget = planRepTarget
+    }
 
     /// A placeholder becomes a logged value only when it represents one exact,
     /// valid number. A rep range is a target, not a completed rep count.
@@ -167,10 +175,10 @@ struct WorkoutSetFieldGuidance {
             : (eligible.keys.filter { $0 < draft.setNumber }.max() ?? eligible.keys.min())
         let previous = nearestNumber.flatMap { eligible[$0] }
         let weight = previous.map { WorkoutParityModel.numberStringForDisplay($0.weightUsed) } ?? "0"
-        let reps = previous?.reps.map(WorkoutParityModel.numberStringForDisplay)
-            ?? WorkoutProgressionIntegration.recommendedRepsPlaceholder(
-                for: exercise, drafts: drafts, setNumber: draft.setNumber
-            ) ?? "0"
-        return Self(previous: previous, weight: weight, reps: reps)
+        let planRepTarget = previous == nil ? WorkoutProgressionIntegration.recommendedRepsPlaceholder(
+            for: exercise, drafts: drafts, setNumber: draft.setNumber
+        ) : nil
+        let reps = previous?.reps.map(WorkoutParityModel.numberStringForDisplay) ?? planRepTarget ?? "0"
+        return Self(previous: previous, weight: weight, reps: reps, planRepTarget: planRepTarget)
     }
 }

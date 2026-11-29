@@ -469,23 +469,43 @@ struct WorkoutParityGroupView: View {
 
             if showsSets {
                 let showsRIRColumn = selectedWideIPadExerciseID != nil && exerciseRows.contains(where: \.supportsRepsInReserve)
+                let showsRepSuggestions = showsSetSuggestions && WorkoutAssistance.kind(exercise.name) == nil
+                let history = previousRecords[exercise.code] ?? [:]
+                let rows = exerciseRows.map { draft in
+                    (draft: draft, guidance: WorkoutSetFieldGuidance.make(
+                        for: exercise, draft: draft, drafts: drafts, previousRecords: history
+                    ))
+                }
+                let planRepTargets = showsRepSuggestions ? rows.compactMap(\.guidance.planRepTarget) : []
+                let sharedPlanRepTarget = planRepTargets.first.flatMap { first in
+                    planRepTargets.allSatisfy { $0 == first } ? first : nil
+                }
+                if let sharedPlanRepTarget, rows.contains(where: {
+                    $0.guidance.planRepTarget != nil && !$0.draft.isCompleted && $0.draft.reps.isEmpty
+                }) {
+                    Text("Target reps: \(sharedPlanRepTarget)")
+                        .font(FWBFont.sized(11).weight(.semibold))
+                        .foregroundStyle(WorkoutParityStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, setGutter)
+                        .padding(.bottom, 5)
+                }
                 separator
                 exerciseTableHeadings(for: exercise, showsRIRColumn: showsRIRColumn)
                 separator
 
-                ForEach(exerciseRows) { draft in
+                ForEach(rows, id: \.draft.id) { draft, guidance in
                     let round = draft.isWarmUp ? 0 : draft.setNumber
                     let warmUpNumber = (exerciseRows.firstIndex(where: { $0.id == draft.id }) ?? 0) + 1
-                    let history = previousRecords[draft.exerciseCode] ?? [:]
-                    let guidance = WorkoutSetFieldGuidance.make(
-                        for: exercise, draft: draft, drafts: drafts, previousRecords: history
-                    )
                     WorkoutParitySetRow(
                         draft: binding(for: draft),
                         code: draft.isWarmUp ? "W\(warmUpNumber)" : "\(draft.setNumber)",
                         previous: draft.isWarmUp ? nil : guidance.previous,
                         weightPlaceholder: showsSetSuggestions ? guidance.weight : "",
-                        repsPlaceholder: showsSetSuggestions && WorkoutAssistance.kind(exercise.name) == nil ? guidance.reps : "",
+                        repsPlaceholder: showsRepSuggestions ? guidance.reps : "",
+                        planRepTarget: showsRepSuggestions ? guidance.planRepTarget : nil,
+                        showsSetPlanTarget: sharedPlanRepTarget == nil,
                         showsPersonalRecord: isClientLogger,
                         workingRecord: workingRecords[exercise.code],
                         nextSetAdvice: draft.isWarmUp || WorkoutAssistance.kind(draft.exerciseName) != nil ? nil : nextSetWeightAdvice(for: draft, round: round),
@@ -1381,6 +1401,8 @@ private struct WorkoutParitySetRow: View {
     let previous: WorkoutHistoryRecord?
     let weightPlaceholder: String
     let repsPlaceholder: String
+    let planRepTarget: String?
+    let showsSetPlanTarget: Bool
     let showsPersonalRecord: Bool
     let workingRecord: WorkoutHistoryRecord?
     let nextSetAdvice: WorkoutNextSetWeightAdvice?
@@ -1398,6 +1420,15 @@ private struct WorkoutParitySetRow: View {
     private var isAssisted: Bool { WorkoutAssistance.kind(draft.exerciseName) != nil }
     private var isTimedCardio: Bool { draft.exerciseCode == "CARDIO" && draft.setType == .timed }
     private var usesPersonalRecord: Bool { showsPersonalRecord && !isTimedCardio }
+    private var visiblePlanRepTarget: String? { !draft.isCompleted && draft.reps.isEmpty ? planRepTarget : nil }
+
+    private var planRepHint: String? {
+        guard let target = visiblePlanRepTarget else { return nil }
+        if let exact = Double(target), exact.isFinite && exact > 0 {
+            return "Plan target: \(target). Enter your reps, or use Log to accept this target."
+        }
+        return "Plan target: \(target). Enter the exact reps you completed."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -1417,7 +1448,7 @@ private struct WorkoutParitySetRow: View {
                             previous?.durationSeconds.map(WorkoutParityModel.numberStringForDisplay) ?? "0")
                 } else {
                     numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
-                        placeholder: repsPlaceholder)
+                        placeholder: repsPlaceholder, hint: planRepHint)
                 }
                 if showsRIRColumn {
                     Group {
@@ -1441,6 +1472,12 @@ private struct WorkoutParitySetRow: View {
                     isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
                 .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
                 .firstWorkoutTourAnchor(.logSet(draft.id))
+            }
+            if showsSetPlanTarget, let visiblePlanRepTarget {
+                Text("Set \(code) target reps: \(visiblePlanRepTarget)")
+                    .font(FWBFont.sized(11).weight(.semibold))
+                    .foregroundStyle(WorkoutParityStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if showsRepsInReserve && !showsRIRColumn {
                 HStack(spacing: 7) {

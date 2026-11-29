@@ -169,6 +169,7 @@ final class WorkoutParityTests: XCTestCase {
             )
             XCTAssertEqual(guidance.weight, "0")
             XCTAssertEqual(guidance.reps, expected)
+            XCTAssertEqual(guidance.planRepTarget, expected)
             XCTAssertNil(guidance.previous)
             XCTAssertFalse(draft.containsEntry)
             XCTAssertFalse(draft.isCompleted)
@@ -186,8 +187,10 @@ final class WorkoutParityTests: XCTestCase {
         let fourth = WorkoutSetFieldGuidance.make(for: press, draft: drafts[3], drafts: drafts, previousRecords: history)
         XCTAssertEqual(first.weight, "35")
         XCTAssertEqual(first.reps, "10")
+        XCTAssertNil(first.planRepTarget)
         XCTAssertEqual(fourth.weight, "40")
         XCTAssertEqual(fourth.reps, "9")
+        XCTAssertNil(fourth.planRepTarget)
         XCTAssertEqual(fourth.previous?.setNumber, 2)
         XCTAssertTrue(drafts.allSatisfy { !$0.containsEntry && !$0.isCompleted })
     }
@@ -205,6 +208,7 @@ final class WorkoutParityTests: XCTestCase {
         let warmUpGuidance = WorkoutSetFieldGuidance.make(for: press, draft: warmUp, drafts: [warmUp], previousRecords: history)
         XCTAssertEqual(warmUpGuidance.weight, "0")
         XCTAssertEqual(warmUpGuidance.reps, "0")
+        XCTAssertNil(warmUpGuidance.planRepTarget)
         XCTAssertNil(warmUpGuidance.previous)
         XCTAssertFalse(warmUp.containsEntry)
     }
@@ -214,6 +218,7 @@ final class WorkoutParityTests: XCTestCase {
         let guidance = WorkoutSetFieldGuidance.make(for: row, draft: draft, drafts: [draft], previousRecords: [:])
         XCTAssertEqual(guidance.weight, "0")
         XCTAssertEqual(guidance.reps, "10")
+        XCTAssertEqual(guidance.planRepTarget, "10")
         let logged = guidance.applyingToBlankFields(of: draft)
         XCTAssertEqual(logged.weight, "0")
         XCTAssertEqual(logged.reps, "10")
@@ -240,6 +245,18 @@ final class WorkoutParityTests: XCTestCase {
             .applyingToBlankFields(of: typed)
         XCTAssertEqual(unchanged.weight, "60")
         XCTAssertEqual(unchanged.reps, "8")
+    }
+
+    func testSetSpecificPlanTargetsComeFromTheCorrectSet() {
+        let exercise = Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 × 12, 10, 8")
+        let drafts = (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) }
+        let guidance = drafts.map {
+            WorkoutSetFieldGuidance.make(for: exercise, draft: $0, drafts: drafts, previousRecords: [:])
+        }
+
+        XCTAssertEqual(guidance.map(\.reps), ["12", "10", "8"])
+        XCTAssertEqual(guidance.compactMap(\.planRepTarget), ["12", "10", "8"])
+        XCTAssertTrue(drafts.allSatisfy { $0.reps.isEmpty })
     }
 
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
