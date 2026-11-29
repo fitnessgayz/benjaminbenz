@@ -197,7 +197,7 @@ jobs:
       github.event.repository.private == true &&
       github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
       github.event_name == 'workflow_dispatch' &&
-      ((contains(fromJSON('["1375.1.0","1378.1.0","1379.1.0","1380.1.0","1382.1.0","1383.1.0","1384.1.0","1388.1.0","1390.1.0","1391.1.0","1392.1.0","1393.1.0","1394.1.0"]'), inputs.expected_client_build) &&
+      ((contains(fromJSON('["1375.1.0","1378.1.0","1379.1.0","1380.1.0","1382.1.0","1383.1.0","1384.1.0","1388.1.0","1390.1.0","1391.1.0","1392.1.0","1393.1.0","1394.1.0","1397.1.0"]'), inputs.expected_client_build) &&
         contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
        (inputs.expected_client_build == '1379.1.0' && inputs.qa_action == 'release_to_benjamin'))
     runs-on: ubuntu-latest
