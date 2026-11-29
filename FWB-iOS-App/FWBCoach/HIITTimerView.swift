@@ -236,34 +236,48 @@ struct HIITTimerView: View {
         }
     }
 
+    @ViewBuilder
     private func soundPicker(_ title: String, selection: Binding<HIITTimerCue>,
                              options: [HIITTimerCue], identifier: String) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            Text(title).font(FWBFont.subheadline.weight(.semibold))
-                .accessibilityHidden(true)
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            HStack(spacing: 0) {
-                Picker(title, selection: selection) {
-                    ForEach(options) { cue in Text(cue.title).tag(cue) }
+        let label = Text(title)
+            .font(FWBFont.subheadline.weight(.semibold))
+            .accessibilityHidden(true)
+        let controls = HStack(spacing: 0) {
+            Picker(title, selection: selection) {
+                ForEach(options) { cue in Text(cue.title).tag(cue) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel(title)
+            .accessibilityValue(selection.wrappedValue.title)
+            .accessibilityIdentifier(identifier)
+            Button("Preview \(title.lowercased())", systemImage: "play.circle") {
+                cuePlayer.play(selection.wrappedValue, volume: cueVolume)
+            }
+            .labelStyle(.iconOnly)
+            .font(FWBFont.body.weight(.semibold))
+            .foregroundStyle(Color.fwbHeading)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(selection.wrappedValue == .muted || cueVolume == 0)
+            .accessibilityIdentifier("\(identifier).preview")
+        }
+        let stacked = VStack(alignment: .leading, spacing: 2) {
+            label
+            controls
+        }
+        if dynamicTypeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    label.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
+                    controls
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier(identifier)
-                Button("Preview \(title.lowercased())", systemImage: "play.circle") {
-                    cuePlayer.play(selection.wrappedValue, volume: cueVolume)
-                }
-                .labelStyle(.iconOnly)
-                .font(FWBFont.body.weight(.semibold))
-                .foregroundStyle(Color.fwbHeading)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-                .buttonStyle(.plain)
-                .disabled(selection.wrappedValue == .muted || cueVolume == 0)
-                .accessibilityIdentifier("\(identifier).preview")
+                stacked
             }
         }
     }
