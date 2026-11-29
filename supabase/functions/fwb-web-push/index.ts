@@ -101,6 +101,8 @@ function safePushTitle(category: string, notification: Record<string, unknown> =
     check_in_submitted: "Client check-in submitted",
     client_message: "New client message",
     client_login: "Client signed in",
+    account_approval: "Account request needs approval",
+    spotter_photo_approval: "Spotter photo needs approval",
     custom_exercise: "Client added a custom exercise",
     low_sessions: "Session balance update",
     inactivity: "Client activity reminder",
@@ -116,6 +118,12 @@ function safePushTitle(category: string, notification: Record<string, unknown> =
 }
 
 function safePushBody(category: string, notification: Record<string, unknown> = {}) {
+  if (category === "account_approval") {
+    return "Open Coach to review the sign-up request.";
+  }
+  if (category === "spotter_photo_approval") {
+    return "Open Coach to review the pending Spotter photo.";
+  }
   if (category === "monthly_report") {
     return "Open GRUNTR to view your private training report.";
   }

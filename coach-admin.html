@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
   <script defer src="/js/coach-install.js?v=1"></script>
-  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1" />
   <link rel="stylesheet" href="css/coach-clients.css?v=alex-packs-2&amp;sections=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=2" />
 </head>
@@ -349,9 +349,13 @@
           </header>
 
           <button class="button button-ghost coach-home-approvals" type="button" data-coach-home-shortcut="approvals" hidden>
-            <span>Pending profile approvals</span>
+            <span>Account requests to review</span>
             <strong id="coach-home-pending-approvals-count"></strong>
           </button>
+          <a class="button button-ghost coach-home-approvals" href="/gruntr-admin.html?tab=approvals" data-coach-home-photo-approvals hidden>
+            <span>Spotter photos to review</span>
+            <strong data-spotter-count="pending_photos"></strong>
+          </a>
           <div class="coach-home-metrics" aria-label="Coach summary">
             <button class="coach-home-shortcut" type="button" data-coach-home-shortcut="clients">
               <span>Active clients</span>
@@ -378,7 +382,6 @@
             </header>
             <dl class="coach-spotter-metrics">
               <div><dt>Active profiles</dt><dd data-spotter-count="active_profiles">—</dd></div>
-              <div><dt>Photos to review</dt><dd data-spotter-count="pending_photos">—</dd></div>
               <div><dt>Open group reports</dt><dd data-spotter-count="open_group_reports">—</dd></div>
             </dl>
             <p class="coach-spotter-summary-status" role="status" data-spotter-summary-status hidden></p>
@@ -1297,12 +1300,12 @@
   <script src="js/auth-session.js?v=remember-login-2"></script>
   <script src="js/coach-messages.js?v=2"></script>
   <script src="js/coach-feed-comment.js?v=1"></script>
-  <script src="js/web-notifications.js?v=coach-activity-likes-5&amp;client-login-alert=1&amp;compact-activity-inbox=4&amp;notification-artwork=2&amp;unified-activity=1&amp;profile-feed=3&amp;props-pill=1&amp;activity-comment=3&amp;separate-settings=1"></script>
+  <script src="js/web-notifications.js?v=coach-activity-likes-5&amp;client-login-alert=1&amp;approval-notices=1&amp;compact-activity-inbox=4&amp;notification-artwork=2&amp;unified-activity=1&amp;profile-feed=3&amp;props-pill=1&amp;activity-comment=3&amp;separate-settings=1"></script>
   <script src="js/workout-layout.js?v=workout-preview-2"></script>
   <script src="js/apple-workout.js?v=3"></script>
   <script src="js/apple-health-sync.js?v=1"></script>
   <script src="js/workout-progression.js?v=1"></script>
   <script src="js/coach-workout-corrections.js?v=weight-corrections-1"></script>
-  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=3&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=2&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1"></script>
+  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=3&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=2&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1"></script>
 </body>
 </html>
