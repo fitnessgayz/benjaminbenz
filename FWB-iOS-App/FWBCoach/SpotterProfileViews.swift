@@ -585,7 +585,7 @@ struct SpotterClubMemberCard: View {
         .foregroundStyle(Color.fwbInk)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
-        .background(Color.fwbCanvas)
+        .background(Color.fwbCanvas.ignoresSafeArea())
     }
 }
 
@@ -631,13 +631,17 @@ struct SpotterClubMembersView: View {
                     Button("Load more members") { Task { await load(query: query, offset: nextOffset) } }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .searchable(text: $query, prompt: "Find a member")
             .navigationTitle("Club Members")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .navigationDestination(item: $selection) { member in
                 SpotterClubMemberCard(store: store, member: member)
                     .navigationTitle("Club Member")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -950,8 +954,10 @@ struct SpotterMemberProfileView: View {
                 .padding(FWBLayout.pagePadding)
                 .frame(maxWidth: .infinity)
         }
+        .background(Color.fwbCanvas.ignoresSafeArea())
         .navigationTitle(member.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .task(id: member.id) {
             details = nil
             let fetched = try? await store.profileDetails(memberID: member.id)
@@ -961,8 +967,11 @@ struct SpotterMemberProfileView: View {
             NavigationStack {
                 SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: 1)
                     .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbCanvas.ignoresSafeArea())
                     .navigationTitle(member.name)
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { selectedPhoto = nil } }
                     }

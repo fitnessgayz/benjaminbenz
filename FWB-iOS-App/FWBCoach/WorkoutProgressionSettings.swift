@@ -36,8 +36,11 @@ struct WorkoutProgressionSettings: View {
                     Text("Maximum reps must be at least the minimum.").foregroundStyle(.red)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Progression targets")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

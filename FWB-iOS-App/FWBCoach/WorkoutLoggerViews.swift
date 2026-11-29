@@ -7145,9 +7145,12 @@ private struct WorkoutExerciseReorderSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Reorder Exercises")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

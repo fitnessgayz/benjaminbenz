@@ -343,8 +343,11 @@ struct WorkoutCSVImportView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Import Workout")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onChange(of: weightUnit) { _, unit in
                 weightUnitConfirmed = false

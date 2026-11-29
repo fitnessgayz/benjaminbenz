@@ -3786,8 +3786,11 @@ struct ClientWorkoutCalendarView: View {
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(Color.fwbCanvas.ignoresSafeArea())
                 .task(id: savedPlansLoadRequest) { await reloadSavedPlans() }
                 .navigationTitle("Choose workout")
+                .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingPlanPicker = false } } }
             }
             .withoutClientTabDock()
@@ -3806,7 +3809,10 @@ struct ClientWorkoutCalendarView: View {
                         movingEntry = nil
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(Color.fwbCanvas.ignoresSafeArea())
                 .navigationTitle("Move workout")
+                .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { movingEntry = nil } } }
             }
         }

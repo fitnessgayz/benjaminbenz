@@ -3492,8 +3492,11 @@ struct SquadWorkoutShareSheet: View {
                     .disabled(sending)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Share to Squad")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Close") { dismiss() }.disabled(sending) } }
             .interactiveDismissDisabled(sending)
             .task { await load() }

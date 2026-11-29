@@ -2226,8 +2226,11 @@ private struct CommunityCircleChallengeComposer: View {
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Send a Challenge")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .interactiveDismissDisabled(isSending)
             .task(id: owner) {
                 let available = await SquadDailyChallengeRepository().available(owner: owner)

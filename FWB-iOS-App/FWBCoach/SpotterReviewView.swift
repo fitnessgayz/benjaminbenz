@@ -1523,8 +1523,11 @@ struct SpotterView: View {
                 }
                 .disabled(store.isWorking || reason.isEmpty || reason.unicodeScalars.count > SpotterStore.reportReasonLimit)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Report post")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { reportingClubPost = nil }.disabled(store.isWorking)
@@ -2287,7 +2290,10 @@ struct SpotterView: View {
                 .disabled(store.isWorking || completeReportReason.unicodeScalars.count > SpotterStore.reportReasonLimit)
                 Link("Contact support", destination: AppConfiguration.supportURL)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle(target.messageID == nil ? "Report profile" : "Report message")
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { reportTarget = nil }.disabled(store.isWorking)
@@ -3451,8 +3457,11 @@ private struct SpotterGroupCityPicker: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.fwbCanvas.ignoresSafeArea())
             .navigationTitle("Groups city")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "City or state")
             .toolbar {
