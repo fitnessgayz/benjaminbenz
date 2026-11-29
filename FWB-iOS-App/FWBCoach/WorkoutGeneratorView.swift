@@ -164,6 +164,13 @@ struct WorkoutGeneratorView: View {
                             .buttonStyle(FWBSecondaryButtonStyle())
                             .accessibilityIdentifier("workout.generator.savePlan")
                             .disabled(preparedLaunch != nil || !canSaveSelectedFormat)
+                        if preparedLaunch != nil, plannedDate == nil {
+                            Text("Find it in GRUNTR Trainer → Generate Today’s Workout → Saved Generated Workouts.")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("workout.generator.savedLocation")
+                        }
                         if onPlanSaved == nil {
                             Button("Use this workout", action: useWorkout)
                                 .buttonStyle(FWBPrimaryButtonStyle())

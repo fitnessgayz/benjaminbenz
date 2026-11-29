@@ -594,10 +594,12 @@ struct PlannedRoutinesView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
     let previewMode: Bool
-    private let recentlySavedRoutine: GeneratedWorkoutLaunch?
     @StateObject private var exerciseLibrary: ExerciseLibraryStore
     @State private var programs: [GeneratedWorkoutProgram] = []
     @State private var routines: [GeneratedWorkoutLaunch]
+    @State private var recentlySavedRoutineID: UUID?
+    @State private var routineOrder: [UUID] = []
+    @State private var isEditingRoutines = false
     @State private var planError: String?
     @State private var routineError: String?
     @State private var syncError: String?
@@ -610,40 +612,27 @@ struct PlannedRoutinesView: View {
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
         self.previewMode = previewMode
-        self.recentlySavedRoutine = recentlySavedRoutine
         _exerciseLibrary = StateObject(wrappedValue: exerciseLibrary ?? ExerciseLibraryStore())
         _routines = State(initialValue: recentlySavedRoutine.map { [$0] } ?? [])
+        _recentlySavedRoutineID = State(initialValue: recentlySavedRoutine?.id)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let recentlySavedRoutine, routines.contains(where: { $0.id == recentlySavedRoutine.id }) {
-                    Label("Saved \(recentlySavedRoutine.title) to Planned Routines", systemImage: "checkmark.circle.fill")
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbSuccessText)
-                        .accessibilityIdentifier("workout.plannedRoutines.savedFromLog")
-                }
-                NavigationLink {
-                    editor(for: nil)
-                } label: {
-                    Label("New Routine", systemImage: "plus")
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityIdentifier("workout.plannedRoutines.new")
-
-                if let syncError {
-                    Text(syncError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-                }
-                savedPlansSection
-                myRoutinesSection
-            }
-            .padding(FWBLayout.pagePadding)
+        Group {
+            if isEditingRoutines { routineEditingList }
+            else { routinesOverview }
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Planned Routines")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(isEditingRoutines ? "Done" : "Edit") { isEditingRoutines.toggle() }
+                    .disabled(!isEditingRoutines && routines.isEmpty)
+                    .accessibilityIdentifier("workout.plannedRoutines.edit")
+            }
+        }
         .onAppear(perform: load)
         .task { await sync() }
         .task { if !previewMode { await exerciseLibrary.loadIfNeeded() } }
@@ -668,6 +657,74 @@ struct PlannedRoutinesView: View {
         } message: { routine in
             Text("Remove \(routine.title) from your planned routines? Your workout history will be kept.")
         }
+    }
+
+    private var routinesOverview: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let routine = routines.first(where: { $0.id == recentlySavedRoutineID }) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Saved \(routine.title) to My Routines", systemImage: "checkmark.circle.fill")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbSuccessText)
+                        Text("Find it in Workouts → Routines → Planned Routines.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("workout.plannedRoutines.savedFromLog")
+                }
+                NavigationLink {
+                    editor(for: nil)
+                } label: {
+                    Label("New Routine", systemImage: "plus")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.plannedRoutines.new")
+
+                if let syncError {
+                    Text(syncError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                savedPlansSection
+                myRoutinesSection
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+    }
+
+    private var routineEditingList: some View {
+        List {
+            Section {
+                if let routineError {
+                    Text(routineError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                ForEach(routines) { routine in
+                    HStack(spacing: 8) {
+                        Button(role: .destructive) {
+                            routineToDelete = routine
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(FWBFont.body.weight(.semibold))
+                                .foregroundStyle(Color.fwbRed)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete \(routine.title)")
+                        .accessibilityIdentifier("workout.plannedRoutines.delete.\(routine.id)")
+                        routineRow(routine, showsDisclosure: false)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                .onMove(perform: moveRoutines)
+            } header: {
+                sectionHeading("My Routines")
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
     }
 
     private var savedPlansSection: some View {
@@ -713,37 +770,26 @@ struct PlannedRoutinesView: View {
                     .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
             }
             ForEach(routines) { routine in
-                HStack(spacing: 8) {
-                    NavigationLink {
-                        editor(for: routine)
-                    } label: {
-                        let count = routine.exercises.count
-                        WorkoutTrainingChoiceRow(title: routine.title,
-                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
-                                                 icon: "list.bullet")
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Delete Routine", systemImage: "trash", role: .destructive) {
-                            routineToDelete = routine
-                        }
-                    }
-
-                    Button(role: .destructive) {
+                NavigationLink {
+                    editor(for: routine)
+                } label: {
+                    routineRow(routine)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Delete Routine", systemImage: "trash", role: .destructive) {
                         routineToDelete = routine
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(FWBFont.body.weight(.semibold))
-                            .foregroundStyle(Color.fwbRed)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Delete \(routine.title)")
-                    .accessibilityIdentifier("workout.plannedRoutines.delete.\(routine.id)")
                 }
             }
         }
+    }
+
+    private func routineRow(_ routine: GeneratedWorkoutLaunch, showsDisclosure: Bool = true) -> some View {
+        let count = routine.exercises.count
+        return WorkoutTrainingChoiceRow(title: routine.title,
+                                        description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
+                                        icon: "list.bullet", showsDisclosure: showsDisclosure)
     }
 
     private func sectionHeading(_ title: String) -> some View {
@@ -761,9 +807,11 @@ struct PlannedRoutinesView: View {
     private func load() {
         loadPlans()
         guard !previewMode else { return }
+        routineOrder = PlannedRoutineOrder.load(clientEmail: clientEmail)
         do {
-            routines = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+            let saved = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
                 .filter { $0.isPlannedRoutine && !$0.isArchived }
+            routines = PlannedRoutineOrder.applying(routineOrder, to: saved)
             routineError = nil
         } catch {
             routineError = "Your routines couldn’t load. Pull down to retry."
@@ -791,11 +839,20 @@ struct PlannedRoutinesView: View {
 
     private func save(_ routine: GeneratedWorkoutLaunch) throws {
         if !previewMode { try GeneratedWorkoutLaunchStore().save(routine, clientEmail: clientEmail) }
+        let isNewRoutine = !routines.contains { $0.id == routine.id }
         routines.removeAll { $0.id == routine.id }
         routines.append(routine)
         routines.sort { $0.createdAt > $1.createdAt }
+        routines = PlannedRoutineOrder.applying(routineOrder, to: routines)
+        if isNewRoutine { recentlySavedRoutineID = routine.id }
         routineError = nil
         if !previewMode { Task { await sync() } }
+    }
+
+    private func moveRoutines(from source: IndexSet, to destination: Int) {
+        routines.move(fromOffsets: source, toOffset: destination)
+        routineOrder = routines.map(\.id)
+        if !previewMode { PlannedRoutineOrder.save(routineOrder, clientEmail: clientEmail) }
     }
 
     private func delete(_ routine: GeneratedWorkoutLaunch) {

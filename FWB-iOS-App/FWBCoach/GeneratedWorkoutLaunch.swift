@@ -147,6 +147,32 @@ struct GeneratedWorkoutLaunch: Codable, Identifiable, Equatable {
     }
 }
 
+enum PlannedRoutineOrder {
+    static func load(clientEmail: String, defaults: UserDefaults = .standard) -> [UUID] {
+        guard let key = preferenceKey(clientEmail) else { return [] }
+        return (defaults.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:))
+    }
+
+    static func save(_ ids: [UUID], clientEmail: String, defaults: UserDefaults = .standard) {
+        guard let key = preferenceKey(clientEmail) else { return }
+        defaults.set(ids.map(\.uuidString), forKey: key)
+    }
+
+    static func applying(_ ids: [UUID], to routines: [GeneratedWorkoutLaunch]) -> [GeneratedWorkoutLaunch] {
+        guard !ids.isEmpty else { return routines }
+        var remaining = Dictionary(routines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ranked = ids.compactMap { remaining.removeValue(forKey: $0) }
+        return ranked + routines.filter { remaining[$0.id] != nil }
+    }
+
+    private static func preferenceKey(_ clientEmail: String) -> String? {
+        let email = clientEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !email.isEmpty else { return nil }
+        let account = ContinuitySync.stableUUID(namespace: "fwb-planned-routine-order-v1", name: email)
+        return "fwb.planned-routine-order.v1.\(account.uuidString)"
+    }
+}
+
 struct GeneratedWorkoutLaunchStore {
     private let directory: URL
     private let cloudSyncEnabled: Bool

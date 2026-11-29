@@ -1454,7 +1454,7 @@ struct WorkoutLibraryView: View {
                                              suggestedExercises: suggestedExercises, previewMode: store.isPreview,
                                              initiallySaved: true)
                 } label: {
-                    WorkoutTrainingChoiceRow(title: "View Plan", description: "Saved to Planned Routines.",
+                    WorkoutTrainingChoiceRow(title: "View Plan", description: "Saved to Planned Routines → Saved Plans.",
                                              icon: "checkmark.circle.fill")
                 }
                 .buttonStyle(.plain)

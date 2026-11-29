@@ -351,6 +351,27 @@ final class GeneratedWorkoutLaunchTests: XCTestCase {
         XCTAssertTrue(try reopened.load(clientEmail: "other@example.com").isEmpty)
     }
 
+    func testPlannedRoutineOrderKeepsSavedRanksAndAppendsNewRoutinesInTheirInputOrder() throws {
+        let suite = "planned-routine-order-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let routines = try ["First", "Second", "Third", "Fourth"].map { title in
+            try XCTUnwrap(GeneratedWorkoutLaunch(routineTitle: title, exerciseNames: ["Squat"]))
+        }
+        let defaultOrder = PlannedRoutineOrder.load(clientEmail: "client@example.com", defaults: defaults)
+        XCTAssertEqual(PlannedRoutineOrder.applying(defaultOrder, to: routines), routines)
+
+        let saved = [routines[3].id, UUID(), routines[1].id, routines[3].id]
+        PlannedRoutineOrder.save(saved, clientEmail: " CLIENT@example.com ", defaults: defaults)
+
+        let reopenedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let reopenedOrder = PlannedRoutineOrder.load(clientEmail: "client@example.com", defaults: reopenedDefaults)
+        XCTAssertEqual(reopenedOrder, saved)
+        XCTAssertEqual(PlannedRoutineOrder.applying(reopenedOrder, to: routines),
+                       [routines[3], routines[1], routines[0], routines[2]])
+        XCTAssertTrue(PlannedRoutineOrder.load(clientEmail: "other@example.com", defaults: reopenedDefaults).isEmpty)
+    }
+
     func testRoundTripPreservesDateIdentityAndPrescription() throws {
         let launch = GeneratedWorkoutLaunch(plan: try fixturePlan(), createdAt: Date(timeIntervalSince1970: 1_790_000_000))
         let restored = try JSONDecoder().decode(GeneratedWorkoutLaunch.self, from: JSONEncoder().encode(launch))
