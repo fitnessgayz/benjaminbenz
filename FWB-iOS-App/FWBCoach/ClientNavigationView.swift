@@ -326,6 +326,7 @@ struct ClientRootView: View {
     @State private var isDockMinimized = false
     @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
+    @State private var workoutGymLoggerIDs: [String: UUID] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
     @State private var workoutChoicesRequest: UUID?
     @State private var homeWorkoutDestination: HomeWorkoutDestination?
@@ -626,19 +627,42 @@ struct ClientRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await programStore.reload() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: observeOtherGymCheckIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isKeyboardVisible = false
         }
-        .onReceive(NotificationCenter.default.publisher(
-            for: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged")
-        )) { notification in
-            let tab = notification.userInfo?["tab"] as? String ?? selectedTab.rawValue
-            workoutExerciseListAvailability[tab] = notification.userInfo?["available"] as? Bool ?? false
-        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged")),
+                   perform: updateWorkoutLoggerVisibility)
+        .environment(\.workoutGymCheckIn, workoutGymCheckInContext)
         .environment(\.clientMotionDisabled, true)
+    }
+
+    private var workoutGymCheckInContext: WorkoutGymCheckInContext {
+        WorkoutGymCheckInContext(accountID: account.id, todayVisit: gymCheckIn.todayVisit,
+                                 recentGymNames: gymCheckIn.recentGymNames,
+                                 loggerID: workoutGymLoggerIDs[selectedTab.rawValue],
+                                 loadRecentGymNames: gymCheckIn.loadRecentNamedVisits)
+    }
+
+    private func observeOtherGymCheckIn(_ notification: Notification) {
+        let sender = notification.object as? GymCheckInStore
+        let owner = notification.userInfo?["accountID"] as? UUID
+        guard sender !== gymCheckIn, owner == account.id,
+              let visit = notification.userInfo?["visit"] as? GymVisit else { return }
+        gymCheckIn.observeConfirmedVisit(visit)
+    }
+
+    private func updateWorkoutLoggerVisibility(_ notification: Notification) {
+        let tab = notification.userInfo?["tab"] as? String ?? selectedTab.rawValue
+        let available = notification.userInfo?["available"] as? Bool ?? false
+        workoutExerciseListAvailability[tab] = available
+        if let loggerID = notification.userInfo?["loggerID"] as? UUID {
+            if available { workoutGymLoggerIDs[tab] = loggerID }
+            else if workoutGymLoggerIDs[tab] == loggerID { workoutGymLoggerIDs[tab] = nil }
+        }
     }
 
     private var showsDock: Bool {

@@ -1165,6 +1165,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
+    @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var duoLayout = ClientDuoLayout()
 
@@ -1207,6 +1208,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var offeredFirstWorkoutTour = false
     @State private var entryDate = Date()
     @State private var gymName = ""
+    @State private var didChooseWorkoutGym = false
+    @State private var canPrefillCheckInGym = false
     @State private var recentGymNames: [String] = []
     @State private var defaultGymName: String?
     @State private var hiddenGymNames: [String] = []
@@ -2003,15 +2006,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .task(id: dateString) { await refreshAutoShareFinish() }
         .task(id: dateString) {
             didLoadSession = false
+            canPrefillCheckInGym = false
+            didChooseWorkoutGym = false
             collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
             restSecondsOverridesByExerciseCode = [:]
             let restoredActiveWorkout = restoreActiveWorkout()
             if !restoredActiveWorkout {
-                if !previewMode { await loadSavedSets() }
+                if previewMode { canPrefillCheckInGym = true }
+                else { await loadSavedSets() }
             }
             guard !Task.isCancelled else { return }
             prepareParitySession(addMissingWarmUps: !restoredActiveWorkout)
+            prefillGymFromCheckIn()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
             refreshProgressionRecommendations()
@@ -2099,7 +2106,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             loggerIsVisible = true
             if didLoadSession { _ = restoreActiveWorkout() }
             if !previewMode, didLoadSession { publishWatchWorkout() }
-            NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
+            publishLoggerVisibility(true)
         }
         .onDisappear {
             loggerIsVisible = false
@@ -2109,7 +2116,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             WorkoutScreenAwake.update(for: activeWorkoutOwner, isActive: false)
             persistActiveWorkout()
             if !previewMode { AppleCompanionCoordinator.shared.detachLogger(sessionID: sessionID.uuidString.lowercased()) }
-            NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": false, "tab": clientNavigationTabID])
+            publishLoggerVisibility(false)
         }
         .onChange(of: keepsScreenAwake) { _, enabled in
             WorkoutScreenAwake.update(for: activeWorkoutOwner, isActive: enabled)
@@ -2118,10 +2125,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if !selected { persistActiveWorkout() }
             if selected {
                 _ = restoreActiveWorkout()
+                if didLoadSession { prefillGymFromCheckIn() }
                 if !previewMode, didLoadSession { publishWatchWorkout() }
-                NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil, userInfo: ["available": true, "tab": clientNavigationTabID])
+                publishLoggerVisibility(true)
             }
         }
+        .onChange(of: workoutGymCheckIn.todayVisit) { _, _ in
+            if didLoadSession { prefillGymFromCheckIn() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbWorkoutGymSelectedAtCheckIn), perform: applyWorkoutCheckIn)
         .onChange(of: scenePhase) { phase in
             if phase != .active { persistActiveWorkout() }
             guard phase == .active, !previewMode else { return }
@@ -2937,7 +2949,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
             HStack(spacing: 8) {
-                TextField("Gym, Home, or Outdoors", text: $gymName)
+                TextField("Gym, Home, or Outdoors", text: Binding(get: { gymName }, set: selectWorkoutGym))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .focused($gymNameFocused)
@@ -2984,7 +2996,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     ForEach(gymHistory, id: \.self) { name in
                         HStack(spacing: 8) {
                             Button {
-                                gymName = name
+                                selectWorkoutGym(name)
                                 gymNameFocused = false
                             } label: {
                                 HStack {
@@ -3013,7 +3025,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                                 } else {
                                     hiddenGymNames.append(name)
                                 }
-                                if WorkoutGym.matches(gymName, selectedGym: name) { gymName = "" }
+                                if WorkoutGym.matches(gymName, selectedGym: name) { selectWorkoutGym("") }
                             } label: {
                                 Image(systemName: "trash")
                                     .frame(width: 44, height: 44)
@@ -3026,13 +3038,47 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
         }
+        .task { await workoutGymCheckIn.loadRecentGymNames?() }
+        .disabled(coachAccountID == nil && !didLoadSession)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
     }
 
     private var gymHistory: [String] {
         WorkoutGym.history(recent: [defaultGymName].compactMap { $0 } + recentGymNames,
-                           sessionGyms: achievementHistoryStore.sessions.map(\.gymName), hidden: hiddenGymNames)
+                           sessionGyms: workoutGymCheckIn.recentGymNames.map(Optional.some)
+                            + achievementHistoryStore.sessions.map(\.gymName), hidden: hiddenGymNames)
+    }
+
+    private func selectWorkoutGym(_ name: String) {
+        didChooseWorkoutGym = true
+        gymName = name
+    }
+
+    private func prefillGymFromCheckIn() {
+        guard coachAccountID == nil, clientNavigationTabIsSelected, canPrefillCheckInGym,
+              resumeSession == nil, !paritySessionStarted, !didChooseWorkoutGym,
+              let gym = WorkoutGymCheckInContext.gymName(for: workoutGymCheckIn.todayVisit,
+                                                        email: clientEmail, workoutDate: entryDate) else { return }
+        gymName = gym
+        if seedSession != nil, !seededCopyWasEdited { seedBaselineToken = draftPersistenceToken }
+    }
+
+    private func applyWorkoutCheckIn(_ notification: Notification) {
+        guard coachAccountID == nil, didLoadSession, loggerIsVisible, clientNavigationTabIsSelected,
+              parityFinishedAt == nil, logStore.completedAt == nil, activeSaveIntent != .finish, !isLeavingWorkout,
+              let selection = notification.userInfo?["selection"] as? WorkoutGymCheckInSelection,
+              let gym = selection.gymName(accountID: workoutGymCheckIn.accountID, loggerID: activeWorkoutOwner,
+                                          email: clientEmail, workoutDate: entryDate) else { return }
+        selectWorkoutGym(gym)
+        persistActiveWorkout()
+    }
+
+    private func publishLoggerVisibility(_ isVisible: Bool) {
+        var details: [String: Any] = ["available": isVisible, "tab": clientNavigationTabID]
+        if !isVisible || loggerIsVisible { details["loggerID"] = activeWorkoutOwner }
+        NotificationCenter.default.post(name: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged"), object: nil,
+                                        userInfo: details)
     }
 
     private func parityGroupView(_ group: WorkoutParityGroup) -> some View {
@@ -6005,6 +6051,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func loadSavedSets() async {
         if let seedSession {
+            canPrefillCheckInGym = true
             if seedLoadedDate == nil {
                 exercises = workout.exercises
                 drafts = WorkoutHistoryCopyPlan.seedDrafts(session: seedSession, exercises: exercises)
@@ -6049,6 +6096,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
         gymName = records.isEmpty ? (defaultGymName ?? "") : (records.compactMap(\.gymName).first ?? "")
+        canPrefillCheckInGym = records.isEmpty && logStore.state == .ready && logStore.remoteSessionID == nil
         baseRemoteUpdatedAt = logStore.baseRemoteUpdatedAt
 
         if isGeneratedWorkout {
@@ -6130,6 +6178,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             entryDate: dateString
         ) {
             guard !Task.isCancelled else { return }
+            canPrefillCheckInGym = false
             sessionID = recovered.stableSessionID
             gymName = recovered.gymName ?? gymName
             baseRemoteUpdatedAt = recovered.baseRemoteUpdatedAt ?? baseRemoteUpdatedAt

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Supabase
 import SwiftUI
@@ -5,6 +6,47 @@ import UIKit
 
 extension Notification.Name {
     static let fwbGymCheckInDidChange = Notification.Name("fwbGymCheckInDidChange")
+    static let fwbWorkoutGymSelectedAtCheckIn = Notification.Name("fwbWorkoutGymSelectedAtCheckIn")
+}
+
+struct WorkoutGymCheckInContext {
+    var accountID: UUID? = nil
+    var todayVisit: GymVisit? = nil
+    var recentGymNames: [String] = []
+    var loggerID: UUID? = nil
+    var loadRecentGymNames: (@MainActor () async -> Void)? = nil
+
+    static func gymName(for visit: GymVisit?, email: String, workoutDate: Date,
+                        now: Date = .now, calendar: Calendar = .current) -> String? {
+        guard let visit, ContinuitySync.normalize(email: visit.clientEmail) == ContinuitySync.normalize(email: email),
+              calendar.isDate(workoutDate, inSameDayAs: now),
+              visit.entryDate == ReadinessCheckIn.localDateKey(for: now, calendar: calendar) else { return nil }
+        return WorkoutGym.cleaned(visit.gymName)
+    }
+}
+
+struct WorkoutGymCheckInSelection {
+    let accountID: UUID
+    let loggerID: UUID
+    let visit: GymVisit
+
+    func gymName(accountID: UUID?, loggerID: UUID, email: String, workoutDate: Date,
+                 now: Date = .now, calendar: Calendar = .current) -> String? {
+        guard self.accountID == accountID, self.loggerID == loggerID else { return nil }
+        return WorkoutGymCheckInContext.gymName(for: visit, email: email, workoutDate: workoutDate,
+                                               now: now, calendar: calendar)
+    }
+}
+
+private struct WorkoutGymCheckInContextKey: EnvironmentKey {
+    static let defaultValue = WorkoutGymCheckInContext()
+}
+
+extension EnvironmentValues {
+    var workoutGymCheckIn: WorkoutGymCheckInContext {
+        get { self[WorkoutGymCheckInContextKey.self] }
+        set { self[WorkoutGymCheckInContextKey.self] = newValue }
+    }
 }
 
 struct GymVisit: Codable, Equatable {
@@ -80,6 +122,7 @@ protocol GymCheckInBackend {
     var currentAccount: SignedInAccount? { get }
     func verifyAccount(_ account: SignedInAccount) async throws
     func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit]
+    func recentNamedVisits(account: SignedInAccount, through end: String) async throws -> [GymVisit]
     func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit
 }
 
@@ -113,6 +156,20 @@ final class SupabaseGymCheckInBackend: GymCheckInBackend {
             .lte("entry_date", value: end)
             .order("entry_date", ascending: true)
             .limit(42)
+            .execute().value
+        try requireCurrentAccount(account)
+        return rows
+    }
+
+    func recentNamedVisits(account: SignedInAccount, through end: String) async throws -> [GymVisit] {
+        try requireCurrentAccount(account)
+        let rows: [GymVisit] = try await client.from("client_gym_checkins")
+            .select("client_email,entry_date,gym_name")
+            .eq("client_email", value: normalized(account.email))
+            .lte("entry_date", value: end)
+            .not("gym_name", operator: .is, value: "null")
+            .order("entry_date", ascending: false)
+            .limit(90)
             .execute().value
         try requireCurrentAccount(account)
         return rows
@@ -188,6 +245,7 @@ final class GymCheckInStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var isSaving = false
     @Published private(set) var errorMessage: String?
+    @Published private var recentNamedVisits: [GymVisit] = []
 
     let account: SignedInAccount
     let previewMode: Bool
@@ -195,12 +253,25 @@ final class GymCheckInStore: ObservableObject {
     private let now: () -> Date
     private let calendar: () -> Calendar
     private let notificationCenter: NotificationCenter
+    private let preferences: UserDefaults
+    private var isLoadingRecentNamedVisits = false
+    private var didLoadRecentNamedVisits = false
     private var revision = 0
 
     var isCheckedInToday: Bool { checkedDates.contains(today) }
     var todayGymName: String? { visitsByDate[today]?.gymName }
+    var todayVisit: GymVisit? { isCurrentAccount ? visitsByDate[today] : nil }
     var weeklyCount: Int { checkedDates.intersection(week.dates).count }
     var monthlyCount: Int { checkedDates.intersection(month.dates).count }
+    var recentGymNames: [String] {
+        guard isCurrentAccount else { return [] }
+        let visitNames = (Array(visitsByDate.values) + recentNamedVisits)
+            .filter { $0.entryDate <= today }
+            .sorted { $0.entryDate > $1.entryDate }
+            .compactMap { WorkoutGym.cleaned($0.gymName) }
+        return WorkoutGym.history(recent: visitNames, sessionGyms: WorkoutGym.recent(for: account.email, defaults: preferences),
+                                  hidden: WorkoutGym.hidden(for: account.email, defaults: preferences))
+    }
 
     init(
         account: SignedInAccount,
@@ -208,7 +279,8 @@ final class GymCheckInStore: ObservableObject {
         backend: (any GymCheckInBackend)? = nil,
         now: @escaping () -> Date = Date.init,
         calendar: @escaping () -> Calendar = { .current },
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        preferences: UserDefaults = .standard
     ) {
         self.account = SignedInAccount(id: account.id, email: account.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), role: account.role)
         self.previewMode = previewMode
@@ -216,10 +288,34 @@ final class GymCheckInStore: ObservableObject {
         self.now = now
         self.calendar = calendar
         self.notificationCenter = notificationCenter
+        self.preferences = preferences
         let date = now()
         self.today = ReadinessCheckIn.localDateKey(for: date, calendar: calendar())
         self.week = GymCheckInWeek(date: date, calendar: calendar())
         self.month = GymCheckInMonth(date: date, calendar: calendar())
+    }
+
+    func loadRecentNamedVisits() async {
+        guard !previewMode, isCurrentAccount, !didLoadRecentNamedVisits, !isLoadingRecentNamedVisits else { return }
+        isLoadingRecentNamedVisits = true
+        defer { isLoadingRecentNamedVisits = false }
+        do {
+            let day = today
+            let rows = try await backend.recentNamedVisits(account: account, through: day)
+            try Task.checkCancellation()
+            try requireAccount()
+            guard rows.allSatisfy({ $0.clientEmail == account.email && $0.entryDate <= day }) else { return }
+            recentNamedVisits = rows
+            didLoadRecentNamedVisits = true
+        } catch {
+            // The prompt can still use loaded check-ins, recent workout gyms, and a typed name.
+        }
+    }
+
+    func observeConfirmedVisit(_ visit: GymVisit) {
+        guard isCurrentAccount, visit.clientEmail == account.email, visit.entryDate == today else { return }
+        checkedDates.insert(visit.entryDate)
+        visitsByDate[visit.entryDate] = visit
     }
 
     func refreshIfDateChanged() async {
@@ -260,8 +356,11 @@ final class GymCheckInStore: ObservableObject {
                 await refresh()
                 return
             }
-            checkedDates = Set(visits.map(\.entryDate))
-            visitsByDate = Dictionary(uniqueKeysWithValues: visits.map { ($0.entryDate, $0) })
+            var refreshedVisits = Dictionary(uniqueKeysWithValues: visits.map { ($0.entryDate, $0) })
+            // A check-in confirmed by another view can arrive while this read is in flight.
+            if refreshedVisits[today] == nil { refreshedVisits[today] = visitsByDate[today] }
+            checkedDates = Set(refreshedVisits.keys)
+            visitsByDate = refreshedVisits
             hasLoaded = true
         } catch is CancellationError {
             // A disappearing account/view must never publish another account's result.
@@ -274,14 +373,18 @@ final class GymCheckInStore: ObservableObject {
 
     @discardableResult
     func checkIn(gymName: String? = nil) async -> Bool {
-        guard !previewMode, !isSaving else { return false }
+        await confirmCheckIn(gymName: gymName) != nil
+    }
+
+    func confirmCheckIn(gymName: String?) async -> GymVisit? {
+        guard !previewMode, !isSaving else { return nil }
         updateDate()
         guard isCurrentAccount else {
             clearAccountData()
             errorMessage = GymCheckInError.accountChanged.localizedDescription
-            return false
+            return nil
         }
-        guard !isCheckedInToday else { return true }
+        guard !isCheckedInToday else { return visitsByDate[today] }
         revision += 1
         let request = revision
         let date = today
@@ -293,31 +396,35 @@ final class GymCheckInStore: ObservableObject {
             try requireAccount()
             try await backend.verifyAccount(account)
             try Task.checkCancellation()
-            guard request == revision else { return false }
+            guard request == revision else { return nil }
             try requireAccount()
             let cleanedGymName = gymName?.trimmingCharacters(in: .whitespacesAndNewlines)
             let selectedGymName = cleanedGymName.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
             let confirmed = try await backend.saveVisit(account: account, date: date, gymName: selectedGymName)
             try Task.checkCancellation()
-            guard request == revision else { return false }
+            guard request == revision else { return nil }
             try requireAccount()
             guard confirmed.clientEmail == account.email, confirmed.entryDate == date else {
                 throw GymCheckInError.notConfirmed
             }
             checkedDates.insert(date)
             visitsByDate[date] = confirmed
-            notificationCenter.post(name: .fwbGymCheckInDidChange, object: self, userInfo: ["accountID": account.id])
+            if let name = WorkoutGym.cleaned(confirmed.gymName) {
+                WorkoutGym.remember(name, for: account.email, defaults: preferences)
+            }
+            notificationCenter.post(name: .fwbGymCheckInDidChange, object: self,
+                                    userInfo: ["accountID": account.id, "visit": confirmed])
             // No workout completion, session balance, or readiness mutation occurs here.
             isSaving = false
             await refresh()
-            return true
+            return confirmed
         } catch is CancellationError {
-            return false
+            return nil
         } catch {
-            guard request == revision else { return false }
+            guard request == revision else { return nil }
             if !isCurrentAccount { clearAccountData() }
             errorMessage = error is GymCheckInError ? error.localizedDescription : "Your gym check-in wasn't saved. Please try again."
-            return false
+            return nil
         }
     }
 
@@ -348,6 +455,8 @@ final class GymCheckInStore: ObservableObject {
     private func clearAccountData() {
         checkedDates = []
         visitsByDate = [:]
+        recentNamedVisits = []
+        didLoadRecentNamedVisits = false
         hasLoaded = false
     }
 }
@@ -384,11 +493,35 @@ struct GymCheckInPromptHistory {
 }
 
 struct GymCheckInPromptView: View {
+    @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
+    @FocusState private var gymNameFocused: Bool
     @ObservedObject var store: GymCheckInStore
     let close: () -> Void
     @State private var gymName = ""
+    @State private var loggerID: UUID?
+    @State private var isConfirming = false
 
     var body: some View {
+        ScrollView {
+            promptContent
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { promptActions }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isConfirming)
+        .accessibilityIdentifier("gym.prompt")
+        .onAppear { loggerID = workoutGymCheckIn.loggerID }
+        .task {
+            if let loadHistory = workoutGymCheckIn.loadRecentGymNames { await loadHistory() }
+            else { await store.loadRecentNamedVisits() }
+        }
+    }
+
+    private var promptContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "figure.strengthtraining.traditional")
                 .font(FWBFont.title.weight(.semibold))
@@ -403,39 +536,90 @@ struct GymCheckInPromptView: View {
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            if !recentGymNames.isEmpty { recentGyms }
             TextField("Gym name (optional)", text: $gymName)
                 .textInputAutocapitalization(.words)
+                .focused($gymNameFocused)
                 .padding(12)
                 .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
                 .accessibilityIdentifier("gym.prompt.gymName")
-            Button {
-                Task {
-                    if await store.checkIn(gymName: gymName) {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        close()
-                    }
-                }
-            } label: {
-                Label(store.isSaving ? "Saving check-in…" : "Check in at the gym", systemImage: "location.circle")
+                .disabled(isConfirming)
+        }
+    }
+
+    private var promptActions: some View {
+        VStack(spacing: 4) {
+            if let error = store.errorMessage {
+                Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+            Button { Task { await confirm() } } label: {
+                Label(isConfirming ? "Saving check-in…" : "Check in at the gym", systemImage: "location.circle")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(store.isSaving || store.isLoading || store.isCheckedInToday)
+            .disabled(isConfirming || store.isSaving || store.isLoading || store.isCheckedInToday)
             .accessibilityIdentifier("gym.prompt.checkIn")
             Button("Not now", action: close)
                 .font(FWBFont.subheadline.weight(.semibold))
                 .foregroundStyle(Color.fwbLime)
                 .frame(maxWidth: .infinity, minHeight: 44)
+                .disabled(isConfirming)
                 .accessibilityIdentifier("gym.prompt.dismiss")
-            if let error = store.errorMessage {
-                Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
-        .background(Color.fwbBackground.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .accessibilityIdentifier("gym.prompt")
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .background(Color.fwbBackground)
+    }
+
+    private var recentGyms: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Recent gyms")
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(recentGymNames, id: \.self) { name in
+                        let selected = WorkoutGym.matches(gymName, selectedGym: name)
+                        Button {
+                            gymName = name
+                            gymNameFocused = false
+                        } label: {
+                            Label(name, systemImage: selected ? "checkmark" : "building.2")
+                                .font(FWBFont.subheadline.weight(.semibold))
+                                .foregroundStyle(selected ? Color.fwbLime : Color.fwbWarmWhite)
+                                .lineLimit(1)
+                                .frame(maxWidth: 240)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(Color.fwbCard, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("gym.prompt.recentGym.\(name)")
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .disabled(isConfirming)
+        }
+    }
+
+    private var recentGymNames: [String] {
+        WorkoutGym.history(recent: workoutGymCheckIn.recentGymNames, sessionGyms: store.recentGymNames.map(Optional.some))
+    }
+
+    private func confirm() async {
+        guard !isConfirming else { return }
+        isConfirming = true
+        defer { isConfirming = false }
+        gymNameFocused = false
+        guard let visit = await store.confirmCheckIn(gymName: gymName) else { return }
+        if let loggerID, WorkoutGym.cleaned(visit.gymName) != nil {
+            let selection = WorkoutGymCheckInSelection(accountID: store.account.id, loggerID: loggerID, visit: visit)
+            NotificationCenter.default.post(name: .fwbWorkoutGymSelectedAtCheckIn, object: nil,
+                                            userInfo: ["selection": selection])
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        close()
     }
 }
 
@@ -764,6 +948,9 @@ private final class GymCheckInAnimationBackend: GymCheckInBackend {
     func verifyAccount(_ account: SignedInAccount) async throws {}
     func visits(account: SignedInAccount, from start: String, through end: String) async throws -> [GymVisit] {
         rows.filter { $0.entryDate >= start && $0.entryDate <= end }
+    }
+    func recentNamedVisits(account: SignedInAccount, through end: String) async throws -> [GymVisit] {
+        rows.filter { $0.entryDate <= end && $0.gymName != nil }
     }
     func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         try await Task.sleep(for: .milliseconds(350))
