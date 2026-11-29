@@ -275,11 +275,12 @@
   }
 
   function browse(delta) {
+    if (discoveryLoading) return;
     const list = visibleMembers();
     if (delta > 0 && more) {
       const next = list[cursor + 1];
       if ((!next || next.demo) && !list[cursor]?.demo) {
-        if (!discoveryLoading) void loadMembers(false, true);
+        void loadMembers(false, true);
         return;
       }
     }
@@ -351,14 +352,21 @@
     const visual = portrait(member);
     const content = element("div", null, "spotter-stack");
     let start;
-    visual.addEventListener("pointerdown", event => { start = { x: event.clientX, y: event.clientY }; });
-    visual.addEventListener("pointercancel", () => { start = undefined; });
+    visual.addEventListener("pointerdown", event => {
+      if (event.isPrimary && event.button === 0) {
+        start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    });
+    visual.addEventListener("pointercancel", event => {
+      if (start?.id === event.pointerId) start = undefined;
+    });
     visual.addEventListener("pointerup", event => {
-      if (!start) return;
+      if (!start || start.id !== event.pointerId) return;
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
       start = undefined;
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) browse(dx < 0 ? 1 : -1);
+      if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx) * 1.3) browse(dy < 0 ? 1 : -1);
+      else if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) browse(dx < 0 ? 1 : -1);
     });
     if (member.demo) {
       const label = element("div");
@@ -372,7 +380,7 @@
     content.append(button("View profile", () => showMember(member)));
     const media = element("div", null, "spotter-discover-media");
     const previous = iconButton("Previous", "m15 18-6-6 6-6", () => browse(-1), "spotter-deck-arrow spotter-deck-previous");
-    previous.disabled = cursor <= 0;
+    previous.disabled = cursor <= 0 || discoveryLoading;
     const next = iconButton("Next", "m9 18 6-6-6-6", () => browse(1), "spotter-deck-arrow spotter-deck-next");
     next.disabled = (cursor >= list.length - 1 && !more) || discoveryLoading;
     media.append(visual, previous, next);
@@ -647,7 +655,7 @@
         setPreferredGender: value => { preferences.gender = cleanGender(value); savePreferences(); },
         notify, loadWorkoutRows
       });
-      networkView = window.FWBSpotterConnections.create({ ...context, root: networkRoot });
+      networkView = window.FWBSpotterConnections.create({ ...context, root: networkRoot, userId: user.id });
       status.hidden = true;
       showTab(currentRequestedTab());
     } catch (error) {

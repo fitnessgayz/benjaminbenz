@@ -1,0 +1,34 @@
+:root[data-client-login] {
+  --ink-deep: #101015;
+  --canvas: #101015;
+  --surface: #1b1b21;
+  --surface-soft: #24242b;
+  --text-muted: #bbc0c9;
+  --border: #41414b;
+  --control-border: #72727e;
+  --secondary-accent: #83c9ff;
+}
+
+:root[data-client-login][data-client-theme="light"] {
+  --ink: #1c242d;
+  --ink-deep: #1c242d;
+  --canvas: #f4f5f6;
+  --surface: #ffffff;
+  --surface-soft: #f3f5f7;
+  --text-muted: #4d5b68;
+  --border: #d2d9e0;
+  --control-border: #818e9b;
+  --secondary-accent: #21588a;
+  --focus: #21588a;
+  background: var(--surface);
+}
+
+:root[data-client-login][data-client-theme="light"] .client-login-page { color-scheme: light; }
+:root[data-client-login] .client-login-page .site-header { background: var(--ink-deep); }
+:root[data-client-login][data-client-theme="light"] .client-login-page .site-header { background: var(--surface); }
+:root[data-client-login] .client-login-page :is(.password-reset-button, .client-request-link a) {
+  color: var(--secondary-accent);
+}
+:root[data-client-login] .client-login-page :is(a, button, input):focus-visible {
+  outline-color: var(--focus);
+}

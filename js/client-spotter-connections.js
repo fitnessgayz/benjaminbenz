@@ -23,6 +23,8 @@
   };
   const clock = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
   const date = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"});
+  const clubPostPageSize = 40;
+  const clubMemberPageSize = 25;
 
   function cityName(city) {
     return city ? [city.name, city.region, city.country === "US" ? "" : city.country].filter(Boolean).join(", ") : "";
@@ -59,9 +61,16 @@
     }).join(" · ");
   }
 
-  function create({root, client, rpc, getProfile, showTab}) {
+  function mentionPattern(names) {
+    const choices = [...new Set(names)].sort((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp("(^|[\\s\\p{P}])@(" + choices.join("|") + ")(?=$|[\\s\\p{P}])", "gu");
+  }
+
+  function create({root, client, rpc, getProfile, showTab, userId}) {
     const doc = root.ownerDocument;
     const urls = new Set();
+    const portraitRequests = new Map();
     const pendingWrites = new Map();
     let screen;
     let selectedCity;
@@ -85,6 +94,7 @@
       clearInterval(chatRefresh);
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.clear();
+      portraitRequests.clear();
     }
 
     function page(title, back) {
@@ -140,11 +150,18 @@
     async function portrait(panel, path, host, name) {
       if (!path) return;
       try {
-        const {data, error} = await client.storage.from("spotter-profile-photos").download(path);
-        if (error || !data || !current(panel) || !panel.contains(host)) return;
+        if (!portraitRequests.has(path)) {
+          portraitRequests.set(path, (async () => {
+            const {data, error} = await client.storage.from("spotter-profile-photos").download(path);
+            if (error || !data || !current(panel)) return null;
+            const url = URL.createObjectURL(data);
+            urls.add(url);
+            return url;
+          })());
+        }
+        const url = await portraitRequests.get(path);
+        if (!url || !current(panel) || !panel.contains(host)) return;
         const image = element("img");
-        const url = URL.createObjectURL(data);
-        urls.add(url);
         image.src = url;
         image.alt = name;
         image.loading = "lazy";
@@ -179,7 +196,10 @@
         }
         void mutate(panel, submit, fallback, async () => {
           await onSubmit(body);
-          if (input.value.trim() === body) input.value = "";
+          if (input.value.trim() === body) {
+            input.value = "";
+            input.dispatchEvent(new Event("input"));
+          }
         });
       });
       return form;
@@ -454,50 +474,225 @@
       panel.append(card, consent, join);
     }
 
+    function clubPerson(panel, member, name, tag = "span") {
+      const row = element(tag, null, "spotter-club-person");
+      const avatar = element("span", Array.from(name)[0]?.toUpperCase() || "?", "spotter-club-avatar");
+      avatar.setAttribute("aria-hidden", "true");
+      row.append(avatar, element("span", name));
+      return {row, showPortrait: () => portrait(panel, member?.portrait_path, avatar, "")};
+    }
+
+    function openClubMembers(club) {
+      const panel = page("Club members", () => openBoard(club));
+      const list = element("ul", null, "spotter-club-member-list");
+      const status = element("p", null, "spotter-muted");
+      status.setAttribute("role", "status");
+      let offset = 0;
+      const more = button("More members", () => load());
+      more.hidden = true;
+      panel.append(status, list, more);
+
+      async function load() {
+        if (more.disabled) return;
+        more.disabled = true;
+        status.textContent = "Loading members…";
+        try {
+          const members = await call("spotter_club_members", {...clubParameters(club), p_offset: offset}) || [];
+          if (!current(panel)) return;
+          for (const member of members) {
+            const {row, showPortrait} = clubPerson(panel, member, member.name || "Member", "li");
+            list.append(row);
+            void showPortrait();
+          }
+          offset += members.length;
+          status.textContent = offset ? "" : "No members to display.";
+          more.hidden = members.length < clubMemberPageSize;
+        } catch {
+          if (current(panel)) {
+            status.textContent = "Spotter couldn’t load club members. Try again.";
+            more.hidden = false;
+          }
+        } finally {
+          more.disabled = false;
+        }
+      }
+      void load();
+    }
+
+    function setupClubMentions(panel, club, form) {
+      const input = form.querySelector("textarea");
+      const suggestions = element("ul", null, "spotter-club-mention-list");
+      suggestions.setAttribute("aria-label", "Members to mention");
+      const selected = new Map();
+      let timer;
+      let request = 0;
+
+      function selectedIn(body) {
+        if (!selected.size) return [];
+        const names = new Set([...body.matchAll(mentionPattern([...selected.values()]))].map((match) => match[2]));
+        return [...selected].filter(([, label]) => names.has(label)).map(([id, label]) => ({id, label}));
+      }
+
+      function update() {
+        clearTimeout(timer);
+        suggestions.replaceChildren();
+        const version = ++request;
+        const stillPresent = new Set(selectedIn(input.value).map(({id}) => id));
+        for (const id of selected.keys()) {
+          if (!stillPresent.has(id)) selected.delete(id);
+        }
+        if (!current(panel) || selected.size >= 10 || input.selectionStart !== input.selectionEnd) return;
+        const end = input.selectionStart;
+        const token = input.value.slice(0, end).match(/(^|\s)@([^@\n]{0,60})$/u);
+        if (!token || [...selected.values()].some((label) => token[2].startsWith(label + " "))) return;
+        const start = end - token[2].length - 1;
+        timer = setTimeout(async () => {
+          if (!current(panel)) return;
+          try {
+            const members = await call("spotter_club_members", {...clubParameters(club), p_query: token[2].trim()}) || [];
+            if (version !== request || !current(panel)) return;
+            for (const member of members.filter(({id, name}) => id && id !== userId && !selected.has(id) && name).slice(0, 5)) {
+              const item = element("li");
+              item.append(button(member.name, () => {
+                input.setRangeText("@" + member.name + " ", start, end, "end");
+                selected.set(member.id, member.name);
+                input.focus();
+                update();
+              }));
+              suggestions.append(item);
+            }
+          } catch {
+            if (version === request && current(panel)) {
+              suggestions.append(element("li", "Spotter couldn’t load members to mention.", "spotter-muted"));
+            }
+          }
+        }, 170);
+      }
+
+      const mention = button("Mention a member", () => {
+        const at = input.selectionStart;
+        const prefix = at > 0 && !/\s/.test(input.value[at - 1]) ? " @" : "@";
+        input.setRangeText(prefix, at, input.selectionEnd, "end");
+        input.focus();
+        update();
+      });
+      input.addEventListener("input", update);
+      input.addEventListener("click", update);
+      input.addEventListener("keyup", ({key}) => {
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)) update();
+      });
+      form.querySelector("label").after(mention, suggestions);
+      return selectedIn;
+    }
+
+    function clubPostBody(post) {
+      const body = String(post.body || "");
+      const copy = element("p", null, "spotter-club-post-body");
+      const names = (post.mentions || []).map(({name}) => name).filter(Boolean);
+      let cursor = 0;
+      if (names.length) {
+        for (const match of body.matchAll(mentionPattern(names))) {
+          const start = match.index + match[1].length;
+          copy.append(body.slice(cursor, start), element("strong", "@" + match[2], "spotter-club-mention"));
+          cursor = match.index + match[0].length;
+        }
+      }
+      copy.append(body.slice(cursor));
+      return copy;
+    }
+
     function openBoard(club) {
       const back = () => render("groups");
       if (!club.joined || !club.waiver_accepted) return showClubWaiver(club, openBoard, back);
       const panel = page(clubName(club), back);
       const params = clubParameters(club);
       const log = element("div", null, "spotter-stack");
-      const refresh = async () => {
-        log.textContent = "Loading posts…";
-        try {
-          const posts = await call("spotter_club_posts", params) || [];
-          if (!current(panel)) return;
-          log.replaceChildren();
-          if (!posts.length) log.append(element("p", "No posts yet. Start the conversation with your club.", "spotter-muted"));
-          posts.forEach((post) => {
-            const card = element("article", null, "spotter-card spotter-stack");
-            const stamp = [post.mine ? "You" : post.author_name, formattedDate(post.created_at)].filter(Boolean).join(" · ");
-            card.append(element("h3", stamp), element("p", post.body));
-            if (post.mine) {
-              card.append(button("Delete post", () => {
-                const confirm = page("Delete this post?", () => openBoard(club));
-                confirm.append(element("p", post.body));
-                confirm.append(button("Delete post", (event) => mutate(confirm, event.currentTarget, "Spotter couldn’t delete this post. Try again.", async () => {
-                  await confirmWrite("spotter_delete_club_post", {...params, p_post_id: post.id});
-                  if (current(confirm)) openBoard(club);
-                })));
-              }));
-            } else {
-              card.append(button("Report post", () => report("Report post", () => openBoard(club), (reason) =>
-                confirmWrite("spotter_report_club_post", {...params, p_post_id: post.id, p_reason: reason}))));
-            }
-            log.append(card);
-          });
-        } catch {
-          log.replaceChildren();
-          announce(panel, "Spotter couldn’t load club posts. Try again.", true);
-        }
-      };
+      const status = element("p", null, "spotter-muted");
+      status.setAttribute("role", "status");
+      const older = button("Load older posts", () => loadPosts(true));
+      older.hidden = true;
+      let cursor;
+      let loading = false;
+      let request = 0;
+      const seen = new Set();
+      const controls = element("div", null, "spotter-actions");
+      const refresh = button("Refresh posts", () => loadPosts());
+      controls.append(button("Members", () => openClubMembers(club)), refresh);
 
-      panel.append(textForm(panel, "Write a post", 1000, "Post", "Spotter couldn’t confirm your post. Try again.", async (body) => {
-        await withStableWrite(`post:${clubKey(club)}`, body, (postID) =>
-          confirmWrite("spotter_post_to_club", {...params, p_post_id: postID, p_body: body}));
-        if (current(panel)) await refresh();
-      }), button("Refresh posts", refresh), log);
-      void refresh();
+      function renderPost(post) {
+        const card = element("article", null, "spotter-card spotter-stack");
+        const name = post.mine ? "You" : post.author?.name || post.author_name || "Member";
+        const {row, showPortrait} = clubPerson(panel, post.author, name, "h3");
+        const dateLabel = formattedDate(post.created_at);
+        if (dateLabel) {
+          const time = element("time", dateLabel, "spotter-muted");
+          time.dateTime = post.created_at;
+          row.append(time);
+        }
+        card.append(row, clubPostBody(post));
+        if (post.mine) {
+          card.append(button("Delete post", () => {
+            const confirm = page("Delete this post?", () => openBoard(club));
+            confirm.append(element("p", post.body));
+            confirm.append(button("Delete post", (event) => mutate(confirm, event.currentTarget, "Spotter couldn’t delete this post. Try again.", async () => {
+              await confirmWrite("spotter_delete_club_post", {...params, p_post_id: post.id});
+              if (current(confirm)) openBoard(club);
+            })));
+          }));
+        } else {
+          card.append(button("Report post", () => report("Report post", () => openBoard(club), (reason) =>
+            confirmWrite("spotter_report_club_post", {...params, p_post_id: post.id, p_reason: reason}))));
+        }
+        log.append(card);
+        void showPortrait();
+      }
+
+      async function loadPosts(before = false, replaceInFlight = false) {
+        if ((loading && !replaceInFlight) || (before && !cursor)) return;
+        const version = ++request;
+        loading = older.disabled = refresh.disabled = true;
+        status.textContent = before ? "Loading older posts…" : "Loading posts…";
+        try {
+          const posts = (before
+            ? await call("spotter_older_club_posts", {...params, p_before_at: cursor.created_at, p_before_id: cursor.id})
+            : await call("spotter_club_posts", params)) || [];
+          if (version !== request || !current(panel)) return;
+          if (!before) {
+            log.replaceChildren();
+            seen.clear();
+          }
+          for (const post of posts) {
+            if (seen.has(post.id)) continue;
+            seen.add(post.id);
+            renderPost(post);
+          }
+          cursor = posts.at(-1);
+          older.hidden = posts.length < clubPostPageSize;
+          status.textContent = !seen.size ? "No posts yet. Start the conversation with your club."
+            : !before ? "" : posts.length ? "Older posts loaded." : "No earlier posts.";
+        } catch {
+          if (version === request && current(panel)) status.textContent = before ? "Spotter couldn’t load older posts. Try again."
+            : "Spotter couldn’t load club posts. Try again.";
+        } finally {
+          if (version === request) loading = older.disabled = refresh.disabled = false;
+        }
+      }
+
+      const form = textForm(panel, "Write a post", 1000, "Post", "Spotter couldn’t confirm your post. Try again.", async (body) => {
+        const mentions = selectedIn(body);
+        await withStableWrite("post:" + clubKey(club), JSON.stringify([body, mentions]), (postID) => {
+          const values = {...params, p_post_id: postID, p_body: body};
+          return mentions.length ? confirmWrite("spotter_post_to_club_with_mentions", {...values, p_mentions: mentions})
+            : confirmWrite("spotter_post_to_club", values);
+        });
+        if (current(panel)) {
+          panel.querySelector("[data-spotter-notice]")?.remove();
+          await loadPosts(false, true);
+        }
+      });
+      const selectedIn = setupClubMentions(panel, club, form);
+      panel.append(controls, form, status, log, older);
+      void loadPosts();
     }
 
     function groupCard(panel, club) {

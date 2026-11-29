@@ -236,6 +236,33 @@
   touch-action: pan-y pinch-zoom;
 }
 .spotter-portrait img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: center 18%; }
+.spotter-discover-media .spotter-portrait { touch-action: pinch-zoom; }
+.spotter-discover-media .spotter-portrait img { -webkit-user-drag: none; user-select: none; }
+.spotter-club-person {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  overflow-wrap: anywhere;
+}
+.spotter-club-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.25rem;
+  block-size: 2.25rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--spotter-raised);
+  color: var(--spotter-muted);
+  font-weight: 700;
+}
+.spotter-club-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.spotter-club-post-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.spotter-club-mention { color: var(--spotter-link); }
+.spotter-club-member-list,
+.spotter-club-mention-list { list-style: none; margin: 0; padding: 0; }
+.spotter-club-member-list li + li { border-block-start: 1px solid var(--spotter-line); }
+.spotter-club-member-list li { padding: .5rem 0; }
+.spotter-club-mention-list button { width: 100%; margin-block-end: .25rem; }
 .spotter-demo-label { display: inline-block; padding: .15em .5em; border-radius: .35rem; background: var(--spotter-raised); color: var(--spotter-muted); font-size: .8rem; }
 .spotter-meta { color: var(--spotter-link); }
 .spotter-page dl { display: grid; gap: .55rem; }
