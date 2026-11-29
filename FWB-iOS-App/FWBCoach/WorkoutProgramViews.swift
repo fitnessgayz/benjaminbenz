@@ -713,19 +713,34 @@ struct PlannedRoutinesView: View {
                     .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
             }
             ForEach(routines) { routine in
-                NavigationLink {
-                    editor(for: routine)
-                } label: {
-                    let count = routine.exercises.count
-                    WorkoutTrainingChoiceRow(title: routine.title,
-                                             description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
-                                             icon: "list.bullet")
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Delete Routine", systemImage: "trash", role: .destructive) {
-                        routineToDelete = routine
+                HStack(spacing: 8) {
+                    NavigationLink {
+                        editor(for: routine)
+                    } label: {
+                        let count = routine.exercises.count
+                        WorkoutTrainingChoiceRow(title: routine.title,
+                                                 description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
+                                                 icon: "list.bullet")
                     }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Delete Routine", systemImage: "trash", role: .destructive) {
+                            routineToDelete = routine
+                        }
+                    }
+
+                    Button(role: .destructive) {
+                        routineToDelete = routine
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(FWBFont.body.weight(.semibold))
+                            .foregroundStyle(Color.fwbRed)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete \(routine.title)")
+                    .accessibilityIdentifier("workout.plannedRoutines.delete.\(routine.id)")
                 }
             }
         }
