@@ -4,7 +4,7 @@ body.client-dashboard-page :is(.client-workout-panel-custom, .client-workout-pan
 }
 
 :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log {
-  background: #101113;
+  background: var(--client-dark-canvas, #101113);
   border-color: transparent;
   color: #f6f7f8;
 }

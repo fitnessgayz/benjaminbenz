@@ -14,9 +14,9 @@ test("installed apps keep distinct product identities and useful launch shortcut
   assert.equal(coach.name, "GRUNTR Coach");
   assert.notEqual(client.id, coach.id);
   assert.notEqual(client.start_url, coach.start_url);
-  assert.equal(client.background_color, "#050806");
+  assert.equal(client.background_color, "#18191d");
   assert.equal(coach.background_color, "#f2f4f6");
-  assert.equal(client.theme_color, "#050806");
+  assert.equal(client.theme_color, "#18191d");
   assert.equal(coach.theme_color, "#f2f4f6");
   assert.ok(client.shortcuts.length >= 3);
   assert.ok(coach.shortcuts.length >= 3);
@@ -41,7 +41,7 @@ test("auth, support, and privacy surfaces preserve install-to-launch identity", 
 
   for (const file of clientPages) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=wave-barbell-1"/);
+    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=charcoal-1"/);
     assert.match(html, /rel="apple-touch-icon"[^>]*href="\/images\/gruntr\/wave-barbell-dark\/icon-180\.png\?v=wave-barbell-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR"/);
     assert.match(html, /application-name" content="GRUNTR"/);

@@ -421,7 +421,7 @@ body.client-dashboard-page .lifthardr-profile-metrics button[aria-pressed="true"
 /* The shared workout calendar can also open as a Profile detail and return here. */
 :root body.client-dashboard-page .lifthardr-profile.is-calendar-open {
   min-height: calc(100dvh - 150px);
-  background: #101113;
+  background: var(--client-dark-canvas, #101113);
   color: #f7f7f7;
   border-color: transparent;
   box-shadow: none;
@@ -584,7 +584,7 @@ body.client-dashboard-page .lifthardr-profile-metrics button[aria-pressed="true"
 /* Use the native profile palette and beat the global compact form-button rules
    without changing controls in other dashboard tabs. */
 :root body.client-dashboard-page .lifthardr-profile {
-  --profile-canvas: #101113;
+  --profile-canvas: var(--client-dark-canvas, #101113);
   --profile-surface: #292d33;
   --profile-card: #23262b;
   --profile-border: #44474e;

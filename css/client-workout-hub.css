@@ -1,7 +1,7 @@
 /* Workout chooser inspired by the client app's compact dark action list. */
 :root body.client-dashboard-page #client-workouts-panel.is-choosing-workout {
   color: #f5f6f1;
-  background: #101113;
+  background: var(--client-dark-canvas, #101113);
   border-color: transparent;
   box-shadow: none;
 }
@@ -203,7 +203,7 @@
 
 @media (max-width: 900px) {
   :root body.client-dashboard-page:has(#client-workouts-panel.is-choosing-workout:not([hidden])) {
-    background: #101113;
+    background: var(--client-dark-canvas, #101113);
   }
 
   :root body.client-dashboard-page #client-workouts-panel.is-choosing-workout {

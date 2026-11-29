@@ -29,7 +29,7 @@ body.client-dashboard-page .client-settings-appearance-details .client-settings-
 body.client-dashboard-page .client-settings-panel .client-settings-menu button:focus-visible, body.client-dashboard-page .client-settings-panel .client-settings-menu a:focus-visible { outline:2px solid #5aa9e8; outline-offset:2px; }
 @media(max-width:760px) {
  body.client-dashboard-page:has(.client-settings-panel:not([hidden])) { background:#0e0f12; }
- body.client-dashboard-page .client-settings-panel { background:#0e0f12 !important; border:0 !important; border-radius:0 !important; min-height:100dvh; padding:14px 16px calc(110px + env(safe-area-inset-bottom)) !important; }
+ body.client-dashboard-page .client-settings-panel { background:var(--client-dark-canvas, #0e0f12) !important; border:0 !important; border-radius:0 !important; min-height:100dvh; padding:14px 16px calc(110px + env(safe-area-inset-bottom)) !important; }
  body.client-dashboard-page .client-settings-panel .client-settings-redesign-heading button { width:44px !important; min-width:44px !important; flex:none !important; }
  body.client-dashboard-page .client-settings-panel .client-settings-redesign-list > .client-settings-shortcut { display:flex !important; justify-content:flex-start !important; text-align:left !important; }
 }

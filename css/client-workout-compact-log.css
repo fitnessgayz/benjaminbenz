@@ -708,7 +708,7 @@ body.client-dashboard-page #client-workout-panels .client-workout-panel :is(
     bottom: calc(var(--client-mobile-dock-height, 88px) + env(safe-area-inset-bottom) + 4px);
     left: 0;
     padding: 16px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left));
-    background: linear-gradient(transparent, rgba(12, 13, 16, .96) 38%, #0c0d10);
+    background: linear-gradient(transparent, color-mix(in srgb, var(--client-dark-canvas, #0c0d10) 96%, transparent) 38%, var(--client-dark-canvas, #0c0d10));
     pointer-events: none;
     display: grid;
     grid-template-columns: minmax(44px, 1fr) minmax(88px, 9rem) minmax(44px, 1fr);

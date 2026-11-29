@@ -46,6 +46,20 @@
   --shadow-soft: 0 8px 28px rgb(0 0 0 / 18%);
 }
 
+/* Client app canvas, including the browser's overscroll area. */
+:root.client-app-canvas:not([data-client-theme="light"]) {
+  --client-dark-canvas: #18191d;
+  --canvas: var(--client-dark-canvas);
+}
+:root.client-app-canvas[data-client-theme="light"] { --canvas: #f4f5ef; }
+:root.client-app-canvas:not([data-client-theme="light"]) body.client-dashboard-page,
+:root.client-app-canvas:not([data-client-theme="light"]) body.client-dashboard-page :is(
+  [data-client-dashboard-panel], .client-exercise-library,
+  .client-exercise-history-dialog, .custom-workout-exercise-dialog
+) {
+  background: var(--canvas);
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 
 :root body {

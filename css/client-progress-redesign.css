@@ -51,7 +51,7 @@ body.client-dashboard-page .client-progress-legacy-actions { display:flex; justi
 body.client-dashboard-page .client-progress-empty { color:#adb4c1; padding:18px; }
 body.client-dashboard-page [data-client-dashboard-panel="progress"] button:focus-visible { outline:2px solid #5aa9e8; outline-offset:2px; }
 @media (max-width: 760px) {
-  body.client-dashboard-page [data-client-dashboard-panel="progress"] { background:#0e0f12 !important; border:0 !important; border-radius:0 !important; min-height:100dvh; }
+  body.client-dashboard-page [data-client-dashboard-panel="progress"] { background:var(--client-dark-canvas, #0e0f12) !important; border:0 !important; border-radius:0 !important; min-height:100dvh; }
   body.client-dashboard-page [data-client-dashboard-panel="progress"] .client-progress-new-header h2 { width:auto !important; max-width:none !important; color:#fff !important; font-size:28px !important; word-break:normal !important; }
   body.client-dashboard-page [data-client-dashboard-panel="progress"] .client-progress-new-header button { width:44px !important; min-width:44px !important; flex:none !important; }
   body.client-dashboard-page [data-client-dashboard-panel="progress"] .client-progress-muscles button { width:auto !important; max-width:none !important; min-width:max-content !important; flex:none !important; }

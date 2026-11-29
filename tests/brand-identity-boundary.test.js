@@ -39,8 +39,8 @@ test("client and coach manifests use approved installed identities", () => {
   assert.equal(client.id, "/client-dashboard.html");
   assert.equal(client.name, "GRUNTR");
   assert.equal(client.short_name, "GRUNTR");
-  assert.equal(client.background_color, "#050806");
-  assert.equal(client.theme_color, "#050806");
+  assert.equal(client.background_color, "#18191d");
+  assert.equal(client.theme_color, "#18191d");
   assert.equal(coach.id, "/coach-app");
   assert.equal(coach.name, "GRUNTR Coach");
   assert.equal(coach.background_color, "#f2f4f6");
@@ -58,7 +58,7 @@ test("client and coach manifests use approved installed identities", () => {
 test("client auth and onboarding stay inside the GRUNTR identity", () => {
   for (const file of ["client-login.html", "client-signup.html", "client-invite.html"]) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=wave-barbell-1"/);
+    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=charcoal-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR"/);
     assert.match(html, /application-name" content="GRUNTR"/);
     assert.match(html, /rel="apple-touch-icon"[^>]*href="\/images\/gruntr\/wave-barbell-dark\/icon-180\.png\?v=wave-barbell-1"/);

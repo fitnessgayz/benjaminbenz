@@ -102,13 +102,19 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       const button = value => page.getByRole("button", { name: value, exact: true });
       await heading(partner.name).waitFor();
       assert.equal(await page.locator("html").getAttribute("data-client-theme"), theme);
+      const expectedCanvas = theme === "light" ? "rgb(244, 245, 239)" : "rgb(24, 25, 29)";
+      assert.deepEqual(await page.evaluate(() => [
+        getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor
+      ]), [expectedCanvas, expectedCanvas]);
+      assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"),
+        theme === "light" ? "#f4f5ef" : "#18191d");
       assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"),
-        "/images/gruntr/client-pulse-1380/icon-32.png?v=electric-gold-1");
+        "/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1");
       assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),
-        "/images/gruntr/client-pulse-1380/icon-180.png?v=electric-gold-1");
+        "/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1");
       const logo = page.locator(".spotter-header img");
-      const iconFamily = theme === "light" ? "client-pulse-light" : "client-pulse-1380";
-      assert.equal(await logo.getAttribute("src"), `/images/gruntr/${iconFamily}/icon-192.png?v=electric-gold-1`);
+      const iconMode = theme === "light" ? "light" : "dark";
+      assert.equal(await logo.getAttribute("src"), `/images/gruntr/wave-barbell-${iconMode}/icon-192.png?v=wave-barbell-1`);
       await logo.evaluate(image => image.decode());
       assert.equal(await page.getByLabel("Light").count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
