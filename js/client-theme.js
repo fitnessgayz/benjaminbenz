@@ -18,6 +18,10 @@
     document.documentElement.style.colorScheme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = resolved === "light" ? "#f4f5ef" : "#050806";
+    for (const logo of document.querySelectorAll("img[data-light-icon][data-dark-icon]")) {
+      const source = resolved === "light" ? logo.dataset.lightIcon : logo.dataset.darkIcon;
+      if (logo.getAttribute("src") !== source) logo.src = source;
+    }
     document.querySelectorAll('input[name="client-theme"]').forEach((input) => {
       input.checked = input.value === choice;
     });
