@@ -171,6 +171,7 @@ function createClientNotificationHarness({ deferredPreferences = false, permissi
 
   return {
     controller,
+    list,
     badges: [internalBadge, ...externalBadges],
     unreadStatus,
     rows,
@@ -324,6 +325,26 @@ test("client unread badges stay synchronized and refresh initialization is dedup
     assert.equal(badge["aria-label"], "0 unread notifications");
   });
   assert.equal(harness.unreadStatus.textContent, "0 unread notifications");
+});
+
+test("the client bell exposes unread Spotter connection requests and their deep link", async () => {
+  const h = createClientNotificationHarness({deployedSchema: true});
+  h.rows[0] = {
+    id: "spotter-request",
+    kind: "general",
+    title: "New Spotter connection request",
+    body: "Open Spotter to review your connection requests.",
+    web_url: "/client-spotter.html#requests",
+    created_at: "2026-11-29T12:00:00.000Z",
+    read_at: null
+  };
+  assert.equal(await h.controller.init(), true);
+  const [notification] = h.list.children;
+  const [link] = notification.children;
+  assert.equal(link.href, "/client-spotter.html#requests");
+  assert.equal(link.dataset.webNotificationOpen, "spotter-request");
+  assert.equal(h.unreadStatus.textContent, "1 unread notification");
+  h.controller.destroy();
 });
 
 test("shared notification URL helper rejects cross-origin and protocol-relative destinations", () => {

@@ -87,5 +87,5 @@ test('Settings Account is the only permanent shortcut; gym/daily/recap are intac
   assert.match(html,/id="client-settings-security"[\s\S]*?data-client-weekly-checkin hidden[\s\S]*?id="client-settings-notifications"/);
   assert.equal((html.match(/data-client-weekly-checkin\b(?!-)/g)||[]).length,1);
   const inbox=fs.readFileSync(require.resolve('../js/web-notifications'),'utf8');
-  assert.match(inbox,/isLocal[\s\S]*?dataset\.webLocalWeekly = ""[\s\S]*?else link\.dataset\.webNotificationOpen = row\.id/);
+  assert.match(inbox,/isLocal[\s\S]*?dataset\.webLocalWeekly = ""[\s\S]*?else if \(row\.id\) link\.dataset\.webNotificationOpen = row\.id/);
 });

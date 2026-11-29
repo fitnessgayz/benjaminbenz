@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 
 const site = path.resolve(__dirname, "..");
 const host = "https://gruntr.example.test";
@@ -20,11 +20,14 @@ const activeProfile = { active: true, name: "Synthetic client", goals: [], prefe
 
 async function useFixtures(page, profile, signedIn = true, pilotEnabled = false) {
   await page.addInitScript(({ account, partner, profile, signedIn, pilotEnabled }) => {
-    window.spotterFixture = { calls: [], profile, signedIn, members: [partner], joined: false };
+    window.spotterFixture = { calls: [], profile, signedIn, members: [partner], joined: false, posts: [] };
     const holder = window.spotterFixture;
     const session = { access_token: "synthetic", user: account };
     const auth = {
-      getSession: async () => ({ data: { session: holder.signedIn ? session : null }, error: null }),
+      getSession: async () => ({
+        data: { session: holder.signedIn && location.pathname !== "/client-login.html" ? session : null },
+        error: null
+      }),
       refreshSession: async () => ({ data: { session }, error: null }),
       getUser: async () => ({ data: { user: holder.signedIn ? account : null }, error: null }),
       onAuthStateChange: fn => { holder.authChange = fn; }
@@ -57,7 +60,22 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
           }
           case "spotter_accept_club_waiver_and_join": holder.joined = true; return { data: true };
           case "spotter_local_clubs": return { data: [{ id: "running", member_count: 2, joined: holder.joined, waiver_accepted: holder.joined }] };
-          case "spotter_club_posts": return { data: [] };
+          case "spotter_club_posts": return { data: holder.posts.slice(0, 40) };
+          case "spotter_older_club_posts": {
+            const from = holder.posts.findIndex(post => post.id === args.p_before_id && post.created_at === args.p_before_at);
+            if (from < 0) throw new Error("Missing the club post cursor");
+            return { data: holder.posts.slice(from + 1, from + 41) };
+          }
+          case "spotter_club_members":
+            return { data: [partner, {id: account.id, name: "Synthetic club member"}].filter(member =>
+              member.name.toLowerCase().includes((args.p_query || "").toLowerCase())) };
+          case "spotter_post_to_club_with_mentions":
+            holder.posts.unshift({
+              id: args.p_post_id, mine: true, body: args.p_body, created_at: new Date().toISOString(),
+              mentions: args.p_mentions.map(({id, label}) => ({id, name: label}))
+            });
+            return { data: true };
+          case "spotter_post_to_club": return { data: true };
           case "spotter_joined_city_clubs": return { data: [] };
           default: return { error: { message: "Unexpected fixture RPC " + name } };
         }
@@ -78,7 +96,9 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
         '<label><input type="radio" name="client-theme" value="dark">Dark</label>'
       ].join("") });
     }
-    if (url.pathname === "/client-login.html") return route.fulfill({ contentType: "text/html", body: "<h1>Sign in</h1>" });
+    if (url.pathname === "/client-login.html" && url.searchParams.has("return_to")) {
+      return route.fulfill({ contentType: "text/html", body: "<h1>Sign in</h1>" });
+    }
     const file = path.join(site, url.pathname);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({ status: 404 });
     const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
@@ -88,15 +108,25 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.GRUNTR_BROWSER, headless: true });
+  const engine = process.env.GRUNTR_BROWSER_ENGINE === "webkit" ? webkit : chromium;
+  const browser = await engine.launch({ executablePath: process.env.GRUNTR_BROWSER, headless: true });
   try {
     for (const [width, theme] of [[320, "light"], [1200, "dark"]]) {
-      const page = await browser.newPage({ viewport: { width, height: 840 } });
+      const page = await browser.newPage({ viewport: { width, height: 840 }, isMobile: width === 320, hasTouch: width === 320 });
+      page.setDefaultTimeout(10000);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       await useFixtures(page, activeProfile);
       await page.goto(host + "/test-appearance");
       await page.getByLabel(theme === "light" ? "Light" : "Dark").check();
+      await page.goto(host + "/client-login.html");
+      const loginLogo = page.locator(".client-login-page .brand img");
+      const iconFamily = theme === "light" ? "client-pulse-light" : "client-pulse-1380";
+      assert.equal(await loginLogo.getAttribute("src"), `/images/gruntr/${iconFamily}/icon-192.png?v=electric-gold-1`);
+      assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), theme === "light" ? "#ffffff" : "#101015");
+      assert.equal(await page.locator(".client-login-page .site-header").evaluate(header => getComputedStyle(header).backgroundColor),
+        theme === "light" ? "rgb(255, 255, 255)" : "rgb(16, 16, 21)");
+      await loginLogo.evaluate(image => image.decode());
       await page.goto(host + "/client-spotter.html");
       const heading = value => page.getByRole("heading", { name: value, exact: true });
       const button = value => page.getByRole("button", { name: value, exact: true });
@@ -107,7 +137,6 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),
         "/images/gruntr/client-pulse-1380/icon-180.png?v=electric-gold-1");
       const logo = page.locator(".spotter-header img");
-      const iconFamily = theme === "light" ? "client-pulse-light" : "client-pulse-1380";
       assert.equal(await logo.getAttribute("src"), `/images/gruntr/${iconFamily}/icon-192.png?v=electric-gold-1`);
       await logo.evaluate(image => image.decode());
       assert.equal(await page.getByLabel("Light").count(), 0);
@@ -145,6 +174,29 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       await page.getByText("Strength 3× a week", { exact: true }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Report photo" }).count(), 0);
       await button("Close").click();
+      if (width === 320) {
+        const cdp = engine === chromium ? await page.context().newCDPSession(page) : null;
+        const swipe = async (delta) => {
+          const photo = page.locator(".spotter-discover-media .spotter-portrait");
+          await photo.scrollIntoViewIfNeeded();
+          const {x, y, width, height} = await photo.boundingBox();
+          const start = Math.round(y + height / 2 - delta / 2);
+          const center = Math.round(x + width / 2);
+          if (cdp) {
+            await cdp.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: center, y: start}]});
+            await cdp.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: center, y: start + delta}]});
+            await cdp.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+          } else {
+            const pointer = {pointerId: 3, pointerType: "touch", isPrimary: true, button: 0, clientX: center};
+            await photo.dispatchEvent("pointerdown", {...pointer, clientY: start});
+            await photo.dispatchEvent("pointerup", {...pointer, clientY: start + delta});
+          }
+        };
+        await swipe(-70);
+        await heading("Mateo").waitFor();
+        await swipe(70);
+        await heading(partner.name).waitFor();
+      }
       await button("Next").click();
       await heading("Mateo").waitFor();
       await button("Previous").click();
@@ -191,8 +243,11 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     assert.deepEqual(await welcome.evaluate(() => spotterFixture.calls.map(call => call.name)), ["spotter_get_profile"]);
 
     const pilot = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const session = await pilot.context().newCDPSession(pilot);
-    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    pilot.setDefaultTimeout(10000);
+    if (engine === chromium) {
+      const session = await pilot.context().newCDPSession(pilot);
+      await session.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    }
     await useFixtures(pilot, null, true, true);
     await pilot.goto(host + "/client-spotter.html");
     const pilotButton = name => pilot.getByRole("button", {name, exact: true});
@@ -219,6 +274,35 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     await pilotButton("Agree and join").click();
     await pilotButton("Open club board").click();
     await pilot.getByText("No posts yet. Start the conversation with your club.").waitFor();
+    await pilot.evaluate(() => {
+      spotterFixture.posts = Array.from({length: 41}, (_, index) => ({
+        id: "post-" + index, author_name: "Club member", body: "Club message " + index,
+        created_at: new Date(Date.UTC(2026, 10, 29, 8, 59 - index)).toISOString()
+      }));
+    });
+    await pilotButton("Refresh posts").click();
+    await pilot.getByText("Club message 39", {exact: true}).waitFor();
+    assert.equal(await pilot.getByText("Club message 40", {exact: true}).count(), 0);
+    await pilotButton("Load older posts").click();
+    await pilot.getByText("Club message 40", {exact: true}).waitFor();
+    assert.equal(await pilotButton("Load older posts").count(), 0);
+    await pilotButton("Members").click();
+    await pilot.getByRole("heading", {name: "Club members"}).waitFor();
+    await pilot.getByText(partner.name, {exact: true}).waitFor();
+    await pilotButton("Back").click();
+    const composer = pilot.getByLabel("Write a post");
+    await composer.fill("Hello @Taylor");
+    await pilotButton(partner.name).click();
+    await pilotButton("Post").click();
+    await pilot.locator(".spotter-club-mention").filter({hasText: "@" + partner.name}).waitFor();
+    assert.deepEqual(await pilot.evaluate(() => spotterFixture.calls.find(call =>
+      call.name === "spotter_post_to_club_with_mentions")?.args.p_mentions), [{id: partner.id, label: partner.name}]);
+    await composer.fill("Hello @Taylor");
+    await pilotButton(partner.name).click();
+    await composer.fill("Hello Taylor");
+    await pilotButton("Post").click();
+    await pilot.waitForFunction(() => spotterFixture.calls.some(call =>
+      call.name === "spotter_post_to_club" && call.args.p_body === "Hello Taylor"));
     assert.equal(await pilot.evaluate(() => spotterFixture.calls.some(call => ["spotter_save_profile", "spotter_discover_filtered"].includes(call.name))), false);
     await pilotNav.getByRole("button", {name: "Profile"}).click();
     await pilotButton("Set up workout partner matching").click();
@@ -226,7 +310,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     await pilot.getByLabel("Training ZIP code").fill("94103");
     await pilotButton("Continue").click();
     await pilot.getByRole("heading", {name: "Training goals", exact: true}).waitFor();
-    console.log("PASS Spotter pilot eligibility, club-only enrollment and waiver at mobile width in standalone emulation");
+    console.log("PASS Spotter pilot enrollment, club members, older posts and mentions at mobile width");
 
     const signedOut = await browser.newPage();
     await useFixtures(signedOut, null, false);
