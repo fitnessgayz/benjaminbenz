@@ -552,11 +552,28 @@ private struct SpotterPhotoSlot: View {
 struct SpotterPortraitTile: View {
     let store: SpotterStore
     let member: SpotterMember
-    var fillsFrame = false
 
     var body: some View {
-        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name,
-                          aspectRatio: fillsFrame ? nil : 1)
+        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: 1)
+    }
+}
+
+struct SpotterDiscoveryPortrait: View {
+    let store: SpotterStore
+    let member: SpotterMember
+    let nextMember: SpotterMember?
+
+    var body: some View {
+        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: nil) {
+            try await store.discoveryPortrait(for: member)
+        }
+        .task(id: nextMember?.portraitPath, priority: .utility) {
+            guard let nextMember, nextMember.portraitPath != nil else { return }
+            // Let the visible portrait finish using the connection before downloading ahead.
+            _ = try? await store.discoveryPortrait(for: member)
+            guard !Task.isCancelled else { return }
+            _ = try? await store.discoveryPortrait(for: nextMember)
+        }
     }
 }
 
@@ -565,6 +582,7 @@ private struct SpotterPhotoImage: View {
     let path: String?
     let name: String
     let aspectRatio: CGFloat?
+    var loadPortrait: (() async throws -> UIImage?)? = nil
     @State private var photo: UIImage?
 
     var body: some View {
@@ -592,8 +610,17 @@ private struct SpotterPhotoImage: View {
             .accessibilityHidden(true)
             .task(id: path) {
                 photo = nil
-                guard let path, let data = try? await store.profilePhotoData(path: path), !Task.isCancelled else { return }
-                photo = UIImage(data: data)
+                guard let path else { return }
+                let loadedPhoto: UIImage?
+                if let loadPortrait {
+                    loadedPhoto = try? await loadPortrait()
+                } else if let data = try? await store.profilePhotoData(path: path), !Task.isCancelled {
+                    loadedPhoto = UIImage(data: data)
+                } else {
+                    loadedPhoto = nil
+                }
+                guard !Task.isCancelled else { return }
+                photo = loadedPhoto
             }
             .onDisappear { photo = nil }
     }
@@ -1033,7 +1060,9 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
 
     var body: some View {
         Color.fwbSurfaceRaised
-            .overlay { portrait() }
+            .overlay { portrait().allowsHitTesting(false) }
+            .contentShape(Rectangle())
+            .simultaneousGesture(profileSwipe)
             .overlay(alignment: .bottomLeading) {
                 summary()
                     .padding(16)
@@ -1044,6 +1073,7 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
                                                .init(color: .black.opacity(0.96), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                             .padding(.top, -48)
+                            .allowsHitTesting(false)
                     }
             }
             .overlay(alignment: .topLeading) {
@@ -1052,9 +1082,7 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
             .overlay(alignment: .topTrailing) { options().padding(8) }
             .overlay { pageButtons }
             .clipShape(.rect(cornerRadius: 20))
-            .contentShape(Rectangle())
             .offset(x: reduceMotion ? 0 : dragOffset)
-            .simultaneousGesture(profileSwipe)
     }
 
     private var demoBadge: some View {
@@ -1093,21 +1121,26 @@ struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: 
     }
 
     private var profileSwipe: some Gesture {
-        DragGesture(minimumDistance: 16)
+        DragGesture(minimumDistance: 24)
             .updating($dragOffset) { gesture, offset, _ in
                 let horizontal = gesture.translation.width
                 let canPage = horizontal < 0 ? canGoForward : canGoBack
-                if canPage, abs(horizontal) > abs(gesture.translation.height) * 1.25 {
+                if canPage, isHorizontalSwipe(gesture.translation) {
                     offset = max(-96, min(96, horizontal * 0.7))
+                } else {
+                    offset = 0
                 }
             }
             .onEnded { gesture in
                 let horizontal = gesture.translation.width
-                guard abs(horizontal) >= 46,
-                      abs(horizontal) > abs(gesture.translation.height) * 1.25 else { return }
+                guard abs(horizontal) >= 60, isHorizontalSwipe(gesture.translation) else { return }
                 if horizontal < 0, canGoForward { onNext() }
                 if horizontal > 0, canGoBack { onPrevious() }
             }
+    }
+
+    private func isHorizontalSwipe(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height) * 1.5
     }
 }
 

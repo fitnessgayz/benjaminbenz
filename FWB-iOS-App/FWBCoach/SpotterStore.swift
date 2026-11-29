@@ -1,9 +1,8 @@
 import Combine
 import Foundation
+import ImageIO
 import Supabase
-#if DEBUG
 import UIKit
-#endif
 
 struct SpotterProfile: Codable, Equatable {
     var name = ""
@@ -346,7 +345,15 @@ final class SpotterStore: ObservableObject {
     @Published private(set) var hasLoaded = false
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
-    @Published private(set) var members: [SpotterMember] = []
+    @Published private(set) var members: [SpotterMember] = [] {
+        didSet {
+            let removedPaths = Set(oldValue.compactMap(\.portraitPath)).subtracting(members.compactMap(\.portraitPath))
+            for path in removedPaths {
+                discoveryPortraits.removeObject(forKey: path as NSString)
+                discoveryPortraitRequests.removeValue(forKey: path)?.task.cancel()
+            }
+        }
+    }
     @Published private(set) var connections: [SpotterConnection] = []
     @Published private(set) var localClubs: [SpotterLocalClub] = []
     @Published private(set) var isLoadingClubs = false
@@ -371,6 +378,13 @@ final class SpotterStore: ObservableObject {
 
     private let accountID: UUID
     private let client: SupabaseClient
+    private let discoveryPortraits: NSCache<NSString, CachedDiscoveryPortrait> = {
+        let cache = NSCache<NSString, CachedDiscoveryPortrait>()
+        cache.countLimit = 6
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+    private var discoveryPortraitRequests: [String: (id: UUID, task: Task<UIImage, Error>)] = [:]
     private var profileRequestID = UUID()
     private var membersRequestID = UUID()
     private var connectionsRequestID = UUID()
@@ -399,6 +413,13 @@ final class SpotterStore: ObservableObject {
     private struct PendingMessage {
         let id = UUID()
         let body: String
+    }
+
+    private final class CachedDiscoveryPortrait {
+        let image: UIImage
+        let expiresAt = ContinuousClock.now.advanced(by: .seconds(60))
+
+        init(_ image: UIImage) { self.image = image }
     }
 
     private struct GroupCitySearchParameters: Encodable { let p_query: String }
@@ -1303,6 +1324,69 @@ final class SpotterStore: ObservableObject {
         let data = try await storage.download(path: path)
         try verifyAccount()
         return data
+    }
+
+    func discoveryPortrait(for member: SpotterMember) async throws -> UIImage? {
+        guard let path = member.portraitPath else { return nil }
+        try verifyDiscoveryPortraitAccess(memberID: member.id, path: path)
+        let key = path as NSString
+        if let cached = discoveryPortraits.object(forKey: key), cached.expiresAt > .now {
+            return cached.image
+        }
+        discoveryPortraits.removeObject(forKey: key)
+
+        let request: Task<UIImage, Error>
+        if let pending = discoveryPortraitRequests[path] {
+            request = pending.task
+        } else {
+            let requestID = UUID()
+            request = Task { [weak self] in
+                guard let self else { throw CancellationError() }
+                defer {
+                    if discoveryPortraitRequests[path]?.id == requestID {
+                        discoveryPortraitRequests.removeValue(forKey: path)
+                    }
+                }
+                let data = try await profilePhotoData(path: path)
+                try Task.checkCancellation()
+                let image = try await Task.detached {
+                    try Self.downsampleDiscoveryPortrait(data)
+                }.value
+                try verifyDiscoveryPortraitAccess(memberID: member.id, path: path)
+                let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+                discoveryPortraits.setObject(CachedDiscoveryPortrait(image), forKey: key, cost: cost)
+                return image
+            }
+            discoveryPortraitRequests[path] = (requestID, request)
+        }
+        let image = try await request.value
+        try verifyDiscoveryPortraitAccess(memberID: member.id, path: path)
+        return image
+    }
+
+    private func verifyDiscoveryPortraitAccess(memberID: UUID, path: String) throws {
+        try Task.checkCancellation()
+        guard profile?.active == true, members.contains(where: { $0.id == memberID && $0.portraitPath == path }) else {
+            throw CancellationError()
+        }
+        #if DEBUG
+        if isGlassAudit { return }
+        #endif
+        try verifyAccount()
+    }
+
+    private nonisolated static func downsampleDiscoveryPortrait(_ data: Data) throws -> UIImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData,
+            [kCGImageSourceShouldCache: false] as CFDictionary),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1_080,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else {
+            throw ProfilePhotoProcessor.ProcessingError.invalidImage
+        }
+        return UIImage(cgImage: thumbnail)
     }
 
     func reportProfilePhoto(path: String, reason: String) async throws {

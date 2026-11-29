@@ -864,7 +864,7 @@ struct SpotterView: View {
             Button { showsDiscoveryFilters = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(appliedDiscoveryFilters == SpotterDiscoveryFilters() ? Color.white : Color.fwbFocus)
+                    .foregroundStyle(hasDiscoveryFilters ? Color.fwbFocus : Color.white)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
@@ -873,6 +873,10 @@ struct SpotterView: View {
             .disabled(store.isWorking)
             .accessibilityIdentifier("spotter.discover.filters")
         }
+    }
+
+    private var hasDiscoveryFilters: Bool {
+        discoverySearchRadius != nil || appliedDiscoveryFilters != SpotterDiscoveryFilters()
     }
 
     private func discoveryTool(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
@@ -1124,16 +1128,6 @@ struct SpotterView: View {
 
     private var profileOptions: some View {
         Menu {
-            Menu {
-                Button("Same ZIP") { changeSearchCoverage(nil) }
-                ForEach(Self.radii, id: \.self) { radius in
-                    Button("Within \(radius) miles") { changeSearchCoverage(radius) }
-                }
-            } label: {
-                Label("Search coverage", systemImage: "location.circle")
-            }
-            .accessibilityValue(discoverySearchRadius.map { "Within \($0) miles" } ?? "Same ZIP")
-            .accessibilityIdentifier("spotter.discover.coverage")
             if !discoveryPreferences.hiddenMembers.isEmpty {
                 Button("Show hidden profiles", systemImage: "eye") {
                     section = .discover
@@ -1419,7 +1413,8 @@ struct SpotterView: View {
             } else {
                 if let index = discoveryIndex {
                     let member = members[index]
-                    discoveryMemberCard(member)
+                    let nextMember = members.indices.contains(index + 1) ? members[index + 1] : nil
+                    discoveryMemberCard(member, nextMember: nextMember)
                         .id(member.id)
                         .transition(reduceMotion ? .identity : .asymmetric(
                             insertion: .offset(x: CGFloat(discoveryDirection) * 42).combined(with: .opacity),
@@ -2021,7 +2016,7 @@ struct SpotterView: View {
             .accessibilityIdentifier("spotter.member.viewProfile")
     }
 
-    private func discoveryMemberCard(_ member: SpotterMember) -> some View {
+    private func discoveryMemberCard(_ member: SpotterMember, nextMember: SpotterMember?) -> some View {
         let focus = [member.goals.first, member.availability.first].compactMap { $0 }.joined(separator: " · ")
         return SpotterDiscoveryPhotoCard(
             isDemo: false,
@@ -2031,11 +2026,7 @@ struct SpotterView: View {
             onPrevious: { moveDiscovery(by: -1) },
             onNext: { moveDiscovery(by: 1) },
             portrait: {
-                Button { profileDestination = .member(member) } label: {
-                    SpotterPortraitTile(store: store, member: member, fillsFrame: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)
+                SpotterDiscoveryPortrait(store: store, member: member, nextMember: nextMember)
             },
             summary: {
                 SpotterDiscoveryProfileSummary(
@@ -2638,15 +2629,6 @@ struct SpotterView: View {
         }
     }
 
-    private func changeSearchCoverage(_ radius: Int?) {
-        guard radius != discoverySearchRadius else { return }
-        Task {
-            guard await saveSearchCoverage(radius) else { return }
-            resetDiscoveryPosition()
-            await refreshDiscovery()
-        }
-    }
-
     private func saveSearchCoverage(_ radius: Int?) async -> Bool {
         guard !previewMode, var profile = store.profile else { return false }
         profile.searchArea = radius == nil ? "same_zip" : "radius"
@@ -3016,7 +2998,7 @@ private extension SpotterView {
             NavigationStack {
                 Form {
                     SwiftUI.Section {
-                        Picker("Search area", selection: $searchRadius) {
+                        Picker("Search radius", selection: $searchRadius) {
                             Text("Same ZIP").tag(nil as Int?)
                             ForEach(SpotterView.radii, id: \.self) { miles in
                                 Text("Within \(miles) miles").tag(Optional(miles))
