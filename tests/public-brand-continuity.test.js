@@ -82,9 +82,9 @@ test("uses the approved GRUNTR brand on public client pages", () => {
     assert.ok(favicon.includes(fs.readFileSync(path.join(appIcons, `icon-${size}.png`))));
   }
   for (const page of [...publicConversionPages, read("app-preview.html")]) {
-    assert.match(page, /aria-label="GRUNTR home"><img src="\/images\/gruntr\/client-pulse-1380\/icon-192\.png" alt=""[^>]*><b>GRUNTR<\/b><\/a>/);
-    assert.match(page, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/client-pulse-1380\/icon-32\.png\?v=charcoal-1"/);
-    assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/client-pulse-1380\/icon-180\.png\?v=charcoal-1"/);
+    assert.match(page, /aria-label="GRUNTR home"><img src="\/images\/gruntr\/client-pulse-1380\/icon-192\.png\?v=electric-gold-1" alt=""[^>]*><b>GRUNTR<\/b><\/a>/);
+    assert.match(page, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/client-pulse-1380\/icon-32\.png\?v=electric-gold-1"/);
+    assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/client-pulse-1380\/icon-180\.png\?v=electric-gold-1"/);
   }
   for (const page of [interest, privateInterest]) {
     assert.match(page, /GRUNTR app interest list/);
