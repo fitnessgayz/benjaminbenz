@@ -63,6 +63,47 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutParityField.next(after: .reps(id)))
     }
 
+    func testKeyboardLogSkipsCompletedRowsButFocusesWeightOfFilledNextSet() {
+        let logged = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "80", reps: "8", isCompleted: true)
+        let completed = WorkoutSetDraft(exercise: press, setNumber: 2, isCompleted: true)
+        let filled = WorkoutSetDraft(exercise: press, setNumber: 3, weight: "85", reps: "8")
+        let blank = WorkoutSetDraft(exercise: press, setNumber: 4)
+        let nextExercise = WorkoutSetDraft(exercise: squat, setNumber: 1)
+        let groups = WorkoutParityModel.groups(exercises: [press, squat], assignments: [:])
+        let drafts = [nextExercise, blank, logged, filled, completed]
+
+        XCTAssertEqual(
+            WorkoutParityModel.nextKeyboardSetField(after: logged.id, groups: groups, drafts: drafts),
+            .weight(filled.id)
+        )
+        XCTAssertEqual(
+            WorkoutParityModel.nextKeyboardSetField(
+                after: logged.id, groups: groups, drafts: drafts, excluding: [filled.id, blank.id]
+            ),
+            .weight(nextExercise.id)
+        )
+        XCTAssertNil(WorkoutParityModel.nextKeyboardSetField(after: nextExercise.id, groups: groups, drafts: drafts))
+    }
+
+    func testKeyboardAdjustsOnlySelectedWeightOrRepsAndClampsAtZero() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "80.5", reps: "8")
+        WorkoutParityMetric.weight.adjustKeyboardValue(in: &draft, increasing: true)
+        WorkoutParityMetric.reps.adjustKeyboardValue(in: &draft, increasing: false)
+        XCTAssertEqual(draft.weight, "85.5")
+        XCTAssertEqual(draft.reps, "7")
+
+        draft.weight = "2"
+        draft.reps = ""
+        WorkoutParityMetric.weight.adjustKeyboardValue(in: &draft, increasing: false)
+        WorkoutParityMetric.reps.adjustKeyboardValue(in: &draft, increasing: true)
+        XCTAssertEqual(draft.weight, "0")
+        XCTAssertEqual(draft.reps, "1")
+
+        let cardio = WorkoutSetDraft(exercise: Exercise(code: "CARDIO", name: "Running"), setNumber: 1, setType: .timed)
+        XCTAssertNil(WorkoutParityField.reps(cardio.id).keyboardAdjustment(for: cardio))
+        XCTAssertNil(WorkoutParityField.duration(cardio.id).keyboardAdjustment(for: cardio))
+    }
+
     func testTimedParityEntryAdvancesWeightToDurationThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutParityField.next(after: .weight(id), isTimedSet: true), .duration(id))

@@ -1267,6 +1267,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityCopies: [String: WorkoutParityCopyResult] = [:]
     @State private var paritySavingGroup: String?
     @State private var queuedParityLogIDs: [UUID] = []
+    @State private var queuedParityKeyboardFocus: [UUID: WorkoutParityField] = [:]
+    @State private var pendingParityKeyboardFocus: WorkoutParityField?
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
     @State private var clientRestExerciseCode: String?
@@ -1774,10 +1776,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func logFocusedParitySet() {
-        guard let draft = keyboardLogDraft(id: parityFocusedField?.draftID, grouped: true),
+        guard let source = parityFocusedField,
+              let draft = keyboardLogDraft(id: source.draftID, grouped: true),
               let group = keyboardLogGroup(for: draft) else { return }
-        parityFocusedField = nil
-        parityLogSet(draft.id, in: group)
+        parityLogSet(draft.id, in: group, keyboardFocus: source)
     }
 
     private func logFocusedStraightSet() {
@@ -1785,8 +1787,68 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
               let exercise = exercises.first(where: { matches(draft, $0) }) else { return }
         handleSetCompletion(for: exercise, draft: draft, isCompleted: true)
         if drafts.first(where: { $0.id == draft.id })?.isCompleted == true {
-            focusedField = nil
+            guard entryStyle == .strength else {
+                focusedField = nil
+                return
+            }
+            focusedField = switch WorkoutParityModel.nextKeyboardSetField(after: draft.id, groups: parityGroups, drafts: drafts) {
+            case .weight(let id): .weight(id)
+            case .duration(let id): .duration(id)
+            default: nil
+            }
         }
+    }
+
+    private var straightKeyboardAdjustment: WorkoutParityMetric? {
+        guard entryStyle == .strength else { return nil }
+        return switch focusedField {
+        case .weight: .weight
+        case .reps: .reps
+        default: nil
+        }
+    }
+
+    private var parityKeyboardAdjustment: WorkoutParityMetric? {
+        guard let field = parityFocusedField, !queuedParityLogIDs.contains(field.draftID),
+              let draft = drafts.first(where: { $0.id == field.draftID }) else { return nil }
+        return field.keyboardAdjustment(for: draft)
+    }
+
+    private func adjustKeyboardValue(_ increasing: Bool) {
+        guard coachAccountID == nil, !isWorkoutSetEntryLocked,
+              let id = parityFocusedField?.draftID ?? focusedField?.numericDraftID,
+              let adjustment = parityFocusedField == nil ? straightKeyboardAdjustment : parityKeyboardAdjustment,
+              let index = drafts.firstIndex(where: { $0.id == id }) else { return }
+        adjustment.adjustKeyboardValue(in: &drafts[index], increasing: increasing)
+        copiedDraftIDs.remove(id)
+    }
+
+    private func advanceAfterParityLog(from source: WorkoutParityField) {
+        guard parityFocusedField == source, drafts.contains(where: { $0.id == source.draftID && $0.isCompleted })
+        else { return }
+        let next = WorkoutParityModel.nextKeyboardSetField(
+            after: source.draftID, groups: parityGroups, drafts: drafts, excluding: Set(queuedParityLogIDs)
+        )
+        guard let next, let draft = drafts.first(where: { $0.id == next.draftID }),
+              let exercise = exercises.first(where: { WorkoutSequencePlanner.matches(draft, $0) }) else {
+            parityFocusedField = nil
+            return
+        }
+        let changesExercise = !drafts.contains {
+            $0.id == source.draftID && WorkoutSequencePlanner.matches($0, exercise)
+        }
+        if changesExercise {
+            pendingParityKeyboardFocus = next
+            if usesDuoWorkoutLayout { duoSelectedExerciseID = exercise.id }
+        } else {
+            focusParityRow(next)
+        }
+    }
+
+    private func focusParityRow(_ field: WorkoutParityField) {
+        pendingParityKeyboardFocus = nil
+        parityFocusedField = field
+        scrollRequest = WorkoutScrollRequest(target: "workout.parity.draft.\(field.draftID)")
     }
 
     private func advanceNumericField() {
@@ -1906,6 +1968,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
                 WorkoutKeyboardActionBar(
+                    adjustment: coachAccountID == nil && !isWorkoutSetEntryLocked ? parityKeyboardAdjustment : nil,
+                    adjust: adjustKeyboardValue,
                     showsNext: nextParityNumericField != nil,
                     onNext: advanceParityNumericField,
                     onDone: dismissNumericKeyboard,
@@ -1915,6 +1979,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
             } else if focusedField != nil {
                 WorkoutKeyboardActionBar(
+                    adjustment: coachAccountID == nil && !isWorkoutSetEntryLocked ? straightKeyboardAdjustment : nil,
+                    adjust: adjustKeyboardValue,
                     showsNext: nextNumericField != nil,
                     onNext: advanceNumericField,
                     onDone: dismissNumericKeyboard,
@@ -2480,6 +2546,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func dismissNumericKeyboard() {
+        pendingParityKeyboardFocus = nil
         focusedField = nil
         parityFocusedField = nil
         UIApplication.shared.sendAction(
@@ -2982,6 +3049,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             validationDraftID: parityValidationDraftIDs[group.id],
             queuedLogIDs: Set(queuedParityLogIDs),
             requestedOpenExerciseCode: requestedOpenExerciseCode,
+            keyboardFocusRequest: pendingParityKeyboardFocus,
+            focusMountedRow: { field in
+                if pendingParityKeyboardFocus == field { focusParityRow(field) }
+            },
             exerciseMinimizeRequest: exerciseMinimizeRequest,
             restTimer: restTimerStore,
             restingRound: coachAccountID != nil && parityRestGroup == group.id ? parityRestRound : nil,
@@ -3112,6 +3183,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityValidation = [:]
         parityValidationDraftIDs = [:]
         queuedParityLogIDs = []
+        queuedParityKeyboardFocus = [:]
+        pendingParityKeyboardFocus = nil
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
@@ -3334,24 +3407,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func parityLogSet(_ id: UUID, in group: WorkoutParityGroup) {
+    private func parityLogSet(_ id: UUID, in group: WorkoutParityGroup, keyboardFocus: WorkoutParityField? = nil) {
         guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
               group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return }
         if paritySavingGroup != nil {
             if !queuedParityLogIDs.contains(id) { queuedParityLogIDs.append(id) }
+            queuedParityKeyboardFocus[id] = keyboardFocus
             return
         }
         parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber)
+        if let keyboardFocus { advanceAfterParityLog(from: keyboardFocus) }
     }
 
     private func logNextQueuedParitySet() {
         while !queuedParityLogIDs.isEmpty {
             let id = queuedParityLogIDs.removeFirst()
+            let keyboardFocus = queuedParityKeyboardFocus.removeValue(forKey: id)
             guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
                   let group = parityGroups.first(where: { group in
                       group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) })
                   }) else { continue }
-            parityLogSet(id, in: group)
+            parityLogSet(id, in: group, keyboardFocus: keyboardFocus)
             if paritySavingGroup != nil { return }
         }
     }
@@ -3449,6 +3525,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             paritySavingGroup = nil
             guard sessionID == savedSessionID, dateString == savedDate else {
                 queuedParityLogIDs.removeAll()
+                queuedParityKeyboardFocus.removeAll()
                 return
             }
             defer { logNextQueuedParitySet() }
@@ -3487,12 +3564,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             let nextExercise = rows.count == 1
                 ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: nextExerciseDrafts)
                 : nil
-            if let nextExercise, queuedParityLogIDs.isEmpty {
+            if let nextExercise, queuedParityLogIDs.isEmpty,
+               parityFocusedField == nil, pendingParityKeyboardFocus == nil {
                 requestedOpenExerciseCode = nextExercise.code
                 if usesDuoWorkoutLayout { duoSelectedExerciseID = nextExercise.id }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
-                    guard sessionID == savedSessionID else { return }
+                    guard sessionID == savedSessionID, parityFocusedField == nil, pendingParityKeyboardFocus == nil else { return }
                     scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(nextExercise.id)")
                 }
             }
