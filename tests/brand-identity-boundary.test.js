@@ -46,7 +46,7 @@ test("client and coach manifests use approved installed identities", () => {
   assert.equal(coach.background_color, "#f2f4f6");
   assert.equal(coach.theme_color, "#f2f4f6");
   assert.ok(client.icons.every((icon) => icon.src.startsWith("/images/gruntr/wave-barbell-dark/")));
-  assert.ok(coach.icons.every((icon) => icon.src.startsWith("/images/gruntr/wave-barbell-light/")));
+  assert.ok(coach.icons.every((icon) => icon.src.startsWith("/images/gruntr/coach-logo/")));
   assert.deepEqual(website.icons, client.icons.filter((icon) => icon.purpose === "any"));
   assert.notDeepEqual(coach.icons, client.icons);
   const exact = fs.readFileSync(path.join(root, "images/gruntr/wave-barbell-dark/icon-1024.png"));
@@ -88,7 +88,7 @@ test("installed entry pages expose the same product names and deep-ink browser c
     assert.match(html, /theme-color" content="#f2f4f6"/);
   }
 
-  assert.match(read("coach-admin.html"), /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-web-1"/);
+  assert.match(read("coach-admin.html"), /rel="manifest" href="\/coach\.webmanifest\?v=coach-lockup-1"/);
   assert.match(read("coach-admin.html"), /<h1>Your coaching workspace<\/h1>/);
   assert.match(read("coach-workout-log.html"), /<h1 id="coach-workout-page-title">Log Workout<\/h1>/);
   assert.doesNotMatch(read("coach-workout-log.html"), /user-scalable=no|maximum-scale=1/);
@@ -128,12 +128,14 @@ test("PWA manifests provide correctly sized product icons", () => {
     assert.ok(sizes.every((size) => icons.some((icon) => icon.sizes === size && icon.purpose === "any")));
     for (const icon of icons) {
       const url = new URL(icon.src, "https://benjaminbenz.com");
-      assert.equal(url.searchParams.get("v"), "wave-barbell-1");
+      if (filename !== "coach.webmanifest") {
+        assert.equal(url.searchParams.get("v"), "wave-barbell-1");
+      }
       const png = fs.readFileSync(path.join(root, url.pathname));
       assert.equal(png.toString("ascii", 1, 4), "PNG");
       assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);
     }
-    if (filename === "client.webmanifest") {
+    if (filename !== "site.webmanifest") {
       assert.ok(icons.some((icon) => icon.purpose === "maskable" && icon.sizes === "512x512"));
     }
   }

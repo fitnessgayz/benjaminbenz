@@ -50,7 +50,7 @@ test("auth, support, and privacy surfaces preserve install-to-launch identity", 
 
   for (const file of coachPages) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-web-1"/);
+    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=coach-lockup-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="G Coach web"/);
     assert.match(html, /application-name" content="G Coach web"/);
     assert.doesNotMatch(html, /user-scalable=no|maximum-scale=1/);
