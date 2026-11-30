@@ -94,7 +94,7 @@ a.trainer-secondary { color: var(--ink); min-height: 44px; text-decoration: none
 .trainer-parq-answers dd { margin: 0 0 .6rem; color: var(--muted); }
 @media (max-width: 42rem) {
   .trainer-shell { padding-bottom: calc(5.6rem + env(safe-area-inset-bottom)); }
-  .trainer-navigation { position: fixed; z-index: 2; inset: auto .75rem max(.65rem, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: auto; box-shadow: 0 .4rem 1.4rem #15191c25; }
+  .trainer-navigation { position: fixed; z-index: 2; inset: auto .75rem max(.65rem, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); width: auto; box-shadow: 0 .4rem 1.4rem #15191c25; }
   .trainer-navigation button { padding: .45rem .15rem; overflow-wrap: anywhere; }
   .trainer-home-grid, .trainer-roster { grid-template-columns: minmax(0,1fr); }
   .trainer-hero { align-items: flex-start; flex-direction: column; }
@@ -115,3 +115,11 @@ a.trainer-secondary { color: var(--ink); min-height: 44px; text-decoration: none
     max-width: 100%;
   }
 }
+
+.trainer-session-table { width: 100%; border-collapse: collapse; }
+.trainer-session-table :is(th, td) { padding: .55rem .3rem; border-bottom: 1px solid var(--line); text-align: left; }
+.trainer-session-table :is(th, td):first-child { padding-left: 0; overflow-wrap: anywhere; }
+.trainer-session-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.trainer-session-month { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.trainer-session-month button { min-width: 44px; }
+#trainer-session-owner button[aria-pressed="true"] { background: var(--gold); color: #17160d; }

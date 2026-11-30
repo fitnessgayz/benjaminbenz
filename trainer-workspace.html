@@ -14,7 +14,7 @@
   <link rel="manifest" href="/coach.webmanifest?v=g-coach-workspaces-1">
   <link rel="apple-touch-icon" href="/images/gruntr/wave-barbell-light/icon-180.png">
   <script src="/js/coach-theme.js?v=mode-logos-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=owner-workspace-1">
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=sessions-1">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
@@ -57,6 +57,7 @@
       <nav class="trainer-navigation" aria-label="Coach workspace">
         <button type="button" data-view="home" aria-current="page">Home</button>
         <button type="button" data-view="clients">Clients</button>
+        <button type="button" data-view="sessions">Sessions</button>
         <button type="button" data-view="log">Log workout</button>
       </nav>
       <p id="trainer-workspace-status" class="trainer-status" role="status"></p>
@@ -128,6 +129,86 @@
         </div>
       </section>
 
+      <section data-panel="sessions" aria-labelledby="trainer-sessions-title" hidden>
+        <div class="trainer-heading"><h1 id="trainer-sessions-title" tabindex="-1">Sessions</h1></div>
+        <div id="trainer-session-owner" class="trainer-content-stack" hidden>
+          <div class="trainer-actions" role="group" aria-label="Owner session views">
+            <button class="trainer-secondary" type="button" id="trainer-session-client-tab" aria-pressed="true">Client counts</button>
+            <button class="trainer-secondary" type="button" id="trainer-session-alex-tab" aria-pressed="false">Alex Fitness</button>
+          </div>
+          <div id="trainer-session-client-panel" class="trainer-content-stack">
+            <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-session-fwb-title">
+              <h2 id="trainer-session-fwb-title">FWB sessions</h2>
+              <div class="trainer-session-month">
+                <button class="trainer-secondary" type="button" id="trainer-session-previous-month" aria-label="Previous month">‹</button>
+                <span id="trainer-session-month-label"></span>
+                <button class="trainer-secondary" type="button" id="trainer-session-next-month" aria-label="Next month">›</button>
+              </div>
+              <strong id="trainer-session-month-count" aria-live="polite">—</strong>
+              <p class="trainer-muted" id="trainer-session-month-status" role="status"></p>
+            </section>
+            <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-session-counts-title">
+              <h2 id="trainer-session-counts-title">Personal-training client counts</h2>
+              <table class="trainer-session-table">
+                <thead><tr><th scope="col">Client</th><th scope="col">Used</th><th scope="col">Total</th><th scope="col">Left</th></tr></thead>
+                <tbody id="trainer-session-counts"></tbody>
+              </table>
+              <p class="trainer-status" id="trainer-session-count-status" role="status"></p>
+              <form class="trainer-content-stack" id="trainer-session-count-form" hidden>
+                <h3 id="trainer-session-count-client" tabindex="-1"></h3>
+                <div class="trainer-field-grid">
+                  <label>Sessions used<input name="used" type="number" min="0" step="1" max="2147483647" inputmode="numeric" required></label>
+                  <label>Total sessions<input name="total" type="number" min="0" step="1" max="2147483647" inputmode="numeric" required></label>
+                </div>
+                <details id="trainer-session-saved-dates" hidden>
+                  <summary>Saved session dates</summary>
+                  <ul id="trainer-session-owner-dates" class="trainer-list"></ul>
+                </details>
+                <div><button class="trainer-primary" type="submit">Save session counts</button></div>
+              </form>
+            </section>
+          </div>
+          <section class="trainer-card trainer-content-stack" id="trainer-session-alex-panel" aria-labelledby="trainer-session-alex-title" hidden>
+            <h2 id="trainer-session-alex-title">Alex Fitness</h2>
+            <p class="trainer-muted">Completed sessions · Pacific time</p>
+            <p class="trainer-status" id="trainer-session-alex-status" role="status"></p>
+            <label id="trainer-session-pack-control" hidden>100-session pack<select id="trainer-session-pack"></select></label>
+            <p id="trainer-session-pack-count"></p>
+            <table class="trainer-session-table" id="trainer-session-alex-history" hidden>
+              <thead><tr><th scope="col">Date</th><th scope="col">Start time</th><th scope="col">Session</th></tr></thead>
+              <tbody id="trainer-session-alex-rows"></tbody>
+            </table>
+            <div class="trainer-actions" id="trainer-session-alex-pages" hidden>
+              <button class="trainer-secondary" id="trainer-session-alex-newer" type="button">Newer</button>
+              <span id="trainer-session-alex-range" aria-live="polite"></span>
+              <button class="trainer-secondary" id="trainer-session-alex-older" type="button">Older</button>
+            </div>
+          </section>
+        </div>
+        <div id="trainer-session-manual" class="trainer-content-stack" hidden>
+          <form id="trainer-session-log-form" class="trainer-card trainer-content-stack">
+            <h2>Log a client session</h2>
+            <div class="trainer-field">
+              <label for="trainer-session-log-client">Session client</label>
+              <select id="trainer-session-log-client" name="assignment" required></select>
+            </div>
+            <div class="trainer-field-grid">
+              <label>Session date<input id="trainer-session-log-date" name="date" type="date" required></label>
+              <label>Start time (optional)<input name="time" type="time"></label>
+            </div>
+            <label>Notes (optional)<textarea name="note" maxlength="500" rows="2"></textarea></label>
+            <div><button class="trainer-primary" type="submit">Log session</button></div>
+            <p class="trainer-status" id="trainer-session-save-status" role="status"></p>
+          </form>
+          <section id="trainer-session-log-history" class="trainer-card trainer-content-stack" hidden>
+            <h2>Session history</h2>
+            <p class="trainer-muted" id="trainer-session-log-status" role="status"></p>
+            <ul class="trainer-list" id="trainer-session-log-rows"></ul>
+            <div><button class="trainer-secondary" type="button" id="trainer-session-log-more" hidden>Load older sessions</button></div>
+          </section>
+        </div>
+      </section>
+
       <section data-panel="log" aria-labelledby="trainer-log-title" hidden>
         <div class="trainer-heading"><h1 id="trainer-log-title" tabindex="-1">Log workout</h1></div>
         <form id="trainer-log-form" class="trainer-card trainer-log">
@@ -179,6 +260,7 @@
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/gruntr-parq-fields.js?v=1"></script>
-  <script src="/js/trainer-workspace.js?v=trainer-affiliation-1"></script>
+  <script src="/js/trainer-sessions.js?v=1"></script>
+  <script src="/js/trainer-workspace.js?v=sessions-1"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@
   let libraryLoaded = false;
   let selectionRefresh;
   const body = get("client-content");
+  const sessionTracker = window.FWBGCoachSessions.create({ api, get, rpc, bindForm, localDate, element });
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -118,6 +119,7 @@
     get("workspace-status").textContent = "";
     if (focus) get((tab === "log" ? "log" : tab) + "-title")?.focus();
     if (tab === "log") loadLibrary();
+    if (tab === "sessions" && state.home) sessionTracker.open(state.home);
     if (tab === "home" && state.home) refreshHome();
   }
 
@@ -204,8 +206,9 @@
       if (state.client && !home.clients.some((record) => record.assignment_id === state.client.assignment_id)) clearClient();
       refreshRoster();
       renderInvites(home.invites);
+      if (state.tab === "sessions") sessionTracker.open(home);
       if (firstOpen) {
-        if (initialTarget === "clients" || initialTarget === "log") navigate(initialTarget);
+        if (["clients", "log", "sessions"].includes(initialTarget)) navigate(initialTarget);
         if (initialTarget === "inbox") get("inbox-title").focus();
         if (initialTarget === "exercises") {
           navigate("log");
@@ -732,6 +735,7 @@
   function clearWorkspace() {
     state.generation++;
     state.home = null;
+    sessionTracker.reset();
     state.activity = null;
     state.inbox = null;
     clearClient();
