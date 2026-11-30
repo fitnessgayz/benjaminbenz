@@ -3,7 +3,8 @@ import webpush from "npm:web-push@3.6.7";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
-  "https://www.benjaminbenz.com"
+  "https://www.benjaminbenz.com",
+  "https://gruntr.app",
 ]);
 const coachEmail = "benjaminbenz.fit@gmail.com";
 

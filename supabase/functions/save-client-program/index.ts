@@ -3,7 +3,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
-  "https://www.benjaminbenz.com"
+  "https://www.benjaminbenz.com",
+  "https://gruntr.app",
 ]);
 
 function allowedOriginFor(request: Request) {

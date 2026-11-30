@@ -3,7 +3,8 @@ import ICAL from "npm:ical.js@2.2.1";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
-  "https://www.benjaminbenz.com"
+  "https://www.benjaminbenz.com",
+  "https://gruntr.app",
 ]);
 const defaultCoachEmail = "benjaminbenz.fit@gmail.com";
 const maxCalendarBytes = 5 * 1024 * 1024;

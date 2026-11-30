@@ -3,7 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
-  "https://www.benjaminbenz.com"
+  "https://www.benjaminbenz.com",
+  "https://gruntr.app",
 ]);
 const coachEmail = "benjaminbenz.fit@gmail.com";
 const defaultTimezone = "America/Los_Angeles";

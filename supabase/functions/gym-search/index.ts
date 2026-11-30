@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const origins = new Set(["https://benjaminbenz.com", "https://www.benjaminbenz.com"]);
+const origins = new Set(["https://benjaminbenz.com", "https://www.benjaminbenz.com", "https://gruntr.app"]);
 
 function headers(request: Request) {
   const origin = request.headers.get("Origin") || "https://benjaminbenz.com";

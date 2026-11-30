@@ -11,6 +11,7 @@ const PROCESSING_LOCK_MS = 2 * 60 * 1000;
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
   "https://www.benjaminbenz.com",
+  "https://gruntr.app",
   "http://127.0.0.1:4177",
   "http://localhost:4177",
   "http://127.0.0.1:4191",

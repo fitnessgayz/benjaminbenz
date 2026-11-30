@@ -6,6 +6,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
 const allowedOrigins = new Set([
   "https://benjaminbenz.com", "https://www.benjaminbenz.com",
+  "https://gruntr.app",
   "http://127.0.0.1:4177", "http://localhost:4177",
   "http://127.0.0.1:4191", "http://localhost:4191",
   "http://127.0.0.1:4196", "http://localhost:4196",
