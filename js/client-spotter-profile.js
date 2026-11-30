@@ -778,9 +778,7 @@
       content.append(list);
       const edit = button("Edit Spotter profile", () => startSetup(profile), true);
       edit.disabled = busy || !details;
-      const controls = [edit, button(profile.active ? "Pause profile" : "Resume profile", () => { void updateActive(profile); })];
-      if (profile.active) controls.push(button("Requests", () => showTab("requests")));
-      content.append(actions(...controls));
+      content.append(actions(edit, button(profile.active ? "Pause profile" : "Resume profile", () => { void updateActive(profile); })));
       if (!details) {
         if (detailsError) content.append(node("p", "Training details and photos are unavailable.", "spotter-error"),
           button("Reload profile", () => { void loadDetails(); }));
