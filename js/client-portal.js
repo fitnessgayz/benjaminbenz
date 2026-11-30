@@ -15270,13 +15270,14 @@ function clientCoachingMembership(program) {
   return ["personal_training", "online_training"].includes(membership) ? "available" : "unverified";
 }
 
-function clientPersonalTrainingAccess(programs, email) {
+function clientPersonalTrainingAccess(programs, email, trainerProgramId = null) {
   const owner = normalizeClientEmail(email);
   const own = owner ? (programs || []).filter(program =>
     program?.active === true && program.client_archived !== true &&
     normalizeClientEmail(program.client_email) === owner
   ) : [];
-  const eligible = own.filter(program => clientCoachingMembership(program) === "available");
+  const eligible = own.filter(program => clientCoachingMembership(program) === "available"
+    || (trainerProgramId && program.id === trainerProgramId));
   return {
     programs: eligible,
     state: eligible.length ? "available" : own.some(program => clientCoachingMembership(program) === "app-only")
@@ -15286,7 +15287,8 @@ function clientPersonalTrainingAccess(programs, email) {
 
 function currentClientPersonalTrainingAccess() {
   const email = isCoachDashboardPreview ? activeClientEmail : activeDashboardUser?.email;
-  return clientPersonalTrainingAccess(clientAvailablePrograms, email);
+  return clientPersonalTrainingAccess(clientAvailablePrograms, email,
+    isCoachDashboardPreview ? null : activeDashboardUser?.trainerProgramId);
 }
 
 function allowedClientWorkoutHubSection(section, state) {
@@ -23523,6 +23525,10 @@ async function loadDashboard() {
 
     renderClientQuestionnaire(null, "loading");
 
+    const trainerAssignmentRequest = !isCoachPortalEmail(signedInEmail)
+      ? withTimeout(supabaseClient.rpc("gruntr_trainer_my_assignment"), "Trainer connection request timed out.")
+        .then(({ data, error }) => error ? null : data?.program_id || null).catch(() => null)
+      : Promise.resolve(null);
     const { data: programRows, error } = await withTimeout(
       supabaseClient
         .from("client_programs")
@@ -23559,6 +23565,9 @@ async function loadDashboard() {
     window.FWB_COMMUNITY_CONNECTIONS?.configure(supabaseClient, user.id, isCoachDashboardPreview);
     configureClientAppleWorkouts();
     clientAvailablePrograms = Array.isArray(programRows) ? programRows : [];
+    const trainerProgramId = await trainerAssignmentRequest;
+    if (activeDashboardUser?.id !== user.id) return;
+    activeDashboardUser = { ...user, trainerProgramId };
     // Use the original owner-scoped rows before the existing Sessions controller
     // copies display balance fields across programs for other dashboard views.
     window.FWB_LIFTHARDR_PROFILE?.configurePack?.({
