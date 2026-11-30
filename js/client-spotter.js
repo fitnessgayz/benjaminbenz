@@ -193,7 +193,7 @@
     nav.toggleAttribute("data-clubs-only", clubsOnly);
     nav.querySelectorAll("[data-spotter-tab]").forEach(node => {
       node.hidden = clubsOnly && !["groups", "profile"].includes(node.dataset.spotterTab);
-      if (node.dataset.spotterTab === (next === "requests" ? "profile" : next)) node.setAttribute("aria-current", "page");
+      if (node.dataset.spotterTab === (next === "requests" ? "matches" : next)) node.setAttribute("aria-current", "page");
       else node.removeAttribute("aria-current");
     });
     discover.hidden = next !== "discover";
@@ -647,7 +647,7 @@
         setPreferredGender: value => { preferences.gender = cleanGender(value); savePreferences(); },
         notify, loadWorkoutRows
       });
-      networkView = window.FWBSpotterConnections.create({ ...context, root: networkRoot });
+      networkView = window.FWBSpotterConnections.create({ ...context, root: networkRoot, refreshDiscovery: () => loadMembers(true) });
       status.hidden = true;
       showTab(currentRequestedTab());
     } catch (error) {

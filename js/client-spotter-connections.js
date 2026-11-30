@@ -59,7 +59,7 @@
     }).join(" · ");
   }
 
-  function create({root, client, rpc, getProfile, showTab}) {
+  function create({root, client, rpc, getProfile, showTab, refreshDiscovery}) {
     const doc = root.ownerDocument;
     const urls = new Set();
     const pendingWrites = new Map();
@@ -273,13 +273,17 @@
       }
     }
 
-    async function openConnections(tab) {
+    async function openConnections(tab, message) {
       const title = {matches: "Matches", requests: "Requests", inbox: "Inbox"}[tab];
-      const back = tab === "requests" ? () => showTab("profile") : null;
+      const back = tab === "requests" ? () => showTab("matches") : null;
       const panel = page(title, back);
       const list = element("div", null, tab === "matches" ? "spotter-matches-grid" : "spotter-stack");
       const reload = () => render(tab);
-      panel.append(button("Refresh", reload), list);
+      const tools = element("div", null, "spotter-actions");
+      if (tab === "matches") tools.append(button("Requests", () => showTab("requests")));
+      tools.append(button("Refresh", reload));
+      panel.append(tools, list);
+      if (message) announce(panel, message);
       list.textContent = "Loading…";
       try {
         const connections = await call("spotter_connections");
@@ -332,7 +336,17 @@
             item.append(actions);
           }
           if (tab === "requests" && connection.direction === "outgoing") {
-            item.append(element("p", "Request sent", "spotter-muted"));
+            const actions = element("div", null, "spotter-actions");
+            const cancel = button("Cancel request", (event) => {
+              void mutate(panel, event.currentTarget, "Spotter couldn’t cancel this request. Refresh to check its status.", async () => {
+                await confirmWrite("spotter_cancel_request", {p_connection_id: connection.id});
+                void refreshDiscovery();
+                if (current(panel)) await openConnections(tab, "Request canceled.");
+              });
+            });
+            cancel.setAttribute("aria-label", `Cancel request to ${member.name}`);
+            actions.append(cancel);
+            item.append(element("p", "Request sent", "spotter-muted"), actions);
           }
         });
       } catch {
