@@ -169,13 +169,13 @@ struct SpotterConnection: Decodable, Identifiable, Equatable {
     }
 
     #if DEBUG
-    init(auditMember: SpotterMember, direction: Direction, status: Status) {
+    init(auditMember: SpotterMember, direction: Direction, status: Status, unreadCount: Int = 0) {
         id = UUID()
         member = auditMember
         self.direction = direction
         self.status = status
         updatedAt = ""
-        unreadMessages = nil
+        unreadMessages = unreadCount
     }
     #endif
 }
@@ -535,7 +535,29 @@ final class SpotterStore: ObservableObject {
         )
         members = [member]
         didLoadLatestMemberPage = true
-        if ProcessInfo.processInfo.arguments.contains("--spotter-audit-requests") {
+        if ProcessInfo.processInfo.arguments.contains("--spotter-audit-matches") {
+            let janelle = SpotterMember(id: UUID(), name: "Janelle", about: "",
+                                       goals: [" Build Strength ", "Stay consistent"], preferences: [],
+                                       availability: ["Weekday mornings"], level: "", gym: "", frequency: "",
+                                       gender: "woman", portraitPath: "spotter-glass-audit-janelle")
+            let theo = SpotterMember(id: UUID(), name: "Theo", about: "",
+                                    goals: ["Improve endurance"], preferences: [],
+                                    availability: ["Weekend mornings"], level: "", gym: "", frequency: "",
+                                    gender: "undisclosed", portraitPath: "spotter-glass-audit-gallery")
+            let jamie = SpotterMember(id: UUID(), name: "Jamie", about: "", goals: [], preferences: [],
+                                     availability: [], level: "", gym: "", frequency: "",
+                                     gender: "undisclosed", portraitPath: nil)
+            let pending = SpotterMember(id: UUID(), name: "Pending request", about: "",
+                                        goals: ["Build strength"], preferences: [], availability: [],
+                                        level: "", gym: "", frequency: "", gender: "undisclosed", portraitPath: nil)
+            connections = [
+                .init(auditMember: member, direction: .incoming, status: .accepted, unreadCount: 2),
+                .init(auditMember: janelle, direction: .outgoing, status: .accepted),
+                .init(auditMember: theo, direction: .incoming, status: .accepted),
+                .init(auditMember: jamie, direction: .incoming, status: .accepted),
+                .init(auditMember: pending, direction: .incoming, status: .pending)
+            ]
+        } else if ProcessInfo.processInfo.arguments.contains("--spotter-audit-requests") {
             let outgoing = SpotterMember(id: UUID(), name: "Quinn", about: "", goals: [], preferences: [],
                                           availability: [], level: "", gym: "", frequency: "",
                                           gender: "undisclosed", portraitPath: nil)
@@ -1413,7 +1435,10 @@ final class SpotterStore: ObservableObject {
 
     func profilePhotoData(path: String) async throws -> Data {
         #if DEBUG
-        let fixturePortraits = ["spotter-glass-audit-mateo": 0, "spotter-glass-audit-alex": 2, "spotter-glass-audit-gallery": 3]
+        let fixturePortraits = [
+            "spotter-glass-audit-mateo": 0, "spotter-glass-audit-janelle": 1,
+            "spotter-glass-audit-alex": 2, "spotter-glass-audit-gallery": 3
+        ]
         if isGlassAudit, let index = fixturePortraits[path],
            let sheet = UIImage(named: "SpotterExamplePortraits")?.cgImage,
            let portrait = sheet.cropping(to: CGRect(x: index % 2 * (sheet.width / 2), y: index / 2 * (sheet.height / 2),
