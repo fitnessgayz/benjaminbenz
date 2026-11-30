@@ -31,7 +31,7 @@ struct SpotterView: View {
     @State private var setupPhotoUploaded = false
     @State private var setupPhotoError: String?
     @State private var section = Section.discover
-    @State private var expandsProfileRequests = false
+    @State private var expandsMatchRequests = false
     @State private var profileDestination: ProfileDestination?
     @State private var pendingProfileChatID: UUID?
     @State private var ownProfileReloadID = UUID()
@@ -266,8 +266,7 @@ struct SpotterView: View {
         }
         .onChange(of: requestsRoute, initial: true) { _, route in
             guard route != nil else { return }
-            expandsProfileRequests = true
-            section = .profile
+            showMatchRequests()
         }
         .task(id: liveUpdates) {
             if let updates = liveUpdates, !updates.isConversation { await pollIncomingActivity(updates) }
@@ -1054,9 +1053,6 @@ struct SpotterView: View {
         VStack(alignment: .leading, spacing: 12) {
             profileActions
             profileSetupActions
-            if expandsProfileRequests {
-                requests
-            }
             if let profile = store.profile {
                 SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
             }
@@ -1091,7 +1087,6 @@ struct SpotterView: View {
     }
 
     private var profileActions: some View {
-        let incomingCount = store.connections.filter { $0.status == .pending && $0.direction == .incoming }.count
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
             AnyLayout(HStackLayout(spacing: 8))
         return layout {
@@ -1102,20 +1097,6 @@ struct SpotterView: View {
             }
             .accessibilityLabel("Edit Spotter profile")
             .accessibilityIdentifier("spotter.profile.open")
-
-            Button {
-                expandsProfileRequests.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Label("Requests", systemImage: "tray")
-                    if incomingCount > 0 {
-                        unreadBadge(incomingCount).accessibilityLabel("\(incomingCount) incoming")
-                    }
-                }
-                .frame(minHeight: 44)
-            }
-            .accessibilityAddTraits(expandsProfileRequests ? .isSelected : [])
-            .accessibilityIdentifier("spotter.profile.requests")
 
             Spacer(minLength: 0)
             profileOptions
@@ -1712,10 +1693,7 @@ struct SpotterView: View {
                 Button("Open chat") { openChat(connection.id) }
                     .buttonStyle(neutralDiscoveryAction)
             } else if connection.direction == .incoming {
-                Button("View request") {
-                    expandsProfileRequests = true
-                    section = .profile
-                }
+                Button("View request", action: showMatchRequests)
                     .buttonStyle(neutralDiscoveryAction)
             } else {
                 note("Request sent")
@@ -1729,6 +1707,32 @@ struct SpotterView: View {
                 }
             }
         }
+    }
+
+    private func showMatchRequests() {
+        if showsConversation { closeChat() }
+        expandsMatchRequests = true
+        section = .matches
+    }
+
+    private var matchRequests: some View {
+        let incomingCount = store.connections.filter { $0.status == .pending && $0.direction == .incoming }.count
+        return DisclosureGroup(isExpanded: $expandsMatchRequests) {
+            requests
+                .padding(.top, 8)
+        } label: {
+            HStack(spacing: 6) {
+                Label("Requests", systemImage: "tray")
+                if incomingCount > 0 {
+                    unreadBadge(incomingCount).accessibilityLabel("\(incomingCount) incoming")
+                }
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .foregroundStyle(Color.fwbFocus)
+            .frame(minHeight: 44)
+        }
+        .tint(Color.fwbFocus)
+        .accessibilityIdentifier("spotter.matches.requests")
     }
 
     private var requests: some View {
@@ -1759,11 +1763,25 @@ struct SpotterView: View {
             let outgoing = pending.filter { $0.direction == .outgoing }
             if outgoing.isEmpty { note("No outgoing requests.") }
             ForEach(outgoing) { connection in
-                HStack {
-                    Label(connection.member.name, systemImage: "clock")
-                        .foregroundStyle(Color.fwbWarmWhite)
-                    Spacer()
-                    memberProfileButton(connection.member)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(connection.member.name, systemImage: "clock")
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Spacer(minLength: 0)
+                        memberProfileButton(connection.member)
+                    }
+                    Button("Cancel request") {
+                        Task {
+                            notice = nil
+                            if await store.cancelRequest(connectionID: connection.id) {
+                                notice = "Request canceled."
+                            }
+                        }
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(store.isWorking || previewMode)
+                    .accessibilityLabel("Cancel request to \(connection.member.name)")
+                    .accessibilityIdentifier("spotter.requests.cancel")
                 }
             }
             Button("Refresh requests") { Task { await store.refreshConnections() } }
@@ -1784,6 +1802,7 @@ struct SpotterView: View {
                 }
             }
             .padding(.top, 4)
+            matchRequests
             if accepted.isEmpty {
                 if store.isLoadingConnections {
                     ProgressView("Loading matches…")
@@ -2310,7 +2329,7 @@ struct SpotterView: View {
         return ContentLoad(active: (isSpotterActive && !showsConversation) || (groupsOnly && isSelectedTab && !previewMode),
                            section: groupsOnly ? .groups : section, filters: appliedDiscoveryFilters,
                            trainingZIP: groupsOnly || section == .groups || section == .profile ? store.profile?.zip : nil,
-                           requestsRoute: section == .profile ? requestsRoute : nil)
+                           requestsRoute: section == .matches ? requestsRoute : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
