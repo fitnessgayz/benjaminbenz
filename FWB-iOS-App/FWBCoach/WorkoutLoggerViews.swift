@@ -1165,6 +1165,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var duoLayout = ClientDuoLayout()
@@ -1187,7 +1188,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @StateObject private var logStore = WorkoutLogStore()
     @StateObject private var suggestionStore = ExerciseSuggestionStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
-    // Only the compact rest action observes second-by-second ticks. Rebuilding
+    // Only timer controls observe second-by-second ticks. Rebuilding
     // the entire workout logger for each timer tick makes set entry sluggish.
     @State private var restTimerStore = RestTimerStore()
     // A missing entry inherits the workout default; zero is an explicit Off.
@@ -1272,6 +1273,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var queuedParityLogIDs: [UUID] = []
     @State private var queuedParityKeyboardFocus: [UUID: WorkoutParityField] = [:]
     @State private var pendingParityKeyboardFocus: WorkoutParityField?
+    @State private var completedExercisePrompt: CompletedExercisePrompt?
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
     @State private var clientRestExerciseCode: String?
@@ -1826,21 +1828,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         copiedDraftIDs.remove(id)
     }
 
-    private func advanceAfterParityLog(from source: WorkoutParityField) {
-        guard parityFocusedField == source, drafts.contains(where: { $0.id == source.draftID && $0.isCompleted })
-        else { return }
+    private func advanceAfterParityLog(_ loggedID: UUID) {
+        guard let logged = drafts.first(where: { $0.id == loggedID && $0.isCompleted }) else { return }
         let next = WorkoutParityModel.nextKeyboardSetField(
-            after: source.draftID, groups: parityGroups, drafts: drafts, excluding: Set(queuedParityLogIDs)
+            after: loggedID, groups: parityGroups, drafts: drafts, excluding: Set(queuedParityLogIDs)
         )
         guard let next, let draft = drafts.first(where: { $0.id == next.draftID }),
               let exercise = exercises.first(where: { WorkoutSequencePlanner.matches(draft, $0) }) else {
             parityFocusedField = nil
             return
         }
-        let changesExercise = !drafts.contains {
-            $0.id == source.draftID && WorkoutSequencePlanner.matches($0, exercise)
-        }
-        if changesExercise {
+        if !WorkoutSequencePlanner.matches(logged, exercise) {
             pendingParityKeyboardFocus = next
             if usesDuoWorkoutLayout { duoSelectedExerciseID = exercise.id }
         } else {
@@ -1978,7 +1976,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onDone: dismissNumericKeyboard,
                     showsLog: coachAccountID == nil && parityFocusedField?.draftID != nil,
                     canLog: keyboardLogDraft(id: parityFocusedField?.draftID, grouped: true) != nil,
-                    onLog: logFocusedParitySet
+                    onLog: logFocusedParitySet,
+                    restTimer: coachAccountID == nil ? restTimerStore : nil
                 )
             } else if focusedField != nil {
                 WorkoutKeyboardActionBar(
@@ -1989,7 +1988,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     onDone: dismissNumericKeyboard,
                     showsLog: coachAccountID == nil && focusedField?.numericDraftID != nil,
                     canLog: keyboardLogDraft(id: focusedField?.numericDraftID, grouped: false) != nil,
-                    onLog: logFocusedStraightSet
+                    onLog: logFocusedStraightSet,
+                    restTimer: coachAccountID == nil ? restTimerStore : nil
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused && !usesDuoWorkoutLayout {
                 floatingWorkoutActionBar
@@ -1999,7 +1999,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .overlay {
             if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused
-                && focusedField == nil && parityFocusedField == nil {
+                && focusedField == nil && parityFocusedField == nil && completedExercisePrompt == nil {
                 WorkoutLoggerRestTimerPanel(store: restTimerStore)
             }
         }
@@ -2472,6 +2472,24 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.confirmReset")
             Button("Cancel", role: .cancel) {}
         } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
+        .alert(
+            "Exercise complete",
+            isPresented: Binding(
+                get: { completedExercisePrompt != nil },
+                set: { if !$0 { completedExercisePrompt = nil } }
+            ),
+            presenting: completedExercisePrompt
+        ) { prompt in
+            Button("Add another set") { resolveCompletedExercise(prompt, addSet: true) }
+                .accessibilityIdentifier("workout.addAnotherSet")
+            Button("Finish exercise") { resolveCompletedExercise(prompt, addSet: false) }
+                .accessibilityIdentifier("workout.finishExercise")
+        } message: { prompt in
+            Text("All sets for \(prompt.exerciseName) are logged.")
+        }
+        .onChange(of: completedExercisePrompt) { _, prompt in
+            if prompt == nil { logNextQueuedParitySet() }
+        }
         .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
             Button("Finish Workout") { parityRequestFinish(confirmed: true) }
                 .accessibilityIdentifier("workout.confirmFinish")
@@ -2699,7 +2717,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Button { compactSetupSection = .settings } label: {
                 Image(systemName: "gearshape")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbSurfaceSoft, in: Circle())
                     .contentShape(Circle())
@@ -2799,10 +2817,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func compactSetupChip(_ title: String, icon: String) -> some View {
         Label {
             Text(title)
-                .foregroundStyle(Color.fwbGoldText)
+                .foregroundStyle(Color.fwbActionTint)
         } icon: {
             Image(systemName: icon)
-                .foregroundStyle(Color.fwbWarmWhite)
+                .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
         }
         .font(FWBFont.caption.weight(.semibold))
         .lineLimit(1)
@@ -3456,16 +3474,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityLogSet(_ id: UUID, in group: WorkoutParityGroup, keyboardFocus: WorkoutParityField? = nil) {
         guard let row = drafts.first(where: { $0.id == id && !$0.isCompleted }),
               group.exercises.contains(where: { WorkoutSequencePlanner.matches(row, $0) }) else { return }
-        if paritySavingGroup != nil {
+        if paritySavingGroup != nil || completedExercisePrompt != nil {
             if !queuedParityLogIDs.contains(id) { queuedParityLogIDs.append(id) }
             queuedParityKeyboardFocus[id] = keyboardFocus
             return
         }
-        parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber)
-        if let keyboardFocus { advanceAfterParityLog(from: keyboardFocus) }
+        parityLogRows([row], in: group, round: row.isWarmUp ? 0 : row.setNumber, keyboardFocus: keyboardFocus)
     }
 
     private func logNextQueuedParitySet() {
+        guard paritySavingGroup == nil, completedExercisePrompt == nil else { return }
         while !queuedParityLogIDs.isEmpty {
             let id = queuedParityLogIDs.removeFirst()
             let keyboardFocus = queuedParityKeyboardFocus.removeValue(forKey: id)
@@ -3478,7 +3496,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func parityLogRows(_ incomingRows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int) {
+    private func parityLogRows(
+        _ incomingRows: [WorkoutSetDraft], in group: WorkoutParityGroup, round: Int, keyboardFocus: WorkoutParityField?
+    ) {
         // A previous set can still be syncing to the web. This set is queued on
         // the iPhone first, so network latency must not block its Log action.
         guard didLoadSession, paritySavingGroup == nil else { return }
@@ -3529,6 +3549,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedToken = draftPersistenceToken
         let savedExercises = exercises
         let savedDrafts = drafts
+        let promptRow = coachAccountID == nil && entryStyle == .strength && rows.count == 1
+            && WorkoutParityModel.canPromptForAnotherSet(after: rows[0].id, drafts: savedDrafts) ? rows[0] : nil
         let savedAssignments = groupAssignments
         let savedDate = dateString
         let savedSessionID = sessionID
@@ -3604,22 +3626,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else {
                 parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
             }
-            let nextExerciseDrafts = coachAccountID == nil && rows.first?.isWarmUp == false
-                ? drafts.filter { !$0.isWarmUp }
-                : drafts
-            let nextExercise = rows.count == 1
-                ? WorkoutParityModel.nextExerciseToLog(after: rows[0].id, group: group, drafts: nextExerciseDrafts)
-                : nil
-            if let nextExercise, queuedParityLogIDs.isEmpty,
-               parityFocusedField == nil, pendingParityKeyboardFocus == nil {
-                requestedOpenExerciseCode = nextExercise.code
-                if usesDuoWorkoutLayout { duoSelectedExerciseID = nextExercise.id }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard sessionID == savedSessionID, parityFocusedField == nil, pendingParityKeyboardFocus == nil else { return }
-                    scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(nextExercise.id)")
-                }
+            if let promptRow, WorkoutParityModel.canPromptForAnotherSet(after: promptRow.id, drafts: drafts) {
+                let advanceKeyboard = keyboardFocus != nil && parityFocusedField == keyboardFocus
+                parityFocusedField = nil
+                pendingParityKeyboardFocus = nil
+                if clientRestExerciseCode == promptRow.exerciseCode { restTimerStore.dismiss() }
+                completedExercisePrompt = CompletedExercisePrompt(
+                    draftID: promptRow.id, exerciseName: promptRow.exerciseName, advanceKeyboard: advanceKeyboard
+                )
+                return
             }
+            if promptRow != nil, let keyboardFocus, parityFocusedField == keyboardFocus {
+                advanceAfterParityLog(keyboardFocus.draftID)
+            }
+            let nextExercise = rows.count == 1
+                ? openNextParityGroupExercise(after: rows[0], in: group)
+                : nil
             if coachAccountID == nil {
                 if autoCollapseCompletedExercises {
                     let loggedExerciseCodes = Set(rows.lazy.filter { !$0.isWarmUp }.map(\.exerciseCode))
@@ -3631,10 +3653,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
                     }
                 }
-                if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }),
-                   let seconds = effectiveRestSeconds(for: row.exerciseCode) {
-                    clientRestExerciseCode = row.exerciseCode
-                    restTimerStore.start(seconds: seconds, exerciseName: row.exerciseName, hapticsEnabled: restTimerHapticsEnabled)
+                if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }) {
+                    startClientRest(after: row)
                 }
                 return
             }
@@ -3658,6 +3678,57 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 scrollRequest = WorkoutScrollRequest(target: "workout.rest.\(group.id)")
             }
         }
+        if promptRow == nil, let keyboardFocus, parityFocusedField == keyboardFocus {
+            advanceAfterParityLog(keyboardFocus.draftID)
+        }
+    }
+
+    private struct CompletedExercisePrompt: Equatable {
+        let draftID: UUID
+        let exerciseName: String
+        let advanceKeyboard: Bool
+    }
+
+    private func resolveCompletedExercise(_ prompt: CompletedExercisePrompt, addSet: Bool) {
+        guard WorkoutParityModel.canPromptForAnotherSet(after: prompt.draftID, drafts: drafts),
+              let row = drafts.first(where: { $0.id == prompt.draftID }),
+              let exercise = exercises.first(where: { matches(row, $0) }) else { return }
+        if addSet {
+            let added = appendSet(to: exercise, after: row)
+            pendingParityKeyboardFocus = .weight(added.id)
+            if usesDuoWorkoutLayout { duoSelectedExerciseID = exercise.id }
+            startClientRest(after: row)
+            persistActiveWorkout()
+        } else {
+            if autoCollapseCompletedExercises {
+                exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: [exercise.code])
+            }
+            if prompt.advanceKeyboard { advanceAfterParityLog(row.id) }
+            if let group = keyboardLogGroup(for: row) { _ = openNextParityGroupExercise(after: row, in: group) }
+        }
+    }
+
+    private func startClientRest(after row: WorkoutSetDraft) {
+        guard let seconds = effectiveRestSeconds(for: row.exerciseCode) else { return }
+        clientRestExerciseCode = row.exerciseCode
+        restTimerStore.start(seconds: seconds, exerciseName: row.exerciseName, hapticsEnabled: restTimerHapticsEnabled)
+    }
+
+    private func openNextParityGroupExercise(after row: WorkoutSetDraft, in group: WorkoutParityGroup) -> Exercise? {
+        let remainingDrafts = coachAccountID == nil && !row.isWarmUp ? drafts.filter { !$0.isWarmUp } : drafts
+        let nextExercise = WorkoutParityModel.nextExerciseToLog(after: row.id, group: group, drafts: remainingDrafts)
+        if let nextExercise, queuedParityLogIDs.isEmpty, parityFocusedField == nil, pendingParityKeyboardFocus == nil {
+            requestedOpenExerciseCode = nextExercise.code
+            if usesDuoWorkoutLayout { duoSelectedExerciseID = nextExercise.id }
+            let savedSessionID = sessionID
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard sessionID == savedSessionID, completedExercisePrompt == nil,
+                      parityFocusedField == nil, pendingParityKeyboardFocus == nil else { return }
+                scrollRequest = WorkoutScrollRequest(target: "workout.parity.exercise.\(nextExercise.id)")
+            }
+        }
+        return nextExercise
     }
 
     private var activeWorkoutSnapshot: ActiveWorkoutSession {
@@ -3923,6 +3994,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: sessionID)
         }
         activeWorkoutStore?.clear(sessionID: sessionID)
+        completedExercisePrompt = nil
+        queuedParityLogIDs.removeAll()
+        queuedParityKeyboardFocus.removeAll()
         restTimerStore.dismiss()
         restSecondsOverridesByExerciseCode.removeAll()
         sessionID = UUID()
@@ -5355,20 +5429,33 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func addSet(to exercise: Exercise) {
-        let nextSet = drafts
-            .filter { matches($0, exercise) && !$0.isWarmUp }
+        let draft = appendSet(to: exercise)
+        focusedField = draft.setType == .timed ? .duration(draft.id) : .weight(draft.id)
+    }
+
+    private func appendSet(to exercise: Exercise, after loggedSet: WorkoutSetDraft? = nil) -> WorkoutSetDraft {
+        let workingSets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
+        let nextSet = workingSets
             .map(\.setNumber)
             .max()
             .map { $0 + 1 } ?? 1
-        let setType: WorkoutSetType = exercise.code == "CARDIO" ? .timed : isGeneratedWorkout
-            ? drafts.last(where: { matches($0, exercise) && !$0.isWarmUp })?.setType
+        let setType: WorkoutSetType = if loggedSet != nil {
+            .working
+        } else if exercise.code == "CARDIO" {
+            .timed
+        } else if isGeneratedWorkout {
+            workingSets.last?.setType
                 ?? GeneratedWorkoutLoggerPreparation.initialSetType(for: exercise)
-            : .working
-        let draft = WorkoutSetDraft(exercise: exercise, setNumber: nextSet, setType: setType)
+        } else {
+            .working
+        }
+        let draft = WorkoutSetDraft(
+            exercise: exercise, setNumber: nextSet, weight: loggedSet?.weight ?? "", setType: setType
+        )
         withAnimation(.easeOut(duration: 0.18)) {
             drafts.append(draft)
         }
-        focusedField = setType == .timed ? .duration(draft.id) : .weight(draft.id)
+        return draft
     }
 
     private func addCardioExercise(named activity: String) {
@@ -10983,6 +11070,7 @@ private extension View {
 }
 
 private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
 
@@ -10990,12 +11078,17 @@ private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let isDark = colorScheme == .dark
+        let discardInk = isDark ? Color(red: 0.26, green: 0.70, blue: 1) : .fwbFocus
+        let discardFill = isDark ? Color(red: 0.10, green: 0.11, blue: 0.14) : .fwbSurfaceSoft
+        let discardBorder = isDark ? Color(red: 0.38, green: 0.44, blue: 0.54) : .fwbBorder
         return configuration.label
-            .foregroundStyle(discard ? Color(red: 0.26, green: 0.70, blue: 1) : Color.fwbBrandPrimaryInk)
-            .background(discard ? Color(red: 0.10, green: 0.11, blue: 0.14) : Color.fwbAccentFill, in: shape)
+            .foregroundStyle(discard ? discardInk : Color.fwbBrandPrimaryInk)
+            .background(discard ? discardFill : Color.fwbAccentFill, in: shape)
             .overlay {
                 if discard {
-                    shape.strokeBorder(Color(red: 0.38, green: 0.44, blue: 0.54), lineWidth: 1)
+                    shape.strokeBorder(discardBorder, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(shape)

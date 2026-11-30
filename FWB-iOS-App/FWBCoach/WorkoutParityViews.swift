@@ -44,11 +44,10 @@ private enum WorkoutParityStyle {
     static let lime = Color.fwbBrandPrimary
     static let emphasis = Color.fwbAttentionText
     static let buttonInk = Color.fwbBrandPrimaryInk
-    static let gold = Color(red: 199 / 255, green: 147 / 255, blue: 43 / 255)
     static let warmUp = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 24 / 255, green: 35 / 255, blue: 17 / 255, alpha: 1)
-            : UIColor(red: 255 / 255, green: 252 / 255, blue: 241 / 255, alpha: 1)
+            : UIColor(red: 1, green: 244 / 255, blue: 221 / 255, alpha: 1)
     })
     static let complete = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -1248,6 +1247,28 @@ struct WorkoutParityGroupView: View {
 
 }
 
+private struct WorkoutKeyboardRestStatus: View {
+    @ObservedObject var store: RestTimerStore
+
+    var body: some View {
+        if store.isVisible {
+            Label(title, systemImage: "timer")
+                .font(FWBFont.footnote.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(WorkoutParityStyle.emphasis)
+                .accessibilityIdentifier("workout.keyboard.restTimer")
+        }
+    }
+
+    private var title: String {
+        switch store.phase {
+        case .idle, .running: "Rest \(store.timeLabel)"
+        case .paused: "Rest paused · \(store.timeLabel)"
+        case .complete: "Rest complete"
+        }
+    }
+}
+
 struct WorkoutKeyboardActionBar: View {
     let adjustment: WorkoutParityMetric?
     let adjust: (Bool) -> Void
@@ -1257,18 +1278,22 @@ struct WorkoutKeyboardActionBar: View {
     let showsLog: Bool
     let canLog: Bool
     let onLog: () -> Void
+    let restTimer: RestTimerStore?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                adjustmentButtons
-                Spacer(minLength: 0)
-                actionButtons
-            }
-            VStack(spacing: 4) {
-                adjustmentButtons.frame(maxWidth: .infinity, alignment: .leading)
-                actionButtons.frame(maxWidth: .infinity, alignment: .trailing)
+        VStack(spacing: 6) {
+            if let restTimer { WorkoutKeyboardRestStatus(store: restTimer) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    adjustmentButtons
+                    Spacer(minLength: 0)
+                    actionButtons
+                }
+                VStack(spacing: 4) {
+                    adjustmentButtons.frame(maxWidth: .infinity, alignment: .leading)
+                    actionButtons.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         }
         .padding(.horizontal, 8)

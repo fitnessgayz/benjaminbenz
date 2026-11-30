@@ -977,6 +977,15 @@ enum WorkoutParityModel {
         return nil
     }
 
+    static func canPromptForAnotherSet(after loggedID: UUID, drafts: [WorkoutSetDraft]) -> Bool {
+        guard let logged = drafts.first(where: { $0.id == loggedID && $0.isCompleted }),
+              !logged.isWarmUp, logged.setType != .timed else { return false }
+        return !drafts.contains {
+            $0.exerciseCode == logged.exerciseCode && $0.exerciseName == logged.exerciseName
+                && !$0.isWarmUp && !$0.isCompleted
+        }
+    }
+
     /// Prefer another exercise with an unfinished set before returning to the
     /// current exercise. This also works when group members have different
     /// warm-up or working-set counts.

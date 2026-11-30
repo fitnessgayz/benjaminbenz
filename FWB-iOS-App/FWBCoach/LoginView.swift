@@ -161,7 +161,7 @@ struct LoginView: View {
     private var persistenceToggle: some View {
         Toggle("Keep me signed in", isOn: $keepSignedIn)
             .font(.footnote)
-            .tint(Color.fwbBrandPrimary)
+            .tint(Color.fwbActionTint)
             .frame(minHeight: 44)
             .disabled(sessionStore.isSubmitting)
             .accessibilityIdentifier("login.keepSignedIn")

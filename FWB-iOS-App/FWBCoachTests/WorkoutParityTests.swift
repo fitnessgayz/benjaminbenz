@@ -85,6 +85,23 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutParityModel.nextKeyboardSetField(after: nextExercise.id, groups: groups, drafts: drafts))
     }
 
+    func testExtraSetPromptWaitsForTheLastWorkingSetOfThatExercise() {
+        let warmUp = WorkoutSetDraft(exercise: press, setNumber: 0, setType: .warmUp)
+        var earlier = WorkoutSetDraft(exercise: press, setNumber: 1)
+        let later = WorkoutSetDraft(exercise: press, setNumber: 2, isCompleted: true)
+        let partner = WorkoutSetDraft(exercise: squat, setNumber: 1)
+        let timed = WorkoutSetDraft(exercise: squat, setNumber: 2, isCompleted: true, setType: .timed)
+        let drafts = [warmUp, earlier, later, partner, timed]
+
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: later.id, drafts: drafts))
+        var loggedWarmUp = warmUp
+        loggedWarmUp.isCompleted = true
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: loggedWarmUp.id, drafts: [loggedWarmUp, later]))
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: timed.id, drafts: [timed]))
+        earlier.isCompleted = true
+        XCTAssertTrue(WorkoutParityModel.canPromptForAnotherSet(after: earlier.id, drafts: [warmUp, earlier, later, partner]))
+    }
+
     func testKeyboardAdjustsOnlySelectedWeightOrRepsAndClampsAtZero() {
         var draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "80.5", reps: "8")
         WorkoutParityMetric.weight.adjustKeyboardValue(in: &draft, increasing: true)

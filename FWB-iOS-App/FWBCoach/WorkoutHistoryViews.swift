@@ -1895,6 +1895,7 @@ private struct WorkoutHistorySessionDeck: View {
 }
 
 private struct WorkoutHistorySessionCard: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let session: WorkoutHistorySession
     let clientEmail: String
@@ -2006,12 +2007,13 @@ private struct WorkoutHistorySessionCard: View {
     }
 
     private var statusBadge: some View {
-        Text(isComplete ? "Completed" : "Saved")
+        let savedFill = colorScheme == .dark ? Color(red: 236 / 255, green: 238 / 255, blue: 232 / 255) : .fwbSurfaceSoft
+        return Text(isComplete ? "Completed" : "Saved")
             .font(FWBFont.caption.weight(.bold))
-            .foregroundStyle(Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255))
+            .foregroundStyle(isComplete || colorScheme == .dark ? Color.fwbBrandPrimaryInk : Color.fwbInk)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(isComplete ? Color.fwbAccentFill : Color(red: 236 / 255, green: 238 / 255, blue: 232 / 255), in: Capsule())
+            .background(isComplete ? Color.fwbAccentFill : savedFill, in: Capsule())
     }
 
     private func cardMetric(_ title: String, _ value: String) -> some View {

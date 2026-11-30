@@ -1329,7 +1329,7 @@ struct CommunitySettingsView: View {
                     Toggle("Weekly challenge wins", isOn: $shareWeekly)
                         .accessibilityIdentifier("community.shareWeekly")
                 }
-                .tint(Color.fwbAccentFill)
+                .tint(Color.fwbActionTint)
                 Text("To post workouts or gym check-ins, also turn on public progress and the matching workout or gym visit choice above.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)

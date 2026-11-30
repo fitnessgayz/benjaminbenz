@@ -944,7 +944,7 @@ struct SpotterView: View {
         Button { showsGroupCityPicker = true } label: {
             HStack(spacing: 10) {
                 Image(systemName: "mappin.circle")
-                    .foregroundStyle(Color.fwbBrandPrimary)
+                    .foregroundStyle(Color.fwbActionTint)
                     .accessibilityHidden(true)
                 Text(store.selectedGroupCity?.displayName ?? "Choose a city")
                     .font(FWBFont.subheadline.weight(.semibold))
@@ -1358,9 +1358,9 @@ struct SpotterView: View {
             HStack(spacing: 12) {
                 Image(systemName: localClubPresentation(club.id).icon)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.fwbBrandPrimary)
+                    .foregroundStyle(Color.fwbActionTint)
                     .frame(width: 44, height: 44)
-                    .background(Color.fwbBrandPrimary.opacity(0.12), in: Circle())
+                    .background(Color.fwbActionTint.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(clubBoardTitle(club))
@@ -2083,9 +2083,9 @@ struct SpotterView: View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.fwbBrandPrimary)
+                .foregroundStyle(Color.fwbActionTint)
                 .frame(width: 46, height: 46)
-                .background(Color.fwbBrandPrimary.opacity(0.12), in: .rect(cornerRadius: 14))
+                .background(Color.fwbActionTint.opacity(0.12), in: .rect(cornerRadius: 14))
                 .accessibilityHidden(true)
             Text(title).font(FWBFont.headline)
             Text(detail)
@@ -2914,7 +2914,7 @@ struct SpotterView: View {
                             .foregroundStyle(Color.fwbWarmWhite)
                         Spacer()
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected ? Color.fwbBrandPrimary : Color.fwbMuted)
+                            .foregroundStyle(selected ? Color.fwbActionTint : Color.fwbMuted)
                             .accessibilityHidden(true)
                     }
                     .font(FWBFont.subheadline.weight(.semibold))
@@ -2989,8 +2989,10 @@ private struct SpotterDiscoveryButtonStyle: ButtonStyle {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background {
-                if prominent {
+                if prominent && colorScheme == .dark {
                     shape.fill(Self.gold)
+                } else if prominent {
+                    shape.fill(Color.fwbAccentFill)
                 } else {
                     shape.fill(colorScheme == .dark ? .black.opacity(0.24) : Color.fwbInk.opacity(0.07))
                 }
