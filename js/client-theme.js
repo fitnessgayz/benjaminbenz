@@ -2,17 +2,18 @@
   const key = "fwb-client-theme";
   const choices = new Set(["light", "dark", "system"]);
   const systemTheme = window.matchMedia?.("(prefers-color-scheme: light)");
+  let choice = savedChoice();
 
   function savedChoice() {
     try {
       const value = window.localStorage.getItem(key);
-      return choices.has(value) ? value : "dark";
+      return choices.has(value) ? value : "system";
     } catch (_) {
-      return "dark";
+      return "system";
     }
   }
 
-  function applyTheme(choice) {
+  function applyTheme() {
     const resolved = choice === "system" ? (systemTheme?.matches ? "light" : "dark") : choice;
     document.documentElement.dataset.clientTheme = resolved;
     document.documentElement.style.colorScheme = resolved;
@@ -27,18 +28,19 @@
     });
   }
 
-  applyTheme(savedChoice());
+  applyTheme();
   systemTheme?.addEventListener?.("change", () => {
-    if (savedChoice() === "system") applyTheme("system");
+    if (choice === "system") applyTheme();
   });
 
   document.addEventListener("DOMContentLoaded", () => {
-    applyTheme(savedChoice());
+    applyTheme();
     document.querySelectorAll('input[name="client-theme"]').forEach((input) => {
       input.addEventListener("change", () => {
         if (!input.checked || !choices.has(input.value)) return;
-        try { window.localStorage.setItem(key, input.value); } catch (_) { /* Keep this visit's choice. */ }
-        applyTheme(input.value);
+        choice = input.value;
+        try { window.localStorage.setItem(key, choice); } catch (_) { /* Keep this visit's choice. */ }
+        applyTheme();
       });
     });
   });

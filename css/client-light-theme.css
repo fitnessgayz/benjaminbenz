@@ -1,7 +1,8 @@
-/* Client portal Appearance control. Dark remains the default. */
+/* Client portal light appearance. */
 body.client-dashboard-page { --client-input-placeholder-on-light: #58665d; }
 :root[data-client-theme="light"] { background-color: #f4f5ef; color-scheme: light; }
-:root[data-client-theme="light"] body.fwb-client-document-page {
+:root[data-client-theme="light"] body.fwb-client-document-page,
+:root.client-app-canvas[data-client-theme="light"] body.login-page {
   color-scheme: light;
   --ink: #1b291f;
   --ink-deep: #18221b;
@@ -17,6 +18,24 @@ body.client-dashboard-page { --client-input-placeholder-on-light: #58665d; }
   --line: var(--border);
   background: var(--canvas);
   color: var(--ink);
+}
+:root.client-app-canvas[data-client-theme="light"] body.login-page {
+  --control-border: #687c6d;
+  --danger: #a34434;
+  --shadow-soft: 0 8px 26px rgb(26 43 27 / 7%);
+}
+:root.client-app-canvas[data-client-theme="light"] body.login-page :focus-visible { outline-color: var(--focus); }
+:root.client-app-canvas[data-client-theme="light"] body.login-page .invite-macro-target {
+  background: var(--surface-soft);
+}
+:root.client-app-canvas[data-client-theme="light"] body.login-page .invite-macro-target > strong {
+  color: var(--secondary-accent);
+}
+:root.client-app-canvas[data-client-theme="light"] body.login-page .invite-macro-target span {
+  border-color: var(--line);
+}
+:root.client-app-canvas[data-client-theme="light"] body.login-page .invite-macro-target small {
+  color: var(--muted);
 }
 .client-theme-setting {
   width: min(100%, 760px);
