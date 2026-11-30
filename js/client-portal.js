@@ -77,6 +77,7 @@ let clientSessionBalanceController = null;
 let clientWeeklyInboxController = null;
 let clientGoogleHealthController = null;
 let clientProfilePhotoController = null;
+let clientProfileCoachRequest = 0;
 let clientAppleHealthController = null;
 let clientAppleHealthWorkouts = [];
 const dashboardRequestTimeout = 15000;
@@ -19929,6 +19930,9 @@ function initializeClientDashboardBrowserHistory(availableTabs) {
     });
     if (nextTab === "home") window.scrollTo({ top: 0, behavior: "auto" });
   });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && activeClientDashboardTab === "profile") void refreshClientProfileCoach();
+  });
 }
 
 function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false) {
@@ -19950,6 +19954,45 @@ function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false)
 function clientDashboardNavigationTab(tabName) {
   return ["logs", "progress", "stats", "nutrition", "sessions", "questionnaire", "notifications"].includes(tabName)
     ? "profile" : tabName;
+}
+
+function clearClientProfileCoach() {
+  clientProfileCoachRequest++;
+  const row = document.querySelector("[data-client-profile-coach]");
+  if (!row) return null;
+  row.hidden = true;
+  row.querySelector("[data-client-profile-coach-name]").textContent = "";
+  const studio = row.querySelector("[data-client-profile-coach-studio]");
+  studio.textContent = "";
+  studio.hidden = true;
+  return row;
+}
+
+async function refreshClientProfileCoach() {
+  const row = clearClientProfileCoach();
+  const user = activeDashboardUser;
+  const email = normalizeClientEmail(user?.email);
+  if (!row || !supabaseClient || !user?.id || !email || isCoachDashboardPreview ||
+      isCoachPortalEmail(email) || normalizeClientEmail(activeClientEmail) !== email) return;
+
+  const request = clientProfileCoachRequest;
+  try {
+    const { data, error } = await withTimeout(supabaseClient.rpc("gruntr_client_profile_coach"), "Coach profile request timed out.");
+    if (error || request !== clientProfileCoachRequest || activeDashboardUser?.id !== user.id ||
+        normalizeClientEmail(activeDashboardUser?.email) !== email || isCoachDashboardPreview ||
+        normalizeClientEmail(activeClientEmail) !== email) return;
+
+    const name = typeof data?.coach_name === "string" ? data.coach_name.trim() : "";
+    if (!name) return;
+    const studio = row.querySelector("[data-client-profile-coach-studio]");
+    const studioName = typeof data?.studio_name === "string" ? data.studio_name.trim() : "";
+    row.querySelector("[data-client-profile-coach-name]").textContent = name;
+    studio.textContent = studioName;
+    studio.hidden = !studioName;
+    row.hidden = false;
+  } catch {
+    // The optional coaching line must not interrupt the rest of Profile.
+  }
 }
 
 function setClientDashboardTab(tabName, options = {}) {
@@ -20018,6 +20061,7 @@ function setClientDashboardTab(tabName, options = {}) {
   if (nextTab === "notifications" || nextTab === "profile") {
     void clientProfilePhotoController?.refresh();
   }
+  if (nextTab === "profile") void refreshClientProfileCoach();
   if (nextTab === "community" || nextTab === "profile") {
     void window.FWB_COMMUNITY_CONNECTIONS?.refresh();
   }
@@ -23445,6 +23489,7 @@ async function loadDashboard() {
     return;
   }
 
+  clearClientProfileCoach();
   clientMessagesController?.destroy();
   clientMessagesController = null;
   clientAchievementHistoryStatus = "loading";
@@ -24519,6 +24564,7 @@ async function handleSignOut() {
   buttons.forEach((button) => {
     button.addEventListener("click", async () => {
       clearClientQuestionnaire();
+      clearClientProfileCoach();
       clientWeeklyInboxController?.destroy();
       clientWeeklyInboxController = null;
       window.FWB_CLIENT_HOME_PARITY?.closeWeeklyCheckIn?.();

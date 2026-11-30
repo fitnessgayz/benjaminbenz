@@ -1,5 +1,6 @@
 const coachConfig = window.FWB_SUPABASE_CONFIG || {};
-const coachEmails = ["benjaminbenz.fit@gmail.com"];
+const ownerCoach = Object.freeze({ email: "benjaminbenz.fit@gmail.com", displayName: "Benjamin" });
+const coachEmails = [ownerCoach.email];
 const hasCoachConfig = Boolean(
   coachConfig.url &&
   coachConfig.anonKey &&
@@ -125,6 +126,7 @@ let inviteClientSavedProgram = null;
 let pendingSignupApproval = null;
 let clientAccessRequestsLoadVersion = 0;
 let clientWorkoutScheduleLoadToken = 0;
+let clientCoachAssignmentRequest = 0;
 
 function adminStatus(message) {
   const status = document.getElementById("admin-save-status");
@@ -985,6 +987,7 @@ function updateClientViewLink(program = selectedProgram()) {
 
 function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   const nextTab = coachAdminTabNames.has(tabName) ? tabName : "home";
+  const openingProfile = nextTab === "profile" && nextTab !== activeAdminTab;
   const workspace = document.getElementById("coach-admin-workspace");
   const isClientTool = ["profile", "program", "workouts", "nutrition", "progress", "logs", "notes"].includes(nextTab);
 
@@ -1022,6 +1025,7 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
     panel.hidden = ["notifications", "settings", "home", "inbox", "session-counts"].includes(nextTab);
   });
   if (nextTab === "clients") setCoachClientsSection(clientSection);
+  if (openingProfile) void loadSelectedClientCoachAssignment();
 
   coachMessagesController?.setActive(nextTab === "inbox");
 
@@ -1545,6 +1549,60 @@ function updateSelectedClientSummary(program = selectedProgram()) {
     profileManagementStatus("This client is archived. Restore or delete them from this profile.");
   } else {
     profileManagementStatus("This client is active. Archive or delete them from this profile.");
+  }
+}
+
+async function loadSelectedClientCoachAssignment(program = selectedProgram()) {
+  const field = document.getElementById("client-assigned-coach-field");
+  const label = document.getElementById("client-assigned-coach");
+  if (!field || !label) return;
+
+  const workspace = document.getElementById("coach-admin-workspace");
+  const form = document.getElementById("program-editor");
+  const email = normalizeEmail(program?.client_email);
+  const request = ++clientCoachAssignmentRequest;
+  const isCurrent = () => request === clientCoachAssignmentRequest &&
+    workspace && !workspace.hidden && activeAdminTab === "profile" &&
+    program?.id === selectedProgramId &&
+    normalizeEmail(form?.elements.client_email?.value) === email;
+  field.hidden = !coachSupabase || !isCurrent() || !email ||
+    !program?.id || program.active !== true || program.client_archived === true ||
+    program.account_type === "beta_tester";
+  label.textContent = "";
+  if (field.hidden) return;
+
+  label.textContent = "Checking assignment…";
+  try {
+    const [auth, legacy] = await withRequestTimeout(Promise.all([
+      coachSupabase.auth.getUser(),
+      coachSupabase.from("training_coach_client_assignments")
+        .select("coach_user_id").eq("client_email", email).maybeSingle()
+    ]), "Coach assignment check timed out.");
+    if (!isCurrent()) return;
+    const user = auth.data?.user;
+    if (auth.error || !user?.id || !user.email_confirmed_at || normalizeEmail(user.email) !== ownerCoach.email) {
+      throw new Error("Could not verify the coach account.");
+    }
+
+    if (legacy.error && !["42P01", "PGRST205"].includes(legacy.error.code)) throw legacy.error;
+    let assignedCoachId = legacy.data?.coach_user_id;
+    if (!assignedCoachId) {
+      const registry = await withRequestTimeout(coachSupabase.rpc("gruntr_owner_trainers"), "Trainer assignment check timed out.");
+      if (!isCurrent()) return;
+      // The owner registry is optional until the new trainer workspace rolls out.
+      if (registry.error && (legacy.error || !["42883", "PGRST202"].includes(registry.error.code))) {
+        throw registry.error;
+      }
+      const assignments = registry.data?.assignments;
+      if (Array.isArray(assignments)) {
+        assignedCoachId = assignments.find((item) => normalizeEmail(item.client_email) === email)?.trainer_id;
+      }
+    }
+
+    label.textContent = assignedCoachId === user.id ? ownerCoach.displayName
+      : assignedCoachId ? "Another trainer" : "Unassigned";
+  } catch (_error) {
+    if (isCurrent()) label.textContent = "Assignment unavailable";
   }
 }
 
@@ -2757,6 +2815,7 @@ function clearProgramFields(form) {
   selectedProgramId = "";
   renderProgramHistory("");
   updateSelectedClientSummary({});
+  void loadSelectedClientCoachAssignment({});
   updateWorkoutSummaries();
 }
 
@@ -2953,6 +3012,7 @@ function fillForm(program = {}) {
   form.elements.active.checked = program.active !== false;
   selectedProgramId = program.id || "";
   updateSelectedClientSummary(program);
+  if (activeAdminTab === "profile") void loadSelectedClientCoachAssignment(program);
   syncCoachWorkoutClient(program);
   updateWorkoutSummaries();
 
@@ -7067,6 +7127,10 @@ function handleAdminLiveUpdates() {
 
   form.addEventListener("input", (event) => {
     const name = event.target?.name || "";
+
+    if (name === "client_email" && activeAdminTab === "profile") {
+      void loadSelectedClientCoachAssignment();
+    }
 
     if (name.startsWith("workout_")) {
       updateWorkoutSummaries();

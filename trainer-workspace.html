@@ -12,7 +12,7 @@
   <link rel="icon" sizes="32x32" href="/images/gruntr/wave-barbell-light/icon-32.png">
   <link rel="apple-touch-icon" href="/images/gruntr/wave-barbell-light/icon-180.png">
   <script src="/js/coach-theme.js?v=mode-logos-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=parq-1">
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=ai-settings-1">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
@@ -28,7 +28,10 @@
         </p>
       </div>
     </div>
-    <button type="button" class="trainer-secondary" id="trainer-signout" hidden>Sign out</button>
+    <div class="trainer-header-actions">
+      <button type="button" class="trainer-secondary" id="trainer-settings-button" data-view="settings" aria-controls="trainer-settings-panel" hidden>Settings</button>
+      <button type="button" class="trainer-secondary" id="trainer-signout" hidden>Sign out</button>
+    </div>
   </header>
 
   <main id="trainer-main" class="trainer-shell">
@@ -146,6 +149,14 @@
           <p id="trainer-log-status" class="trainer-status" role="status"></p>
         </form>
       </section>
+      <section data-panel="settings" id="trainer-settings-panel" aria-labelledby="trainer-settings-title" hidden>
+        <div class="trainer-heading"><h1 id="trainer-settings-title" tabindex="-1">Settings</h1></div>
+        <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-ai-title">
+          <h2 id="trainer-ai-title">AI assistance</h2>
+          <p>Trainer account connections aren’t available yet. Clients can connect their own GRUNTR workout account from their Settings.</p>
+          <div><a href="/client-ai-connections.html">View client setup guide</a></div>
+        </section>
+      </section>
     </div>
     <datalist id="trainer-exercise-library"></datalist>
   </main>
@@ -153,6 +164,6 @@
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/gruntr-parq-fields.js?v=1"></script>
-  <script src="/js/trainer-workspace.js?v=parq-1"></script>
+  <script src="/js/trainer-workspace.js?v=ai-settings-1"></script>
 </body>
 </html>

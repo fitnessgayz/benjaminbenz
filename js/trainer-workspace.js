@@ -176,6 +176,7 @@
       if (current !== selectionRefresh) return;
       state.home = home;
       get("workspace").hidden = false;
+      get("settings-button").hidden = false;
       get("access").hidden = true;
       get("name").textContent = home.trainer.display_name;
       get("identity").hidden = false;
@@ -290,6 +291,7 @@
     const detail = state.details;
     switch (state.section) {
       case "profile":
+        body.append(element("p", "Assigned coach · " + state.home.trainer.display_name));
         body.append(element("p", "Assigned " + date(state.client.assigned_at)));
         if (detail.profile?.fitness_goal) body.append(element("p", detail.profile.fitness_goal));
         body.append(button("End trainer connection", endConnection));
@@ -717,6 +719,7 @@
     refreshRoster();
     resetLog();
     get("workspace").hidden = true;
+    get("settings-button").hidden = true;
     get("access").hidden = false;
     navigate("home", false);
   }

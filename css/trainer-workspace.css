@@ -43,7 +43,8 @@ label { font-size: .92rem; font-weight: 650; }
 .trainer-brand-copy { min-width: 0; overflow-wrap: anywhere; }
 .trainer-identity { display: flex; flex-wrap: wrap; column-gap: .4rem; color: var(--muted); font-size: .83rem; letter-spacing: 0; }
 #trainer-studio::before { content: "·"; margin-inline-end: .4rem; }
-#trainer-signout { flex: none; }
+.trainer-header-actions { display: flex; align-items: center; gap: .35rem; flex: none; }
+.trainer-header-actions:has(> :not([hidden])) { margin-inline-start: auto; }
 .trainer-shell { max-width: 74rem; margin-inline: auto; padding: 1.4rem 1rem max(1.7rem, env(safe-area-inset-bottom)); }
 .trainer-skip { position: absolute; inset-inline-start: 1rem; inset-block-start: 1rem; z-index: 3; background: var(--paper); padding: .7rem; transform: translateY(-200%); }
 .trainer-skip:focus { transform: none; }
@@ -51,7 +52,7 @@ label { font-size: .92rem; font-weight: 650; }
 .trainer-access { max-width: 32rem; margin: 2vh auto; display: grid; gap: 1rem; }
 .trainer-navigation { display: flex; gap: .3rem; width: max-content; max-width: 100%; border: 1px solid var(--line); padding: .25rem; border-radius: .85rem; background: var(--paper); }
 .trainer-navigation button, .trainer-client-nav button { background: transparent; border: 1px solid transparent; border-radius: .65rem; font-weight: 650; padding: .45rem .85rem; }
-.trainer-navigation button[aria-current="page"] { background: var(--gold); color: #17160d; }
+.trainer-navigation button[aria-current="page"], #trainer-settings-button[aria-current="page"] { background: var(--gold); color: #17160d; }
 .trainer-client-nav button[aria-pressed="true"] { background: var(--control); border-color: var(--line); color: var(--focus); }
 .trainer-hero, .trainer-heading { display: flex; gap: 1rem; align-items: flex-end; justify-content: space-between; margin: 1.15rem 0 1.1rem; }
 .trainer-hero p { margin-top: .45rem; color: var(--muted); }
@@ -99,6 +100,7 @@ a.trainer-secondary { color: var(--ink); min-height: 44px; text-decoration: none
   .trainer-hero { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 25rem) {
+  .trainer-header-actions button { padding-inline: .5rem; }
   .trainer-form-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .trainer-form-row label:first-child { grid-column: 1 / -1; }
 }

@@ -46,6 +46,7 @@ test("client email destination survives a missing session and same-origin login"
     URL, URLSearchParams, window: { location, FWB_AUTH_SESSION: { requiresLogin: () => true } },
     document: { querySelector: () => ({}) },
     clientMessagesController: null, clientGoogleHealthController: null, clientAppleHealthController: null, clientProfilePhotoController: null,
+    clearClientProfileCoach() {},
     supabaseClient: { auth: { getSession: async () => ({ data: { session: null } }) } },
     withTimeout: promise => promise, setDashboardMessage: () => assert.fail("Should return to login"),
     isCoachPortalEmail: () => false, clientDashboardUrl: "client-dashboard.html"

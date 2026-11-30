@@ -62,7 +62,7 @@
     appearanceDetails.hidden = !appearanceDetails.hidden;
     appearance.setAttribute('aria-expanded', String(!appearanceDetails.hidden));
   });
-  group('ACCOUNT', [take('[data-client-settings-open="notifications"]'), take('[data-client-settings-open="security"]')]);
+  group('ACCOUNT', [take('[data-client-settings-open="notifications"]'), take('[data-client-settings-open="security"]'), take('[data-client-ai-connections]')]);
   group('TRAINING', [take('[data-client-trainer-link]'), take('[data-client-settings-open="training-preferences"]'), take('[data-client-settings-destination="sessions"]'), take('[data-client-settings-destination="nutrition"]'), take('[data-client-settings-destination="questionnaire"]')]);
   group('HEALTH & DEVICES', [take('[data-client-settings-open="health-apps"]')]);
   group('APP', [appearance, appearanceDetails, take('[data-client-settings-destination="stats"]'), take('[data-client-settings-open="recent-updates"]'), take('[data-message-coach]')]);

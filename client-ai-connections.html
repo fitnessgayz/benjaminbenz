@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" class="client-app-canvas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#18191d">
+  <script src="/js/client-theme.js?v=system-default-1"></script>
+  <title>AI connections | GRUNTR</title>
+  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=2">
+</head>
+<body class="trainer-connection-page">
+  <header class="trainer-connection-header">
+    <a href="/client-dashboard.html?tab=notifications" aria-label="Back to GRUNTR Settings"><img
+      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
+      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+  </header>
+  <main class="trainer-connection-main">
+    <a href="/client-dashboard.html?tab=notifications">‹ Settings</a>
+    <h1>AI connections</h1>
+    <p>Connect your own GRUNTR client account to a supported AI assistant. You can review workout history, log workouts when you ask, and preview routines to approve in GRUNTR.</p>
+
+    <section class="trainer-connection-card trainer-connection-form" aria-labelledby="gruntr-ai-connector-title">
+      <h2 id="gruntr-ai-connector-title">GRUNTR workout connector</h2>
+      <label for="gruntr-ai-connector-url">Server URL</label>
+      <input id="gruntr-ai-connector-url" type="url" readonly autocomplete="off" spellcheck="false" value="https://mcp.benjaminbenz.com/client/mcp">
+      <button id="gruntr-ai-copy-url" type="button" class="trainer-primary" hidden>Copy server URL</button>
+      <p id="gruntr-ai-copy-status" role="status"></p>
+    </section>
+
+    <section class="trainer-connection-card" aria-labelledby="gruntr-ai-chatgpt-title">
+      <h2 id="gruntr-ai-chatgpt-title">ChatGPT</h2>
+      <ol>
+        <li>Open Plugins in ChatGPT on the web. Choose <strong>+</strong>, then <strong>Add custom MCP server</strong>.</li>
+        <li>Name it <strong>GRUNTR</strong>, paste the server URL, and select <strong>OAuth</strong>.</li>
+        <li>Review the setup prompt and choose <strong>Create as a plugin</strong>. Complete the GRUNTR sign-in when prompted.</li>
+      </ol>
+      <nav class="trainer-connection-actions" aria-label="ChatGPT setup links">
+        <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Open ChatGPT Plugins</a>
+        <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noopener noreferrer">ChatGPT setup help</a>
+      </nav>
+    </section>
+
+    <section class="trainer-connection-card" aria-labelledby="gruntr-ai-claude-title">
+      <h2 id="gruntr-ai-claude-title">Claude</h2>
+      <ol>
+        <li>Open <strong>Customize → Connectors</strong>. Choose <strong>Add custom connector</strong>.</li>
+        <li>Name it <strong>GRUNTR</strong>, paste the server URL, and choose to sign in. If Claude asks how to register the OAuth client, choose <strong>Register automatically</strong>.</li>
+        <li>Add the connector and complete the GRUNTR sign-in.</li>
+      </ol>
+      <nav class="trainer-connection-actions" aria-label="Claude setup links">
+        <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Open Claude Connectors</a>
+        <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude setup help</a>
+      </nav>
+    </section>
+
+    <p>When GRUNTR asks you to sign in, use the email you use for your workouts. Review the requested access, then choose <strong>Connect account</strong>. In a new conversation, enable GRUNTR and try asking, “Show me my last workout.”</p>
+    <p>Custom connectors depend on your assistant’s plan and workspace permissions. To disconnect, remove the GRUNTR connection in your assistant’s settings.</p>
+  </main>
+  <script src="/js/client-ai-connections.js?v=1"></script>
+</body>
+</html>
