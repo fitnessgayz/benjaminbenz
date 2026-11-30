@@ -171,8 +171,6 @@
   }
 
   function renderAffiliation(studioName) {
-    get("studio").textContent = studioName || "";
-    get("studio").hidden = !studioName;
     get("affiliation").defaultValue = studioName || "";
   }
 
@@ -199,7 +197,7 @@
       get("settings-button").hidden = false;
       get("access").hidden = true;
       get("name").textContent = home.trainer.display_name;
-      get("identity").hidden = false;
+      get("name").hidden = false;
       renderAffiliation(home.trainer.studio_name);
       get("client-count").textContent = home.clients.length;
       get("invite-count").textContent = home.invites.filter((invite) => invite.state === "pending").length;
@@ -740,8 +738,8 @@
     state.inbox = null;
     clearClient();
     for (const id of ["activity", "inbox", "invites", "clients", "exercise-library"]) get(id).replaceChildren();
-    for (const id of ["name", "studio", "workspace-status", "log-status"]) get(id).textContent = "";
-    get("identity").hidden = true;
+    for (const id of ["name", "workspace-status", "log-status"]) get(id).textContent = "";
+    get("name").hidden = true;
     get("client-count").textContent = "0";
     get("invite-count").textContent = "0";
     get("unread-count").textContent = "0";

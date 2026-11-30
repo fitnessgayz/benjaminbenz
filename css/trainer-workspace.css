@@ -38,11 +38,11 @@ form, label, .trainer-field { display: grid; gap: .35rem; }
 form { gap: .85rem; }
 label { font-size: .92rem; font-weight: 650; }
 .trainer-topbar { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .8rem max(1rem, calc((100% - 72rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); }
-.trainer-brand { display: flex; align-items: center; gap: .55rem; min-width: 0; font-size: 1.12rem; letter-spacing: -.03em; }
-.trainer-brand img { flex: none; object-fit: contain; border-radius: .6rem; }
-.trainer-brand-copy { min-width: 0; overflow-wrap: anywhere; }
-.trainer-identity { display: flex; flex-wrap: wrap; column-gap: .4rem; color: var(--muted); font-size: .83rem; letter-spacing: 0; }
-#trainer-studio::before { content: "·"; margin-inline-end: .4rem; }
+.trainer-brand { display: flex; flex-direction: column; align-items: center; gap: .2rem; min-width: 0; }
+.trainer-brand img { flex: none; object-fit: contain; border-radius: .75rem; }
+.trainer-identity { color: var(--ink); font-weight: 650; text-align: center; overflow-wrap: anywhere; }
+.trainer-theme-setting { display: inline-flex; align-items: center; justify-self: start; gap: .65rem; min-height: 44px; }
+.trainer-theme-setting input { width: 1.15rem; min-height: 0; height: 1.15rem; padding: 0; margin: 0; accent-color: var(--focus); }
 .trainer-header-actions { display: flex; align-items: center; gap: .35rem; flex: none; }
 .trainer-header-actions:has(> :not([hidden])) { margin-inline-start: auto; }
 .trainer-shell { max-width: 74rem; margin-inline: auto; padding: 1.4rem 1rem max(1.7rem, env(safe-area-inset-bottom)); }

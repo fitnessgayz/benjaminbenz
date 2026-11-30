@@ -8,9 +8,10 @@
     const dark = value === "dark";
     root.dataset.coachTheme = dark ? "dark" : "light";
     themeColor?.setAttribute("content", dark ? "#101113" : "#f2f4f6");
-    for (const logo of document.querySelectorAll("img[data-light-icon][data-dark-icon]")) {
+    for (const logo of document.querySelectorAll("[data-light-icon][data-dark-icon]")) {
       const source = dark ? logo.dataset.darkIcon : logo.dataset.lightIcon;
-      if (logo.getAttribute("src") !== source) logo.src = source;
+      const attribute = logo.tagName === "LINK" ? "href" : "src";
+      if (logo.getAttribute(attribute) !== source) logo.setAttribute(attribute, source);
     }
     for (const toggle of document.querySelectorAll(toggleSelector)) toggle.checked = dark;
   }

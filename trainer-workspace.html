@@ -9,26 +9,21 @@
   <meta name="application-name" content="G Coach web">
   <meta name="apple-mobile-web-app-title" content="G Coach web">
   <title>G Coach web</title>
-  <link rel="icon" sizes="32x32" href="/images/gruntr/wave-barbell-light/icon-32.png">
+  <link rel="icon" sizes="32x32" href="/images/gruntr/coach-logo/ivory-32.png" data-light-icon="/images/gruntr/coach-logo/ivory-32.png" data-dark-icon="/images/gruntr/coach-logo/charcoal-32.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/coach.webmanifest?v=coach-lockup-1">
-  <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/coach-logo/ivory-180.png">
-  <script src="/js/coach-theme.js?v=mode-logos-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=sessions-1">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/coach-logo/ivory-180.png" data-light-icon="/images/gruntr/coach-logo/ivory-180.png" data-dark-icon="/images/gruntr/coach-logo/charcoal-180.png">
+  <script src="/js/coach-theme.js?v=coach-icons-2"></script>
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=coach-header-2">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
   <header class="trainer-topbar">
     <div class="trainer-brand">
-      <img src="/images/gruntr/coach-logo/ivory-192.png" width="40" height="40" alt=""
+      <img src="/images/gruntr/coach-logo/ivory-192.png" width="72" height="72" alt="GRUNTR Coach"
         data-light-icon="/images/gruntr/coach-logo/ivory-192.png"
         data-dark-icon="/images/gruntr/coach-logo/charcoal-192.png">
-      <div class="trainer-brand-copy">
-        <strong>G Coach web</strong>
-        <p id="trainer-identity" class="trainer-identity" hidden>
-          <span id="trainer-name"></span><span id="trainer-studio" hidden></span>
-        </p>
-      </div>
+      <p id="trainer-name" class="trainer-identity" hidden></p>
     </div>
     <div class="trainer-header-actions">
       <a href="/coach-login.html" class="trainer-secondary" id="trainer-switch-workspace" hidden>Switch workspace</a>
@@ -236,6 +231,12 @@
       <section data-panel="settings" id="trainer-settings-panel" aria-labelledby="trainer-settings-title" hidden>
         <div class="trainer-heading"><h1 id="trainer-settings-title" tabindex="-1">Settings</h1></div>
         <div class="trainer-content-stack">
+          <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-appearance-title">
+            <h2 id="trainer-appearance-title">Appearance</h2>
+            <label class="trainer-theme-setting">Dark mode
+              <input type="checkbox" role="switch" data-coach-theme-toggle>
+            </label>
+          </section>
           <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-affiliation-title">
             <h2 id="trainer-affiliation-title">Trainer profile</h2>
             <form id="trainer-affiliation-form" class="trainer-content-stack">
@@ -261,6 +262,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/gruntr-parq-fields.js?v=1"></script>
   <script src="/js/trainer-sessions.js?v=1"></script>
-  <script src="/js/trainer-workspace.js?v=sessions-1"></script>
+  <script src="/js/trainer-workspace.js?v=coach-header-2"></script>
 </body>
 </html>

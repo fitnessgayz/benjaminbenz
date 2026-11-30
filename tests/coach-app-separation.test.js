@@ -39,7 +39,9 @@ test("every coach surface stays inside the coach app install identity", () => {
     assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=coach-lockup-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="G Coach web"/);
     assert.match(html, /application-name" content="G Coach web"/);
-    assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
+    assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/coach-logo\/ivory-32\.png"/);
+    assert.match(html, /data-dark-icon="\/images\/gruntr\/coach-logo\/charcoal-32\.png"/);
+    assert.match(html, /data-dark-icon="\/images\/gruntr\/coach-logo\/charcoal-180\.png"/);
     assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/coach-logo\/ivory-180\.png"/);
     assert.match(html, /class="coach-brand-logo" src="\/images\/gruntr\/coach-logo\/ivory-192\.png" alt=""[^>]*data-dark-icon="\/images\/gruntr\/coach-logo\/charcoal-192\.png"/);
   }
@@ -47,6 +49,7 @@ test("every coach surface stays inside the coach app install identity", () => {
   assert.match(trainerWorkspace, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/coach-logo\/ivory-180\.png"/);
   assert.match(trainerWorkspace, /data-light-icon="\/images\/gruntr\/coach-logo\/ivory-192\.png"/);
   assert.match(trainerWorkspace, /data-dark-icon="\/images\/gruntr\/coach-logo\/charcoal-192\.png"/);
+  assert.match(trainerWorkspace, /id="trainer-name" class="trainer-identity" hidden/);
   assert.equal((coachAdmin.match(/class="coach-brand-logo"/g) || []).length, 2);
   assert.equal(coachManifest.short_name, "G Coach web");
   assert.ok(coachManifest.icons.every(({ src }) => src.startsWith("/images/gruntr/coach-logo/")));
