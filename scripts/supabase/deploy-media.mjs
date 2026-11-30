@@ -82,6 +82,11 @@ function validateManifest() {
 
   for (const expected of manifest.exerciseMedia) {
     assert(typeof expected.name === "string" && expected.name.length > 0, "Each exerciseMedia entry needs a name.");
+    assert(
+      expected.catalogName === undefined ||
+        (typeof expected.catalogName === "string" && expected.catalogName.trim().length > 0 && expected.catalogName !== expected.name),
+      `${expected.name} has an invalid catalogName.`,
+    );
     assert(expected.active === undefined || typeof expected.active === "boolean", `${expected.name} has an invalid active flag.`);
     assert(expected.imageUrl || expected.motionUrl || expected.demoUrl, `${expected.name} needs an imageUrl, motionUrl, or demoUrl.`);
   }
@@ -213,7 +218,7 @@ async function verifyAssets(baseUrl) {
 
 async function fetchExercise(baseUrl, secretKey, name) {
   const query = new URL(`${baseUrl}/rest/v1/exercise_library`);
-  query.searchParams.set("select", "name,image_url,motion_url,demo_url,is_approved,is_active");
+  query.searchParams.set("select", "name,aliases,image_url,motion_url,demo_url,is_approved,is_active");
   query.searchParams.set("name", `eq.${name}`);
   const response = await fetch(query, {
     headers: apiHeaders(secretKey, { Accept: "application/json" }),
@@ -234,7 +239,10 @@ async function verifyExerciseMedia(baseUrl, secretKey, nasmExerciseCatalog) {
   );
 
   await forEachInBatches(manifest.exerciseMedia, async (expected) => {
-    const row = await fetchExercise(baseUrl, secretKey, expected.name);
+    const row = await fetchExercise(baseUrl, secretKey, expected.catalogName ?? expected.name);
+    if (expected.catalogName) {
+      assert(Array.isArray(row.aliases) && row.aliases.includes(expected.name), `${expected.catalogName} is missing its ${expected.name} alias.`);
+    }
     assert(row.is_approved === true, `${expected.name} is not approved for the shared exercise library.`);
     assert(row.is_active === (expected.active ?? true), `${expected.name} has an unexpected active status in the shared exercise library.`);
     if (expected.imageUrl) assert(row.image_url === expected.imageUrl, `${expected.name} image_url mismatch.`);
