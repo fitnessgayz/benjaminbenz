@@ -179,6 +179,7 @@ final class NotificationInboxStore: ObservableObject {
     private let client: SupabaseClient
     private let defaults: UserDefaults
     private var pendingReadIDs: Set<UUID>
+    private var lastHydratedAt: Date = .distantPast
 
     init(
         accountID: UUID,
@@ -194,6 +195,7 @@ final class NotificationInboxStore: ObservableObject {
         notifications = previewNotifications.isEmpty ? cached : previewNotifications
         pendingReadIDs = Self.loadPendingReadIDs(accountID: accountID, defaults: defaults)
         state = previewNotifications.isEmpty ? .idle : .loaded
+        lastHydratedAt = cachedAt
     }
 
     var inboxNotifications: [ClientNotification] {
@@ -241,6 +243,16 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     func reload() async {
+        _ = await refresh(background: false)
+    }
+
+    func refreshForBackground() async -> Bool {
+        await refresh(background: true)
+    }
+
+    private func refresh(background: Bool) async -> Bool {
+        let requestedAt = Date()
+        hydrateIfNewer()
         if notifications.isEmpty {
             state = .loading
         }
@@ -255,17 +267,26 @@ final class NotificationInboxStore: ObservableObject {
                 .execute()
                 .value
 
+            try Task.checkCancellation()
+            if background, client.auth.currentUser?.id != accountID { return false }
+            guard requestedAt >= cachedAt else {
+                hydrateIfNewer()
+                state = .loaded
+                return true
+            }
+            pendingReadIDs.formUnion(Self.loadPendingReadIDs(accountID: accountID, defaults: defaults))
             let pendingTimestamp = ISO8601DateFormatter().string(from: Date())
             for index in records.indices where pendingReadIDs.contains(records[index].id) {
                 records[index].readAt = pendingTimestamp
             }
 
             notifications = records
-            saveCache()
+            saveCache(at: requestedAt)
             state = .loaded
-            await retryPendingReadReceipts()
+            if !background { await retryPendingReadReceipts() }
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
             if notifications.isEmpty {
                 state = .failed(
@@ -274,10 +295,12 @@ final class NotificationInboxStore: ObservableObject {
             } else {
                 state = .loaded
             }
+            return false
         }
     }
 
     func markRead(_ notificationID: UUID) async {
+        hydrateIfNewer()
         if var reminder = localWeeklyReminder, reminder.id == notificationID,
            let week = localWeeklyReminderWeek {
             guard reminder.isUnread else { return }
@@ -350,10 +373,22 @@ final class NotificationInboxStore: ObservableObject {
 
     private var cacheKey: String { "notificationInbox.\(accountID.uuidString)" }
     private var pendingReadKey: String { "notificationPendingReads.\(accountID.uuidString)" }
+    private var fetchedAtKey: String { "notificationInboxFetchedAt.\(accountID.uuidString)" }
+    private var cachedAt: Date { defaults.object(forKey: fetchedAtKey) as? Date ?? .distantPast }
 
-    private func saveCache() {
+    private func hydrateIfNewer() {
+        let date = cachedAt
+        guard date > lastHydratedAt else { return }
+        notifications = Self.loadCachedNotifications(accountID: accountID, defaults: defaults)
+        pendingReadIDs = Self.loadPendingReadIDs(accountID: accountID, defaults: defaults)
+        lastHydratedAt = date
+    }
+
+    private func saveCache(at date: Date = .now) {
         guard let data = try? JSONEncoder().encode(notifications) else { return }
         defaults.set(data, forKey: cacheKey)
+        defaults.set(date, forKey: fetchedAtKey)
+        lastHydratedAt = date
     }
 
     private func savePendingReadIDs() {

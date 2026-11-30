@@ -543,15 +543,16 @@ struct ClientRootView: View {
             await PushRegistrationCoordinator.shared.activate(account: account)
             await exerciseLoad
         }
-        .onChange(of: scenePhase) { phase in
-            guard phase == .active else { return }
-            if !programStore.isPreview { WatchCompanionBridge.shared.retryQueuedWatchWork() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, !programStore.isPreview else { return }
+            WatchCompanionBridge.shared.retryQueuedWatchWork()
             Task {
                 async let weeklyReminder: Void = refreshMondayReminder(at: .now, verifyAgain: true)
-                await notificationStore.reload()
-                await profilePhotoStore.load()
-                await refreshCheckIns()
-                await weeklyReminder
+                async let programRefresh: Void = programStore.refreshAfterResume()
+                async let inboxRefresh: Void = notificationStore.reload()
+                async let photoRefresh: Void = profilePhotoStore.load()
+                async let checkInRefresh: Void = refreshCheckIns()
+                _ = await (weeklyReminder, programRefresh, inboxRefresh, photoRefresh, checkInRefresh)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -638,9 +639,6 @@ struct ClientRootView: View {
         }
         .onDisappear {
             PushRegistrationCoordinator.shared.clearActiveAccount(account.id)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
-            Task { await programStore.reload() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: handleConfirmedGymCheckIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in

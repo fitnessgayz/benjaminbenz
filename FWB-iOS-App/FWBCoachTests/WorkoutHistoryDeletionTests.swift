@@ -7,6 +7,64 @@ final class WorkoutHistoryDeletionTests: XCTestCase {
     private let firstID = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
     private let secondID = UUID(uuidString: "22222222-2222-4222-8222-222222222222")!
 
+    func testARecentRefreshReplacesOnlyItsCoveredDaysIncludingDeletions() {
+        let recent = record(sessionID: firstID)
+        let snapshot = RecentClientHistory(
+            email: "client@example.com", startingDay: recent.entryDate, fetchedAt: Date(),
+            records: []
+        )
+        let lostConnection = snapshot.merging(with: [recent], fullHistoryFetchedAt: nil)
+        XCTAssertTrue(lostConnection.isEmpty)
+        let olderWindow = RecentClientHistory(
+            email: snapshot.email, startingDay: "2026-11-18", fetchedAt: snapshot.fetchedAt,
+            records: []
+        )
+        XCTAssertEqual(olderWindow.merging(with: [recent], fullHistoryFetchedAt: nil), [recent])
+        XCTAssertEqual(
+            snapshot.merging(with: [recent], fullHistoryFetchedAt: snapshot.fetchedAt.addingTimeInterval(1)),
+            [recent]
+        )
+    }
+
+    func testAnInFlightBackgroundSnapshotDoesNotRestoreAnInvalidatedLog() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ClientRefreshCache(directory: directory)
+        let oldRequest = RecentClientHistory(
+            email: "client@example.com", startingDay: "2026-09-20", fetchedAt: Date().addingTimeInterval(-60),
+            records: [record(sessionID: firstID)]
+        )
+        try await cache.saveRecentHistory(oldRequest, for: firstID)
+        let isolated = await cache.recentHistory(for: secondID)
+        XCTAssertNil(isolated)
+        try await cache.invalidateRecentHistory(for: firstID)
+        try await cache.saveRecentHistory(oldRequest, for: firstID)
+        let invalidated = await cache.recentHistory(for: firstID)
+        XCTAssertNil(invalidated)
+    }
+
+    func testProgramRefreshSurvivesRelaunchAndKeepsTheNewestAccountSnapshot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ClientRefreshCache(directory: directory)
+        let plan = """
+        [{"id":"\(firstID)","client_email":"client@example.com","program_title":"Current plan","extra":"Excluded field"}]
+        """
+        let requestedAt = Date()
+        try await cache.savePrograms(Data(plan.utf8), fetchedAt: requestedAt, for: firstID)
+        try await cache.savePrograms(Data("[]".utf8), fetchedAt: .distantPast, for: firstID)
+
+        let reopened = ClientRefreshCache(directory: directory)
+        let snapshot = await reopened.programs(for: firstID)
+        XCTAssertEqual(snapshot?.programs.first?.programTitle, "Current plan")
+        let isolated = await reopened.programs(for: secondID)
+        XCTAssertNil(isolated)
+        try await reopened.clear(accountID: firstID)
+        try await reopened.savePrograms(Data(plan.utf8), fetchedAt: requestedAt, for: firstID)
+        let cleared = await reopened.programs(for: firstID)
+        XCTAssertNil(cleared)
+    }
+
     func testModernTargetUsesOnlyTheSelectedSessionNotSameDateOrTitle() throws {
         let first = record(sessionID: firstID)
         let second = record(sessionID: secondID)
@@ -232,7 +290,7 @@ final class WorkoutHistoryDeletionTests: XCTestCase {
     }
 
     private func makeStore(_ fixture: HistoryDeletionHTTPFixture, repository: OfflineWorkoutRepository, cache: URL) -> WorkoutHistoryStore {
-        WorkoutHistoryStore(client: fixture.client,
+        WorkoutHistoryStore(client: fixture.client, currentAccountID: { nil },
             deletionService: SupabaseWorkoutHistoryDeletionService(client: fixture.client, accountEmail: { "client@example.com" }),
             offlineRepository: repository, cacheURL: cache, refreshPending: {})
     }
@@ -425,6 +483,36 @@ final class WorkoutHistoryReadinessTests: XCTestCase {
         XCTAssertFalse(store.hasCompleteHistory)
     }
 
+    func testLogsDisplayTheBackgroundSnapshotWhileTheFullHistoryIsStillLoading() async throws {
+        let fixture = HistoryReadinessHTTPFixture()
+        defer { fixture.close() }
+        let accountID = UUID()
+        let email = "client@example.com"
+        let record = WorkoutHistoryRecord(sessionID: UUID(), entryDate: "2026-11-30",
+            workoutTitle: "Saved workout", exerciseCode: "A1", exerciseName: "Chest Press",
+            setNumber: 1, weightUsed: 50, reps: 10, notes: nil)
+        let cache = ClientRefreshCache.shared
+        try await cache.saveRecentHistory(
+            RecentClientHistory(email: email, startingDay: "2026-11-24", fetchedAt: .now, records: [record]),
+            for: accountID
+        )
+        let store = fixture.makeStore(accountID: accountID)
+        let requested = expectation(description: "Full history requested")
+        fixture.transport.holdNextResponse(email: email, requested: requested)
+        let loading = Task { await store.loadIfNeeded(email: email) }
+        await fulfillment(of: [requested], timeout: 3)
+
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.sessions.map(\.workoutTitle), ["Saved workout"])
+        XCTAssertFalse(store.hasCompleteHistory)
+        fixture.transport.releaseHeldResponse()
+        await loading.value
+
+        XCTAssertEqual(store.sessions.map(\.workoutTitle), ["client@example.com training"])
+        XCTAssertTrue(store.hasCompleteHistory)
+        try await cache.clear(accountID: accountID)
+    }
+
     func testAccountSwitchClearsOldSessionsWhileNewOwnerIsLoading() async throws {
         let fixture = HistoryReadinessHTTPFixture()
         defer { fixture.close() }
@@ -593,8 +681,8 @@ private final class HistoryReadinessHTTPFixture {
                            global: .init(session: session)))
     }
 
-    func makeStore() -> WorkoutHistoryStore {
-        WorkoutHistoryStore(client: client, offlineRepository: OfflineWorkoutRepository(inMemory: true),
+    func makeStore(accountID: UUID? = nil) -> WorkoutHistoryStore {
+        WorkoutHistoryStore(client: client, currentAccountID: { accountID }, offlineRepository: OfflineWorkoutRepository(inMemory: true),
                             cacheURL: cacheURL, refreshPending: {})
     }
 
