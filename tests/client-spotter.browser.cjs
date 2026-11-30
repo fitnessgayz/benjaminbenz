@@ -38,7 +38,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
           case "spotter_get_profile": return { data: holder.profile };
           case "spotter_matching_eligibility":
             if (!pilotEnabled) return { error: { code: "PGRST202" } };
-            return { data: { "94612": "outside_pilot", "94103": "eligible" }[args.p_zip] || "invalid_zip" };
+            return { data: { "94510": "outside_pilot", "94103": "eligible" }[args.p_zip] || "invalid_zip" };
           case "spotter_enable_clubs":
             if (!args.p_adult || args.p_waiver_version !== "spotter-waiver-v1") throw new Error("Missing fixture consent");
             holder.profile = { zip: args.p_zip, name: args.p_display_name, clubs_only: true, active: false };
@@ -51,7 +51,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
           case "spotter_connections": return { data: [] };
           case "spotter_group_cities": {
             const city = holder.profile?.clubs_only
-              ? { id: "oakland", name: "Oakland", region: "CA", country: "US" }
+              ? { id: "benicia", name: "Benicia", region: "CA", country: "US" }
               : { id: "sf", name: "San Francisco", region: "CA", country: "US" };
             return { data: { default_city: city, cities: [] } };
           }
@@ -209,13 +209,13 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     await pilot.getByLabel("Training ZIP code").fill("99999");
     await pilotButton("Continue").click();
     await pilot.getByRole("alert").filter({ hasText: "Enter a valid U.S. training ZIP." }).waitFor();
-    await pilot.getByLabel("Training ZIP code").fill("94612");
+    await pilot.getByLabel("Training ZIP code").fill("94510");
     await pilotButton("Continue").click();
     await pilot.getByText("Workout partner matching isn’t available in your area yet. You can still join city clubs.", {exact: true}).waitFor();
     assert.equal(await pilotButton("Continue to city clubs").isDisabled(), true);
     await pilot.getByLabel("Display name for city clubs").fill("Synthetic club member");
     await pilotButton("Continue to city clubs").click();
-    await pilot.getByRole("heading", {name: "Oakland Run Club", exact: true}).waitFor();
+    await pilot.getByRole("heading", {name: "Benicia Run Club", exact: true}).waitFor();
     const pilotNav = pilot.getByRole("navigation", {name: "Spotter sections"});
     assert.deepEqual(await pilotNav.getByRole("button").allTextContents().then(labels => labels.map(label => label.trim())), ["Groups", "Profile"]);
     assert.equal(await pilot.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -228,7 +228,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     assert.equal(await pilot.evaluate(() => spotterFixture.calls.some(call => ["spotter_save_profile", "spotter_discover_filtered"].includes(call.name))), false);
     await pilotNav.getByRole("button", {name: "Profile"}).click();
     await pilotButton("Set up workout partner matching").click();
-    assert.equal(await pilot.getByLabel("Training ZIP code").inputValue(), "94612");
+    assert.equal(await pilot.getByLabel("Training ZIP code").inputValue(), "94510");
     await pilot.getByLabel("Training ZIP code").fill("94103");
     await pilotButton("Continue").click();
     await pilot.getByRole("heading", {name: "Training goals", exact: true}).waitFor();
