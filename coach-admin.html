@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
   <script defer src="/js/coach-install.js?v=1"></script>
-  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1" />
   <link rel="stylesheet" href="css/coach-clients.css?v=alex-packs-2&amp;sections=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=2" />
 </head>
@@ -94,41 +94,48 @@
         </div>
 
         <nav class="admin-tabs" id="coach-admin-sidebar-nav" aria-label="GRUNTR Coach sections">
+          <p class="admin-nav-group-title">Coaching</p>
           <button class="admin-tab is-active" type="button" data-admin-tab="home" aria-label="Home" aria-current="page">
             <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg>
             <span class="admin-nav-label">Home</span>
           </button>
-          <a class="admin-tab admin-tab-link admin-tab-owner-tools" href="/gruntr-admin.html" aria-label="GRUNTR Admin">
-            <img class="admin-nav-icon admin-nav-brand-icon" src="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1" width="32" height="32" alt="" data-light-icon="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1" data-dark-icon="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
-            <span class="admin-nav-label"><span class="coach-admin-nav-full">GRUNTR Admin</span><span class="coach-admin-nav-short">Admin</span></span>
-          </a>
-          <button class="admin-tab" type="button" data-admin-tab="notifications" aria-label="Activity">
-            <svg class="admin-nav-icon admin-nav-activity-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-            <span class="admin-nav-label">Activity</span>
-            <span class="admin-nav-unread-count" data-web-notification-unread hidden aria-label="0 unread notifications">0</span>
-          </button>
-          <a class="admin-tab admin-tab-link admin-tab-session-logger" href="coach-workout-log.html" aria-label="Workout logger">
-            <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-5"/></svg>
-            <span class="admin-nav-label">Workout logger</span>
-          </a>
-
-          <p class="admin-nav-group-title">Manage</p>
           <button class="admin-tab" type="button" data-admin-tab="clients" aria-label="Clients">
             <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span class="admin-nav-label">Clients</span>
           </button>
+          <a class="admin-tab admin-tab-link admin-tab-session-logger" href="coach-workout-log.html" aria-label="Log workout">
+            <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-5"/></svg>
+            <span class="admin-nav-label">Log workout</span>
+          </a>
           <button class="admin-tab" type="button" data-admin-tab="session-counts" aria-label="Sessions">
             <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5 2 2 4-4"/></svg>
             <span class="admin-nav-label">Sessions</span>
+          </button>
+          <a class="admin-tab admin-tab-link admin-tab-exercise-library" href="coach-exercise-library.html?v=coach-workspace-2" aria-label="Exercise library">
+            <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M9 7h7M9 11h5"/></svg>
+            <span class="admin-nav-label">Exercise Library</span>
+          </a>
+
+          <p class="admin-nav-group-title">Updates</p>
+          <button class="admin-tab" type="button" data-admin-tab="notifications" aria-label="Activity">
+            <svg class="admin-nav-icon admin-nav-activity-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+            <span class="admin-nav-label">Activity</span>
+            <span class="admin-nav-unread-count" data-web-notification-unread hidden aria-label="0 unread notifications">0</span>
           </button>
           <button class="admin-tab" type="button" data-admin-tab="inbox" aria-label="Inbox" title="Inbox">
             <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a9.5 9.5 0 1 1 19 0Z"/><path d="M7 9h9M7 13h6"/></svg>
             <span class="admin-nav-label">Inbox</span>
             <span class="fwb-message-badge" data-coach-message-unread hidden aria-label="0 unread messages">0</span>
           </button>
-          <a class="admin-tab admin-tab-link admin-tab-exercise-library" href="coach-exercise-library.html?v=coach-workspace-2" aria-label="Exercise library">
-            <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M9 7h7M9 11h5"/></svg>
-            <span class="admin-nav-label">Exercise Library</span>
+
+          <p class="admin-nav-group-title">Owner tools</p>
+          <a class="admin-tab admin-tab-link admin-tab-trainers" href="/gruntr-admin.html?tab=trainers" aria-label="Trainers">
+            <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m0-11 2 2 4-4"/></svg>
+            <span class="admin-nav-label">Trainers</span>
+          </a>
+          <a class="admin-tab admin-tab-link admin-tab-owner-tools" href="/gruntr-admin.html" aria-label="GRUNTR Admin">
+            <img class="admin-nav-icon admin-nav-brand-icon" src="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1" width="32" height="32" alt="" data-light-icon="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1" data-dark-icon="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
+            <span class="admin-nav-label">GRUNTR Admin</span>
           </a>
           <button class="admin-tab admin-tab-mobile-more" type="button" aria-label="More coach tools" aria-haspopup="dialog" data-coach-mobile-more-open>
             <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
@@ -164,7 +171,8 @@
               Exercise Library
             </strong>
           </a>
-          <a href="coach-workout-log.html"><strong>Workout logger</strong><span>Record an in-person session</span></a>
+          <a href="/gruntr-admin.html?tab=trainers"><strong>Trainers</strong><span>Manage trainer access and client assignments</span></a>
+          <a href="/gruntr-admin.html"><strong>GRUNTR Admin</strong><span>Approvals, Spotter and Studio program links</span></a>
           <button type="button" data-coach-install hidden><strong>Install GRUNTR Coach</strong><span>Add the coach app to your device</span></button>
           <a href="coach-community-wall.html"><strong>GRUNTR FEED</strong></a>
           <button type="button" aria-controls="coach-settings-panel" data-coach-mobile-settings><strong>Coach settings</strong><span>Appearance and browser alerts</span></button>

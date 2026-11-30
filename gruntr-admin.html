@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=6">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=7">
   <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=4">
 </head>
 <body class="gruntr-owner">
@@ -30,12 +30,43 @@
     </section>
     <div class="owner-workspace" data-owner-workspace hidden>
       <nav class="owner-nav" aria-label="Admin sections">
+        <a href="/gruntr-admin.html?tab=trainers" data-owner-tab="trainers">Trainers</a>
+        <a href="/coach-admin.html?tab=clients&amp;section=approvals">Account approvals</a>
+        <a href="/gruntr-admin.html?tab=studio" data-owner-tab="studio">Studio program links</a>
+        <a href="/gruntr-admin.html?tab=approvals" data-owner-tab="approvals" data-spotter-approvals-access hidden>Photo approvals</a>
         <a href="/gruntr-admin.html?tab=groups" data-owner-tab="groups">City groups</a>
         <a href="/gruntr-admin.html?tab=reports" data-owner-tab="reports">Reported posts</a>
-        <a href="/gruntr-admin.html?tab=approvals" data-owner-tab="approvals" data-spotter-approvals-access hidden>Photo approvals</a>
-        <a href="/coach-admin.html?tab=clients&amp;section=approvals">Account approvals</a>
-        <a href="/gruntr-admin.html?tab=studio" data-owner-tab="studio">Studio</a>
       </nav>
+      <section class="owner-panel" data-owner-panel="trainers" aria-labelledby="owner-trainers-title" hidden>
+        <h1 id="owner-trainers-title" tabindex="-1">Trainers</h1>
+        <div class="owner-trainers">
+          <details class="owner-card owner-trainer-action">
+            <summary>Enable a verified trainer</summary>
+            <p class="owner-meta owner-user-intro" id="owner-trainer-help">Use the email on the trainer’s separate, verified GRUNTR account. An enabled trainer can invite clients and work with the clients who accept.</p>
+            <form data-owner-trainer-form aria-describedby="owner-trainer-help">
+              <fieldset class="owner-trainer-fields" data-owner-trainer-fields disabled>
+                <label for="owner-trainer-enable-email">Account email</label>
+                <input id="owner-trainer-enable-email" name="email" type="email" maxlength="254" autocomplete="off" required>
+                <label for="owner-trainer-enable-name">Display name</label>
+                <input id="owner-trainer-enable-name" name="display_name" maxlength="100" autocomplete="off" required>
+                <label for="owner-trainer-enable-studio">Studio or company (optional)</label>
+                <input id="owner-trainer-enable-studio" name="studio_name" maxlength="100" autocomplete="off">
+                <button class="button button-dark" type="submit">Enable trainer</button>
+              </fieldset>
+            </form>
+            <p class="owner-status" role="status" data-owner-trainer-form-status></p>
+          </details>
+          <section class="owner-card" aria-labelledby="owner-trainer-directory-title">
+            <div class="owner-heading-row">
+              <h2 id="owner-trainer-directory-title" data-owner-trainer-directory-title tabindex="-1">Trainer directory</h2>
+              <button class="button button-ghost" type="button" data-owner-trainer-refresh>Refresh</button>
+            </div>
+            <p class="owner-status" role="status" data-owner-trainer-list-status></p>
+            <p class="owner-status" role="status" data-owner-trainer-assignment-status></p>
+            <ul class="owner-list owner-trainer-list" data-owner-trainer-list></ul>
+          </section>
+        </div>
+      </section>
       <section class="owner-panel" data-owner-panel="groups" aria-labelledby="owner-groups-title" hidden>
         <h1 id="owner-groups-title" tabindex="-1">City groups</h1>
         <div class="owner-groups">
@@ -163,6 +194,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=5"></script>
+  <script src="/js/gruntr-owner-admin.js?v=6"></script>
 </body>
 </html>
