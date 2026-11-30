@@ -64,7 +64,12 @@ async function exerciseFlow(engine, options, name) {
     const assertWidth = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     await assertWidth();
     assert.equal(await page.getByRole("tab", { name: "Exercise Library" }).count(), 0);
-    await page.getByRole("button", { name: /Add first exercise/ }).click();
+    const firstExercise = page.getByRole("button", { name: /Add first exercise/ });
+    assert.equal(await firstExercise.locator("span").first().evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(255, 184, 0)");
+    const reset = page.getByRole("button", { name: "Clear form" });
+    assert.equal(await reset.evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(232, 241, 255)");
+    assert.equal(await reset.evaluate((element) => getComputedStyle(element).color), "rgb(7, 92, 232)");
+    await firstExercise.click();
     const library = page.getByRole("region", { name: "Add Exercise", exact: true });
     assert.ok(await library.isVisible());
     assert.equal(await page.getByRole("button", { name: "Finish Workout" }).count(), 0);

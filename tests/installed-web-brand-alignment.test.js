@@ -15,9 +15,9 @@ test("installed apps keep distinct product identities and useful launch shortcut
   assert.notEqual(client.id, coach.id);
   assert.notEqual(client.start_url, coach.start_url);
   assert.equal(client.background_color, "#18191d");
-  assert.equal(coach.background_color, "#f2f4f6");
+  assert.equal(coach.background_color, "#f4f8ff");
   assert.equal(client.theme_color, "#18191d");
-  assert.equal(coach.theme_color, "#f2f4f6");
+  assert.equal(coach.theme_color, "#f4f8ff");
   assert.ok(client.shortcuts.length >= 3);
   assert.ok(coach.shortcuts.length >= 3);
 });
@@ -50,7 +50,7 @@ test("auth, support, and privacy surfaces preserve install-to-launch identity", 
 
   for (const file of coachPages) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1"/);
+    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1&amp;blue-gold=1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR Coach"/);
     assert.match(html, /application-name" content="GRUNTR Coach"/);
     assert.doesNotMatch(html, /user-scalable=no|maximum-scale=1/);
@@ -86,9 +86,10 @@ test("shared app styles use the approved palette beneath the color bridges", () 
 test("Coach workspace keeps its independent light and dark palettes", () => {
   const css = read("css/coach-theme.css");
   for (const [token, value] of Object.entries({
-    canvas: "#f2f4f6",
+    canvas: "#f4f8ff",
     surface: "#fff",
-    "secondary-accent": "#21588a",
+    "secondary-accent": "#075ce8",
+    "brand-primary": "#ffb800",
   })) {
     assert.match(css, new RegExp(`--${token}: ${value};`, "i"));
   }
@@ -103,7 +104,7 @@ test("Coach workspace keeps its independent light and dark palettes", () => {
     "coach-community-wall.html",
   ]) {
     assert.match(read(file), /coach-workspace\.css\?v=[34]/);
-    assert.match(read(file), /theme-color" content="#f2f4f6"/);
+    assert.match(read(file), /theme-color" content="#f4f8ff"/);
   }
 });
 

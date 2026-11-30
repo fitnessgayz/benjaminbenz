@@ -95,7 +95,7 @@
 .coach-workout-log-page .coach-workout-set-row input,
 .coach-workout-log-page .coach-workout-set-row select { width: 100%; height: 54px; border: 1px solid var(--control-border); border-radius: 13px; background: var(--cw-field); color: var(--ink); text-align: center; font: 800 21px Inter, sans-serif; }
 .coach-workout-log-page .coach-workout-set-label input { border-color: var(--control-border); background: var(--canvas); color: var(--cw-blue); font-size: 16px; }
-.coach-workout-log-page .coach-workout-set-row.is-warm-up { background: var(--selected-surface); }
+.coach-workout-log-page .coach-workout-set-row.is-warm-up { background: var(--coach-warmup-surface); }
 .coach-workout-log-page .coach-workout-set-row.is-warm-up input,
 .coach-workout-log-page .coach-workout-set-row.is-warm-up select { background: var(--surface-soft); }
 .coach-workout-log-page .coach-workout-set-actions { display: flex; justify-content: space-between; padding: 18px 28px; border-top: 1px solid var(--line); }
@@ -113,7 +113,7 @@
 .coach-workout-log-page .coach-workout-save-actions { display: contents; }
 .coach-workout-log-page #coach-workout-reset { width: 110px; border: 1px solid var(--control-border); border-radius: 16px; background: var(--surface-soft); color: var(--cw-text); }
 .coach-workout-log-page #coach-workout-save { display: none; }
-.coach-workout-log-page #coach-workout-finish { flex: 1; min-height: 63px; border: 0; border-radius: 16px; background: #ffd400; color: #161616; font-weight: 900; }
+.coach-workout-log-page #coach-workout-finish { flex: 1; min-height: 63px; border: 0; border-radius: 16px; background: var(--brand-primary); color: #161616; font-weight: 900; }
 @media (min-width: 761px) {
   .coach-workout-log-page .coach-workout-log-shell { padding-top: 16px; }
   .coach-workout-log-page .coach-workout-log-hero { text-align: left; }
@@ -202,9 +202,9 @@
   height: 90px;
   place-items: center;
   border-radius: 50%;
-  background: #ffd400;
+  background: var(--brand-primary);
   color: #111;
-  box-shadow: 0 0 0 10px #ffd40019;
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--brand-primary) 10%, transparent);
   font-size: 63px;
   font-weight: 300;
   line-height: 1;
@@ -221,7 +221,7 @@
   --coach-grouped-paper: var(--surface);
   --coach-grouped-cream: var(--surface-soft);
   --coach-grouped-blue: var(--secondary-accent);
-  --coach-grouped-lime: #ffd400;
+  --coach-grouped-lime: var(--brand-primary);
   --coach-grouped-gold: var(--coach-gold-ink);
   gap: 0;
   color-scheme: inherit;
@@ -263,20 +263,20 @@
 .coach-workout-log-page .coach-workout-grouped-card-heading p { color: var(--cw-blue); }
 .coach-workout-log-page .coach-workout-group-shell[data-coach-workout-format="single"] .coach-workout-grouped-card-heading h3,
 .coach-workout-log-page .coach-workout-group-shell[data-coach-workout-format="single"] .coach-workout-grouped-exercise-key { display: none; }
-.coach-workout-log-page .coach-workout-card-format > button[aria-pressed="true"] { border-color: #ffd400; background: #ffd400; color: #111; }
-.coach-workout-log-page .coach-workout-grouped-section { border-left-color: #ffd400; background: var(--cw-surface); }
-.coach-workout-log-page .coach-workout-grouped-section.is-warm-up { border-left-color: var(--coach-gold-line); background: var(--selected-surface); }
+.coach-workout-log-page .coach-workout-card-format > button[aria-pressed="true"] { border-color: var(--brand-primary); background: var(--brand-primary); color: #111; }
+.coach-workout-log-page .coach-workout-grouped-section { border-left-color: var(--brand-primary); background: var(--cw-surface); }
+.coach-workout-log-page .coach-workout-grouped-section.is-warm-up { border-left-color: var(--coach-gold-line); background: var(--coach-warmup-surface); }
 .coach-workout-log-page .coach-workout-grouped-section > header { min-height: 42px; padding: 7px 12px; }
 .coach-workout-log-page .coach-workout-grouped-section > header h4 { font-size: 13px; }
 .coach-workout-log-page .coach-workout-grouped-columns { color: var(--cw-muted); }
 .coach-workout-log-page .coach-workout-grouped-row { padding-top: 4px; padding-bottom: 4px; }
 .coach-workout-log-page .coach-workout-grouped-code { border-color: var(--secondary-border); background: var(--canvas); color: var(--cw-blue); }
-.coach-workout-log-page .coach-workout-grouped-row.is-warm-up .coach-workout-grouped-code { border-color: var(--coach-gold-line); background: var(--selected-surface); color: var(--coach-gold-ink); }
+.coach-workout-log-page .coach-workout-grouped-row.is-warm-up .coach-workout-grouped-code { border-color: var(--coach-gold-line); background: var(--coach-warmup-surface); color: var(--coach-gold-ink); }
 .coach-workout-log-page .coach-workout-grouped-field { border-color: var(--control-border); background: var(--surface); }
 .coach-workout-log-page .coach-workout-grouped-field > :is(input, select) { color: var(--cw-text); }
 .coach-workout-log-page .coach-workout-round-stepper { background: var(--cw-surface-2); border-color: var(--cw-line); }
 .coach-workout-log-page .coach-workout-round-stepper button { border-color: var(--cw-line); background: var(--surface-soft); color: var(--cw-blue); }
-.coach-workout-log-page .coach-workout-round-stepper button:last-child { border-color: #ffd400; background: #ffd400; color: #111; }
+.coach-workout-log-page .coach-workout-round-stepper button:last-child { border-color: var(--brand-primary); background: var(--brand-primary); color: #111; }
 .coach-workout-log-page .coach-workout-round-stepper output { border-color: var(--cw-line); background: var(--cw-surface); color: var(--cw-text); }
 .coach-workout-log-page .coach-workout-round-stepper output span { color: var(--cw-muted); }
 .coach-workout-log-page .coach-workout-copy-button:where([data-coach-copy-weights="pr"]):disabled { color: var(--cw-muted); }

@@ -1,27 +1,27 @@
 /* Coach pages use the same appearance setting in browser and standalone mode. */
 :root[data-coach-theme] {
   color-scheme: light;
-  --canvas: #f2f4f6;
-  --ink-deep: #1c242d;
-  --ink: #1c242d;
-  --text-muted: #4d5b68;
+  --canvas: #f4f8ff;
+  --ink-deep: #18243a;
+  --ink: #18243a;
+  --text-muted: #4e5d73;
   --surface: #fff;
-  --surface-soft: #f1f3f5;
-  --border: #d8dee4;
-  --control-border: #818e9b;
-  --brand-primary: #ffd400;
-  --brand-primary-hover: #ffe257;
+  --surface-soft: #e8f1ff;
+  --border: #cfddf3;
+  --control-border: #697990;
+  --brand-primary: #ffb800;
+  --brand-primary-hover: #ffc844;
   --brand-primary-ink: #151515;
-  --focus: #755800;
+  --focus: #075ce8;
   --danger: #a82b2b;
   --warning: #895300;
   --success: #176848;
-  --secondary-accent: #21588a;
-  --secondary-surface: #edf5fc;
-  --secondary-border: #8ca9c4;
+  --secondary-accent: #075ce8;
+  --secondary-surface: #e8f1ff;
+  --secondary-border: #809cc4;
   --reminder-surface: #fff0ed;
   --reminder-border: #e1aba3;
-  --selected-surface: #fff5cb;
+  --selected-surface: #e8f1ff;
   --nav-surface: var(--surface);
   --black: var(--ink);
   --white: var(--ink);
@@ -32,12 +32,13 @@
   --blue: var(--secondary-accent);
   --red: var(--danger);
   --card: var(--surface);
-  --coach-gold-ink: #705300;
-  --coach-gold-line: #a37c00;
+  --coach-gold-ink: #795000;
+  --coach-gold-line: #9b6600;
+  --coach-warmup-surface: #fff4dd;
   --coach-violet-ink: #6b4592;
   --coach-on-blue: #fff;
   --coach-dock-surface: rgb(255 255 255 / 93%);
-  --coach-dock-border: #c9d1d9;
+  --coach-dock-border: #cfddf3;
   --coach-dock-shadow: 0 5px 18px rgb(20 40 61 / 14%);
   background: var(--canvas);
   color: var(--ink);
@@ -53,6 +54,8 @@
   --surface-soft: #24282e;
   --border: #45494d;
   --control-border: #75818e;
+  --brand-primary: #ffd400;
+  --brand-primary-hover: #ffe257;
   --focus: #ffd400;
   --danger: #ff9c9c;
   --warning: #f3c57b;
@@ -67,6 +70,7 @@
   --black: var(--ink-deep);
   --coach-gold-ink: var(--lime);
   --coach-gold-line: var(--lime);
+  --coach-warmup-surface: var(--selected-surface);
   --coach-violet-ink: #c7a4ff;
   --coach-on-blue: #101113;
   --coach-dock-surface: rgb(36 40 46 / 85%);
@@ -199,3 +203,35 @@
 .coach-theme-setting [data-coach-theme-toggle]:checked::before { background: var(--brand-primary-ink); }
 .coach-theme-setting [data-coach-theme-toggle]:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 :root[data-coach-theme] > body .coach-theme-setting-login { width: max-content; margin-inline: auto; }
+
+/* Light Coach chrome and secondary controls share the blue accent. */
+:root[data-coach-theme="light"] > body :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: var(--focus);
+}
+
+:root[data-coach-theme="light"] > body :is(a[href]:not(.button, .brand, .coach-brand-lockup), .coach-install-link) {
+  color: var(--secondary-accent);
+}
+
+:root[data-coach-theme="light"] > body :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--focus);
+}
+
+:root[data-coach-theme="light"] > body.coach-admin-page .admin-tabs .is-active,
+:root[data-coach-theme="light"] > body.coach-admin-page .admin-tabs .is-active :is(.admin-nav-icon, .admin-nav-label) {
+  background-color: var(--selected-surface);
+  color: var(--secondary-accent);
+}
+
+:root[data-coach-theme="light"] > body.coach-admin-page .fwb-message-badge {
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+
+:root[data-coach-theme="light"] > body.coach-workout-log-page :is(
+  #coach-workout-reset, .coach-workout-remove-exercise, [data-coach-grouped-delete-exercise], #coach-workout-add-exercise
+) {
+  background-color: var(--secondary-surface);
+  border-color: var(--secondary-border);
+  color: var(--secondary-accent);
+}

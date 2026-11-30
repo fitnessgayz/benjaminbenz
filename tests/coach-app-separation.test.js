@@ -23,7 +23,7 @@ test("coach app has a distinct install identity and coach entry point", () => {
   assert.equal(coachManifest.start_url, "/coach-admin.html");
   assert.equal(clientManifest.name, "GRUNTR");
   assert.notEqual(coachManifest.name, clientManifest.name);
-  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1"/);
+  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1&amp;blue-gold=1"/);
   assert.match(coachLogin, /id="coach-login-form"/);
   assert.doesNotMatch(coachLogin, /id="client-login-form"/);
   assert.match(clientLogin, /id="client-login-form"/);
@@ -34,7 +34,7 @@ test("coach app has a distinct install identity and coach entry point", () => {
 
 test("every coach surface stays inside the coach app install identity", () => {
   for (const html of [coachLogin, coachAdmin, coachWorkout, coachExerciseLibrary, ...coachDocs]) {
-    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1"/);
+    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=wave-barbell-1&amp;blue-gold=1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR Coach"/);
     assert.match(html, /application-name" content="GRUNTR Coach"/);
     assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
