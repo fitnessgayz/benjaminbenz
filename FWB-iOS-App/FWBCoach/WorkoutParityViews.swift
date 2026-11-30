@@ -44,11 +44,10 @@ private enum WorkoutParityStyle {
     static let lime = Color.fwbBrandPrimary
     static let emphasis = Color.fwbAttentionText
     static let buttonInk = Color.fwbBrandPrimaryInk
-    static let gold = Color(red: 199 / 255, green: 147 / 255, blue: 43 / 255)
     static let warmUp = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 24 / 255, green: 35 / 255, blue: 17 / 255, alpha: 1)
-            : UIColor(red: 255 / 255, green: 252 / 255, blue: 241 / 255, alpha: 1)
+            : UIColor(red: 1, green: 244 / 255, blue: 221 / 255, alpha: 1)
     })
     static let complete = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark

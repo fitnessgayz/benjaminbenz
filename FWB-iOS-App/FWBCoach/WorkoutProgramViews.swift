@@ -221,7 +221,7 @@ struct WorkoutProgramGeneratorView: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             Toggle("I’ve read and accept the health terms", isOn: $acceptedHealthTerms)
-                .tint(Color.fwbAccentFill)
+                .tint(Color.fwbActionTint)
                 .accessibilityIdentifier("workout.program.acceptHealthTerms")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -1485,9 +1485,9 @@ struct WorkoutLibraryView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "timer")
                         .font(FWBFont.body.weight(.semibold))
-                        .foregroundStyle(Color.fwbGoldText)
+                        .foregroundStyle(Color.fwbActionTint)
                         .frame(width: 34, height: 34)
-                        .background(Color.fwbGoldText.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .background(Color.fwbActionTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
                     Text("HIIT Timer")
                         .font(FWBFont.subheadline.weight(.bold))
@@ -1683,9 +1683,9 @@ private struct WorkoutShortcutTile: View {
         VStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isPrimary ? Color.fwbBrandPrimaryInk : Color.fwbGoldText)
+                .foregroundStyle(isPrimary ? Color.fwbBrandPrimaryInk : Color.fwbActionTint)
                 .frame(width: 32, height: 32)
-                .background(isPrimary ? Color.fwbAccentFill : Color.fwbGoldText.opacity(0.12),
+                .background(isPrimary ? Color.fwbAccentFill : Color.fwbActionTint.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
 

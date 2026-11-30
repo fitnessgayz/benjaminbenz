@@ -68,13 +68,13 @@ enum FWBContrastPalette {
         let dark: UInt32
     }
 
-    static let attention = Adaptive(light: 0x743900, dark: 0x5AA9E8)
+    static let attention = Adaptive(light: 0x075CE8, dark: 0x5AA9E8)
     static let warmUp = Adaptive(light: 0x743900, dark: 0xFFAD59)
     static let drop = Adaptive(light: 0x006171, dark: 0x66DBEF)
     static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
     static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
     static let success = Adaptive(light: 0x05623E, dark: 0x75DEAA)
-    static let inputBorder = Adaptive(light: 0x777E72, dark: 0x8D8588)
+    static let inputBorder = Adaptive(light: 0x697990, dark: 0x8D8588)
 }
 
 private extension Color {
@@ -104,16 +104,9 @@ extension Color {
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Client headings use electric blue on dark surfaces and a deeper blue on
-    // light surfaces. Gold remains the fill for primary actions.
     static let fwbAccentFill = fwbBrandPrimary
-    // Workout plan guidance uses readable blue on light surfaces and the
-    // established electric gold accent in dark appearance.
-    static let fwbWorkoutAccent = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
-    })
+    static let fwbActionTint = Color("AccentColor")
+    static let fwbWorkoutAccent = fwbActionTint
     static let fwbWorkoutAccentInk = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : .white
     })
@@ -121,13 +114,9 @@ extension Color {
     static let fwbGoldText = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 118 / 255, green: 88 / 255, blue: 0, alpha: 1)
+            : UIColor(red: 121 / 255, green: 80 / 255, blue: 0, alpha: 1)
     })
-    static let fwbLime = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)
-            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
-    })
+    static let fwbLime = fwbFocus
     static let fwbHeading = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 69 / 255, green: 180 / 255, blue: 1, alpha: 1)
@@ -412,7 +401,7 @@ struct FWBLoadingState: View {
         VStack(spacing: 14) {
             ProgressView()
                 .controlSize(.large)
-                .tint(Color.fwbBrandPrimary)
+                .tint(Color.fwbActionTint)
                 .accessibilityHidden(true)
             Text(title)
                 .font(FWBFont.title3.weight(.bold))

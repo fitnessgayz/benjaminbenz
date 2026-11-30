@@ -287,7 +287,7 @@ struct WorkoutSettingsView: View {
             Toggle(isOn: $restTimerHapticsEnabled) {
                 settingLabel("Completion haptic", detail: "Feel a tap when rest ends.")
             }
-            .tint(Color.fwbAccentFill)
+            .tint(Color.fwbActionTint)
 
             FWBRule()
 
@@ -297,7 +297,7 @@ struct WorkoutSettingsView: View {
             )) {
                 settingLabel("Timer alerts", detail: "Get a notification when rest ends.")
             }
-            .tint(Color.fwbAccentFill)
+            .tint(Color.fwbActionTint)
             .disabled(restTimerNotifications.isWorking)
             .accessibilityIdentifier("rest-timer-alerts-toggle")
 
@@ -317,7 +317,7 @@ struct WorkoutSettingsView: View {
                 Toggle(isOn: $autoCollapseCompletedExercises) {
                     settingLabel("Auto-collapse completed exercises", detail: "Minimize an exercise after you log its last working set.")
                 }
-                .tint(Color.fwbAccentFill)
+                .tint(Color.fwbActionTint)
                 .accessibilityIdentifier("workout.settings.autoCollapseCompletedExercises")
 
                 FWBRule()
@@ -338,7 +338,7 @@ struct WorkoutSettingsView: View {
             Toggle(isOn: $workoutKeepScreenAwake) {
                 settingLabel("Keep screen awake", detail: "Keep the display on while logging a workout.")
             }
-            .tint(Color.fwbAccentFill)
+            .tint(Color.fwbActionTint)
             .accessibilityIdentifier("workout.settings.keepScreenAwake")
 
             FWBRule()
@@ -371,7 +371,7 @@ struct WorkoutSettingsView: View {
             Toggle(isOn: $workoutPraiseHapticsEnabled) {
                 settingLabel("Celebration haptics", detail: "Feel a tap when you complete an exercise or workout.")
             }
-            .tint(Color.fwbAccentFill)
+            .tint(Color.fwbActionTint)
 
             FWBRule()
 
@@ -440,7 +440,7 @@ struct WorkoutSettingsView: View {
             Toggle(isOn: $workoutRemindersEnabled) {
                 settingLabel("Workout reminders", detail: "Get a private reminder on this iPhone.")
             }
-            .tint(Color.fwbAccentFill)
+            .tint(Color.fwbActionTint)
             .accessibilityLabel("Workout reminders")
 
             FWBRule()

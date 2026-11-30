@@ -164,7 +164,7 @@ struct SpotterAvailabilityFields: View {
             }
         }
         .font(FWBFont.subheadline)
-        .tint(Color.fwbAccentFill)
+        .tint(Color.fwbActionTint)
         .environment(\.calendar, Self.clockCalendar)
         .environment(\.timeZone, Self.clockCalendar.timeZone)
     }
@@ -242,7 +242,7 @@ struct SpotterGymsFields: View {
 
             Toggle("Show gyms on my Spotter profile", isOn: $share)
                 .font(FWBFont.subheadline)
-                .tint(Color.fwbAccentFill)
+                .tint(Color.fwbActionTint)
                 .accessibilityIdentifier("spotter.gyms.visibility")
         }
     }

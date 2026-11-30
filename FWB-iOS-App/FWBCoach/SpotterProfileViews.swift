@@ -111,7 +111,7 @@ struct SpotterProfileEditor: View {
                             .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     }
                 }
-                .tint(Color.fwbBrandPrimary)
+                .tint(Color.fwbActionTint)
                 .disabled(current == nil && shared == nil)
             }
         }
@@ -205,7 +205,7 @@ struct SpotterTrainingDetailsFields: View {
                 set: { details.shareMeasurements = $0 }
             ))
             .font(FWBFont.subheadline)
-            .tint(Color.fwbBrandPrimary)
+            .tint(Color.fwbActionTint)
             .disabled(details.heightInches == nil && details.weightPounds == nil)
             if !details.isValidTrainingDetails {
                 Text("Use a height between 3 ft and 8 ft, a weight between 40 and 900 lb, and keep training details brief.")
@@ -414,7 +414,7 @@ private struct SpotterBodyTypeGuide: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if option == choice {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.fwbBrandPrimary)
+                    .foregroundStyle(Color.fwbActionTint)
                     .accessibilityHidden(true)
             }
         }

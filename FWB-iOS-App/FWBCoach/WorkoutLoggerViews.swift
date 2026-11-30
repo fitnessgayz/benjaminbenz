@@ -1165,6 +1165,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
     @Environment(\.clientNavigationTabIsSelected) private var clientNavigationTabIsSelected
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var duoLayout = ClientDuoLayout()
@@ -2716,7 +2717,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Button { compactSetupSection = .settings } label: {
                 Image(systemName: "gearshape")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbWarmWhite)
+                    .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbSurfaceSoft, in: Circle())
                     .contentShape(Circle())
@@ -2816,10 +2817,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func compactSetupChip(_ title: String, icon: String) -> some View {
         Label {
             Text(title)
-                .foregroundStyle(Color.fwbGoldText)
+                .foregroundStyle(Color.fwbActionTint)
         } icon: {
             Image(systemName: icon)
-                .foregroundStyle(Color.fwbWarmWhite)
+                .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
         }
         .font(FWBFont.caption.weight(.semibold))
         .lineLimit(1)
@@ -11069,6 +11070,7 @@ private extension View {
 }
 
 private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
 
@@ -11076,12 +11078,17 @@ private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let isDark = colorScheme == .dark
+        let discardInk = isDark ? Color(red: 0.26, green: 0.70, blue: 1) : .fwbFocus
+        let discardFill = isDark ? Color(red: 0.10, green: 0.11, blue: 0.14) : .fwbSurfaceSoft
+        let discardBorder = isDark ? Color(red: 0.38, green: 0.44, blue: 0.54) : .fwbBorder
         return configuration.label
-            .foregroundStyle(discard ? Color(red: 0.26, green: 0.70, blue: 1) : Color.fwbBrandPrimaryInk)
-            .background(discard ? Color(red: 0.10, green: 0.11, blue: 0.14) : Color.fwbAccentFill, in: shape)
+            .foregroundStyle(discard ? discardInk : Color.fwbBrandPrimaryInk)
+            .background(discard ? discardFill : Color.fwbAccentFill, in: shape)
             .overlay {
                 if discard {
-                    shape.strokeBorder(Color(red: 0.38, green: 0.44, blue: 0.54), lineWidth: 1)
+                    shape.strokeBorder(discardBorder, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(shape)

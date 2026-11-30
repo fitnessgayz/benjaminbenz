@@ -219,7 +219,7 @@ struct FirstWorkoutTourOverlay: View {
 
             if !step.target.opensExercisePicker {
                 ProgressView(value: Double(number), total: Double(total))
-                    .tint(Color.fwbAccentFill)
+                    .tint(Color.fwbActionTint)
                     .accessibilityHidden(true)
             }
 
