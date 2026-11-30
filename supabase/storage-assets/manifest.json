@@ -142,7 +142,9 @@
     "20261129183833_add_booty_builder_machine_exercises.sql",
     "20261129183854_publish_booty_builder_machine_exercises.sql",
     "20261129184616_add_booty_builder_exercise_illustrations.sql",
-    "20261129185143_add_booty_builder_standing_hip_thrust_illustration.sql"
+    "20261129185143_add_booty_builder_standing_hip_thrust_illustration.sql",
+    "20261130183442_gruntr_trainer_relationships.sql",
+    "20261130184946_gruntr_trainer_legacy_assignment_guard.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,
