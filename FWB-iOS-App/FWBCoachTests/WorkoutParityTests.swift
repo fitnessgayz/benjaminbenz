@@ -1841,13 +1841,12 @@ final class WorkoutParityTests: XCTestCase {
     }
 
     @MainActor
-    func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
-        let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in
+    func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() throws {
+        let images = try WorkoutMuscleTarget.allCases.map { target in
             let renderer = ImageRenderer(content: ExerciseMuscleBadge(target: target, fallbackSymbol: "dumbbell"))
             renderer.scale = 3
-            return renderer.uiImage?.pngData()
+            return try XCTUnwrap(renderer.uiImage?.pngData(), "Could not render the badge for \(target.rawValue)")
         }
-        XCTAssertEqual(images.count, WorkoutMuscleTarget.allCases.count)
         XCTAssertEqual(Set(images).count, WorkoutMuscleTarget.allCases.count)
     }
 
