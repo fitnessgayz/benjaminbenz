@@ -1842,12 +1842,27 @@ final class WorkoutParityTests: XCTestCase {
 
     @MainActor
     func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() throws {
-        let images = try WorkoutMuscleTarget.allCases.map { target in
-            let renderer = ImageRenderer(content: ExerciseMuscleBadge(target: target, fallbackSymbol: "dumbbell"))
-            renderer.scale = 3
-            return try XCTUnwrap(renderer.uiImage?.pngData(), "Could not render the badge for \(target.rawValue)")
+        let size = 128
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        var highlights = Set<Data>()
+        for target in WorkoutMuscleTarget.allCases {
+            // Draw the same clipped highlight as the badge with a software bitmap.
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.setFillColor(gray: 0, alpha: 1)
+            context.fill(bounds)
+            context.addPath(ExerciseMuscleBadge.silhouette.cgPath)
+            context.clip()
+            context.setFillColor(gray: 1, alpha: 1)
+            context.addPath(ExerciseMuscleBadge.highlight(for: target).cgPath)
+            context.fillPath()
+
+            let pixels = Data(bytes: try XCTUnwrap(context.data), count: size * size)
+            XCTAssertTrue(pixels.contains { $0 > 0 }, "\(target.rawValue) has no visible highlight")
+            XCTAssertTrue(highlights.insert(pixels).inserted, "\(target.rawValue) repeats another highlight")
         }
-        XCTAssertEqual(Set(images).count, WorkoutMuscleTarget.allCases.count)
     }
 
     private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = [],

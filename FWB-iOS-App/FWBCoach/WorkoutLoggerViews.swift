@@ -10744,7 +10744,7 @@ struct ExerciseMuscleBadge: View {
         .clipShape(outline)
     }
 
-    private static let silhouette: Path = {
+    static let silhouette: Path = {
         var path = Path()
         path.addEllipse(in: CGRect(x: 43, y: 2, width: 14, height: 14))
         path.addRoundedRect(in: CGRect(x: 47, y: 15, width: 6, height: 9), cornerSize: CGSize(width: 2, height: 2))
@@ -10786,7 +10786,7 @@ struct ExerciseMuscleBadge: View {
         return path
     }()
 
-    private static func highlight(for target: WorkoutMuscleTarget) -> Path {
+    static func highlight(for target: WorkoutMuscleTarget) -> Path {
         var path = Path()
         func pair(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
             path.addEllipse(in: CGRect(x: x, y: y, width: width, height: height))
