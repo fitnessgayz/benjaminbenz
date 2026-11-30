@@ -13237,6 +13237,7 @@
     },
     {
       "name": "Bulgarian Split Squat",
+      "catalogName": "Bulgarian Split Squat (Two Dumbbells)",
       "motionUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/bulgarian-split-squat-anatomy.webp",
       "demoUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-videos/generated/2026-09-30/bulgarian-split-squat.mp4",
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/bulgarian-split-squat.webp"
@@ -13249,6 +13250,7 @@
     },
     {
       "name": "Two Dumbbell Bulgarian Split Squat",
+      "active": false,
       "motionUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-videos/generated/2026-09-30/bulgarian-split-squat.mp4",
       "demoUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-videos/generated/2026-09-30/bulgarian-split-squat.mp4",
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/two-dumbbell-bulgarian-split-squat.webp"
@@ -13405,6 +13407,7 @@
     },
     {
       "name": "Lateral Tube Walk",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/lateral-tube-walk.webp"
     },
     {
@@ -14092,14 +14095,17 @@
     },
     {
       "name": "incline dumbbell row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/incline-dumbbell-row.webp"
     },
     {
       "name": "Incline chest press",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/incline-chest-press.webp"
     },
     {
       "name": "Incline bench press",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/incline-bench-press.webp"
     },
     {
@@ -14108,10 +14114,12 @@
     },
     {
       "name": "Incline Dumbbell Row — Wide Overhand Grip",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/incline-dumbbell-row-wide-overhand-grip.webp"
     },
     {
       "name": "DB Shoulder Press",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/db-shoulder-press.webp",
       "motionUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/db-shoulder-press-anatomy.webp"
     },
@@ -14121,6 +14129,7 @@
     },
     {
       "name": "Flat Bench Chest",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/flat-bench-chest.webp"
     },
     {
@@ -14129,6 +14138,7 @@
     },
     {
       "name": "lat pull neutral grip",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/lat-pull-neutral-grip.webp"
     },
     {
@@ -14154,10 +14164,12 @@
     },
     {
       "name": "Abduction",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/abduction.webp"
     },
     {
       "name": "Seated Cable Row - neutral grip",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/seated-cable-row-neutral-grip.webp"
     },
     {
@@ -14171,6 +14183,7 @@
     },
     {
       "name": "Back Extension (Glute Focus) Machine",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/back-extension-glute-focus-machine.webp"
     },
     {
@@ -14179,6 +14192,7 @@
     },
     {
       "name": "Chest-Supported Row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/chest-supported-row.webp"
     },
     {
@@ -14211,6 +14225,7 @@
     },
     {
       "name": "Reverse Delt Flys",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/reverse-delt-flys.webp"
     },
     {
@@ -14223,6 +14238,7 @@
     },
     {
       "name": "Incline Row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/incline-row.webp"
     },
     {
@@ -14312,6 +14328,7 @@
     },
     {
       "name": "Ankle Rocks",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/ankle-rocks.webp"
     },
     {
@@ -14358,6 +14375,7 @@
     },
     {
       "name": "Double-dumbbell front squat",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/double-dumbbell-front-squat.webp"
     },
     {
@@ -14459,6 +14477,7 @@
     },
     {
       "name": "Lean-away lateral raise",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/lean-away-lateral-raise.webp"
     },
     {
@@ -14752,6 +14771,7 @@
     },
     {
       "name": "Hip Flexor Stretch",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/hip-flexor-stretch.webp"
     },
     {
@@ -14856,14 +14876,17 @@
     },
     {
       "name": "Frontal Raise",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/frontal-raise.webp"
     },
     {
       "name": "Seated Neutral Grip Row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/seated-neutral-grip-row.webp"
     },
     {
       "name": "Seated row overhand wide grip",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/seated-row-overhand-wide-grip.webp"
     },
     {
@@ -14889,10 +14912,12 @@
     },
     {
       "name": "Outer thigh",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/outer-thigh.webp"
     },
     {
       "name": "Tricep rope pull",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/tricep-rope-pull.webp"
     },
     {
@@ -15025,6 +15050,7 @@
     },
     {
       "name": "Incline Cable Fly",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/incline-cable-fly.webp"
     },
     {
@@ -15090,6 +15116,7 @@
     },
     {
       "name": "Decline Cable Fly",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/decline-cable-fly.webp"
     },
     {
@@ -15207,6 +15234,7 @@
     },
     {
       "name": "Cross over cable back",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/cross-over-cable-back.webp"
     },
     {
@@ -15235,6 +15263,7 @@
     },
     {
       "name": "Bicycle Kicks",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/bicycle-kicks.webp"
     },
     {
