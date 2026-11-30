@@ -168,6 +168,12 @@
     });
   }
 
+  function renderAffiliation(studioName) {
+    get("studio").textContent = studioName || "";
+    get("studio").hidden = !studioName;
+    get("affiliation").defaultValue = studioName || "";
+  }
+
   async function refreshHome() {
     const generation = state.generation;
     const current = (selectionRefresh ?? 0) + 1;
@@ -192,8 +198,7 @@
       get("access").hidden = true;
       get("name").textContent = home.trainer.display_name;
       get("identity").hidden = false;
-      get("studio").textContent = home.trainer.studio_name || "";
-      get("studio").hidden = !home.trainer.studio_name;
+      renderAffiliation(home.trainer.studio_name);
       get("client-count").textContent = home.clients.length;
       get("invite-count").textContent = home.invites.filter((invite) => invite.state === "pending").length;
       if (state.client && !home.clients.some((record) => record.assignment_id === state.client.assignment_id)) clearClient();
@@ -737,6 +742,9 @@
     get("invite-count").textContent = "0";
     get("unread-count").textContent = "0";
     get("invite-form").reset();
+    get("affiliation").defaultValue = "";
+    get("affiliation-form").reset();
+    get("affiliation-status").textContent = "";
     clearInviteLink();
     get("invite-card").hidden = true;
     libraryLoaded = false;
@@ -860,6 +868,18 @@
     }
     if (!get("log-sets").children.length) addLogSet();
   });
+  bindForm(get("affiliation-form"), get("affiliation-status"), async (data) => {
+    const studioName = await rpc("gruntr_trainer_set_affiliation", {
+      p_studio_name: String(data.get("studio") || "").trim() || null
+    });
+    // An earlier home request may still contain the previous company name.
+    selectionRefresh = (selectionRefresh ?? 0) + 1;
+    state.home.trainer.studio_name = studioName;
+    renderAffiliation(studioName);
+    get("affiliation-form").reset();
+    get("affiliation-status").textContent = "Trainer profile saved.";
+  }, "Couldn’t save the trainer profile. Try again.");
+
   bindForm(get("log-form"), get("log-status"), async (data) => {
     const rows = [...get("log-sets").children];
     if (rows.length > 200) {

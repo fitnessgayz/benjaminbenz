@@ -487,7 +487,7 @@ begin
     perform spotter_private.require_gruntr_owner();
     return (
         select coalesce(jsonb_agg(jsonb_build_object(
-            'email', t.email, 'display_name', t.display_name
+            'email', t.email, 'display_name', t.display_name, 'studio_name', t.studio_name
         ) order by lower(t.display_name), t.id), '[]'::jsonb)
         from trainer_workspace_private.trainers t
         where t.enabled and not t.personal_training_only
@@ -499,6 +499,7 @@ $$;
 create table trainer_workspace_private.trainer_access_invites (
     email text primary key,
     display_name text not null,
+    studio_name text check (studio_name is null or char_length(studio_name) between 1 and 100),
     invited_by uuid references auth.users(id) on delete cascade not null,
     expires_at timestamptz not null,
     accepted_at timestamptz
@@ -506,11 +507,25 @@ create table trainer_workspace_private.trainer_access_invites (
 alter table trainer_workspace_private.trainer_access_invites enable row level security;
 revoke all on trainer_workspace_private.trainer_access_invites from public, anon, authenticated;
 
-create function trainer_workspace_private.owner_invite_trainer(p_email text, p_name text) returns jsonb
+create function trainer_workspace_private.normalize_studio_name(p_studio_name text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare
+    cleaned text := nullif(btrim(p_studio_name), '');
+begin
+    if char_length(cleaned) > 100 or cleaned ~ '[[:cntrl:]]' then
+        raise exception 'Use up to 100 characters for the studio or company name.' using errcode = '22023';
+    end if;
+    return cleaned;
+end;
+$$;
+revoke all on function trainer_workspace_private.normalize_studio_name(text) from public, anon, authenticated;
+
+create function trainer_workspace_private.owner_invite_trainer(p_email text, p_name text, p_studio_name text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
     invite_email text := lower(btrim(p_email));
     invite_name text := btrim(p_name);
+    invite_studio_name text;
     invite_expiry timestamptz := now() + interval '7 days';
 begin
     perform spotter_private.require_gruntr_owner();
@@ -523,10 +538,11 @@ begin
     if exists (select 1 from trainer_workspace_private.trainers t where t.email = invite_email and t.enabled) then
         raise exception 'This trainer already has access.' using errcode = '23505';
     end if;
-    insert into trainer_workspace_private.trainer_access_invites (email, display_name, invited_by, expires_at)
-    values (invite_email, invite_name, auth.uid(), invite_expiry)
-    on conflict (email) do update set display_name = excluded.display_name, invited_by = excluded.invited_by,
-        expires_at = excluded.expires_at, accepted_at = null;
+    invite_studio_name := trainer_workspace_private.normalize_studio_name(p_studio_name);
+    insert into trainer_workspace_private.trainer_access_invites (email, display_name, studio_name, invited_by, expires_at)
+    values (invite_email, invite_name, invite_studio_name, auth.uid(), invite_expiry)
+    on conflict (email) do update set display_name = excluded.display_name, studio_name = excluded.studio_name,
+        invited_by = excluded.invited_by, expires_at = excluded.expires_at, accepted_at = null;
     return jsonb_build_object('email', invite_email, 'expires_at', invite_expiry);
 end;
 $$;
@@ -547,15 +563,30 @@ begin
         raise exception 'End your client connection before accepting trainer access.' using errcode = '42501';
     end if;
 
-    insert into trainer_workspace_private.trainers (id, email, display_name, approved_by)
-    values (actor_id, actor_email, invite.display_name, invite.invited_by)
+    insert into trainer_workspace_private.trainers as trainer (id, email, display_name, studio_name, approved_by)
+    values (actor_id, actor_email, invite.display_name, invite.studio_name, invite.invited_by)
     on conflict (id) do update set display_name = excluded.display_name, enabled = true,
+        studio_name = coalesce(trainer.studio_name, excluded.studio_name),
         approved_by = excluded.approved_by, approved_at = now()
-    where trainer_workspace_private.trainers.email = actor_email
-        and not trainer_workspace_private.trainers.personal_training_only;
+    where trainer.email = actor_email and not trainer.personal_training_only;
     if not found then return false; end if;
     update trainer_workspace_private.trainer_access_invites set accepted_at = now() where email = actor_email;
     return true;
+end;
+$$;
+
+create function trainer_workspace_private.set_affiliation(p_studio_name text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+    actor trainer_workspace_private.trainers := trainer_workspace_private.require_trainer();
+    saved_name text := trainer_workspace_private.normalize_studio_name(p_studio_name);
+begin
+    update trainer_workspace_private.trainers t set studio_name = saved_name
+    where t.id = actor.id and t.email = actor.email and t.enabled;
+    if not found then
+        raise exception 'This account needs trainer approval.' using errcode = '42501';
+    end if;
+    return saved_name;
 end;
 $$;
 
@@ -565,19 +596,25 @@ create function public.gruntr_admin_app_users(p_search text default '', p_after 
 language sql stable set search_path = '' as $$ select trainer_workspace_private.owner_app_users(p_search, p_after); $$;
 create function public.gruntr_admin_gcoach_trainers() returns jsonb
 language sql stable set search_path = '' as $$ select trainer_workspace_private.owner_gcoach_trainers(); $$;
-create function public.gruntr_admin_invite_trainer(p_email text, p_name text) returns jsonb
-language sql set search_path = '' as $$ select trainer_workspace_private.owner_invite_trainer(p_email, p_name); $$;
+create function public.gruntr_admin_invite_trainer(p_email text, p_name text, p_studio_name text default null) returns jsonb
+language sql set search_path = '' as $$ select trainer_workspace_private.owner_invite_trainer(p_email, p_name, p_studio_name); $$;
+create function public.gruntr_trainer_set_affiliation(p_studio_name text) returns text
+language sql set search_path = '' as $$ select trainer_workspace_private.set_affiliation(p_studio_name); $$;
 create function public.gruntr_claim_trainer_access() returns boolean
 language sql set search_path = '' as $$ select trainer_workspace_private.claim_trainer_access(); $$;
 
 revoke all on function trainer_workspace_private.prepare_owner_gcoach(),
     trainer_workspace_private.owner_app_users(text, uuid), trainer_workspace_private.owner_gcoach_trainers(),
-    trainer_workspace_private.owner_invite_trainer(text, text), trainer_workspace_private.claim_trainer_access(),
+    trainer_workspace_private.owner_invite_trainer(text, text, text), trainer_workspace_private.claim_trainer_access(),
+    trainer_workspace_private.set_affiliation(text),
     public.gruntr_prepare_owner_gcoach(), public.gruntr_admin_app_users(text, uuid), public.gruntr_admin_gcoach_trainers(),
-    public.gruntr_admin_invite_trainer(text, text), public.gruntr_claim_trainer_access()
+    public.gruntr_admin_invite_trainer(text, text, text), public.gruntr_claim_trainer_access(),
+    public.gruntr_trainer_set_affiliation(text)
     from public, anon, authenticated;
 grant execute on function trainer_workspace_private.prepare_owner_gcoach(),
     trainer_workspace_private.owner_app_users(text, uuid), trainer_workspace_private.owner_gcoach_trainers(),
-    trainer_workspace_private.owner_invite_trainer(text, text), trainer_workspace_private.claim_trainer_access(),
+    trainer_workspace_private.owner_invite_trainer(text, text, text), trainer_workspace_private.claim_trainer_access(),
+    trainer_workspace_private.set_affiliation(text),
     public.gruntr_prepare_owner_gcoach(), public.gruntr_admin_app_users(text, uuid), public.gruntr_admin_gcoach_trainers(),
-    public.gruntr_admin_invite_trainer(text, text), public.gruntr_claim_trainer_access() to authenticated;
+    public.gruntr_admin_invite_trainer(text, text, text), public.gruntr_claim_trainer_access(),
+    public.gruntr_trainer_set_affiliation(text) to authenticated;

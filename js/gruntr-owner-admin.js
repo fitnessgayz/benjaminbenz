@@ -146,9 +146,11 @@
     }
   }
 
-  function directoryRow(name, detail) {
+  function directoryRow(name, detail, affiliation) {
     const row = create("li", "owner-card");
-    row.append(create("strong", null, name || detail), create("p", "owner-meta", detail));
+    row.append(create("strong", null, name || detail));
+    if (affiliation) row.append(create("p", "owner-meta", affiliation));
+    row.append(create("p", "owner-meta", detail));
     return row;
   }
 
@@ -212,7 +214,7 @@
     try {
       const trainers = await rpc("gruntr_admin_gcoach_trainers");
       if (current !== trainerRequest) return;
-      list.append(...trainers.map((trainer) => directoryRow(trainer.display_name, trainer.email)));
+      list.append(...trainers.map((trainer) => directoryRow(trainer.display_name, trainer.email, trainer.studio_name)));
       status.textContent = trainers.length ? "" : "No active trainers yet.";
     } catch (error) {
       if (current === trainerRequest) displayError(error, status, "Couldn’t load trainers. Try again.");
@@ -234,7 +236,9 @@
     status.textContent = "Creating invitation…";
     try {
       const invite = await rpc("gruntr_admin_invite_trainer", {
-        p_name: form.elements.name.value.trim(), p_email: form.elements.email.value.trim()
+        p_name: form.elements.name.value.trim(),
+        p_email: form.elements.email.value.trim(),
+        p_studio_name: form.elements.studio.value.trim() || null
       });
       if (current !== inviteVersion || activeTab !== "trainers") return;
       const subject = encodeURIComponent("Your GCoach trainer invitation");
@@ -248,7 +252,7 @@
       element("trainer-draft").focus();
     } catch (error) {
       if (current !== inviteVersion || activeTab !== "trainers") return;
-      if (error.code === "22023") status.textContent = "Enter a valid trainer name and email.";
+      if (error.code === "22023") status.textContent = error.message || "Check the trainer name, email, and company name.";
       else if (error.code === "23505") status.textContent = "That trainer already has access.";
       else displayError(error, status, "Couldn’t create the invite. Try again.");
     } finally {

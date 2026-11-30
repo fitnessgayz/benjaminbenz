@@ -53,7 +53,14 @@ begin
     assert directory #>> '{users,0,email}' = 'app-only-fixture@example.test';
     assert jsonb_array_length(public.gruntr_admin_app_users('Owner client', null)->'users') = 0;
     assert jsonb_array_length(public.gruntr_admin_gcoach_trainers()) = 1;
-    perform public.gruntr_admin_invite_trainer('invited-fixture@example.test', 'Invited coach');
+    begin
+        perform public.gruntr_admin_invite_trainer('invited-fixture@example.test', 'Invited coach', repeat('x', 101));
+        raise exception 'An oversized company name was accepted';
+    exception when invalid_parameter_value then null;
+    end;
+    perform public.gruntr_admin_invite_trainer(
+        'invited-fixture@example.test', 'Invited coach', '  Eastside Strength  '
+    );
 end;
 $$;
 
@@ -61,6 +68,11 @@ select set_config('request.jwt.claims', '{"sub":"18b210bf-89bd-4928-90df-994af05
 do $$
 begin
     assert not public.gruntr_claim_trainer_access();
+    begin
+        perform public.gruntr_trainer_set_affiliation('Unapproved member company');
+        raise exception 'An app-only member set a trainer affiliation';
+    exception when insufficient_privilege then null;
+    end;
     begin
         perform public.gruntr_admin_app_users('', null);
         raise exception 'An app-only member read the admin directory';
@@ -75,6 +87,12 @@ begin
     assert public.gruntr_claim_trainer_access();
     assert not public.gruntr_claim_trainer_access(), 'Invitation was replayable';
     assert jsonb_array_length(public.gruntr_trainer_home()->'clients') = 0;
+    assert public.gruntr_trainer_home() #>> '{trainer,studio_name}' = 'Eastside Strength';
+    assert public.gruntr_trainer_set_affiliation('  Avery Brooks Training  ') = 'Avery Brooks Training';
+    assert public.gruntr_trainer_home() #>> '{trainer,studio_name}' = 'Avery Brooks Training';
+    assert public.gruntr_trainer_set_affiliation('   ') is null, 'Blank affiliation should clear the field';
+    assert public.gruntr_trainer_home() #>> '{trainer,studio_name}' is null;
+    assert public.gruntr_trainer_set_affiliation('Independent Coaching') = 'Independent Coaching';
     begin
         perform public.gruntr_prepare_owner_gcoach();
         raise exception 'A trainer could enter owner mode';
@@ -100,6 +118,10 @@ select set_config('request.jwt.claims', '{"sub":"18b210bf-89bd-4928-90df-994af05
 do $$
 begin
     assert jsonb_array_length(public.gruntr_trainer_home()->'clients') = 0;
+    assert exists (
+        select 1 from jsonb_array_elements(public.gruntr_admin_gcoach_trainers()) trainer
+        where trainer->>'email' = 'invited-fixture@example.test' and trainer->>'studio_name' = 'Independent Coaching'
+    ), 'Admin should see the trainer’s current company name';
     begin
         perform public.trainer_get_client('18b210bf-89bd-4928-90df-994af05c0002');
         raise exception 'A former personal-training member stayed accessible';

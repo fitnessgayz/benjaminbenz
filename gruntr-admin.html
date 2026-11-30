@@ -60,6 +60,8 @@
               <input id="owner-trainer-name" name="name" maxlength="100" required>
               <label for="owner-trainer-email">Trainer email</label>
               <input id="owner-trainer-email" name="email" type="email" maxlength="254" required>
+              <label for="owner-trainer-studio">Studio or company name (optional)</label>
+              <input id="owner-trainer-studio" name="studio" maxlength="100" autocomplete="organization">
               <button class="button button-dark" type="submit">Create invitation</button>
             </form>
             <p class="owner-status" data-owner-trainer-invite-status role="status"></p>
@@ -203,6 +205,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=workspace-1"></script>
+  <script src="/js/gruntr-owner-admin.js?v=trainer-affiliation-1"></script>
 </body>
 </html>
