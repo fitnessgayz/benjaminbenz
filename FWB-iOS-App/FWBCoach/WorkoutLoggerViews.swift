@@ -10713,15 +10713,7 @@ struct ExerciseMuscleBadge: View {
     var body: some View {
         Group {
             if let target {
-                Canvas { graphics, size in
-                    var context = graphics
-                    context.scaleBy(x: size.width / 100, y: size.height / 100)
-                    context.fill(Self.silhouette, with: .color(Color.fwbBrandPrimaryInk))
-                    context.clip(to: Self.silhouette)
-                    context.fill(Self.highlight(for: target), with: .color(Color.fwbLime))
-                    context.stroke(Self.anatomy(for: target), with: .color(.white.opacity(0.28)), lineWidth: 1.5)
-                }
-                .frame(width: size * 0.86, height: size * 0.88)
+                drawing(for: target)
             } else {
                 Image(systemName: fallbackSymbol)
                     .font(FWBFont.sized(size * 0.46).weight(.bold))
@@ -10732,6 +10724,24 @@ struct ExerciseMuscleBadge: View {
         .background(Color.fwbAccentFill,
             in: RoundedRectangle(cornerRadius: min(FWBLayout.controlRadius, size * 0.22), style: .continuous))
         .accessibilityHidden(true)
+    }
+
+    private func drawing(for target: WorkoutMuscleTarget) -> some View {
+        let width = size * 0.86
+        let height = size * 0.88
+        let scale = CGAffineTransform(scaleX: width / 100, y: height / 100)
+        let outline = Self.silhouette.applying(scale)
+
+        return ZStack {
+            outline.fill(Color.fwbBrandPrimaryInk)
+            Self.highlight(for: target).applying(scale).fill(Color.fwbLime)
+            Self.anatomy(for: target)
+                .strokedPath(StrokeStyle(lineWidth: 1.5))
+                .applying(scale)
+                .fill(.white.opacity(0.28))
+        }
+        .frame(width: width, height: height)
+        .clipShape(outline)
     }
 
     private static let silhouette: Path = {
