@@ -16,9 +16,9 @@
   <script defer src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script defer src="/js/auth-session.js?v=remember-login-2"></script>
   <script defer src="/js/profile-photo-processor.js?v=1"></script>
-  <script defer src="/js/client-spotter-profile.js?v=3"></script>
-  <script defer src="/js/client-spotter-connections.js?v=3"></script>
-  <script defer src="/js/client-spotter.js?v=4"></script>
+  <script defer src="/js/client-spotter-profile.js?v=4"></script>
+  <script defer src="/js/client-spotter-connections.js?v=4"></script>
+  <script defer src="/js/client-spotter.js?v=5"></script>
 </head>
 <body class="spotter-page">
   <a class="spotter-skip" href="#spotter-content">Skip to Spotter</a>
@@ -31,6 +31,15 @@
   <main id="spotter-content" class="spotter-content" tabindex="-1">
     <p class="spotter-feedback" data-spotter-notice role="status" aria-live="polite"></p>
     <p class="spotter-muted" data-spotter-loading role="status">Loading Spotter…</p>
+    <section class="spotter-card spotter-stack" data-spotter-preview hidden aria-labelledby="spotter-preview-title">
+      <h2 id="spotter-preview-title">Join a group or find a workout partner</h2>
+      <p>Create a GRUNTR account or sign in to join a local group. You can create a Spotter profile just for Groups and keep workout partner matching off.</p>
+      <p class="spotter-muted">You can turn on Discover and Matches later in your Spotter profile.</p>
+      <div class="spotter-actions">
+        <a class="spotter-primary" href="/client-access-request.html">Request a GRUNTR account</a>
+        <a class="spotter-secondary" href="/client-login.html" data-spotter-preview-login>Sign in</a>
+      </div>
+    </section>
     <section id="spotter-discover" class="spotter-stack" data-spotter-discover hidden aria-label="Discover"></section>
     <section id="spotter-network" class="spotter-stack" data-spotter-network hidden aria-label="Spotter connections"></section>
     <section id="spotter-profile" class="spotter-stack" data-spotter-profile hidden aria-label="Spotter profile"></section>

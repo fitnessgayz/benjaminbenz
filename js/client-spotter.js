@@ -31,6 +31,7 @@
   const networkRoot = document.querySelector("[data-spotter-network]");
   const nav = document.querySelector("[data-spotter-navigation]");
   const status = document.querySelector("[data-spotter-loading]");
+  const signedOutPreview = document.querySelector("[data-spotter-preview]");
   const notice = document.querySelector("[data-spotter-notice]");
   const dialog = document.querySelector("[data-spotter-dialog]");
   const dialogTitle = dialog.querySelector("[data-spotter-dialog-title]");
@@ -121,10 +122,20 @@
     nav.hidden = true;
   }
 
+  function loginURL() {
+    const destination = "/client-spotter.html" + window.location.hash;
+    return "/client-login.html?return_to=" + encodeURIComponent(destination);
+  }
+
   function goToLogin() {
     closePage();
-    const destination = "/client-spotter.html" + window.location.hash;
-    window.location.replace("/client-login.html?return_to=" + encodeURIComponent(destination));
+    window.location.replace(loginURL());
+  }
+
+  function showSignedOutPreview() {
+    status.hidden = true;
+    signedOutPreview.querySelector("[data-spotter-preview-login]").href = loginURL();
+    signedOutPreview.hidden = false;
   }
 
   async function scoped(operation) {
@@ -175,7 +186,7 @@
 
   function showTab(value) {
     if (closed || !profileView || !networkView) return;
-    const clubsOnly = profile?.clubs_only === true;
+    const clubsOnly = Boolean(profile) && profile.active !== true;
     const next = clubsOnly ? (value === "profile" ? "profile" : "groups")
       : profile?.active === true && tabs.has(value) ? value : "profile";
     if (next !== tab) {
@@ -189,7 +200,7 @@
       }
     }
     tab = next;
-    nav.hidden = profile?.active !== true && !clubsOnly;
+    nav.hidden = !profile;
     nav.toggleAttribute("data-clubs-only", clubsOnly);
     nav.querySelectorAll("[data-spotter-tab]").forEach(node => {
       node.hidden = clubsOnly && !["groups", "profile"].includes(node.dataset.spotterTab);
@@ -631,7 +642,7 @@
         auth: { storage: auth.storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
       });
       const { data, error } = await client.auth.getUser();
-      if (auth.requiresLogin(error) || (!error && !data?.user)) return goToLogin();
+      if (auth.requiresLogin(error) || (!error && !data?.user)) return showSignedOutPreview();
       if (error) throw error;
       user = data.user;
       preferences = readPreferences();
