@@ -28,6 +28,10 @@ verify_jwt = false
 [functions.save-client-program]
 verify_jwt = false
 
+# Studio uses a revocable, per-client bearer verified by the transfer RPCs.
+[functions.studio-program-transfer]
+verify_jwt = false
+
 [functions.notify-client-password-set]
 verify_jwt = false
 

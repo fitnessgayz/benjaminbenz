@@ -147,6 +147,43 @@
 .owner-post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
 .owner-post-card blockquote { margin: 8px 0 10px; padding-left: 12px; border-inline-start: 2px solid var(--line); }
 .owner-actions { margin-top: 10px; }
+.owner-studio {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.owner-studio-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.owner-studio-form label { font-weight: 650; }
+.owner-studio-form :is(input, select) { width: 100%; margin-bottom: 5px; }
+.owner-studio-form .button { justify-self: start; }
+.owner-studio-key {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+.gruntr-owner .owner-studio-key input {
+  width: 100%;
+  margin-top: 8px;
+  font-family: ui-monospace, monospace;
+}
+.owner-studio-list:empty { display: none; }
+.owner-studio-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.owner-studio-link + .owner-studio-link { border-top: 1px solid var(--line); }
 .gruntr-owner .button {
   display: inline-flex;
   align-items: center;

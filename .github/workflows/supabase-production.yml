@@ -7,6 +7,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/functions/gym-search/**'
       - 'supabase/functions/request-client-access/**'
+      - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
       - 'supabase/config.toml'
       - 'supabase/storage-assets/**'
@@ -18,6 +19,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/functions/gym-search/**'
       - 'supabase/functions/request-client-access/**'
+      - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
       - 'supabase/config.toml'
       - 'supabase/storage-assets/**'
@@ -82,6 +84,8 @@ jobs:
           version: 2.116.0
       - name: Deploy coach web push notifications
         run: supabase functions deploy fwb-web-push --use-api --project-ref "$SUPABASE_PROJECT_ID"
+      - name: Deploy Studio program transfer
+        run: supabase functions deploy studio-program-transfer --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Verify uploaded bytes and exercise mappings
         run: node scripts/supabase/deploy-media.mjs verify
       - name: Deploy authenticated gym search function
