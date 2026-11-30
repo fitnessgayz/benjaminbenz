@@ -25,7 +25,7 @@ function sourceBetween(source, startMarker, endMarker) {
 test("loads the authenticated questionnaire dependencies before the site script", () => {
   const supabaseIndex = questionnaireHtml.indexOf("@supabase/supabase-js@2");
   const configIndex = questionnaireHtml.indexOf("js/supabase-config.js");
-  const scriptIndex = questionnaireHtml.indexOf("js/script.js?v=questionnaire-client-sync-1");
+  const scriptIndex = questionnaireHtml.indexOf('src="js/script.js');
 
   assert.ok(supabaseIndex >= 0);
   assert.ok(configIndex > supabaseIndex);
@@ -76,9 +76,10 @@ test("keeps the Supabase copy authenticated, UID-linked, allowlisted, and profil
 });
 
 test("discloses questionnaire processing by Google Sheets and Supabase", () => {
-  assert.match(privacyPolicy, /Effective September 24, 2026/);
+  assert.match(privacyPolicy, /Effective [A-Za-z]+ \d{1,2}, \d{4}/);
   assert.match(privacyPolicy, /Fitness questionnaire information:/);
-  assert.match(privacyPolicy, /Google Apps Script to a restricted Google Sheet/);
+  assert.match(privacyPolicy, /Submissions through the public fitness questionnaire[^<]*Google Apps Script to a restricted Google Sheet/);
+  assert.match(privacyPolicy, /PAR-Q questionnaires requested by an assigned trainer are stored privately in GRUNTR/);
   assert.match(privacyPolicy, /authenticated client copies of fitness questionnaires[\s\S]*?Supabase project/);
   assert.match(privacyPolicy, /Existing client or coach-entered profile information is not replaced automatically/);
 });

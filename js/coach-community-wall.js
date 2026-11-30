@@ -119,7 +119,7 @@
       return;
     }
     if (String(data.user.email || '').toLowerCase() !== 'benjaminbenz.fit@gmail.com') {
-      status.textContent = 'This page is available to the GRUNTR Coach account.';
+      status.textContent = 'This page is available to the G Coach web account.';
       return;
     }
     openComment = window.FWBCoachFeedComment?.create({

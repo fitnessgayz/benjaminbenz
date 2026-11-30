@@ -6,11 +6,13 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#f2f4f6">
-  <title>GRUNTR Coach</title>
+  <meta name="application-name" content="G Coach web">
+  <meta name="apple-mobile-web-app-title" content="G Coach web">
+  <title>G Coach web</title>
   <link rel="icon" sizes="32x32" href="/images/gruntr/wave-barbell-light/icon-32.png">
   <link rel="apple-touch-icon" href="/images/gruntr/wave-barbell-light/icon-180.png">
   <script src="/js/coach-theme.js?v=mode-logos-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=1">
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=parq-1">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
@@ -20,7 +22,7 @@
         data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
         data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png">
       <div class="trainer-brand-copy">
-        <strong>GRUNTR Coach</strong>
+        <strong>G Coach web</strong>
         <p id="trainer-identity" class="trainer-identity" hidden>
           <span id="trainer-name"></span><span id="trainer-studio" hidden></span>
         </p>
@@ -111,6 +113,7 @@
               <button type="button" data-client-view="history">Workout history</button>
               <button type="button" data-client-view="progress">Progress</button>
               <button type="button" data-client-view="checkins">Check-ins</button>
+              <button type="button" data-client-view="parq">PAR-Q</button>
               <button type="button" data-client-view="messages">Messages</button>
               <button type="button" data-client-view="notes">Private notes</button>
             </nav>
@@ -149,6 +152,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/trainer-workspace.js?v=1"></script>
+  <script src="/js/gruntr-parq-fields.js?v=1"></script>
+  <script src="/js/trainer-workspace.js?v=parq-1"></script>
 </body>
 </html>

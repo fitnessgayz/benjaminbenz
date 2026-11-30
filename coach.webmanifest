@@ -1,7 +1,7 @@
 {
   "id": "/coach-app",
-  "name": "GRUNTR Coach",
-  "short_name": "GRUNTR Coach",
+  "name": "G Coach web",
+  "short_name": "G Coach web",
   "description": "Coach workspace for Fitness with Benjamin.",
   "start_url": "/coach-admin.html",
   "scope": "/",

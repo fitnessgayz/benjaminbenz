@@ -4419,7 +4419,7 @@ function configureClientProgressAccess() {
   });
 
   if (coachPreview) {
-    setClientProgressStatus("Client measurements are read-only here. Use GRUNTR Coach to make changes.");
+    setClientProgressStatus("Client measurements are read-only here. Use G Coach web to make changes.");
     setClientProgressPhotoStatus("Client progress photos are read-only in Coach View.");
     setClientDexaStatus("DEXA reports are read-only in Coach View.");
   }
@@ -5253,7 +5253,7 @@ function handleClientProgressPhotoUpload() {
       fileInput.value = "";
       noteInput.value = "";
       await loadClientProgressPhotos();
-      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and GRUNTR Coach.");
+      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and G Coach web.");
     } catch (error) {
       setClientProgressPhotoStatus(error?.message || "Photo upload failed.");
     } finally {
@@ -20801,7 +20801,7 @@ function handleClientProgressSave() {
     }
 
     renderProgress(data || []);
-    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and GRUNTR Coach.");
+    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and G Coach web.");
 
     if (button) {
       button.disabled = false;
@@ -23341,7 +23341,7 @@ async function handleCoachPortalLogin() {
 
       if (!isCoachPortalEmail(loginData.user?.email)) {
         await supabaseClient.auth.signOut();
-        if (status) status.textContent = "This login is not authorized for GRUNTR Coach.";
+        if (status) status.textContent = "This login is not authorized for G Coach web.";
         return;
       }
 
@@ -23518,7 +23518,7 @@ async function loadDashboard() {
     if (!targetClientEmail) {
       setDashboardMessage(
         "Choose a client",
-        "Select a client in GRUNTR Coach, then open Client View."
+        "Select a client in G Coach web, then open Client View."
       );
       return;
     }

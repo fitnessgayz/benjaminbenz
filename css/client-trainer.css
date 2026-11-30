@@ -108,3 +108,34 @@ dialog.trainer-connection-card::backdrop { background: rgba(0, 0, 0, .6); }
 }
 .trainer-connection-thread li span { color: var(--muted); font-size: .875rem; }
 .trainer-connection-thread li p { color: var(--ink); white-space: pre-wrap; }
+.parq-requests { list-style: none; margin: 0; padding: 0; }
+.parq-requests a { font-weight: 650; width: fit-content; }
+.parq-request-state { font-weight: 650; }
+.parq-identity, .parq-answers { margin: 0; overflow-wrap: anywhere; }
+.parq-identity dt, .parq-answers dt { color: var(--ink); font-weight: 650; }
+.parq-identity dd, .parq-answers dd { margin: 0 0 .6rem; color: var(--muted); }
+.parq-identity dd:last-child, .parq-answers dd:last-child { margin-bottom: 0; }
+.parq-answers dd { white-space: pre-wrap; }
+.parq-form { gap: .75rem; }
+.parq-form .trainer-connection-card { margin: 0; }
+.parq-form details { display: block; }
+.parq-form summary { min-height: 2.25rem; font-weight: 700; cursor: pointer; }
+.parq-field { display: grid; gap: .3rem; }
+.parq-choice-group { border: 0; margin: .45rem 0 0; padding: 0; min-inline-size: 0; }
+.parq-choice-group legend { padding: 0; font-weight: 650; }
+.parq-choices { display: flex; flex-wrap: wrap; gap: .35rem .55rem; }
+.parq-choices label {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: .45rem;
+}
+.parq-choices :is(input[type="radio"], input[type="checkbox"]) {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--link);
+}

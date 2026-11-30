@@ -283,7 +283,7 @@ async function restoreCoachAdminUser() {
   try {
     const { data, error } = await withRequestTimeout(
       coachSupabase.auth.getSession(),
-      "GRUNTR Coach access check timed out."
+      "G Coach web access check timed out."
     );
     if (error) throw error;
 
@@ -4853,7 +4853,7 @@ async function loadPrograms() {
   const { data, error } = programResult;
 
   if (error) {
-    adminStatus("Could not load clients. Check the GRUNTR Coach Supabase policy.");
+    adminStatus("Could not load clients. Check the G Coach web Supabase policy.");
     return;
   }
 
@@ -7445,7 +7445,7 @@ async function deleteClientProgram(program, button) {
   }
 
   const label = program.client_name || program.client_email || "this client";
-  const confirmed = window.confirm(`Delete ${label} from GRUNTR Coach? This removes their saved programs from this workspace.`);
+  const confirmed = window.confirm(`Delete ${label} from G Coach web? This removes their saved programs from this workspace.`);
 
   if (!confirmed) {
     return;
@@ -7476,8 +7476,8 @@ async function deleteClientProgram(program, button) {
   selectedProgramId = nextProgram.id || "";
   fillForm(nextProgram);
   renderClientList();
-  adminStatus("Client deleted from GRUNTR Coach.");
-  profileManagementStatus("Client deleted from GRUNTR Coach.");
+  adminStatus("Client deleted from G Coach web.");
+  profileManagementStatus("Client deleted from G Coach web.");
   if (button) {
     button.disabled = false;
   }
@@ -7764,8 +7764,8 @@ async function copyProgramToClient(program, button, targetEmail, options = {}) {
   }
 
   if (!coachSupabase) {
-    copyClientStatus("GRUNTR Coach is not connected yet.");
-    status("GRUNTR Coach is not connected yet.");
+    copyClientStatus("G Coach web is not connected yet.");
+    status("G Coach web is not connected yet.");
     return;
   }
 
@@ -8149,7 +8149,7 @@ async function handleSendInvite() {
     }
 
     if (!coachSupabase) {
-      inviteStatus("GRUNTR Coach is not connected yet.");
+      inviteStatus("G Coach web is not connected yet.");
       return;
     }
 

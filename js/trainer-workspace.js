@@ -10,6 +10,7 @@
     : null;
   const state = { identity: null, home: null, activity: null, inbox: null, client: null, details: null,
     tab: "home", section: "profile", open: 0, logOpen: 0, generation: 0 };
+  const independentClientSections = new Set(["messages", "notes", "parq"]);
   let logSessionId;
   let libraryLoaded = false;
   let selectionRefresh;
@@ -154,13 +155,13 @@
     rpc("trainer_get_client", { p_client_id: id }).then((detail) => {
       if (state.open !== current || state.client?.id !== id) return;
       state.details = detail;
-      if (!["messages", "notes"].includes(state.section)) renderClient();
+      if (!independentClientSections.has(state.section)) renderClient();
     }).catch((error) => {
       if (state.open !== current || error.name === "AbortError") return;
       if (error.code === "42501") {
         clearClient();
         refreshHome();
-      } else if (!["messages", "notes"].includes(state.section)) {
+      } else if (!independentClientSections.has(state.section)) {
         body.replaceChildren(element("p", message(error, "Couldn’t load this client. Select them again to retry.")));
       }
     });
@@ -182,7 +183,7 @@
       get("studio").hidden = !home.trainer.studio_name;
       get("client-count").textContent = home.clients.length;
       get("invite-count").textContent = home.invites.filter((invite) => invite.state === "pending").length;
-      if (state.client && !home.clients.some((record) => record.id === state.client.id)) clearClient();
+      if (state.client && !home.clients.some((record) => record.assignment_id === state.client.assignment_id)) clearClient();
       refreshRoster();
       renderInvites(home.invites);
     } catch (error) {
@@ -281,6 +282,7 @@
     body.classList.add("trainer-content-stack");
     if (state.section === "messages") { loadConversation(); return; }
     if (state.section === "notes") { loadNote(); return; }
+    if (state.section === "parq") { loadParqRequests(); return; }
     if (!state.details) {
       body.append(element("p", "Loading client…", "trainer-muted"));
       return;
@@ -511,6 +513,142 @@
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = message(error, "Couldn’t load private notes.");
     }
+  }
+
+  async function loadParqRequests() {
+    const client = state.client;
+    const sectionTitle = element("h3", "PAR-Q fitness questionnaire");
+    const list = element("ul", null, "trainer-list");
+    const status = element("p", "", "trainer-status");
+    status.setAttribute("role", "status");
+    const current = () => list.isConnected && state.client?.assignment_id === client.assignment_id && state.section === "parq";
+    const actions = element("div", null, "trainer-actions");
+    const send = button("Send PAR-Q questionnaire", () => changeRequest(async () => {
+      await rpc("gruntr_trainer_request_parq", { p_client_id: client.id });
+      return "Questionnaire sent to " + (client.display_name || "your client") + " in GRUNTR.";
+    }), "trainer-primary");
+    const refresh = button("Refresh", () => load());
+    actions.append(send, refresh);
+    body.append(sectionTitle, actions, status, list);
+
+    let requests = null;
+    let busy = false;
+    function updateControls() {
+      send.disabled = busy || !requests || requests.some((request) => request.state === "pending");
+      refresh.disabled = busy;
+    }
+
+    function renderRequest(request) {
+      const statusLabel = { pending: "Awaiting response", completed: "Completed", cancelled: "Cancelled" }[request.state];
+      const row = record(statusLabel || "Questionnaire", [
+        "Client: " + request.client_name,
+        "Coach: " + request.trainer_name,
+        "Sent " + date(request.sent_at, true),
+        request.completed_at ? "Completed " + date(request.completed_at, true) : ""
+      ]);
+      if (request.state === "pending") {
+        const pendingActions = element("div", null, "trainer-actions");
+        const url = new URL("/client-parq.html", window.location.origin);
+        url.searchParams.set("request", request.id);
+        const copy = button("Copy client link", async () => {
+          try {
+            await navigator.clipboard.writeText(url.href);
+            if (current()) status.textContent = "Client link copied.";
+          } catch {
+            if (!current()) return;
+            const [label, input] = field("Private client link", "text", { readonly: "" }, url.href);
+            copy.replaceWith(label);
+            input.focus();
+            input.select();
+          }
+        });
+        pendingActions.append(copy, button("Cancel request", () => changeRequest(async () => {
+          const cancelled = await rpc("gruntr_trainer_cancel_parq", { p_request_id: request.id });
+          return cancelled ? "Questionnaire request cancelled." : "This request was already updated.";
+        })));
+        row.append(pendingActions);
+      } else if (request.state === "completed") {
+        const details = element("div");
+        const review = button("View answers", async () => {
+          if (details.hasChildNodes()) {
+            details.replaceChildren();
+            review.textContent = "View answers";
+            return;
+          }
+          review.disabled = true;
+          try {
+            const submission = await rpc("gruntr_trainer_parq_request", { p_request_id: request.id });
+            if (!current() || !details.isConnected) return;
+            details.append(parqAnswers(submission.answers));
+            review.textContent = "Hide answers";
+          } catch (error) {
+            if (current() && error.name !== "AbortError") status.textContent = message(error, "Couldn’t open the completed form.");
+          } finally {
+            review.disabled = false;
+          }
+        });
+        row.append(review, details);
+      }
+      return row;
+    }
+
+    async function load(success = "") {
+      status.textContent = "Loading questionnaires…";
+      requests = null;
+      updateControls();
+      refresh.disabled = true;
+      try {
+        const result = await rpc("gruntr_trainer_parq_requests", { p_client_id: client.id });
+        if (!current()) return;
+        requests = result;
+        renderList(list, requests, "No questionnaires sent yet.", renderRequest);
+        status.textContent = success;
+      } catch (error) {
+        if (current() && error.name !== "AbortError") {
+          status.textContent = message(error, "Couldn’t load questionnaires. Try again.");
+        }
+      } finally {
+        updateControls();
+      }
+    }
+
+    async function changeRequest(operation) {
+      if (busy) return;
+      busy = true;
+      updateControls();
+      try {
+        const feedback = await operation();
+        if (current()) await load(feedback);
+      } catch (error) {
+        if (current() && error.name !== "AbortError") {
+          status.textContent = message(error, "Couldn’t update the questionnaire request.");
+        }
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    await load();
+  }
+
+  function parqAnswers(answers) {
+    if (!window.GRUNTR_PARQ_GROUPS) return element("p", "Reload this page to see the answers.");
+    const details = element("div", null, "trainer-content-stack");
+    for (const group of window.GRUNTR_PARQ_GROUPS) {
+      const list = element("dl", null, "trainer-parq-answers");
+      for (const { key, label } of group.fields) {
+        const value = answers?.[key];
+        if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
+        list.append(element("dt", label), element("dd", Array.isArray(value) ? value.join(", ") : String(value), "trainer-message"));
+      }
+      if (list.hasChildNodes()) {
+        const section = element("section");
+        section.append(element("h3", group.title), list);
+        details.append(section);
+      }
+    }
+    return details.hasChildNodes() ? details : element("p", "No answers are available for this request.");
   }
 
   function addLogSet(exercise = "", reps = "") {
