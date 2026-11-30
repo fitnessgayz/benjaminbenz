@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1" />
   <link rel="icon" type="image/png" sizes="16x16" href="/images/gruntr/wave-barbell-light/icon-16.png?v=wave-barbell-1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/wave-barbell-light/icon-180.png?v=wave-barbell-1" />
-  <link rel="manifest" href="/coach.webmanifest?v=g-coach-web-1" />
+  <link rel="manifest" href="/coach.webmanifest?v=g-coach-workspaces-1" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="G Coach web" />
   <meta name="application-name" content="G Coach web" />
@@ -52,7 +52,7 @@
       <p>Manage client programs, workouts, sessions, and messages.</p>
     </section>
 
-    <section class="access-options access-options-single" aria-label="Coach sign in">
+    <section class="access-options access-options-single" id="coach-sign-in" aria-label="Coach sign in">
       <div class="access-panel coach-access-panel" aria-label="Coach sign in">
         <div class="access-panel-heading">
           <h2>Sign in to G Coach web</h2>
@@ -83,6 +83,17 @@
         </div>
       </div>
     </section>
+    <section class="access-options access-options-single" id="coach-workspace-choice" aria-labelledby="coach-workspace-title" hidden>
+      <div class="access-panel coach-access-panel">
+        <h2 id="coach-workspace-title" tabindex="-1">Choose your workspace</h2>
+        <div class="login-form">
+          <a class="button button-dark" id="coach-choice-admin" href="/gruntr-admin.html">GRUNTR Admin + Spotter</a>
+          <a class="button button-dark" href="/trainer-workspace.html">GCoach</a>
+          <button class="button button-ghost" type="button" id="coach-choice-sign-out">Sign out</button>
+          <p id="coach-choice-status" role="status"></p>
+        </div>
+      </div>
+    </section>
     <label class="coach-theme-setting coach-theme-setting-login">
       <span>Dark mode</span>
       <input type="checkbox" role="switch" data-coach-theme-toggle />
@@ -97,6 +108,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="js/auth-session.js?v=remember-login-2"></script>
-  <script src="js/client-portal.js?v=coach-app-1&amp;timer-alert-recovery=2&amp;coach-brand=1&amp;coach-login-routing=1"></script>
+  <script src="js/client-portal.js?v=coach-app-1&amp;timer-alert-recovery=2&amp;coach-brand=1&amp;coach-login-routing=2"></script>
 </body>
 </html>

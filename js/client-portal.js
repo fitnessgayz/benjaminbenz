@@ -23262,7 +23262,7 @@ function portalLoginDestination(user) {
     }
   }
   return isCoachPortalEmail(user?.email)
-    ? "/coach-admin.html?tab=home"
+    ? "/coach-login.html"
     : clientDashboardUrl;
 }
 
@@ -23359,43 +23359,88 @@ async function handleCoachPortalLogin() {
     return;
   }
 
-  initializeRememberMe(form);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const signInPanel = document.getElementById("coach-sign-in");
+  const choice = document.getElementById("coach-workspace-choice");
+  const setStatus = (text) => { if (status) status.textContent = text; };
 
-    if (portalLoginSubmitting) return;
-    if (!supabaseClient) {
-      if (status) {
-        status.textContent = "Coach login is being connected. Please try again soon.";
-      }
+  async function openWorkspace() {
+    const permission = await supabaseClient.rpc("spotter_can_review_photos");
+    if (permission.error) {
+      setStatus("Couldn’t verify workspace access. Try again.");
       return;
     }
-
-    if (status) {
-      status.textContent = "Signing in...";
+    if (permission.data === true) {
+      const returnTo = new URL(portalLoginDestination({}), window.location.origin);
+      if (returnTo.origin === window.location.origin) {
+        // Keep previously sent owner-only notification links actionable.
+        const tab = returnTo.searchParams.get("tab");
+        const isOwnerNotification = tab === "inbox" ||
+          (tab === "clients" && returnTo.searchParams.get("section") === "approvals");
+        if (returnTo.pathname === "/coach-admin.html" && isOwnerNotification) {
+          window.location.replace(returnTo.href);
+          return;
+        }
+        if (returnTo.pathname === "/gruntr-admin.html") {
+          document.getElementById("coach-choice-admin").href = returnTo.href;
+        }
+      }
+      form.reset();
+      signInPanel.hidden = true;
+      choice.hidden = false;
+      document.getElementById("coach-workspace-title").focus();
+      return;
     }
+    const trainer = await supabaseClient.rpc("gruntr_trainer_identity");
+    if (trainer.data?.id && !trainer.error) {
+      window.location.replace("/trainer-workspace.html");
+      return;
+    }
+    setStatus("Use an approved GCoach account. If you have an invitation, open its link to finish setting up access.");
+  }
 
+  initializeRememberMe(form);
+  document.getElementById("coach-choice-sign-out").addEventListener("click", async () => {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) {
+      document.getElementById("coach-choice-status").textContent = "Couldn’t sign out. Try again.";
+      return;
+    }
+    choice.hidden = true;
+    signInPanel.hidden = false;
+    setStatus("Signed out.");
+    form.elements.email.focus();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (portalLoginSubmitting) return;
+    if (!supabaseClient) {
+      setStatus("Coach login is being connected. Please try again soon.");
+      return;
+    }
+    setStatus("Signing in…");
     portalLoginSubmitting = true;
     try {
-      const { data: loginData, error } = await signInToPortal(form);
+      const { error } = await signInToPortal(form);
       if (error) {
-        if (status) status.textContent = "That email or password did not work. Please try again.";
+        setStatus("That email or password did not work. Please try again.");
         return;
       }
-
-      if (!isCoachPortalEmail(loginData.user?.email)) {
-        await supabaseClient.auth.signOut();
-        if (status) status.textContent = "This login is not authorized for G Coach web.";
-        return;
-      }
-
-      window.location.href = portalLoginDestination(loginData.user);
-    } catch (error) {
-      if (status) status.textContent = error.message || "Could not sign in. Please try again.";
+      await openWorkspace();
+    } catch {
+      setStatus("Couldn’t verify workspace access. Try again.");
     } finally {
       portalLoginSubmitting = false;
     }
   });
+
+  if (supabaseClient) {
+    try {
+      const { data, error } = await supabaseClient.auth.getUser();
+      if (!error && data?.user && !portalLoginSubmitting) await openWorkspace();
+    } catch {
+      // The form stays available when a saved session can’t be restored.
+    }
+  }
 }
 
 function handlePasswordResetRequests() {

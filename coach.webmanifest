@@ -3,7 +3,7 @@
   "name": "G Coach web",
   "short_name": "G Coach web",
   "description": "Coach workspace for Fitness with Benjamin.",
-  "start_url": "/coach-admin.html",
+  "start_url": "/coach-login.html",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
@@ -14,27 +14,27 @@
     {
       "name": "Coach home",
       "short_name": "Home",
-      "url": "/coach-admin.html?tab=home"
+      "url": "/trainer-workspace.html"
     },
     {
       "name": "Coach inbox",
       "short_name": "Inbox",
-      "url": "/coach-admin.html?tab=inbox"
+      "url": "/trainer-workspace.html?open=inbox"
     },
     {
       "name": "Manage clients",
       "short_name": "Clients",
-      "url": "/coach-admin.html?tab=clients"
+      "url": "/trainer-workspace.html?open=clients"
     },
     {
       "name": "Log a workout",
       "short_name": "Workout log",
-      "url": "/coach-workout-log.html"
+      "url": "/trainer-workspace.html?open=log"
     },
     {
       "name": "Exercise library",
       "short_name": "Exercises",
-      "url": "/coach-exercise-library.html"
+      "url": "/trainer-workspace.html?open=exercises"
     }
   ],
   "icons": [

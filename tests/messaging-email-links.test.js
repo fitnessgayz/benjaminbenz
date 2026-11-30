@@ -93,7 +93,7 @@ test("coach inbox and account approval links survive sign-in without forwarding 
   assert.equal(location.href, "coach-login.html?v=1", "An explicit sign-out keeps the ordinary login destination");
 });
 
-test("ordinary coach sign-in opens Home and valid approval destinations return to their Clients section", () => {
+test("ordinary owner sign-in opens the workspace chooser and valid approval destinations return to their Clients section", () => {
   const location = { origin: "https://benjaminbenz.com", search: "" };
   const context = vm.createContext({
     URL, URLSearchParams, window: { location },
@@ -101,7 +101,7 @@ test("ordinary coach sign-in opens Home and valid approval destinations return t
   });
   vm.runInContext(functionSource(portal, "portalLoginDestination"), context);
   const coachUser = { email: "coach@example.com" };
-  assert.equal(context.portalLoginDestination(coachUser), "/coach-admin.html?tab=home");
+  assert.equal(context.portalLoginDestination(coachUser), "/coach-login.html");
   assert.equal(context.portalLoginDestination({ email: "client@example.com" }), "client-dashboard.html");
   for (const returnTo of [
     "/coach-admin.html?tab=clients&section=approvals",
@@ -111,7 +111,7 @@ test("ordinary coach sign-in opens Home and valid approval destinations return t
     assert.equal(context.portalLoginDestination(coachUser), "https://benjaminbenz.com/coach-admin.html?tab=clients&section=approvals");
   }
   location.search = `?return_to=${encodeURIComponent("//untrusted.example/coach-admin.html?tab=clients&section=approvals")}`;
-  assert.equal(context.portalLoginDestination(coachUser), "/coach-admin.html?tab=home");
+  assert.equal(context.portalLoginDestination(coachUser), "/coach-login.html");
 });
 
 test("authenticated coach inbox links activate the messaging controller", () => {

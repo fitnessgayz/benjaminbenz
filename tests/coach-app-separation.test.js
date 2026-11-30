@@ -20,10 +20,11 @@ const pagesWorkflow = fs.readFileSync(path.join(root, ".github/workflows/pages.y
 test("coach app has a distinct install identity and coach entry point", () => {
   assert.equal(coachManifest.id, "/coach-app");
   assert.equal(coachManifest.name, "G Coach web");
-  assert.equal(coachManifest.start_url, "/coach-admin.html");
+  assert.equal(coachManifest.start_url, "/coach-login.html");
+  assert.ok(coachManifest.shortcuts.every(({ url }) => url.startsWith("/trainer-workspace.html")));
   assert.equal(clientManifest.name, "GRUNTR");
   assert.notEqual(coachManifest.name, clientManifest.name);
-  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-web-1"/);
+  assert.match(coachLogin, /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-(?:web|workspaces)-1"/);
   assert.match(coachLogin, /id="coach-login-form"/);
   assert.doesNotMatch(coachLogin, /id="client-login-form"/);
   assert.match(clientLogin, /id="client-login-form"/);
@@ -34,7 +35,7 @@ test("coach app has a distinct install identity and coach entry point", () => {
 
 test("every coach surface stays inside the coach app install identity", () => {
   for (const html of [coachLogin, coachAdmin, coachWorkout, coachExerciseLibrary, ...coachDocs]) {
-    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-web-1"/);
+    assert.match(html, /rel="manifest" href="\/coach\.webmanifest\?v=g-coach-(?:web|workspaces)-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="G Coach web"/);
     assert.match(html, /application-name" content="G Coach web"/);
     assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);

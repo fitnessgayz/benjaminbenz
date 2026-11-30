@@ -8,8 +8,9 @@
         auth: { storage: window.FWB_AUTH_SESSION?.storage }
       })
     : null;
-  const state = { identity: null, home: null, activity: null, inbox: null, client: null, details: null,
+  const state = { identity: null, workspaceAccessChecked: false, home: null, activity: null, inbox: null, client: null, details: null,
     tab: "home", section: "profile", open: 0, logOpen: 0, generation: 0 };
+  const initialTarget = new URLSearchParams(window.location.search).get("open");
   const independentClientSections = new Set(["messages", "notes", "parq"]);
   let logSessionId;
   let libraryLoaded = false;
@@ -172,8 +173,19 @@
     const current = (selectionRefresh ?? 0) + 1;
     selectionRefresh = current;
     try {
+      if (!state.workspaceAccessChecked) {
+        const owner = await rpc("spotter_can_review_photos");
+        if (current !== selectionRefresh) return;
+        if (owner) await rpc("gruntr_prepare_owner_gcoach");
+        else await rpc("gruntr_claim_trainer_access");
+        if (current !== selectionRefresh) return;
+        state.workspaceAccessChecked = true;
+      }
+
       const home = await rpc("gruntr_trainer_home");
       if (current !== selectionRefresh) return;
+      get("switch-workspace").hidden = home.trainer.owner_workspace !== true;
+      const firstOpen = !state.home;
       state.home = home;
       get("workspace").hidden = false;
       get("settings-button").hidden = false;
@@ -187,6 +199,14 @@
       if (state.client && !home.clients.some((record) => record.assignment_id === state.client.assignment_id)) clearClient();
       refreshRoster();
       renderInvites(home.invites);
+      if (firstOpen) {
+        if (initialTarget === "clients" || initialTarget === "log") navigate(initialTarget);
+        if (initialTarget === "inbox") get("inbox-title").focus();
+        if (initialTarget === "exercises") {
+          navigate("log");
+          get("log-sets").querySelector('[name="exercise"]')?.focus();
+        }
+      }
     } catch (error) {
       if (generation !== state.generation || current !== selectionRefresh) return;
       clearWorkspace();
@@ -329,7 +349,11 @@
     const control = event.currentTarget;
     control.disabled = true;
     try {
-      await rpc("gruntr_trainer_end_assignment", { p_assignment_id: connection.assignment_id });
+      const ended = await rpc("gruntr_trainer_end_assignment", { p_assignment_id: connection.assignment_id });
+      if (ended !== true) {
+        get("workspace-status").textContent = "This connection has already changed. Refresh your client list.";
+        return;
+      }
       if (state.client?.id === connection.id) clearClient();
       await refreshHome();
       get("workspace-status").textContent = "Trainer connection ended.";
@@ -719,6 +743,7 @@
     refreshRoster();
     resetLog();
     get("workspace").hidden = true;
+    get("switch-workspace").hidden = true;
     get("settings-button").hidden = true;
     get("access").hidden = false;
     navigate("home", false);
@@ -728,6 +753,7 @@
     const user = session?.user;
     if (state.identity === (user?.id ?? null) && state.generation) return;
     state.identity = user?.id ?? null;
+    state.workspaceAccessChecked = false;
     clearWorkspace();
     get("signout").hidden = !user;
     get("auth").hidden = Boolean(user);
@@ -780,7 +806,10 @@
       get("workspace-status").textContent = "Copy the selected link to share it.";
     }
   });
-  get("recheck").addEventListener("click", refreshHome);
+  get("recheck").addEventListener("click", () => {
+    state.workspaceAccessChecked = false;
+    refreshHome();
+  });
   get("signout").addEventListener("click", async () => {
     const { error } = await api.auth.signOut({ scope: "local" });
     if (!error) syncSession(null);
@@ -800,7 +829,7 @@
       if (error) throw error;
       get("auth").reset();
       if (data.session) syncSession(data.session);
-      else get("auth-status").textContent = "Check your email to verify your account, then ask your GRUNTR admin to approve it.";
+      else get("auth-status").textContent = "Check your email, then sign in with the same address your GRUNTR admin invited.";
       return;
     }
     const { data: result, error } = await api.auth.signInWithPassword({ email, password });

@@ -18,7 +18,7 @@
       <img src="/images/gruntr/wave-barbell-light/icon-192.png?v=wave-barbell-1" width="40" height="40" alt="">
       <span>GRUNTR Admin</span>
     </a>
-    <a class="button button-dark owner-workspace-link" href="/coach-admin.html?tab=home">G Coach web</a>
+    <a class="button button-dark owner-workspace-link" href="/coach-login.html">Switch workspace</a>
   </header>
   <main id="owner-main" class="owner-main">
     <section class="owner-card owner-access" data-owner-access aria-labelledby="owner-access-title">
@@ -30,12 +30,52 @@
     </section>
     <div class="owner-workspace" data-owner-workspace hidden>
       <nav class="owner-nav" aria-label="Admin sections">
-        <a href="/gruntr-admin.html?tab=groups" data-owner-tab="groups">City groups</a>
+        <a href="/gruntr-admin.html?tab=users" data-owner-tab="users">App-only users</a>
+        <a href="/gruntr-admin.html?tab=trainers" data-owner-tab="trainers">GCoach trainers</a>
+        <a href="/gruntr-admin.html?tab=groups" data-owner-tab="groups">Spotter city groups</a>
         <a href="/gruntr-admin.html?tab=reports" data-owner-tab="reports">Reported posts</a>
         <a href="/gruntr-admin.html?tab=approvals" data-owner-tab="approvals" data-spotter-approvals-access hidden>Photo approvals</a>
-        <a href="/coach-admin.html?tab=clients&amp;section=approvals">Account approvals</a>
-        <a href="/gruntr-admin.html?tab=studio" data-owner-tab="studio">Studio</a>
+
       </nav>
+      <section class="owner-panel" data-owner-panel="users" aria-labelledby="owner-app-users-title" hidden>
+        <h1 id="owner-app-users-title" tabindex="-1">App-only users</h1>
+        <section class="owner-card">
+          <form class="owner-studio-form" data-owner-app-search-form>
+            <label for="owner-app-search">Find an app-only user</label>
+            <input id="owner-app-search" data-owner-app-search type="search" maxlength="100" autocomplete="off">
+            <button type="submit" class="button button-dark">Search</button>
+          </form>
+          <p class="owner-status" data-owner-app-status role="status"></p>
+          <ul class="owner-list owner-studio-list" data-owner-app-list></ul>
+          <button class="button button-ghost" type="button" data-owner-app-more hidden>Load more users</button>
+        </section>
+      </section>
+      <section class="owner-panel" data-owner-panel="trainers" aria-labelledby="owner-trainers-title" hidden>
+        <h1 id="owner-trainers-title" tabindex="-1">GCoach trainers</h1>
+        <div class="owner-studio">
+          <section class="owner-card" aria-labelledby="owner-trainer-invite-title">
+            <h2 id="owner-trainer-invite-title">Invite a GCoach trainer</h2>
+            <form class="owner-studio-form" data-owner-trainer-invite>
+              <label for="owner-trainer-name">Trainer name</label>
+              <input id="owner-trainer-name" name="name" maxlength="100" required>
+              <label for="owner-trainer-email">Trainer email</label>
+              <input id="owner-trainer-email" name="email" type="email" maxlength="254" required>
+              <button class="button button-dark" type="submit">Create invitation</button>
+            </form>
+            <p class="owner-status" data-owner-trainer-invite-status role="status"></p>
+            <div class="owner-studio-key" data-owner-trainer-result hidden>
+              <p>Share the link privately. Trainer access is tied to the invited email.</p>
+              <a class="button button-dark" data-owner-trainer-draft>Open email draft</a>
+              <button class="button button-ghost" type="button" data-owner-trainer-copy>Copy sign-in link</button>
+            </div>
+          </section>
+          <section class="owner-card" aria-labelledby="owner-active-trainers-title">
+            <h2 id="owner-active-trainers-title">Active trainers</h2>
+            <p class="owner-status" data-owner-trainer-status role="status"></p>
+            <ul class="owner-list owner-studio-list" data-owner-trainer-list></ul>
+          </section>
+        </div>
+      </section>
       <section class="owner-panel" data-owner-panel="groups" aria-labelledby="owner-groups-title" hidden>
         <h1 id="owner-groups-title" tabindex="-1">City groups</h1>
         <div class="owner-groups">
@@ -163,6 +203,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=5"></script>
+  <script src="/js/gruntr-owner-admin.js?v=workspace-1"></script>
 </body>
 </html>

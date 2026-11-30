@@ -10,7 +10,7 @@
         auth: { storage: window.FWB_AUTH_SESSION.storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
     : null;
-  const tabs = new Set(["groups", "reports", "approvals", "studio"]);
+  const tabs = new Set(["users", "trainers", "groups", "reports", "approvals", "studio"]);
   const tabLinks = [...root.querySelectorAll("[data-owner-tab]")];
   const panels = [...root.querySelectorAll("[data-owner-panel]")];
   const element = (name) => root.querySelector(`[data-owner-${name}]`);
@@ -41,6 +41,12 @@
   let groupRows = [];
   let pendingAction = false;
   let studioSession = null;
+  let directoryRequest = 0;
+  let directoryCursor = null;
+  let directorySearch = "";
+  let trainerRequest = 0;
+  let invitePending = false;
+  let inviteVersion = 0;
 
   function create(tag, className, text) {
     const node = document.createElement(tag);
@@ -73,7 +79,7 @@
 
   function requestedTab() {
     const value = new URLSearchParams(window.location.search).get("tab");
-    return tabs.has(value) ? value : "groups";
+    return tabs.has(value) ? value : "users";
   }
 
   function loginDestination(tab) {
@@ -101,6 +107,8 @@
     clearCityOptions();
     clearSpotterUsers();
     clearStudio();
+    clearAppUsers();
+    clearTrainers();
     reports.clear();
     resetBoard();
     element("group-list").replaceChildren();
@@ -135,6 +143,119 @@
       status.textContent = "This tool is unavailable right now.";
     } else {
       status.textContent = fallback;
+    }
+  }
+
+  function directoryRow(name, detail) {
+    const row = create("li", "owner-card");
+    row.append(create("strong", null, name || detail), create("p", "owner-meta", detail));
+    return row;
+  }
+
+  function clearAppUsers() {
+    directoryRequest++;
+    directoryCursor = null;
+    directorySearch = "";
+    element("app-search").value = "";
+    element("app-status").textContent = "";
+    element("app-list").replaceChildren();
+    element("app-more").hidden = true;
+    element("app-more").disabled = false;
+  }
+
+  async function loadAppUsers(append = false) {
+    const current = ++directoryRequest;
+    const status = element("app-status");
+    const list = element("app-list");
+    const more = element("app-more");
+    if (!append) {
+      directorySearch = element("app-search").value.trim();
+      directoryCursor = null;
+      list.replaceChildren();
+      more.hidden = true;
+    }
+    status.textContent = "Loading app-only users…";
+    more.disabled = true;
+    try {
+      const page = await rpc("gruntr_admin_app_users", { p_search: directorySearch, p_after: directoryCursor });
+      if (current !== directoryRequest) return;
+      list.append(...page.users.map((user) => directoryRow(user.display_name, user.email)));
+      directoryCursor = page.next_cursor;
+      more.hidden = !directoryCursor;
+      status.textContent = list.children.length ? "" : "No app-only users found.";
+    } catch (error) {
+      if (current === directoryRequest) displayError(error, status, "Couldn’t load app-only users. Try again.");
+    } finally {
+      if (current === directoryRequest) more.disabled = false;
+    }
+  }
+
+  function clearTrainers() {
+    trainerRequest++;
+    inviteVersion++;
+    invitePending = false;
+    element("trainer-invite").reset();
+    element("trainer-invite").querySelector('button[type="submit"]').disabled = false;
+    element("trainer-invite-status").textContent = "";
+    element("trainer-result").hidden = true;
+    element("trainer-draft").removeAttribute("href");
+    element("trainer-status").textContent = "";
+    element("trainer-list").replaceChildren();
+  }
+
+  async function loadTrainers() {
+    const current = ++trainerRequest;
+    const status = element("trainer-status");
+    const list = element("trainer-list");
+    list.replaceChildren();
+    status.textContent = "Loading trainers…";
+    try {
+      const trainers = await rpc("gruntr_admin_gcoach_trainers");
+      if (current !== trainerRequest) return;
+      list.append(...trainers.map((trainer) => directoryRow(trainer.display_name, trainer.email)));
+      status.textContent = trainers.length ? "" : "No active trainers yet.";
+    } catch (error) {
+      if (current === trainerRequest) displayError(error, status, "Couldn’t load trainers. Try again.");
+    }
+  }
+
+  const trainerInviteURL = () => new URL("/trainer-workspace.html", window.location.origin).href;
+
+  async function inviteTrainer(event) {
+    event.preventDefault();
+    if (invitePending) return;
+    const form = event.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    const status = element("trainer-invite-status");
+    const current = ++inviteVersion;
+    invitePending = true;
+    submit.disabled = true;
+    element("trainer-result").hidden = true;
+    status.textContent = "Creating invitation…";
+    try {
+      const invite = await rpc("gruntr_admin_invite_trainer", {
+        p_name: form.elements.name.value.trim(), p_email: form.elements.email.value.trim()
+      });
+      if (current !== inviteVersion || activeTab !== "trainers") return;
+      const subject = encodeURIComponent("Your GCoach trainer invitation");
+      const instructions = encodeURIComponent("You’re invited to GCoach. Open " + trainerInviteURL()
+        + " and sign in or create an account with this email. The invitation is valid for seven days.");
+      element("trainer-draft").href = "mailto:" + encodeURIComponent(invite.email).replace("%40", "@")
+        + "?subject=" + subject + "&body=" + instructions;
+      element("trainer-result").hidden = false;
+      status.textContent = "Invitation ready. Expires " + timestamp(invite.expires_at) + ".";
+      form.reset();
+      element("trainer-draft").focus();
+    } catch (error) {
+      if (current !== inviteVersion || activeTab !== "trainers") return;
+      if (error.code === "22023") status.textContent = "Enter a valid trainer name and email.";
+      else if (error.code === "23505") status.textContent = "That trainer already has access.";
+      else displayError(error, status, "Couldn’t create the invite. Try again.");
+    } finally {
+      if (current === inviteVersion) {
+        invitePending = false;
+        submit.disabled = false;
+      }
     }
   }
 
@@ -598,6 +719,8 @@
     }
     if (activeTab === "reports") reports.clear();
     if (activeTab === "studio") clearStudio();
+    if (activeTab === "users") clearAppUsers();
+    if (activeTab === "trainers") clearTrainers();
     activeTab = tab;
     if (updateHistory) window.history.pushState(null, "", `?tab=${tab}`);
     for (const link of tabLinks) {
@@ -611,6 +734,8 @@
       selectCity(null);
     }
     if (tab === "reports") reports.load();
+    if (tab === "users") loadAppUsers();
+    if (tab === "trainers") loadTrainers();
     if (tab === "studio") openStudio();
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
   }
@@ -659,6 +784,26 @@
       if (current === authVersion) showAccess("Owner access couldn’t be checked. Try again.", { retry: true });
     }
   }
+
+  element("app-search-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    loadAppUsers();
+  });
+  element("app-more").addEventListener("click", () => loadAppUsers(true));
+  element("trainer-invite").addEventListener("submit", inviteTrainer);
+  element("trainer-copy").addEventListener("click", async () => {
+    const current = authVersion;
+    try {
+      await navigator.clipboard.writeText(trainerInviteURL());
+      if (current === authVersion && activeTab === "trainers") {
+        element("trainer-invite-status").textContent = "Sign-in link copied.";
+      }
+    } catch {
+      if (current === authVersion && activeTab === "trainers") {
+        element("trainer-invite-status").textContent = "Couldn’t copy the link. Use the email draft.";
+      }
+    }
+  });
 
   tabLinks.forEach((link) => link.addEventListener("click", (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
