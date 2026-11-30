@@ -17,7 +17,7 @@
       guide.className = "coach-install-dialog";
       guide.setAttribute("aria-labelledby", "coach-install-title");
       guide.innerHTML = `
-        <h2 id="coach-install-title">Install G Coach web</h2>
+        <h2 id="coach-install-title">Install GCoach App</h2>
         <dl>
           <dt>iPhone or iPad</dt>
           <dd>Open this page in Safari. Tap Share, then Add to Home Screen. If shown, turn on Open as Web App and tap Add.</dd>
