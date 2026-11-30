@@ -53,6 +53,64 @@ final class WatchCompanionTests: XCTestCase {
         XCTAssertEqual(finished.exercises[0].sets[1].id, set.id)
     }
 
+    func testSkipExercisePersistsAndKeepsAlreadyLoggedSets() throws {
+        let plan = FWBWatchRoutine(id: "trainer", title: "Strength", category: "Trainer", format: .circuit, exercises: [
+            .init(name: "Press", sets: 2, reps: 8, groupIndex: 1),
+            .init(name: "Row", sets: 2, reps: 8, groupIndex: 1),
+            .init(name: "Squat", sets: 2, reps: 8, groupIndex: 1)
+        ])
+        var draft = FWBWatchLocalWorkout.start(accountID: "client-a", gym: "", format: .straight, routine: plan, at: now)
+        let press = draft.exercises[0]
+        XCTAssertTrue(draft.logSet(exerciseID: press.id, setID: press.sets[0].id, weight: 30, reps: 8, durationSeconds: nil))
+        XCTAssertTrue(draft.setExerciseSkipped(id: press.id, skipped: true))
+        XCTAssertTrue(draft.setExerciseSkipped(id: draft.exercises[1].id, skipped: true))
+        XCTAssertEqual(draft.nextSet?.exercise.name, "Squat")
+        XCTAssertFalse(draft.logSet(exerciseID: press.id, setID: press.sets[1].id, weight: 35, reps: 8, durationSeconds: nil))
+
+        let stored = try JSONEncoder().encode(draft)
+        var restored = try JSONDecoder().decode(FWBWatchLocalWorkout.self, from: stored)
+        XCTAssertEqual(restored.nextSet?.exercise.name, "Squat")
+        let finished = try XCTUnwrap(restored.finishedWorkout(at: now.addingTimeInterval(100)))
+        XCTAssertEqual(finished.exercises.map(\.name), ["Press"])
+        XCTAssertEqual(finished.loggedSetCount, 1)
+        XCTAssertTrue(restored.setExerciseSkipped(id: press.id, skipped: false))
+        XCTAssertEqual(restored.nextSet?.exercise.name, "Squat")
+        let squat = restored.exercises[2]
+        XCTAssertTrue(restored.logSet(exerciseID: squat.id, setID: squat.sets[0].id, weight: 50, reps: 8, durationSeconds: nil))
+        XCTAssertEqual(restored.nextSet?.set.id, press.sets[1].id)
+    }
+
+    func testWatchAdvancesThroughQueuedSetsWithoutWaitingForPhone() throws {
+        var first = workout()
+        var second = first
+        var third = first
+        second.setID = "set-2"
+        third.setID = "set-3"
+        first.upcomingSets = [second, third]
+        let stored = try JSONEncoder().encode(first)
+        let restored = try JSONDecoder().decode(FWBWatchWorkoutSnapshot.self, from: stored)
+        XCTAssertEqual(restored.nextSet(excluding: [])?.setID, "set-1")
+        XCTAssertEqual(restored.nextSet(excluding: ["set-1"])?.setID, "set-2")
+        XCTAssertEqual(restored.nextSet(excluding: ["set-1", "set-2"])?.setID, "set-3")
+        XCTAssertNil(restored.nextSet(excluding: ["set-1", "set-2", "set-3"]))
+        XCTAssertNil(workout().nextSet(excluding: ["set-1"]))
+    }
+
+    func testWatchSendsSetsAndFinishInOrder() {
+        let first = command()
+        var second = command()
+        second.setID = "set-2"
+        var finish = command()
+        finish.kind = .finishWorkout
+        var rest = command()
+        rest.kind = .pauseRest
+        var otherWorkout = command()
+        otherWorkout.sessionID = "session-b"
+        XCTAssertEqual(FWBWatchCommand.deliverable(from: [first, second, finish, rest, otherWorkout]), [first, rest, otherWorkout])
+        XCTAssertEqual(FWBWatchCommand.deliverable(from: [second, finish]), [second])
+        XCTAssertEqual(FWBWatchCommand.deliverable(from: [finish]), [finish])
+    }
+
     func testWatchLibraryRoundTripsCompressedAccountSnapshot() throws {
         let library = FWBWatchLibrary(accountID: "client-a", exercises: ["Press"], gyms: ["Gym"],
                                      routines: [], trainerWorkouts: [])

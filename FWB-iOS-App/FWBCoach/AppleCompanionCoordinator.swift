@@ -48,6 +48,7 @@ final class AppleCompanionCoordinator: ObservableObject {
         }
         bridge.onRefresh = { [weak self] in self?.refreshLogger?() }
         bridge.onRestAlertOwnershipChanged = { [weak self] _ in self?.activeTimer?.refreshAppleAlertOwnership() }
+        bridge.retryQueuedWatchWork()
         if activeTimer == nil, let rest = bridge.rest,
            rest.phase == .running || rest.phase == .paused {
             let timer = RestTimerStore()
@@ -285,6 +286,8 @@ final class AppleCompanionCoordinator: ObservableObject {
             guard !name.isEmpty, name.count <= 160, exerciseIDs.insert(item.id).inserted,
                   item.sets.count <= FWBWatchLocalWorkout.maximumSetsPerExercise,
                   item.groupIndex >= 0 else { return nil }
+            let includePlannedSets = includeUnlogged && item.isSkipped != true
+            if !includePlannedSets && !item.sets.contains(where: \.isLogged) { continue }
             let exercise = Exercise(code: "CW\(exerciseIndex + 1)", name: name)
             exercises.append(exercise)
             if let kind, item.groupIndex > 0 {
@@ -292,7 +295,7 @@ final class AppleCompanionCoordinator: ObservableObject {
                     id: "WATCH_\(item.groupIndex)", kind: kind, label: "\(kind.title) \(item.groupIndex)"
                 )
             }
-            for (index, set) in item.sets.enumerated() where includeUnlogged || set.isLogged {
+            for (index, set) in item.sets.enumerated() where includePlannedSets || set.isLogged {
                 guard setIDs.insert(set.id).inserted,
                       FWBWatchLogSet.validValues(weight: set.weight, reps: set.reps,
                                                  durationSeconds: set.durationSeconds) else { return nil }

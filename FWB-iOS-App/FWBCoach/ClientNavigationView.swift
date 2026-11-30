@@ -545,6 +545,7 @@ struct ClientRootView: View {
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
+            if !programStore.isPreview { WatchCompanionBridge.shared.retryQueuedWatchWork() }
             Task {
                 async let weeklyReminder: Void = refreshMondayReminder(at: .now, verifyAgain: true)
                 await notificationStore.reload()
@@ -552,6 +553,9 @@ struct ClientRootView: View {
                 await refreshCheckIns()
                 await weeklyReminder
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            if !programStore.isPreview { WatchCompanionBridge.shared.retryQueuedWatchWork() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbSystemRouteRequested)) { _ in
             handleSystemRoute()

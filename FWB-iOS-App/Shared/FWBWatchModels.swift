@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Watch receives only the active set, never the account's full workout history.
+/// A snapshot of the active workout's remaining sets.
 struct FWBWatchWorkoutSnapshot: Codable, Equatable {
     var accountID: String
     var sessionID: String
@@ -16,7 +16,13 @@ struct FWBWatchWorkoutSnapshot: Codable, Equatable {
     var setType: String = "working"
     var suggestedDurationSeconds: Double? = nil
     var round: FWBWatchWorkoutRound? = nil
+    var upcomingSets: [FWBWatchWorkoutSnapshot]? = nil
     var updatedAt: Date = Date()
+
+    func nextSet(excluding savedIDs: Set<String>) -> Self? {
+        if !savedIDs.contains(setID) { return self }
+        return upcomingSets?.first { !savedIDs.contains($0.setID) }
+    }
 }
 
 struct FWBWatchWorkoutRound: Codable, Equatable {
@@ -101,6 +107,11 @@ struct FWBWatchCommand: Codable, Equatable, Identifiable {
     var baseRestID: UUID? = nil
     var rest: FWBWatchRestSnapshot?
     var createdAt: Date = Date()
+
+    static func deliverable(from pending: [Self]) -> [Self] {
+        var sessions = Set<String>()
+        return pending.filter { $0.kind.isTimerControl || sessions.insert($0.sessionID).inserted }
+    }
 
     /// Validation is repeated on the phone before invoking any application mutation.
     func rejectionReason(accountID currentAccountID: String?, workout: FWBWatchWorkoutSnapshot?, rest currentRest: FWBWatchRestSnapshot?, now: Date = Date()) -> String? {
@@ -230,6 +241,7 @@ struct FWBWatchLogExercise: Codable, Equatable, Identifiable {
     var name: String
     var groupIndex: Int
     var sets: [FWBWatchLogSet]
+    var isSkipped: Bool? = nil
 }
 
 struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
@@ -281,14 +293,15 @@ struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
     }
 
     var nextSet: (exercise: FWBWatchLogExercise, set: FWBWatchLogSet)? {
+        let availableExercises = exercises.filter { $0.isSkipped != true }
         var seenGroups = Set<Int>()
-        for exercise in exercises {
+        for exercise in availableExercises {
             if format == .straight || exercise.groupIndex == 0 {
                 if let set = exercise.sets.first(where: { !$0.isLogged }) { return (exercise, set) }
                 continue
             }
             guard seenGroups.insert(exercise.groupIndex).inserted else { continue }
-            let group = exercises.filter { $0.groupIndex == exercise.groupIndex }
+            let group = availableExercises.filter { $0.groupIndex == exercise.groupIndex }
             let rounds = group.map { $0.sets.count }.max() ?? 0
             for index in 0..<rounds {
                 for member in group where member.sets.indices.contains(index) {
@@ -321,11 +334,21 @@ struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
     @discardableResult
     mutating func addSet(exerciseID: UUID) -> Bool {
         guard finishedAt == nil, let index = exercises.firstIndex(where: { $0.id == exerciseID }),
+              exercises[index].isSkipped != true,
               exercises[index].sets.count < Self.maximumSetsPerExercise else { return false }
         let previous = exercises[index].sets.last
         exercises[index].sets.append(.init(
             weight: previous?.weight ?? 0, reps: previous?.reps ?? 10, durationSeconds: previous?.durationSeconds
         ))
+        return true
+    }
+
+    @discardableResult
+    mutating func setExerciseSkipped(id: UUID, skipped: Bool) -> Bool {
+        guard finishedAt == nil, let index = exercises.firstIndex(where: { $0.id == id }),
+              exercises[index].sets.contains(where: { !$0.isLogged }),
+              (exercises[index].isSkipped == true) != skipped else { return false }
+        exercises[index].isSkipped = skipped ? true : nil
         return true
     }
 
@@ -347,6 +370,7 @@ struct FWBWatchLocalWorkout: Codable, Equatable, Identifiable {
     mutating func logSet(exerciseID: UUID, setID: UUID, weight: Double, reps: Int, durationSeconds: Double?) -> Bool {
         guard finishedAt == nil, FWBWatchLogSet.validValues(weight: weight, reps: reps, durationSeconds: durationSeconds),
               let exerciseIndex = exercises.firstIndex(where: { $0.id == exerciseID }),
+              exercises[exerciseIndex].isSkipped != true,
               let setIndex = exercises[exerciseIndex].sets.firstIndex(where: { $0.id == setID }) else { return false }
         exercises[exerciseIndex].sets[setIndex] = FWBWatchLogSet(
             id: setID, weight: weight, reps: reps, isLogged: true, durationSeconds: durationSeconds
