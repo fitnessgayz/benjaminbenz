@@ -58,7 +58,7 @@
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string>LaunchBlack</string>
+		<string>Canvas</string>
 		<key>UIImageName</key>
 		<string>LaunchPulseMark</string>
 		<key>UIImageRespectsSafeAreaInsets</key>

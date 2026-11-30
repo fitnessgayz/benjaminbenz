@@ -1299,7 +1299,7 @@ struct SpotterDiscoveryProfileSummary: View {
             if !focus.isEmpty {
                 Text(focus)
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.fwbFocus)
+                    .foregroundStyle(Color(red: 90 / 255, green: 169 / 255, blue: 232 / 255))
                     .lineLimit(1)
             }
             if !brief.isEmpty && !dynamicTypeSize.isAccessibilitySize {

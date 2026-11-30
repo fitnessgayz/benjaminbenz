@@ -94,7 +94,6 @@ struct SpotterView: View {
 
     var body: some View {
         withModeration(on: .spotter) { spotterBody }
-            .environment(\.colorScheme, .dark)
     }
 
     private var spotterBody: some View {
@@ -227,7 +226,7 @@ struct SpotterView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.fwbInk)
     }
 
     @ViewBuilder
@@ -407,6 +406,7 @@ struct SpotterView: View {
                 .overlay(alignment: .bottomLeading) {
                     Text("SAMPLE PROFILES")
                         .font(FWBFont.caption.weight(.bold))
+                        .foregroundStyle(.white)
                         .padding(8)
                         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 7))
                         .padding(12)
@@ -870,7 +870,7 @@ struct SpotterView: View {
             Button { showsDiscoveryFilters = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(hasDiscoveryFilters ? Color.fwbFocus : Color.white)
+                    .foregroundStyle(hasDiscoveryFilters ? Color.fwbFocus : Color.fwbInk)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
@@ -2957,10 +2957,13 @@ struct SpotterView: View {
 
 private struct SpotterGlassSurface<Surface: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
     let shape: Surface
     var interactive = false
 
-    private var tint: Color { Color(red: 39 / 255, green: 44 / 255, blue: 55 / 255) }
+    private var tint: Color {
+        colorScheme == .dark ? Color(red: 39 / 255, green: 44 / 255, blue: 55 / 255) : .fwbSurfaceRaised
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -2972,7 +2975,7 @@ private struct SpotterGlassSurface<Surface: InsettableShape>: ViewModifier {
             content.background {
                 shape.fill(.ultraThinMaterial)
                     .overlay { shape.fill(tint.opacity(0.65)) }
-                    .overlay { shape.strokeBorder(.white.opacity(0.18)) }
+                    .overlay { shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.18) : Color.fwbBorder) }
             }
         }
     }
@@ -2981,6 +2984,7 @@ private struct SpotterGlassSurface<Surface: InsettableShape>: ViewModifier {
 private struct SpotterDiscoveryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     let prominent: Bool
 
     static let gold = LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.45), .fwbBrandPrimary,
@@ -2992,7 +2996,7 @@ private struct SpotterDiscoveryButtonStyle: ButtonStyle {
         return configuration.label
             .font(FWBFont.subheadline.weight(.bold))
             .multilineTextAlignment(.center)
-            .foregroundStyle(prominent ? Color.fwbBrandPrimaryInk : Color.white)
+            .foregroundStyle(prominent ? Color.fwbBrandPrimaryInk : Color.fwbInk)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
@@ -3000,10 +3004,14 @@ private struct SpotterDiscoveryButtonStyle: ButtonStyle {
                 if prominent {
                     shape.fill(Self.gold)
                 } else {
-                    shape.fill(.black.opacity(0.24))
+                    shape.fill(colorScheme == .dark ? .black.opacity(0.24) : Color.fwbInk.opacity(0.07))
                 }
             }
-            .overlay { shape.strokeBorder(.white.opacity(prominent ? 0.3 : 0.15)).allowsHitTesting(false) }
+            .overlay {
+                let border: Color = prominent ? .white.opacity(0.3)
+                    : (colorScheme == .dark ? .white.opacity(0.15) : .fwbBorder)
+                shape.strokeBorder(border).allowsHitTesting(false)
+            }
             .opacity(isEnabled ? 1 : 0.44)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
     }

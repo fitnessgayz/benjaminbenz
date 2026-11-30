@@ -226,7 +226,7 @@ private struct LaunchView: View {
 
     var body: some View {
         ZStack {
-            Color("LaunchBlack")
+            Color.fwbCanvas
 
             // Match the center and width of the system launch image in Info.plist.
             // The loading label is an overlay, so its appearance never shifts the logo.
@@ -246,7 +246,7 @@ private struct LaunchView: View {
             if slowLoadStartedAt != nil {
                 Text("Getting your workouts ready…")
                     .font(FWBFont.subheadline)
-                    .foregroundStyle(Color.white.opacity(0.85))
+                    .foregroundStyle(Color.fwbMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                     .offset(y: 92)

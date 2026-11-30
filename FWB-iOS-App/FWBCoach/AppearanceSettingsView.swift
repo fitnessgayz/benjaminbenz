@@ -34,7 +34,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
 enum AppAppearancePreference {
     static let modeKey = "appAppearanceMode"
-    static let defaultMode = AppAppearanceMode.dark
+    static let defaultMode = AppAppearanceMode.system
 
     static func mode(for storedValue: String) -> AppAppearanceMode {
         AppAppearanceMode(rawValue: storedValue) ?? defaultMode
@@ -99,7 +99,7 @@ struct AppearanceSettingsView: View {
         switch selectedMode.wrappedValue {
         case .light: "Light mode is on."
         case .dark: "Dark mode is on."
-        case .system: "Following your iPhone’s \(colorScheme == .light ? "Light" : "Dark") appearance."
+        case .system: "Following your device’s \(colorScheme == .light ? "Light" : "Dark") appearance."
         }
     }
 }
