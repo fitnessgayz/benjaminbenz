@@ -4326,22 +4326,43 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             WatchCompanionBridge.shared.publish(workout: nil)
             return
         }
-        let snapshot = FWBWatchWorkoutSnapshot(
-            accountID: account.id.uuidString.lowercased(), sessionID: session,
-            title: workoutLogTitle, exerciseID: exercise.id, exerciseName: exercise.name,
-            setID: draft.id.uuidString.lowercased(), setNumber: draft.setNumber,
-            totalSets: drafts.filter { matches($0, exercise) && !$0.isWarmUp }.count,
-            suggestedWeight: Double(draft.weight), suggestedReps: Int(draft.reps), weightUnit: "lb",
-            setType: draft.setType.rawValue, suggestedDurationSeconds: Double(draft.duration),
-            round: round
-        )
+        func makeSnapshot(for exercise: Exercise, draft: WorkoutSetDraft, round: FWBWatchWorkoutRound?) -> FWBWatchWorkoutSnapshot {
+            FWBWatchWorkoutSnapshot(
+                accountID: account.id.uuidString.lowercased(), sessionID: session,
+                title: String(workoutLogTitle.prefix(160)), exerciseID: exercise.id,
+                exerciseName: String(exercise.name.prefix(160)),
+                setID: draft.id.uuidString.lowercased(), setNumber: draft.setNumber,
+                totalSets: drafts.filter { matches($0, exercise) && !$0.isWarmUp }.count,
+                suggestedWeight: Double(draft.weight), suggestedReps: Int(draft.reps), weightUnit: "lb",
+                setType: draft.setType.rawValue, suggestedDurationSeconds: Double(draft.duration),
+                round: round
+            )
+        }
+        var snapshot = makeSnapshot(for: exercise, draft: draft, round: round)
+        var projectedDrafts = drafts
+        var upcoming: [FWBWatchWorkoutSnapshot] = []
+        var currentSetID = draft.id
+        // Leave room in WatchConnectivity's context for receipts and rest timers.
+        while upcoming.count < 48, let index = projectedDrafts.firstIndex(where: { $0.id == currentSetID }) {
+            projectedDrafts[index].isCompleted = true
+            guard let (nextExercise, nextDraft, nextRound) = watchSet(in: projectedDrafts) else { break }
+            upcoming.append(makeSnapshot(for: nextExercise, draft: nextDraft, round: nextRound))
+            currentSetID = nextDraft.id
+        }
+        snapshot.upcomingSets = upcoming
         WatchCompanionBridge.shared.publish(workout: snapshot)
         WorkoutSystemFeatures.shared.updateAssignedWorkout(title: workout.title, scheduledDate: entryDate)
     }
 
     private var watchCurrentSet: (exercise: Exercise, draft: WorkoutSetDraft, round: FWBWatchWorkoutRound?)? {
-        let remaining = drafts.filter { !$0.isWarmUp && !$0.isCompleted }
-        if let step = guidedStep,
+        watchSet(in: drafts)
+    }
+
+    private func watchSet(in workoutDrafts: [WorkoutSetDraft])
+        -> (exercise: Exercise, draft: WorkoutSetDraft, round: FWBWatchWorkoutRound?)? {
+        let workingDrafts = workoutDrafts.filter { !$0.isWarmUp }
+        let remaining = workingDrafts.filter { !$0.isCompleted }
+        if let step = WorkoutSequencePlanner.guidedStep(sections: sequenceSections, drafts: workingDrafts),
            let exercise = exercises.first(where: { $0.id == step.exerciseID }),
            let draft = remaining.first(where: { matches($0, exercise) && $0.setNumber == step.round }) {
             let round = FWBWatchWorkoutRound(

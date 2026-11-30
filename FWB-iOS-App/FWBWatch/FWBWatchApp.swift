@@ -125,7 +125,7 @@ struct FWBWatchHomeView: View {
 
     @ViewBuilder
     private var phoneWorkoutActions: some View {
-        if let workout = store.context.workout {
+        if let workout = store.phoneWorkoutSet {
             Text("iPhone Workout").font(.headline).watchWrappedText()
             WatchSetEntryView(store: store, workout: workout)
                 .id("\(workout.accountID)/\(workout.sessionID)/\(workout.exerciseID)/\(workout.setID)/\(workout.setType)")
@@ -139,7 +139,7 @@ struct FWBWatchHomeView: View {
                 phoneSessionToFinish = sessionID
             }
             .buttonStyle(FWBWatchActionStyle())
-            .disabled(store.pendingPhoneFinish || store.hasPendingPhoneSets)
+            .disabled(store.pendingPhoneFinish)
             .accessibilityIdentifier("watch.finishPhoneWorkout")
             .confirmationDialog(
                 "Finish this workout?",
@@ -270,7 +270,14 @@ struct FWBWatchHomeView: View {
                                        weight: set.isLogged ? set.weight : lastLogged?.weight ?? set.weight,
                                        reps: set.isLogged ? set.reps : lastLogged?.reps ?? set.reps,
                                        duration: set.durationSeconds, message: store.localWorkoutMessage,
-                                       groupPosition: watchGroupPosition(in: workout, exercise: exercise, round: index + 1)) { weight, reps, duration in
+                                       groupPosition: watchGroupPosition(in: workout, exercise: exercise, round: index + 1),
+                                       onSkip: set.isLogged ? nil : {
+                    guard store.setLocalExerciseSkipped(exerciseID, skipped: true) else { return }
+                    path = [.workout]
+                    if let next = store.localWorkout?.nextSet {
+                        path.append(.guidedSet(exerciseID: next.exercise.id, setID: next.set.id))
+                    }
+                }) { weight, reps, duration in
                     if store.logLocalSet(exerciseID: exerciseID, setID: setID, weight: weight, reps: reps, durationSeconds: duration) {
                         if workout.format != .straight, let next = store.localWorkout?.nextSet {
                             path = [.workout, .guidedSet(exerciseID: next.exercise.id, setID: next.set.id)]
@@ -475,6 +482,9 @@ private struct WatchLocalWorkoutView: View {
                         Text("\(workout.format.title) \(exercise.groupIndex)")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
+                    if exercise.isSkipped == true {
+                        Text("Skipped").font(.caption2).foregroundStyle(.secondary)
+                    }
                     Text("\(exercise.sets.filter(\.isLogged).count) / \(exercise.sets.count) sets logged")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
@@ -497,7 +507,7 @@ private struct WatchLocalWorkoutView: View {
 
 private func watchGroupPosition(in workout: FWBWatchLocalWorkout, exercise: FWBWatchLogExercise, round: Int) -> String? {
     guard workout.format != .straight, exercise.groupIndex > 0 else { return nil }
-    let group = workout.exercises.filter { $0.groupIndex == exercise.groupIndex }
+    let group = workout.exercises.filter { $0.groupIndex == exercise.groupIndex && $0.isSkipped != true }
     guard let index = group.firstIndex(where: { $0.id == exercise.id }),
           let totalRounds = group.map(\.sets.count).max() else { return nil }
     return "\(workout.format.title) · Round \(round) of \(totalRounds)\nExercise \(index + 1) of \(group.count)"
@@ -548,11 +558,16 @@ private struct WatchLocalExerciseView: View {
             if let workout = store.localWorkout,
                let exercise = workout.exercises.first(where: { $0.id == exerciseID }) {
                 Text(exercise.name).font(.headline)
-                if let next = exercise.sets.first(where: { !$0.isLogged }) {
+                if exercise.isSkipped == true {
+                    Button("Resume Exercise") { store.setLocalExerciseSkipped(exerciseID, skipped: false) }
+                        .accessibilityIdentifier("watch.resumeExercise")
+                } else if let next = exercise.sets.first(where: { !$0.isLogged }) {
                     Button("Log Next Set") { openSet(next.id) }
                         .buttonStyle(FWBWatchActionStyle())
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("watch.logNextSet")
+                    Button("Skip Exercise") { store.setLocalExerciseSkipped(exerciseID, skipped: true) }
+                        .accessibilityIdentifier("watch.skipExercise")
                 }
                 Button {
                     let previousID = exercise.sets.last?.id
@@ -565,6 +580,7 @@ private struct WatchLocalExerciseView: View {
                     Label("Add Set", systemImage: "plus")
                 }
                 .accessibilityIdentifier("watch.addSet")
+                .disabled(exercise.isSkipped == true)
 
                 if let message = store.localWorkoutMessage {
                     Text(message).font(.caption2).foregroundStyle(.secondary)
@@ -582,6 +598,7 @@ private struct WatchLocalExerciseView: View {
                                 }
                             }
                         }
+                        .disabled(exercise.isSkipped == true)
                     }
                 }
             }
@@ -596,17 +613,20 @@ private struct WatchLocalSetEntryView: View {
     let isTimed: Bool
     let message: String?
     let groupPosition: String?
+    let onSkip: (() -> Void)?
     let onLog: (Double, Int, Double?) -> Void
     @State private var weight: Double
     @State private var count: Int
 
     init(name: String, number: Int, weight: Double, reps: Int, duration: Double?, message: String?, groupPosition: String?,
+         onSkip: (() -> Void)? = nil,
          onLog: @escaping (Double, Int, Double?) -> Void) {
         self.name = name
         self.number = number
         self.isTimed = duration != nil
         self.message = message
         self.groupPosition = groupPosition
+        self.onSkip = onSkip
         self.onLog = onLog
         _weight = State(initialValue: weight)
         _count = State(initialValue: duration.map { Int(min(86_400, max(1, $0.rounded()))) } ?? max(1, reps))
@@ -630,6 +650,12 @@ private struct WatchLocalSetEntryView: View {
                 }
                 .buttonStyle(FWBWatchActionStyle())
                 .accessibilityIdentifier("watch.logLocalSet")
+
+                if let onSkip {
+                    Button("Skip Exercise", action: onSkip)
+                        .buttonStyle(FWBWatchActionStyle(prominent: false))
+                        .accessibilityIdentifier("watch.skipCurrentExercise")
+                }
 
                 if let message {
                     Text(message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
@@ -731,12 +757,10 @@ private struct WatchSetEntryView: View {
                 store.completeSet(for: workout, weight: weight, reps: count,
                                   durationSeconds: workout.setType == "timed" ? Double(count) : nil)
             } label: {
-                Label(store.currentSetSaved ? "Set saved" : (store.pendingCurrentSet ? "Waiting to sync" : "Log set"),
-                      systemImage: store.pendingCurrentSet ? "arrow.triangle.2.circlepath" : "checkmark")
-                    .watchWrappedText()
+                Label("Log Set", systemImage: "checkmark").watchWrappedText()
             }
             .buttonStyle(FWBWatchActionStyle())
-            .disabled(store.pendingCurrentSet || store.currentSetSaved || store.pendingPhoneFinish)
+            .disabled(store.pendingPhoneFinish)
             .accessibilityIdentifier("watch.logSet")
             Text(store.message).font(.caption2).foregroundStyle(.secondary).watchWrappedText()
         }

@@ -140,6 +140,12 @@ final class WatchCompanionBridge: NSObject, ObservableObject {
 
     func watchOwnsRestAlert(for id: UUID) -> Bool { watchAlertID == id }
 
+    func retryQueuedWatchWork() {
+        guard accountID != nil else { return }
+        sendContext()
+        Task { await processInbox() }
+    }
+
     private func storageKey(_ suffix: String, _ accountID: String) -> String {
         "fwb.watch.\(accountID).\(suffix).v1"
     }

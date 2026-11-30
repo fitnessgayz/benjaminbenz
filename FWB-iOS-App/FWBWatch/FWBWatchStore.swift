@@ -14,6 +14,7 @@ private struct WatchWorkoutJournal: Codable {
     var drafts: [FWBWatchLocalWorkout] = []
     var completed: [Record] = []
     var activeWorkoutHandoffs: [FWBWatchActiveWorkoutHandoff]?
+    var phoneCommands: [FWBWatchCommand]?
 }
 
 @MainActor
@@ -23,7 +24,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
     @Published private(set) var timer: FWBWatchRestSnapshot?
     @Published private(set) var remainingSeconds = 0
     @Published private(set) var pending: [FWBWatchCommand] = []
-    @Published private var acknowledgedSetID: String?
+    @Published private var acknowledgedSetIDs: Set<String> = []
     @Published private(set) var message = "Start a workout on your Watch."
     @Published private(set) var localWorkoutMessage: String?
     @Published private var workoutJournal = WatchWorkoutJournal()
@@ -59,6 +60,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
             ?? FWBWatchContext(updatedAt: .distantPast)
         timer = FWBWatchWire.decode(FWBWatchRestSnapshot.self, from: defaults.data(forKey: "fwb.watch.timer"))
         pending = FWBWatchWire.decode([FWBWatchCommand].self, from: defaults.data(forKey: "fwb.watch.pending")) ?? []
+        acknowledgedSetIDs = Set(defaults.stringArray(forKey: "fwb.watch.acknowledgedSets") ?? [])
         completedAlertIDs = FWBWatchWire.decode([UUID].self, from: defaults.data(forKey: "fwb.watch.completedAlerts")) ?? []
         alertsEnabled = defaults.bool(forKey: "fwb.watch.alerts")
         hapticsEnabled = defaults.object(forKey: "fwb.watch.haptics") as? Bool ?? true
@@ -81,6 +83,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         #endif
         if !isAudit {
             restoreWorkoutJournal()
+            pending = workoutJournal.phoneCommands ?? pending
             if let library = FWBWatchWire.decodeLibrary(from: defaults.data(forKey: libraryCacheKey)),
                library.accountID != nil, library.accountID == context.accountID {
                 syncedLibrary = library
@@ -92,23 +95,18 @@ final class FWBWatchStore: NSObject, ObservableObject {
         scheduleAlert()
     }
 
-    var pendingCurrentSet: Bool {
-        pending.contains { $0.kind == .completeSet && $0.setID == context.workout?.setID }
-    }
-
-    var currentSetSaved: Bool {
-        guard let acknowledgedSetID else { return false }
-        return acknowledgedSetID == context.workout?.setID
+    var phoneWorkoutSet: FWBWatchWorkoutSnapshot? {
+        guard let workout = context.workout else { return nil }
+        let queuedIDs = pending.compactMap { command in
+            command.kind == .completeSet && command.sessionID == workout.sessionID ? command.setID : nil
+        }
+        return workout.nextSet(excluding: acknowledgedSetIDs.union(queuedIDs))
     }
 
     var hasSharedPhoneWorkout: Bool { context.activeSessionID != nil }
 
     var pendingPhoneFinish: Bool {
         pending.contains { $0.kind == .finishWorkout && $0.sessionID == context.activeSessionID }
-    }
-
-    var hasPendingPhoneSets: Bool {
-        pending.contains { $0.kind == .completeSet && $0.sessionID == context.activeSessionID }
     }
 
     var localWorkout: FWBWatchLocalWorkout? {
@@ -200,6 +198,11 @@ final class FWBWatchStore: NSObject, ObservableObject {
 
     func addLocalSet(exerciseID: UUID) {
         updateLocalWorkout("This exercise is unavailable or has reached the set limit.") { $0.addSet(exerciseID: exerciseID) }
+    }
+
+    @discardableResult
+    func setLocalExerciseSkipped(_ id: UUID, skipped: Bool) -> Bool {
+        updateLocalWorkout("This exercise cannot be changed.") { $0.setExerciseSkipped(id: id, skipped: skipped) }
     }
 
     @discardableResult
@@ -352,10 +355,9 @@ final class FWBWatchStore: NSObject, ObservableObject {
                 self?.tick(allowHaptic: true)
                 if Date() >= nextWorkoutRetry {
                     nextWorkoutRetry = Date().addingTimeInterval(10)
-                    if self?.isReachable == true {
-                        self?.sendPendingWorkouts()
-                        self?.sendPendingHandoffs()
-                    }
+                    self?.sendPending()
+                    self?.sendPendingWorkouts()
+                    self?.sendPendingHandoffs()
                 }
             }
         }
@@ -373,7 +375,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
     }
 
     func completeSet(for workout: FWBWatchWorkoutSnapshot, weight: Double, reps: Int, durationSeconds: Double? = nil) {
-        guard let current = context.workout,
+        guard let current = phoneWorkoutSet,
               workout.accountID == context.accountID,
               workout.accountID == current.accountID,
               workout.sessionID == current.sessionID,
@@ -383,7 +385,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
             message = "The active set changed on iPhone. Review the current set."
             return
         }
-        guard !pendingCurrentSet, !currentSetSaved, !pendingPhoneFinish else { return }
+        guard !pendingPhoneFinish else { return }
         let command = FWBWatchCommand(kind: .completeSet, accountID: workout.accountID, sessionID: workout.sessionID, exerciseID: workout.exerciseID, setID: workout.setID, weight: weight, reps: reps, durationSeconds: durationSeconds, connectionID: context.connectionID)
         if let reason = command.rejectionReason(accountID: context.accountID, workout: workout, rest: timer) {
             message = reason
@@ -392,7 +394,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
         #if DEBUG
         if isAudit { message = "Preview: set ready to sync"; return }
         #endif
-        if queue(command) { message = "Set queued. Waiting for iPhone to save it." }
+        if queue(command) { message = "Set saved on Apple Watch. It will sync with your iPhone." }
     }
 
     func finishPhoneWorkout(expectedSessionID: String) {
@@ -401,10 +403,10 @@ final class FWBWatchStore: NSObject, ObservableObject {
             return
         }
         guard let accountID = context.accountID, let connectionID = context.connectionID,
-              !pendingPhoneFinish, !hasPendingPhoneSets else { return }
+              !pendingPhoneFinish else { return }
         let command = FWBWatchCommand(kind: .finishWorkout, accountID: accountID, sessionID: expectedSessionID,
                                       connectionID: connectionID)
-        if queue(command) { message = "Finish requested. Waiting for iPhone to save the workout." }
+        if queue(command) { message = "Finish saved on Apple Watch. It will sync with your iPhone." }
     }
 
     func startStandaloneTimer(seconds: Int) {
@@ -462,23 +464,38 @@ final class FWBWatchStore: NSObject, ObservableObject {
     @discardableResult
     private func queue(_ command: FWBWatchCommand) -> Bool {
         guard !isAudit else { return false }
+        var commands = pending
         // Keep the newest timer control; set commands remain independently durable.
         if command.kind.isTimerControl {
-            pending.removeAll { $0.kind.isTimerControl && $0.sessionID == command.sessionID }
+            commands.removeAll { $0.kind.isTimerControl && $0.sessionID == command.sessionID }
         }
-        guard pending.count < 128 else {
+        guard commands.count < 128 else {
             message = "Open GRUNTR on iPhone to finish syncing your workout."
             return false
         }
-        pending.append(command)
-        persist()
+        commands.append(command)
+        guard savePhoneCommands(commands) else {
+            message = "Couldn’t save on this Watch. Free up storage and try again."
+            return false
+        }
         sendPending()
+        return true
+    }
+
+    @discardableResult
+    private func savePhoneCommands(_ commands: [FWBWatchCommand]) -> Bool {
+        var next = workoutJournal
+        next.phoneCommands = commands
+        guard saveJournal(next, showFailure: false) else { return false }
+        pending = commands
+        defaults.removeObject(forKey: "fwb.watch.pending")
         return true
     }
 
     private func sendPending() {
         guard let session, session.activationState == .activated, !isAudit else { return }
-        for command in pending {
+        let matchingCommands = pending.filter { $0.accountID == context.accountID && $0.connectionID == context.connectionID }
+        for command in FWBWatchCommand.deliverable(from: matchingCommands) {
             guard let data = FWBWatchWire.encode(command) else { continue }
             let message = [FWBWatchWire.commandKey: data]
             let alreadyTransferred = session.outstandingUserInfoTransfers.contains {
@@ -612,16 +629,17 @@ final class FWBWatchStore: NSObject, ObservableObject {
         receiveLibrary(message[FWBWatchWire.libraryKey], context: incoming)
         guard let next = incoming, next.updatedAt >= context.updatedAt else { return }
         let accountChanged = next.accountID != context.accountID || next.connectionID != context.connectionID
+        let previousSession = context.activeSessionID ?? context.workout?.sessionID
+        let nextSession = next.activeSessionID ?? next.workout?.sessionID
+        if accountChanged || previousSession != nextSession { acknowledgedSetIDs.removeAll() }
         if accountChanged {
             session?.outstandingUserInfoTransfers.forEach { $0.cancel() }
-            pending.removeAll()
+            if !pending.isEmpty && !savePhoneCommands([]) { pending.removeAll() }
             timer = nil
             completedAlertIDs = []
-            acknowledgedSetID = nil
             WatchHeartRateStore.shared.stop()
         }
         context = next
-        if acknowledgedSetID != next.workout?.setID { acknowledgedSetID = nil }
         if syncedLibrary?.accountID != next.accountID {
             syncedLibrary = nil
             libraryUpdatedAt = .distantPast
@@ -662,9 +680,12 @@ final class FWBWatchStore: NSObject, ObservableObject {
         guard pending.contains(where: { $0.id == receipt.commandID }) else { return }
         if receipt.outcome.status != .deferred {
             let command = pending.first { $0.id == receipt.commandID }
-            pending.removeAll { $0.id == receipt.commandID }
+            guard savePhoneCommands(pending.filter { $0.id != receipt.commandID }) else { return }
             if receipt.outcome.status == .accepted && command?.kind == .completeSet {
-                if command?.setID == context.workout?.setID { acknowledgedSetID = command?.setID }
+                if let command, let setID = command.setID,
+                   command.sessionID == (context.activeSessionID ?? context.workout?.sessionID) {
+                    acknowledgedSetIDs.insert(setID)
+                }
                 message = "Set saved on iPhone."
             }
             else if receipt.outcome.status == .accepted && command?.kind == .finishWorkout {
@@ -681,15 +702,18 @@ final class FWBWatchStore: NSObject, ObservableObject {
                 timer = context.rest
                 timerChanged()
             }
+        } else if let command = pending.first(where: { $0.id == receipt.commandID }), !command.kind.isTimerControl {
+            message = "Saved on Apple Watch. Sync will resume when your iPhone is available."
         } else if let text = receipt.outcome.message { message = text }
         persist()
+        if receipt.outcome.status != .deferred { sendPending() }
     }
 
     private func persist() {
         guard !isAudit else { return }
         defaults.set(FWBWatchWire.encode(context), forKey: "fwb.watch.context")
         defaults.set(FWBWatchWire.encode(timer), forKey: "fwb.watch.timer")
-        defaults.set(FWBWatchWire.encode(pending), forKey: "fwb.watch.pending")
+        defaults.set(Array(acknowledgedSetIDs), forKey: "fwb.watch.acknowledgedSets")
         defaults.set(FWBWatchWire.encode(completedAlertIDs), forKey: "fwb.watch.completedAlerts")
     }
 
