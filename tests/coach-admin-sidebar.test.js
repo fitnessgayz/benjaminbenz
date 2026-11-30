@@ -17,8 +17,8 @@ test("puts Home first in the coach admin sidebar", () => {
 
   assert.ok(navigationStart >= 0);
   assert.ok(home > navigationStart);
-  assert.ok(home < sessionLogger);
-  assert.ok(sessionLogger < clients);
+  assert.ok(home < clients);
+  assert.ok(clients < sessionLogger);
   assert.ok(sessionLogger > navigationStart);
   assert.doesNotMatch(adminHtml, /href="coach-workout-log\.html"[^>]*target="_blank"/);
 });
@@ -63,8 +63,8 @@ test("mobile coach tabs use client-style icons, labels, and selected state", () 
   const ownerToolsMarkup = navMarkup.match(/<a[^>]+admin-tab-owner-tools[\s\S]*?<\/a>/)?.[0];
   assert.match(ownerToolsMarkup || "", /href="\/gruntr-admin\.html"[^>]*aria-label="GRUNTR Admin"/);
   assert.match(ownerToolsMarkup, /src="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
-  assert.match(navMarkup, /data-admin-tab="home"[\s\S]*?admin-tab-owner-tools[\s\S]*?data-admin-tab="notifications"/);
-  assert.equal((navMarkup.replace(ownerToolsMarkup, "").match(/<svg class="admin-nav-icon/g) || []).length, 8);
+  assert.match(navMarkup, /Coaching<\/p>[\s\S]*?data-admin-tab="home"[\s\S]*?Updates<\/p>[\s\S]*?data-admin-tab="notifications"[\s\S]*?Owner tools<\/p>[\s\S]*?href="\/gruntr-admin\.html\?tab=trainers"[\s\S]*?admin-tab-owner-tools/);
+  assert.equal((navMarkup.replace(ownerToolsMarkup, "").match(/<svg class="admin-nav-icon/g) || []).length, 9);
   assert.match(navMarkup, /data-admin-tab="inbox"[^>]*aria-label="Inbox"/);
   assert.doesNotMatch(navMarkup, /<span class="admin-nav-icon"[^>]*>(?:SL|CL|PR|PG|WO|EX|AL|FD|PS|NT|LG|SE)<\/span>/);
   assert.match(styleSource, /\.coach-admin-page \.admin-tab\.is-active \.admin-nav-icon\s*\{[\s\S]*?background:\s*var\(--lime\)[\s\S]*?border-radius:\s*13px[\s\S]*?box-shadow:\s*none[\s\S]*?transform:\s*none/);
@@ -112,12 +112,14 @@ test("desktop navigation stays light and keeps client tools only in the selected
   assert.match(adminSource, /button\.dataset\.clientMobileDestination === nextTab/);
 });
 
-test("mobile dock exposes Sessions and puts Inbox and Exercise Library in More", () => {
-  assert.match(adminHtml, /data-admin-tab="home"[\s\S]*?data-admin-tab="notifications"[\s\S]*?data-admin-tab="clients"[\s\S]*?data-admin-tab="session-counts" aria-label="Sessions"[\s\S]*?data-admin-tab="inbox"[\s\S]*?admin-tab-exercise-library" href="coach-exercise-library\.html\?v=coach-workspace-2"[\s\S]*?data-coach-mobile-more-open/);
-  assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-session-logger,\s*[^{}]*\.admin-tabs \.admin-tab-exercise-library,\s*[^{}]*\.admin-tabs \.admin-tab\[data-admin-tab="inbox"\]\s*\{[^}]*display: none !important/);
+test("mobile dock exposes workout logging and sessions and moves owner tools into More", () => {
+  const navStart = adminHtml.indexOf('id="coach-admin-sidebar-nav"');
+  const dock = adminHtml.slice(navStart, adminHtml.indexOf("</nav>", navStart));
+  assert.match(dock, /data-admin-tab="home"[\s\S]*?data-admin-tab="clients"[\s\S]*?href="coach-workout-log\.html" aria-label="Log workout"[\s\S]*?data-admin-tab="session-counts"[\s\S]*?data-admin-tab="notifications"[\s\S]*?data-coach-mobile-more-open/);
+  assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-owner-tools,\s*[^{}]*\.admin-tabs \.admin-tab-trainers,\s*[^{}]*\.admin-tabs \.admin-tab-exercise-library,\s*[^{}]*\.admin-tabs \.admin-tab\[data-admin-tab="inbox"\]\s*\{[^}]*display: none !important/);
   assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-mobile-more\s*\{[^}]*display: flex !important/);
   const tools = adminHtml.slice(adminHtml.indexOf('data-coach-mobile-more-dialog'), adminHtml.indexOf("</dialog>"));
-  for (const file of ["coach-workout-log.html", "coach-community-wall.html"]) {
+  for (const file of ["/gruntr-admin.html?tab=trainers", "/gruntr-admin.html", "coach-community-wall.html"]) {
     assert.ok(tools.includes(`href="${file}"`));
   }
   assert.match(tools, /href="coach-exercise-library\.html\?v=coach-workspace-2"[\s\S]*?Exercise Library/);

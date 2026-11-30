@@ -41,6 +41,8 @@ async function fixturePage(browser, width, owner = true, tab = "") {
       { id: "unassigned", name: "City not available", region: null, country: null }
     ];
     const studioLinks = [];
+    const trainers = [{ id: "trainer-1", display_name: "Fixture trainer", email: "trainer@fixture.test", studio_name: "Fixture Studio", enabled: true }];
+    const assignments = [{ id: "assignment-1", trainer_id: "trainer-1", client_email: "client@fixture.test", assigned_at: "2026-11-29T15:00:00Z" }];
 
     window.FWB_SUPABASE_CONFIG = { url: "https://fixture.invalid", anonKey: "fixture-key" };
     window.FWB_AUTH_SESSION = { storage: localStorage };
@@ -59,6 +61,25 @@ async function fixturePage(browser, width, owner = true, tab = "") {
         async rpc(name, args = {}) {
           window.fixtureCalls.push({ name, args });
           if (name === "spotter_can_review_photos") return { data: owner };
+          if (name === "gruntr_owner_trainers") {
+            const response = { data: { trainers: [...trainers], assignments: [...assignments] } };
+            if (window.fixtureDelayTrainerRefresh) {
+              return new Promise(resolve => { window.finishFixtureTrainerRefresh = () => resolve(response); });
+            }
+            return response;
+          }
+          if (name === "gruntr_owner_set_trainer") {
+            if (args.p_email === "unverified@fixture.test") return { error: { code: "22023" } };
+            const trainer = { id: "trainer-2", email: args.p_email, display_name: args.p_display_name,
+              studio_name: args.p_studio_name, enabled: args.p_enabled };
+            trainers.push(trainer);
+            return { data: trainer };
+          }
+          if (name === "gruntr_trainer_end_assignment") {
+            if (args.p_assignment_id !== assignments[0]?.id) return { data: false };
+            assignments.shift();
+            return { data: true };
+          }
           if (name === "studio_program_link_candidates") {
             return { data: [{ client_id: "fixture-client", display_name: "Fixture Client", email: "client@fixture.test" }] };
           }
@@ -204,12 +225,68 @@ async function verifyOwner(browser) {
 }
 
 async function verifyNonOwner(browser) {
-  const { page, errors } = await fixturePage(browser, 1280, false, "studio");
+  const { page, errors } = await fixturePage(browser, 1280, false, "trainers");
   await page.getByText("This workspace requires your GRUNTR owner account.", { exact: true }).waitFor();
   assert.equal(await page.locator("[data-owner-spotter-users]").isVisible(), false);
-  assert.equal(await page.evaluate(rpcs => window.fixtureCalls.some(call => rpcs.includes(call.name)),
-    [cityOptionsRpc, directoryRpc, fullDirectoryRpc, "studio_program_link_candidates",
-      "studio_program_links", "create_studio_program_link", "revoke_studio_program_link"]), false);
+  assert.equal(await page.getByRole("link", { name: "Trainers", exact: true }).isVisible(), false);
+  assert.equal(await page.locator("[data-owner-trainer-list]").textContent(), "");
+  assert.deepEqual(await page.evaluate(() => window.fixtureCalls.map(call => call.name)), ["spotter_can_review_photos"]);
+  const signIn = await page.getByRole("link", { name: "Sign in", exact: true }).getAttribute("href");
+  assert.equal(new URL(signIn, origin).searchParams.get("return_to"), "/gruntr-admin.html?tab=trainers");
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function verifyTrainers(browser) {
+  const { page, errors } = await fixturePage(browser, 390, true, "trainers");
+  const trainerList = page.locator("[data-owner-trainer-list]");
+  const email = page.getByRole("textbox", { name: "Account email" });
+  const enable = page.getByRole("button", { name: "Enable trainer", exact: true });
+  await trainerList.getByText("Fixture Studio", { exact: true }).waitFor();
+  await trainerList.getByText("client@fixture.test", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await page.getByRole("link", { name: "Trainers", exact: true }).getAttribute("aria-current"), "page");
+  assert.equal(await page.getByRole("link", { name: "Account approvals", exact: true }).getAttribute("href"),
+    "/coach-admin.html?tab=clients&section=approvals");
+
+  await page.getByText("Enable a verified trainer", { exact: true }).click();
+  await email.fill("unverified@fixture.test");
+  await page.getByRole("textbox", { name: "Display name" }).fill("New trainer");
+  await page.getByRole("textbox", { name: "Studio or company (optional)", exact: true }).fill("East Studio");
+  await enable.click();
+  await page.getByText(/Use a separate, verified GRUNTR account/).waitFor();
+  assert.equal(await email.inputValue(), "unverified@fixture.test");
+
+  await email.fill("new@fixture.test");
+  await enable.click();
+  await page.getByText("New trainer is enabled.", { exact: true }).waitFor();
+  await trainerList.getByText("East Studio", { exact: true }).waitFor();
+  assert.equal(await email.inputValue(), "");
+  assert.deepEqual(await page.evaluate(() => window.fixtureCalls.filter(call => call.name === "gruntr_owner_set_trainer").at(-1).args), {
+    p_email: "new@fixture.test", p_display_name: "New trainer", p_studio_name: "East Studio", p_enabled: true
+  });
+
+  const end = page.getByRole("button", { name: "End assignment for client@fixture.test" });
+  page.once("dialog", dialog => dialog.dismiss());
+  await end.click();
+  assert.equal(await page.evaluate(() => window.fixtureCalls.some(call => call.name === "gruntr_trainer_end_assignment")), false);
+  page.once("dialog", dialog => dialog.accept());
+  await end.click();
+  await page.getByText("Assignment ended for client@fixture.test.", { exact: true }).waitFor();
+  await end.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.fixtureCalls.find(call => call.name === "gruntr_trainer_end_assignment").args),
+    { p_assignment_id: "assignment-1" });
+  assert.equal(await trainerList.getByRole("heading", { name: "Fixture trainer" }).count(), 1);
+
+  await page.evaluate(() => { window.fixtureDelayTrainerRefresh = true; });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.waitForFunction(() => Boolean(window.finishFixtureTrainerRefresh));
+  await page.evaluate(() => {
+    window.endFixtureSession();
+    window.finishFixtureTrainerRefresh();
+  });
+  await page.getByText("Sign in with your GRUNTR owner account.", { exact: true }).waitFor();
+  assert.equal(await trainerList.textContent(), "");
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -241,7 +318,7 @@ async function verifyStudioLinks(browser) {
 
   await page.getByRole("link", { name: "City groups", exact: true }).click();
   assert.equal(await tokenField.inputValue(), "");
-  await page.getByRole("link", { name: "Studio", exact: true }).click();
+  await page.getByRole("link", { name: "Studio program links", exact: true }).click();
   await heading.waitFor();
   assert.equal(await tokenField.inputValue(), "");
   const revoke = page.getByRole("button", { name: "Revoke Studio trainer link for Fixture Client" });
@@ -262,7 +339,7 @@ async function verifyStudioLinks(browser) {
   await page.evaluate(() => window.finishFixtureStudioApproval());
   assert.equal(await tokenField.inputValue(), "");
 
-  await page.getByRole("link", { name: "Studio", exact: true }).click();
+  await page.getByRole("link", { name: "Studio program links", exact: true }).click();
   await chooser.selectOption("fixture-client");
   await trainer.fill("Another trainer");
   await approve.click();
@@ -280,7 +357,8 @@ async function verifyStudioLinks(browser) {
     await verifyOwner(browser);
     await verifyNonOwner(browser);
     await verifyStudioLinks(browser);
-    console.log("City groups, Spotter directory, Studio program links, and owner access passed.");
+    await verifyTrainers(browser);
+    console.log("City groups, Spotter directory, Studio program links, trainer management, and owner access passed.");
   } finally {
     await browser.close();
   }

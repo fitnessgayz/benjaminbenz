@@ -10,7 +10,7 @@
         auth: { storage: window.FWB_AUTH_SESSION.storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
     : null;
-  const tabs = new Set(["groups", "reports", "approvals", "studio"]);
+  const tabs = new Set(["trainers", "groups", "reports", "approvals", "studio"]);
   const tabLinks = [...root.querySelectorAll("[data-owner-tab]")];
   const panels = [...root.querySelectorAll("[data-owner-panel]")];
   const element = (name) => root.querySelector(`[data-owner-${name}]`);
@@ -19,6 +19,8 @@
   const studioForm = element("studio-form");
   const studioClient = element("studio-client");
   const studioTrainer = element("studio-trainer");
+  const trainerForm = element("trainer-form");
+  const trainerList = element("trainer-list");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   const joinedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const clubNames = {
@@ -41,6 +43,7 @@
   let groupRows = [];
   let pendingAction = false;
   let studioSession = null;
+  let trainerSession = null;
 
   function create(tag, className, text) {
     const node = document.createElement(tag);
@@ -101,6 +104,7 @@
     clearCityOptions();
     clearSpotterUsers();
     clearStudio();
+    clearTrainers();
     reports.clear();
     resetBoard();
     element("group-list").replaceChildren();
@@ -119,10 +123,10 @@
   }
 
   async function rpc(name, parameters) {
-    const sessionOwner = ownerId;
-    if (!sessionOwner) throw new DOMException("Owner session closed", "AbortError");
+    const version = authVersion;
+    if (!ownerId) throw new DOMException("Owner session closed", "AbortError");
     const { data, error } = await client.rpc(name, parameters);
-    if (sessionOwner !== ownerId) throw new DOMException("Owner session changed", "AbortError");
+    if (version !== authVersion) throw new DOMException("Owner session changed", "AbortError");
     if (error) throw error;
     return data;
   }
@@ -136,6 +140,147 @@
     } else {
       status.textContent = fallback;
     }
+  }
+
+  function clearTrainers() {
+    trainerSession = null;
+    trainerForm.reset();
+    trainerForm.closest("details").open = false;
+    trainerList.replaceChildren();
+    element("trainer-fields").disabled = true;
+    element("trainer-refresh").disabled = false;
+    element("trainer-list-status").textContent = "";
+    element("trainer-form-status").textContent = "";
+    element("trainer-assignment-status").textContent = "";
+  }
+
+  async function withTrainerControls(run) {
+    const session = trainerSession;
+    if (!session || session.busy) return;
+    function setBusy(busy) {
+      session.busy = busy;
+      element("trainer-fields").disabled = busy || !session.ready;
+      element("trainer-refresh").disabled = busy;
+      trainerList.querySelectorAll("button").forEach((action) => { action.disabled = busy; });
+    }
+    setBusy(true);
+    try {
+      await run(session);
+    } finally {
+      if (trainerSession === session) setBusy(false);
+    }
+  }
+
+  function renderTrainerDirectory({ trainers, assignments }) {
+    const byTrainer = new Map();
+    for (const assignment of assignments) {
+      const clients = byTrainer.get(assignment.trainer_id) ?? [];
+      clients.push(assignment);
+      byTrainer.set(assignment.trainer_id, clients);
+    }
+
+    trainerList.replaceChildren(...trainers.map((trainer) => {
+      const row = create("li", "owner-trainer-row");
+      const heading = create("div", "owner-heading-row");
+      heading.append(create("h3", "", trainer.display_name),
+        create("span", "owner-trainer-state", trainer.enabled ? "Enabled" : "Disabled"));
+      const identity = create("p", "owner-meta", trainer.email);
+      const studio = create("p", "owner-trainer-studio", trainer.studio_name || "No studio on file");
+      const clients = byTrainer.get(trainer.id) ?? [];
+      const count = create("p", "owner-meta owner-trainer-client-count", clients.length
+        ? `${clients.length} assigned ${clients.length === 1 ? "client" : "clients"}`
+        : "No assigned clients");
+      row.append(heading, identity, studio, count);
+      if (clients.length) {
+        const list = create("ul", "owner-list owner-trainer-clients");
+        list.setAttribute("aria-label", `Clients assigned to ${trainer.display_name}`);
+        for (const assignment of clients) {
+          const item = create("li", "owner-trainer-client");
+          const details = create("div");
+          details.append(create("strong", "", assignment.client_email));
+          const assigned = timestamp(assignment.assigned_at);
+          if (assigned) details.append(create("p", "owner-meta", `Assigned ${assigned}`));
+          const end = button("End assignment");
+          end.setAttribute("aria-label", `End assignment for ${assignment.client_email}`);
+          end.addEventListener("click", () => endTrainerAssignment(trainer, assignment));
+          item.append(details, end);
+          list.append(item);
+        }
+        row.append(list);
+      }
+      return row;
+    }));
+  }
+
+  async function loadTrainers(session) {
+    const status = element("trainer-list-status");
+    status.textContent = "Loading trainers…";
+    try {
+      const directory = await rpc("gruntr_owner_trainers");
+      if (trainerSession !== session) return;
+      const trainers = directory.trainers.filter((trainer) => trainer.id !== ownerId);
+      renderTrainerDirectory({ trainers, assignments: directory.assignments });
+      session.ready = true;
+      status.textContent = trainers.length ? "" : "No trainer accounts have been enabled yet.";
+    } catch (error) {
+      if (trainerSession !== session) return;
+      session.ready = false;
+      trainerList.replaceChildren();
+      displayError(error, status, "Couldn’t load trainers. Refresh to try again.");
+    }
+  }
+
+  function enableTrainer(event) {
+    event.preventDefault();
+    if (!trainerSession?.ready || trainerSession.busy) return;
+    const fields = new FormData(trainerForm);
+    const name = fields.get("display_name").trim();
+    const status = element("trainer-form-status");
+    if (!name) {
+      status.textContent = "Enter a display name.";
+      trainerForm.elements.display_name.focus();
+      return;
+    }
+    withTrainerControls(async (session) => {
+      status.textContent = "Checking the account…";
+      try {
+        const trainer = await rpc("gruntr_owner_set_trainer", {
+          p_email: fields.get("email").trim(),
+          p_display_name: name,
+          p_studio_name: fields.get("studio_name").trim() || null,
+          p_enabled: true
+        });
+        if (trainerSession !== session) return;
+        trainerForm.reset();
+        status.textContent = `${trainer.display_name} is enabled.`;
+      } catch (error) {
+        if (trainerSession !== session) return;
+        displayError(error, status, error?.code === "22023"
+          ? "Use a separate, verified GRUNTR account with no active client assignment. Check the email and try again."
+          : "Couldn’t enable the trainer. Try again.");
+        return;
+      }
+      await loadTrainers(session);
+    });
+  }
+
+  function endTrainerAssignment(trainer, assignment) {
+    if (!trainerSession?.ready || trainerSession.busy) return;
+    if (!window.confirm(`End ${trainer.display_name}’s assignment with ${assignment.client_email}? The trainer will lose access to this client.`)) return;
+    const status = element("trainer-assignment-status");
+    withTrainerControls(async (session) => {
+      status.textContent = "Ending assignment…";
+      try {
+        const ended = await rpc("gruntr_trainer_end_assignment", { p_assignment_id: assignment.id });
+        if (trainerSession !== session) return;
+        status.textContent = ended ? `Assignment ended for ${assignment.client_email}.` : "This assignment has already ended.";
+      } catch (error) {
+        if (trainerSession === session) displayError(error, status, "Couldn’t end the assignment. Try again.");
+        return;
+      }
+      await loadTrainers(session);
+      if (trainerSession === session && activeTab === "trainers") element("trainer-directory-title").focus();
+    });
   }
 
   function paginatedList(key, pageSize, request, rowElement, empty, errorMessage) {
@@ -612,6 +757,10 @@
     }
     if (tab === "reports") reports.load();
     if (tab === "studio") openStudio();
+    if (tab === "trainers") {
+      trainerSession ??= { busy: false, ready: false };
+      withTrainerControls(loadTrainers);
+    }
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
   }
 
@@ -669,6 +818,8 @@
   window.addEventListener("pagehide", clearWorkspace);
   window.addEventListener("pageshow", (event) => { if (event.persisted) verifyOwner(); });
   cityPicker.addEventListener("change", () => selectCity(cityOptions.get(cityPicker.value) ?? null));
+  trainerForm.addEventListener("submit", enableTrainer);
+  element("trainer-refresh").addEventListener("click", () => withTrainerControls(loadTrainers));
   studioForm.addEventListener("submit", createStudioLink);
   studioClient.addEventListener("change", () => { if (studioSession) updateStudioControls(studioSession); });
   studioTrainer.addEventListener("input", () => { if (studioSession) updateStudioControls(studioSession); });
