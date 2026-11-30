@@ -1198,6 +1198,24 @@ final class SpotterStore: ObservableObject {
         }
     }
 
+    func cancelRequest(connectionID: UUID) async -> Bool {
+        struct Parameters: Encodable { let p_connection_id: UUID }
+
+        guard connections.contains(where: {
+            $0.id == connectionID && $0.status == .pending && $0.direction == .outgoing
+        }) else { return false }
+
+        return await mutation("This connection request couldn’t be canceled. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_cancel_request", params: Parameters(
+                p_connection_id: connectionID
+            ))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            invalidateConnectionsRequest()
+            connections.removeAll { $0.id == connectionID && $0.status == .pending && $0.direction == .outgoing }
+            await refreshConnections()
+        }
+    }
+
     func refreshMessages(connectionID: UUID, quietly: Bool = false) async {
         guard profile?.active == true else { return }
         if quietly {
