@@ -4,12 +4,38 @@ import UserNotifications
 
 @MainActor
 final class WorkoutReminderManager: ObservableObject {
+    static let enabledPreferenceKey = "workoutRemindersEnabled"
+
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
     @Published private(set) var isWorking = false
     @Published var message = ""
 
     private let center = UNUserNotificationCenter.current()
-    private let identifierPrefix = "fwb.workout-reminder"
+    private static let identifierPrefix = "fwb.workout-reminder"
+    private static let reminderIdentifiers = (1...7).map { "\(identifierPrefix).\($0)" }
+    private static let reminderBody = "Your \(FWBBrand.productName) workout is ready when you are."
+
+    static func refreshLegacyPendingCopy() async {
+        guard UserDefaults.standard.bool(forKey: enabledPreferenceKey) else { return }
+        let center = UNUserNotificationCenter.current()
+        for request in await center.pendingNotificationRequests() {
+            guard !Task.isCancelled else { return }
+            if let updated = rebrandedLegacyReminder(request) {
+                // An existing identifier replaces just this request and keeps its trigger.
+                try? await center.add(updated)
+            }
+        }
+    }
+
+    static func rebrandedLegacyReminder(_ request: UNNotificationRequest) -> UNNotificationRequest? {
+        guard reminderIdentifiers.contains(request.identifier),
+              request.content.body == "Your FWB workout is ready when you are.",
+              let trigger = request.trigger as? UNCalendarNotificationTrigger,
+              trigger.repeats,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        content.body = reminderBody
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: trigger)
+    }
 
     var authorizationLabel: String {
         switch authorizationStatus {
@@ -51,22 +77,18 @@ final class WorkoutReminderManager: ObservableObject {
             message = "Workout reminders saved."
             return true
         } catch is CancellationError {
-            center.removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)
+            center.removePendingNotificationRequests(withIdentifiers: Self.reminderIdentifiers)
             return false
         } catch {
-            center.removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)
+            center.removePendingNotificationRequests(withIdentifiers: Self.reminderIdentifiers)
             message = "Couldn’t save reminders. Please try again."
             return false
         }
     }
 
     func disable() {
-        center.removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)
+        center.removePendingNotificationRequests(withIdentifiers: Self.reminderIdentifiers)
         message = "Workout reminders are off."
-    }
-
-    private var reminderIdentifiers: [String] {
-        (1...7).map { "\(identifierPrefix).\($0)" }
     }
 
     private func schedule(weekdays: Set<Int>, hour: Int, minute: Int) async throws {
@@ -77,7 +99,7 @@ final class WorkoutReminderManager: ObservableObject {
             throw WorkoutReminderError.invalidSchedule
         }
 
-        center.removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)
+        center.removePendingNotificationRequests(withIdentifiers: Self.reminderIdentifiers)
 
         do {
             for weekday in validWeekdays.sorted() {
@@ -85,7 +107,7 @@ final class WorkoutReminderManager: ObservableObject {
 
                 let content = UNMutableNotificationContent()
                 content.title = "Time to train"
-                content.body = "Your \(FWBBrand.productName) workout is ready when you are."
+                content.body = Self.reminderBody
                 content.sound = .default
 
                 var components = DateComponents()
@@ -95,7 +117,7 @@ final class WorkoutReminderManager: ObservableObject {
 
                 let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
                 let request = UNNotificationRequest(
-                    identifier: "\(identifierPrefix).\(weekday)",
+                    identifier: "\(Self.identifierPrefix).\(weekday)",
                     content: content,
                     trigger: trigger
                 )
@@ -103,7 +125,7 @@ final class WorkoutReminderManager: ObservableObject {
                 try Task.checkCancellation()
             }
         } catch {
-            center.removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)
+            center.removePendingNotificationRequests(withIdentifiers: Self.reminderIdentifiers)
             throw error
         }
     }
@@ -139,7 +161,7 @@ struct WorkoutSettingsView: View {
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
-    @AppStorage("workoutRemindersEnabled") private var workoutRemindersEnabled = false
+    @AppStorage(WorkoutReminderManager.enabledPreferenceKey) private var workoutRemindersEnabled = false
     @AppStorage("workoutReminderWeekdays") private var storedWeekdays = "2,4,6"
     @AppStorage("workoutReminderHour") private var storedHour = 9
     @AppStorage("workoutReminderMinute") private var storedMinute = 0

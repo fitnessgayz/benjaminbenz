@@ -44,6 +44,7 @@ struct CoachAppView: View {
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
+            await WorkoutReminderManager.refreshLegacyPendingCopy()
             await sessionStore.restoreSession()
             await activateAccountServices()
         }

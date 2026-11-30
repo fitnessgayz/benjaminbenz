@@ -1,5 +1,44 @@
+import UserNotifications
 import XCTest
 @testable import FWBCoach
+
+@MainActor
+final class WorkoutReminderBrandingTests: XCTestCase {
+    func testPendingLegacyReminderKeepsItsScheduleAndOtherContent() throws {
+        let identifier = "fwb.workout-reminder.4"
+        let trigger = UNCalendarNotificationTrigger(
+            dateMatching: DateComponents(hour: 18, minute: 25, weekday: 4),
+            repeats: true
+        )
+        let content = UNMutableNotificationContent()
+        content.title = "Time to train"
+        content.body = "Your FWB workout is ready when you are."
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+
+        let updated = try XCTUnwrap(WorkoutReminderManager.rebrandedLegacyReminder(request))
+        let updatedTrigger = try XCTUnwrap(updated.trigger as? UNCalendarNotificationTrigger)
+
+        XCTAssertEqual(updated.identifier, identifier)
+        XCTAssertEqual(updated.content.title, "Time to train")
+        XCTAssertEqual(updated.content.body, "Your GRUNTR workout is ready when you are.")
+        XCTAssertNotNil(updated.content.sound)
+        XCTAssertEqual(updatedTrigger.dateComponents, trigger.dateComponents)
+        XCTAssertTrue(updatedTrigger.repeats)
+        XCTAssertNil(WorkoutReminderManager.rebrandedLegacyReminder(updated))
+    }
+
+    func testOtherNotificationsAndImmediateRequestsAreIgnored() {
+        let content = UNMutableNotificationContent()
+        content.body = "Your FWB workout is ready when you are."
+        let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 18), repeats: true)
+        let unrelated = UNNotificationRequest(identifier: "other-reminder", content: content, trigger: trigger)
+        let immediate = UNNotificationRequest(identifier: "fwb.workout-reminder.4", content: content, trigger: nil)
+
+        XCTAssertNil(WorkoutReminderManager.rebrandedLegacyReminder(unrelated))
+        XCTAssertNil(WorkoutReminderManager.rebrandedLegacyReminder(immediate))
+    }
+}
 
 @MainActor
 final class RestTimerNotificationTests: XCTestCase {
