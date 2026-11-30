@@ -20,7 +20,7 @@ const activeProfile = { active: true, name: "Synthetic client", goals: [], prefe
 
 async function useFixtures(page, profile, signedIn = true, pilotEnabled = false) {
   await page.addInitScript(({ account, partner, profile, signedIn, pilotEnabled }) => {
-    window.spotterFixture = { calls: [], profile, signedIn, members: [partner], joined: false };
+    window.spotterFixture = { calls: [], profile, signedIn, members: [partner], connections: [], joined: false };
     const holder = window.spotterFixture;
     const session = { access_token: "synthetic", user: account };
     const auth = {
@@ -47,8 +47,16 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
           case "spotter_profile_details": return { data: { body_type: "mixed", current_program: "Strength 3× a week", photos: [
             { slot: 1, path: "private/under-review.jpg", status: "pending" }
           ] } };
-          case "spotter_connect": holder.members = []; return { data: true };
-          case "spotter_connections": return { data: [] };
+          case "spotter_connect":
+            holder.members = [];
+            holder.connections.push({ id: "request-1", status: "pending", direction: "outgoing", member: partner });
+            return { data: true };
+          case "spotter_connections": return { data: holder.connections };
+          case "spotter_cancel_request":
+            if (holder.failCancellation) return { error: { message: "Request could not be canceled" } };
+            holder.connections = holder.connections.filter(row => row.id !== args.p_connection_id);
+            holder.members = [partner];
+            return { data: true };
           case "spotter_group_cities": {
             const city = holder.profile?.clubs_only
               ? { id: "benicia", name: "Benicia", region: "CA", country: "US" }
@@ -168,9 +176,40 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       await heading("San Francisco Run Club").waitFor();
       await button("Matches").click();
       await heading("Matches").waitFor();
+      await button("Requests").click();
+      await heading("Requests").waitFor();
+      assert.equal(await navigation.getByRole("button", { name: "Matches", exact: true }).getAttribute("aria-current"), "page");
+      const cancel = button("Cancel request to " + partner.name);
+      await cancel.waitFor();
+      await page.evaluate(() => {
+        spotterFixture.connections.push({
+          id: "incoming-1", status: "pending", direction: "incoming", member: { id: "another-member", name: "Incoming member" }
+        });
+        spotterFixture.failCancellation = true;
+      });
+      await button("Refresh").click();
+      await button("Accept").waitFor();
+      assert.equal(await page.getByRole("button", { name: /^Cancel request/ }).count(), 1);
+      await cancel.click();
+      await page.getByRole("alert").filter({ hasText: "couldn’t cancel this request" }).waitFor();
+      await page.evaluate(() => { spotterFixture.failCancellation = false; });
+      await cancel.click();
+      await page.getByText("Request canceled.", { exact: true }).waitFor();
+      await button("Accept").waitFor();
+      assert.equal(await cancel.count(), 0);
+      assert.deepEqual(await page.evaluate(() =>
+        spotterFixture.calls.filter(call => call.name === "spotter_cancel_request").map(call => call.args)
+      ), [{ p_connection_id: "request-1" }, { p_connection_id: "request-1" }]);
+      await page.locator("#spotter-network").getByRole("button", { name: "Back", exact: true }).click();
+      await heading("Matches").waitFor();
       await button("Profile").click();
       await heading("Synthetic client").waitFor();
+      assert.equal(await button("Requests").count(), 0);
+      await page.goto(host + "/client-spotter.html#requests");
+      await heading("Requests").waitFor();
+      assert.equal(await navigation.getByRole("button", { name: "Matches", exact: true }).getAttribute("aria-current"), "page");
       await button("Discover").click();
+      await heading(partner.name).waitFor();
       await button("Profile").click();
       await heading("Synthetic client").waitFor();
       await button("Inbox").click();
