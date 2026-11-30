@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import vm from "node:vm";
 import test from "node:test";
 
 const migration = readFileSync(
@@ -14,6 +16,10 @@ const splitMigration = readFileSync(
   new URL("../supabase/migrations/20261002051621_allow_separate_client_coach_native_push.sql", import.meta.url),
   "utf8"
 );
+
+const safeAlertSource = /function safeAlert\([\s\S]*?\n}/.exec(worker)?.[0];
+assert.ok(safeAlertSource);
+const safeAlert = vm.runInNewContext(`${stripTypeScriptTypes(safeAlertSource)}\nsafeAlert`);
 
 test("separate native client and coach bundles preserve push ownership and privileges", () => {
   assert.match(splitMigration, /device\.bundle_identifier in\s*\(\s*'com\.benjaminbenz\.fwbcoach',\s*'com\.benjaminbenz\.fwb'\s*\)/);
@@ -35,8 +41,30 @@ test("native jobs are scoped to the notification owner and active FWB iOS device
 
 test("native push payloads use generic copy and never load message bodies", () => {
   assert.doesNotMatch(worker, /notification_body|message_body|\.body\b/);
-  assert.match(worker, /Open FWB Training to read and reply\./);
+  assert.match(worker, /alert: safeAlert\(job\.notification_kind, job\.notification_title, job\.bundle_identifier\)/);
   assert.match(worker, /notification_id: job\.notification_id/);
+});
+
+test("native push uses GRUNTR copy for the client bundle and retains existing coach copy", () => {
+  const categories = [
+    ["general", null, "view your update."],
+    ["program_update", null, "view your update."],
+    ["monthly_report", "Monthly report ready", "view your private monthly report."],
+    ["client_message", "New client message", "read and reply."],
+    ["coach_reply", "New message from your coach", "read your coach's message."]
+  ];
+  for (const [bundle, brand] of [
+    ["com.benjaminbenz.fwb", "GRUNTR"],
+    ["com.benjaminbenz.fwbcoach", "FWB Training"],
+    ["other.bundle", "FWB Training"]
+  ]) {
+    for (const [kind, title, action] of categories) {
+      const alert = safeAlert(kind, "", bundle);
+      assert.equal(alert.title, title ?? `${brand} notification`);
+      assert.equal(alert.body, `Open ${brand} to ${action}`);
+    }
+    assert.equal(safeAlert("program_update", "  Workout   ready  ", bundle).title, "Workout ready");
+  }
 });
 
 test("native push worker requires private authorization and protected APNs secrets", () => {

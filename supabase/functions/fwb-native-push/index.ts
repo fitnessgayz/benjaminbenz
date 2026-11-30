@@ -70,7 +70,9 @@ async function providerToken(teamID: string, keyID: string, privateKey: string) 
   return value;
 }
 
-function safeTitle(kind: string, storedTitle: string) {
+function safeAlert(kind: string, storedTitle: string, bundleIdentifier: string) {
+  const productName = bundleIdentifier === "com.benjaminbenz.fwb" ? "GRUNTR" : "FWB Training";
+  const genericTitle = `${productName} notification`;
   const titles: Record<string, string> = {
     client_message: "New client message",
     coach_reply: "New message from your coach",
@@ -78,16 +80,15 @@ function safeTitle(kind: string, storedTitle: string) {
     check_in_submitted: "Client check-in submitted",
     custom_exercise: "Client added a custom exercise",
     monthly_report: "Monthly report ready",
-    general: "FWB Training notification"
+    general: genericTitle
   };
-  return (titles[kind] || storedTitle || "FWB Training notification").replace(/\s+/g, " ").trim().slice(0, 120);
-}
+  const title = (titles[kind] || storedTitle || genericTitle).replace(/\s+/g, " ").trim().slice(0, 120);
 
-function safeBody(kind: string) {
-  if (kind === "monthly_report") return "Open FWB Training to view your private monthly report.";
-  if (kind === "client_message") return "Open FWB Training to read and reply.";
-  if (kind === "coach_reply") return "Open FWB Training to read your coach's message.";
-  return "Open FWB Training to view your update.";
+  let body = `Open ${productName} to view your update.`;
+  if (kind === "monthly_report") body = `Open ${productName} to view your private monthly report.`;
+  if (kind === "client_message") body = `Open ${productName} to read and reply.`;
+  if (kind === "coach_reply") body = `Open ${productName} to read your coach's message.`;
+  return { title, body };
 }
 
 function retryDelay(attempts: number) {
@@ -167,10 +168,7 @@ Deno.serve(async (request) => {
         },
         body: JSON.stringify({
           aps: {
-            alert: {
-              title: safeTitle(job.notification_kind, job.notification_title),
-              body: safeBody(job.notification_kind)
-            },
+            alert: safeAlert(job.notification_kind, job.notification_title, job.bundle_identifier),
             sound: "default",
             badge: 1
           },
