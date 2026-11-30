@@ -10,12 +10,15 @@
         auth: { storage: window.FWB_AUTH_SESSION.storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
     : null;
-  const tabs = new Set(["groups", "reports", "approvals"]);
+  const tabs = new Set(["groups", "reports", "approvals", "studio"]);
   const tabLinks = [...root.querySelectorAll("[data-owner-tab]")];
   const panels = [...root.querySelectorAll("[data-owner-panel]")];
   const element = (name) => root.querySelector(`[data-owner-${name}]`);
   const cityPicker = element("city-picker");
   const cityOptions = new Map();
+  const studioForm = element("studio-form");
+  const studioClient = element("studio-client");
+  const studioTrainer = element("studio-trainer");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   const joinedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const clubNames = {
@@ -37,6 +40,7 @@
   const userCities = new Map();
   let groupRows = [];
   let pendingAction = false;
+  let studioSession = null;
 
   function create(tag, className, text) {
     const node = document.createElement(tag);
@@ -96,6 +100,7 @@
     pendingAction = false;
     clearCityOptions();
     clearSpotterUsers();
+    clearStudio();
     reports.clear();
     resetBoard();
     element("group-list").replaceChildren();
@@ -127,7 +132,7 @@
     if (error?.code === "42501" || error?.code === "PGRST301") {
       showAccess("This workspace requires your GRUNTR owner account.", { login: true, signOut: true });
     } else if (error?.code === "PGRST202") {
-      status.textContent = "This moderation tool is unavailable right now.";
+      status.textContent = "This tool is unavailable right now.";
     } else {
       status.textContent = fallback;
     }
@@ -397,6 +402,179 @@
     return row;
   }
 
+  function clearStudioKey() {
+    if (studioSession) studioSession.visibleLinkId = null;
+    element("studio-token").value = "";
+    element("studio-key").hidden = true;
+    element("studio-copy-status").textContent = "";
+  }
+
+  function clearStudio() {
+    studioSession = null;
+    clearStudioKey();
+    studioForm.reset();
+    studioClient.length = 1;
+    studioClient.disabled = true;
+    studioTrainer.disabled = true;
+    element("studio-create").disabled = true;
+    element("studio-create-status").textContent = "";
+    element("studio-links-status").textContent = "";
+    element("studio-links").replaceChildren();
+    element("studio-refresh").disabled = false;
+  }
+
+  function updateStudioControls(session) {
+    const disabled = session.busy || !session.hasCandidates || !element("studio-key").hidden;
+    studioClient.disabled = disabled;
+    studioTrainer.disabled = disabled;
+    element("studio-create").disabled = disabled || !studioClient.value || !studioTrainer.value.trim();
+    for (const control of element("studio-links").querySelectorAll("button")) control.disabled = session.busy;
+  }
+
+  async function loadStudioCandidates(session) {
+    const status = element("studio-create-status");
+    status.textContent = "Loading coaching clients…";
+    try {
+      const rows = await rpc("studio_program_link_candidates");
+      if (studioSession !== session) return;
+      if (!Array.isArray(rows)) throw new Error("Expected a coaching client list.");
+      const options = document.createDocumentFragment();
+      for (const row of rows) {
+        const label = [row.display_name, row.email].filter(Boolean).join(" · ");
+        options.append(new Option(label || "Coaching client", row.client_id));
+      }
+      studioClient.append(options);
+      session.hasCandidates = rows.length > 0;
+      status.textContent = session.hasCandidates ? "" : "No eligible coaching clients.";
+      updateStudioControls(session);
+    } catch (error) {
+      if (studioSession === session) displayError(error, status, "Couldn’t load coaching clients. Reload to try again.");
+    }
+  }
+
+  function studioLinkRow(row, session) {
+    const item = create("li", "owner-studio-link");
+    const clientName = row.client_name || "Coaching client";
+    const details = create("div");
+    const status = row.revoked_at ? "Revoked" : "Active";
+    details.append(
+      create("strong", "", clientName),
+      create("p", "owner-meta", [row.trainer_label, status, timestamp(row.revoked_at || row.created_at)].filter(Boolean).join(" · "))
+    );
+    item.append(details);
+    if (!row.revoked_at) {
+      const revoke = button("Revoke");
+      revoke.disabled = session.busy;
+      revoke.setAttribute("aria-label", `Revoke ${row.trainer_label} link for ${clientName}`);
+      revoke.addEventListener("click", () => revokeStudioLink(session, row.id, clientName));
+      item.append(revoke);
+    }
+    return item;
+  }
+
+  async function loadStudioLinks(session) {
+    const request = ++session.linksRequest;
+    const status = element("studio-links-status");
+    const refresh = element("studio-refresh");
+    refresh.disabled = true;
+    status.textContent = "Loading program links…";
+    try {
+      const rows = await rpc("studio_program_links");
+      if (studioSession !== session || request !== session.linksRequest) return;
+      if (!Array.isArray(rows)) throw new Error("Expected a program link list.");
+      element("studio-links").replaceChildren(...rows.map(row => studioLinkRow(row, session)));
+      status.textContent = rows.length ? "" : "No Studio program links yet.";
+    } catch (error) {
+      if (studioSession === session && request === session.linksRequest) {
+        displayError(error, status, "Couldn’t load program links. Refresh to try again.");
+      }
+    } finally {
+      if (studioSession === session && request === session.linksRequest) refresh.disabled = false;
+    }
+  }
+
+  function openStudio() {
+    clearStudio();
+    studioSession = { busy: false, hasCandidates: false, linksRequest: 0, visibleLinkId: null };
+    loadStudioCandidates(studioSession);
+    loadStudioLinks(studioSession);
+  }
+
+  async function createStudioLink(event) {
+    event.preventDefault();
+    const session = studioSession;
+    const clientId = studioClient.value;
+    const trainerLabel = studioTrainer.value.trim();
+    if (!session || element("studio-create").disabled || !clientId || !trainerLabel) return;
+    const status = element("studio-create-status");
+    session.busy = true;
+    updateStudioControls(session);
+    status.textContent = "Approving the link…";
+    try {
+      const result = await rpc("create_studio_program_link", { p_client_id: clientId, p_trainer_label: trainerLabel });
+      if (studioSession !== session) return;
+      if (!result?.id || typeof result.token !== "string" || !result.token) throw new Error("Expected an access key.");
+      studioForm.reset();
+      session.visibleLinkId = result.id;
+      element("studio-token").value = result.token;
+      element("studio-key").hidden = false;
+      status.textContent = "Studio link approved.";
+      element("studio-copy").focus();
+      loadStudioLinks(session);
+    } catch (error) {
+      if (studioSession === session) {
+        const message = error?.code === "P0002" ? "This coaching client is no longer eligible. Reload to choose another."
+          : "Couldn’t approve the Studio link. Try again.";
+        displayError(error, status, message);
+      }
+    } finally {
+      if (studioSession === session) {
+        session.busy = false;
+        updateStudioControls(session);
+      }
+    }
+  }
+
+  async function revokeStudioLink(session, linkId, clientName) {
+    if (studioSession !== session || session.busy) return;
+    if (!window.confirm(`Revoke Studio program access for ${clientName}?`)) return;
+    session.busy = true;
+    updateStudioControls(session);
+    const status = element("studio-links-status");
+    status.textContent = "Revoking the link…";
+    try {
+      const revoked = await rpc("revoke_studio_program_link", { p_link_id: linkId });
+      if (studioSession !== session) return;
+      if (revoked !== true) throw new Error("The link could not be revoked.");
+      if (session.visibleLinkId === linkId) clearStudioKey();
+      await loadStudioLinks(session);
+    } catch (error) {
+      if (studioSession === session) displayError(error, status, "Couldn’t revoke the link. Refresh to try again.");
+    } finally {
+      if (studioSession === session) {
+        session.busy = false;
+        updateStudioControls(session);
+      }
+    }
+  }
+
+  async function copyStudioKey() {
+    const session = studioSession;
+    const field = element("studio-token");
+    const token = field.value;
+    if (!session || !token) return;
+    const status = element("studio-copy-status");
+    try {
+      await navigator.clipboard.writeText(token);
+      if (studioSession === session && field.value === token) status.textContent = "Key copied.";
+    } catch {
+      if (studioSession !== session || field.value !== token) return;
+      field.focus();
+      field.select();
+      status.textContent = "The key is selected. Copy it manually.";
+    }
+  }
+
   const posts = paginatedList(
     "post", 40, (limit, offset) => rpc("gruntr_admin_spotter_group_posts", {
       p_city_id: selectedCity.id, p_club_id: selectedClub.id, p_limit: limit, p_offset: offset
@@ -419,6 +597,7 @@
       groupRows = [];
     }
     if (activeTab === "reports") reports.clear();
+    if (activeTab === "studio") clearStudio();
     activeTab = tab;
     if (updateHistory) window.history.pushState(null, "", `?tab=${tab}`);
     for (const link of tabLinks) {
@@ -432,6 +611,7 @@
       selectCity(null);
     }
     if (tab === "reports") reports.load();
+    if (tab === "studio") openStudio();
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
   }
 
@@ -489,6 +669,18 @@
   window.addEventListener("pagehide", clearWorkspace);
   window.addEventListener("pageshow", (event) => { if (event.persisted) verifyOwner(); });
   cityPicker.addEventListener("change", () => selectCity(cityOptions.get(cityPicker.value) ?? null));
+  studioForm.addEventListener("submit", createStudioLink);
+  studioClient.addEventListener("change", () => { if (studioSession) updateStudioControls(studioSession); });
+  studioTrainer.addEventListener("input", () => { if (studioSession) updateStudioControls(studioSession); });
+  element("studio-refresh").addEventListener("click", () => { if (studioSession) loadStudioLinks(studioSession); });
+  element("studio-copy").addEventListener("click", copyStudioKey);
+  element("studio-done").addEventListener("click", () => {
+    if (!studioSession) return;
+    clearStudioKey();
+    element("studio-create-status").textContent = "";
+    updateStudioControls(studioSession);
+    studioClient.focus();
+  });
   element("user-more").addEventListener("click", () => loadSpotterUsers(true));
   element("refresh-posts").addEventListener("click", () => posts.load());
   element("refresh-reports").addEventListener("click", () => reports.load());

@@ -1,6 +1,7 @@
 {
   "version": 1,
   "migrations": [
+    "20261130004213_gruntr_studio_program_transfers.sql",
     "20261129230531_gruntr_admin_spotter_city_dropdown.sql",
     "20261129224642_gruntr_admin_spotter_user_directory.sql",
     "20261129082600_correct_cable_curl_and_seated_dip_media.sql",

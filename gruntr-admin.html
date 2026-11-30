@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=5">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=6">
   <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=4">
 </head>
 <body class="gruntr-owner">
@@ -34,6 +34,7 @@
         <a href="/gruntr-admin.html?tab=reports" data-owner-tab="reports">Reported posts</a>
         <a href="/gruntr-admin.html?tab=approvals" data-owner-tab="approvals" data-spotter-approvals-access hidden>Photo approvals</a>
         <a href="/coach-admin.html?tab=clients&amp;section=approvals">Account approvals</a>
+        <a href="/gruntr-admin.html?tab=studio" data-owner-tab="studio">Studio</a>
       </nav>
       <section class="owner-panel" data-owner-panel="groups" aria-labelledby="owner-groups-title" hidden>
         <h1 id="owner-groups-title" tabindex="-1">City groups</h1>
@@ -86,6 +87,43 @@
         <ul class="owner-list owner-post-list" data-owner-report-list></ul>
         <button class="button button-ghost" type="button" data-owner-more-reports hidden>More reports</button>
       </section>
+      <section class="owner-panel" data-owner-panel="studio" aria-labelledby="owner-studio-title" hidden>
+        <h1 id="owner-studio-title" tabindex="-1">Studio program links</h1>
+        <div class="owner-studio">
+          <section class="owner-card" aria-labelledby="owner-studio-approve-title">
+            <h2 id="owner-studio-approve-title">Approve a link</h2>
+            <p class="owner-meta owner-user-intro">Allow a Studio trainer to send assigned programs to one GRUNTR coaching client.</p>
+            <form class="owner-studio-form" data-owner-studio-form>
+              <label for="owner-studio-client">GRUNTR client</label>
+              <select id="owner-studio-client" data-owner-studio-client required disabled>
+                <option value="">Choose a client</option>
+              </select>
+              <label for="owner-studio-trainer">Studio trainer name or ID</label>
+              <input id="owner-studio-trainer" data-owner-studio-trainer type="text" maxlength="100" autocomplete="off" required disabled>
+              <button class="button button-dark" type="submit" data-owner-studio-create disabled>Approve link</button>
+            </form>
+            <p class="owner-status" role="status" data-owner-studio-create-status></p>
+            <section class="owner-studio-key" data-owner-studio-key hidden aria-labelledby="owner-studio-key-title">
+              <h3 id="owner-studio-key-title"><label for="owner-studio-token">Studio access key</label></h3>
+              <p class="owner-meta owner-user-intro">Copy the key now. It is shown once and belongs on Studio’s server.</p>
+              <input id="owner-studio-token" data-owner-studio-token type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+              <div class="owner-actions">
+                <button class="button button-dark" type="button" data-owner-studio-copy>Copy key</button>
+                <button class="button button-ghost" type="button" data-owner-studio-done>Done</button>
+              </div>
+              <p class="owner-status" role="status" data-owner-studio-copy-status></p>
+            </section>
+          </section>
+          <section class="owner-card" aria-labelledby="owner-studio-links-title">
+            <div class="owner-heading-row">
+              <h2 id="owner-studio-links-title">Program links</h2>
+              <button class="button button-ghost" type="button" data-owner-studio-refresh>Refresh</button>
+            </div>
+            <p class="owner-status" role="status" data-owner-studio-links-status></p>
+            <ul class="owner-list owner-studio-list" data-owner-studio-links></ul>
+          </section>
+        </div>
+      </section>
         <section class="admin-card coach-approvals-panel" id="coach-approvals-panel" data-owner-panel="approvals" aria-labelledby="coach-approvals-title" hidden>
           <div class="admin-section-heading">
             <div>
@@ -125,6 +163,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=4"></script>
+  <script src="/js/gruntr-owner-admin.js?v=5"></script>
 </body>
 </html>
