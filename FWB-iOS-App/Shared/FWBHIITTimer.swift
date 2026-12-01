@@ -96,6 +96,7 @@ struct FWBHIITProgress: Equatable {
     let round: Int
     let movement: String?
     let nextLabel: String?
+    let nextPhase: Phase?
     let isPaused: Bool
     let intervalIndex: Int
 }
@@ -150,25 +151,41 @@ struct FWBHIITSession: Codable, Equatable, Identifiable {
             return FWBHIITProgress(phase: .rest, elapsedSeconds: wholeSeconds,
                 remainingSeconds: Int(ceil(Double(plan.cycleSeconds) - elapsedInRound)),
                 completedRounds: completedRounds, round: roundIndex + 1, movement: nil,
-                nextLabel: plan.movements.first ?? "Work", isPaused: runningSince == nil,
+                nextLabel: plan.movements.first ?? "Work", nextPhase: .work, isPaused: runningSince == nil,
                 intervalIndex: intervalBase + plan.movementCount)
         }
 
         let movementIndex = Int(elapsedInRound) / plan.workSeconds
         let movement = plan.movements.isEmpty ? nil : plan.movements[movementIndex]
         let nextLabel: String
+        let nextPhase: FWBHIITProgress.Phase
         if movementIndex + 1 < plan.movements.count {
             nextLabel = plan.movements[movementIndex + 1]
+            nextPhase = .work
         } else if roundIndex + 1 == plan.rounds {
             nextLabel = "Finish"
+            nextPhase = .finished
+        } else if plan.restSeconds > 0 {
+            nextLabel = "Rest"
+            nextPhase = .rest
         } else {
-            nextLabel = plan.restSeconds > 0 ? "Rest" : (plan.movements.first ?? "Work")
+            nextLabel = plan.movements.first ?? "Work"
+            nextPhase = .work
         }
         let intervalEnd = (movementIndex + 1) * plan.workSeconds
         return FWBHIITProgress(phase: .work, elapsedSeconds: wholeSeconds,
             remainingSeconds: Int(ceil(Double(intervalEnd) - elapsedInRound)), completedRounds: completedRounds,
-            round: roundIndex + 1, movement: movement, nextLabel: nextLabel, isPaused: runningSince == nil,
+            round: roundIndex + 1, movement: movement, nextLabel: nextLabel, nextPhase: nextPhase,
+            isPaused: runningSince == nil,
             intervalIndex: intervalBase + movementIndex)
+    }
+
+    func nextSecond(after now: Date) -> Date? {
+        guard runningSince != nil, endedAt == nil else { return nil }
+        let total = plan.totalSeconds
+        let elapsed = elapsed(at: now, total: total)
+        guard elapsed < Double(total) else { return nil }
+        return now.addingTimeInterval(1 - elapsed.truncatingRemainder(dividingBy: 1))
     }
 
     mutating func pause(at now: Date = Date()) {
@@ -219,6 +236,6 @@ struct FWBHIITSession: Codable, Equatable, Identifiable {
     private func finishedProgress(elapsed: Int, completedRounds: Int) -> FWBHIITProgress {
         FWBHIITProgress(phase: .finished, elapsedSeconds: elapsed, remainingSeconds: 0,
                         completedRounds: completedRounds, round: max(1, completedRounds), movement: nil,
-                        nextLabel: nil, isPaused: false, intervalIndex: Int.max)
+                        nextLabel: nil, nextPhase: nil, isPaused: false, intervalIndex: Int.max)
     }
 }

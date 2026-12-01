@@ -32,6 +32,7 @@ struct HIITTimerView: View {
     @State private var rest = FWBHIITPlan.standard.restSeconds
     @State private var rounds = FWBHIITPlan.standard.rounds
     @State private var movementNames = ""
+    @State private var startCountdown: Int?
     @State private var session: FWBHIITSession?
     @State private var now = Date()
     @State private var isLoaded = false
@@ -127,17 +128,26 @@ struct HIITTimerView: View {
         }
         .task(id: shouldTick) {
             guard shouldTick else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            while let deadline = session?.nextSecond(after: now) {
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
+                guard !Task.isCancelled, shouldTick else { return }
                 tick()
-                if !shouldTick { return }
             }
         }
+        .task(id: startCountdown != nil) { await prepareToStart() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { now = Date() }
+            if phase == .active {
+                now = Date()
+            } else {
+                cancelCountdownAndSound()
+            }
         }
         .onChange(of: isSelectedTab) { _, selected in
-            if selected { now = Date() }
+            if selected {
+                now = Date()
+            } else {
+                cancelCountdownAndSound()
+            }
         }
         .onChange(of: completedSummary?.id, initial: true) { _, _ in
             guard saveState == .pending, let summary = completedSummary else { return }
@@ -147,11 +157,11 @@ struct HIITTimerView: View {
             WorkoutScreenAwake.update(for: screenAwakeOwner, isActive: active)
         }
         .onChange(of: soundsEnabled) { _, enabled in
-            if !enabled { cuePlayer.stop() }
+            if !enabled { cancelCountdownAndSound() }
         }
         .onDisappear {
             isVisible = false
-            cuePlayer.stop()
+            cancelCountdownAndSound()
             WorkoutScreenAwake.update(for: screenAwakeOwner, isActive: false)
         }
         .onChange(of: plan) { _, value in
@@ -204,6 +214,7 @@ struct HIITTimerView: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
+        .disabled(startCountdown != nil)
     }
 
     private var soundSettings: some View {
@@ -214,11 +225,13 @@ struct HIITTimerView: View {
                 .accessibilityIdentifier("hiit.timerSounds")
             if soundsEnabled {
                 VStack(alignment: .leading, spacing: 8) {
-                    soundPicker("Work sound", selection: $workCue, options: [.workBeep, .threeBeeps, .chime, .muted],
-                                identifier: "hiit.workSound")
+                    soundPicker("Work sound", selection: $workCue,
+                                options: [.workBeep, .threeBeeps, .chime, .voiceCountdown, .muted],
+                                phase: .work, identifier: "hiit.workSound")
                     FWBRule()
-                    soundPicker("Rest sound", selection: $restCue, options: [.restBeep, .whistle, .chime, .muted],
-                                identifier: "hiit.restSound")
+                    soundPicker("Rest sound", selection: $restCue,
+                                options: [.restBeep, .whistle, .chime, .voiceCountdown, .muted],
+                                phase: .rest, identifier: "hiit.restSound")
                     FWBRule()
                     LabeledContent("Cue volume", value: cueVolume.formatted(.percent.precision(.fractionLength(0))))
                         .font(FWBFont.subheadline.weight(.semibold))
@@ -238,7 +251,7 @@ struct HIITTimerView: View {
 
     @ViewBuilder
     private func soundPicker(_ title: String, selection: Binding<HIITTimerCue>,
-                             options: [HIITTimerCue], identifier: String) -> some View {
+                             options: [HIITTimerCue], phase: FWBHIITProgress.Phase, identifier: String) -> some View {
         let label = Text(title)
             .font(FWBFont.subheadline.weight(.semibold))
             .accessibilityHidden(true)
@@ -253,7 +266,11 @@ struct HIITTimerView: View {
             .accessibilityValue(selection.wrappedValue.title)
             .accessibilityIdentifier(identifier)
             Button("Preview \(title.lowercased())", systemImage: "play.circle") {
-                cuePlayer.play(selection.wrappedValue, volume: cueVolume)
+                if selection.wrappedValue == .voiceCountdown {
+                    cuePlayer.speak("Three, two, one, \(phase.voiceTransition).", volume: cueVolume)
+                } else {
+                    cuePlayer.play(selection.wrappedValue, volume: cueVolume)
+                }
             }
             .labelStyle(.iconOnly)
             .font(FWBFont.body.weight(.semibold))
@@ -295,16 +312,20 @@ struct HIITTimerView: View {
             }
             Button {
                 isEditing = false
-                let start = Date()
-                now = start
-                session = FWBHIITSession(plan: plan, startedAt: start)
-                persist(session, suffix: "active")
-                playCue(for: .work)
+                if canPlaySound && workCue == .voiceCountdown {
+                    startCountdown = HIITTimerCue.countdownLength
+                } else {
+                    startTimer()
+                }
             } label: {
-                Label("Start Timer", systemImage: "play.fill")
+                if let startCountdown {
+                    Text("Starting in \(startCountdown)…").monospacedDigit()
+                } else {
+                    Label("Start Timer", systemImage: "play.fill")
+                }
             }
             .buttonStyle(FWBPrimaryButtonStyle())
-            .disabled(!plan.isValid)
+            .disabled(!plan.isValid || startCountdown != nil)
             .accessibilityIdentifier("hiit.start")
         }
         .padding(16)
@@ -461,8 +482,15 @@ struct HIITTimerView: View {
     private func tick() {
         let previous = progress
         now = Date()
-        guard let previous, let progress, scenePhase == .active,
-              previous.intervalIndex != progress.intervalIndex || previous.phase != progress.phase else { return }
+        guard let previous, let progress else { return }
+        guard previous.intervalIndex != progress.intervalIndex || previous.phase != progress.phase else {
+            if canPlaySound, previous.remainingSeconds != progress.remainingSeconds,
+               let nextPhase = progress.nextPhase, cue(for: nextPhase) == .voiceCountdown,
+               let word = HIITTimerCue.countdownWord(progress.remainingSeconds) {
+                cuePlayer.speak(word, volume: cueVolume, queued: true)
+            }
+            return
+        }
         playCue(for: progress.phase)
         guard hapticsEnabled else { return }
         switch progress.phase {
@@ -472,15 +500,54 @@ struct HIITTimerView: View {
         }
     }
 
-    private func playCue(for phase: FWBHIITProgress.Phase) {
-        guard soundsEnabled else { return }
-        let cue: HIITTimerCue
-        switch phase {
-        case .work: cue = workCue
-        case .rest: cue = restCue
-        case .finished: cue = .finished
+    private func prepareToStart() async {
+        guard startCountdown != nil else { return }
+        let deadline = Date().addingTimeInterval(Double(HIITTimerCue.countdownLength))
+        for count in (1...HIITTimerCue.countdownLength).reversed() {
+            guard !Task.isCancelled, startCountdown != nil else { return }
+            startCountdown = count
+            if let word = HIITTimerCue.countdownWord(count) {
+                cuePlayer.speak(word, volume: cueVolume, queued: true)
+            }
+            let next = deadline.addingTimeInterval(Double(1 - count))
+            do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) } catch { return }
         }
-        cuePlayer.play(cue, volume: cueVolume)
+        guard !Task.isCancelled, startCountdown != nil else { return }
+        startCountdown = nil
+        startTimer()
+    }
+
+    private func startTimer() {
+        let start = Date()
+        now = start
+        session = FWBHIITSession(plan: plan, startedAt: start)
+        persist(session, suffix: "active")
+        playCue(for: .work)
+    }
+
+    private func cancelCountdownAndSound() {
+        startCountdown = nil
+        cuePlayer.stop()
+    }
+
+    private var canPlaySound: Bool { soundsEnabled && cueVolume > 0 }
+
+    private func cue(for phase: FWBHIITProgress.Phase) -> HIITTimerCue {
+        switch phase {
+        case .work: workCue
+        case .rest: restCue
+        case .finished: .finished
+        }
+    }
+
+    private func playCue(for phase: FWBHIITProgress.Phase) {
+        guard canPlaySound else { return }
+        let cue = cue(for: phase)
+        if cue == .voiceCountdown {
+            cuePlayer.speak(phase.voiceTransition, volume: cueVolume)
+        } else {
+            cuePlayer.play(cue, volume: cueVolume)
+        }
     }
 
     private func update(_ change: (inout FWBHIITSession, Date) -> Void) {
@@ -489,6 +556,7 @@ struct HIITTimerView: View {
         change(&session, date)
         self.session = session
         now = date
+        if session.progress(at: date).isPaused || session.endedAt != nil { cuePlayer.stop() }
         persist(session, suffix: "active")
     }
 
@@ -605,6 +673,7 @@ private enum HIITTimerCue: String, Identifiable {
     case threeBeeps = "three-beeps"
     case chime
     case whistle
+    case voiceCountdown = "voice-countdown"
     case muted
     case finished
 
@@ -616,15 +685,43 @@ private enum HIITTimerCue: String, Identifiable {
         case .threeBeeps: "3 Beeps"
         case .chime: "Chime"
         case .whistle: "Whistle"
+        case .voiceCountdown: "Voice Countdown"
         case .muted: "None"
+        case .finished: "Finished"
+        }
+    }
+
+    static let countdownLength = 3
+
+    static func countdownWord(_ seconds: Int) -> String? {
+        switch seconds {
+        case 3: "Three"
+        case 2: "Two"
+        case 1: "One"
+        default: nil
+        }
+    }
+}
+
+private extension FWBHIITProgress.Phase {
+    var voiceTransition: String {
+        switch self {
+        case .work: "Go"
+        case .rest: "Rest"
         case .finished: "Finished"
         }
     }
 }
 
 @MainActor
-private final class HIITCuePlayer {
+private final class HIITCuePlayer: NSObject, AVSpeechSynthesizerDelegate {
     private let audioSession = AVAudioSession.sharedInstance()
+    private lazy var speaker: AVSpeechSynthesizer = {
+        let speaker = AVSpeechSynthesizer()
+        speaker.delegate = self
+        return speaker
+    }()
+    private var currentUtterance: AVSpeechUtterance?
     private var player: AVAudioPlayer?
     private var cleanup: Task<Void, Never>?
     private var previousSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
@@ -633,16 +730,7 @@ private final class HIITCuePlayer {
         stop()
         guard sound != .muted, volume.isFinite, volume > 0,
               let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav", subdirectory: "HIITCues"),
-              let cue = try? AVAudioPlayer(contentsOf: url) else { return }
-
-        // Ambient audio mixes with music and follows the device's silent switch.
-        let previous = (audioSession.category, audioSession.mode, audioSession.categoryOptions)
-        do {
-            try audioSession.setCategory(.ambient, mode: .default)
-            previousSession = previous
-        } catch {
-            return
-        }
+              let cue = try? AVAudioPlayer(contentsOf: url), configureSession() else { return }
         cue.volume = Float(min(1, volume))
         player = cue
         guard cue.play() else {
@@ -656,11 +744,62 @@ private final class HIITCuePlayer {
         }
     }
 
+    func speak(_ text: String, volume: Double, queued: Bool = false) {
+        guard volume.isFinite, volume > 0 else {
+            stop()
+            return
+        }
+        // Keep adjacent numbers in order if the speech engine takes time to start.
+        // A phase announcement uses the default so it can play on the transition.
+        if !queued || currentUtterance == nil {
+            stop()
+            guard configureSession() else { return }
+        }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+        utterance.volume = Float(min(1, volume))
+        currentUtterance = utterance
+        speaker.speak(utterance)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        finishSpeech(utterance)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        finishSpeech(utterance)
+    }
+
+    private nonisolated func finishSpeech(_ utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in
+            guard let self, let currentUtterance, ObjectIdentifier(currentUtterance) == id else { return }
+            self.currentUtterance = nil
+            self.stop()
+        }
+    }
+
+    private func configureSession() -> Bool {
+        // Ambient audio mixes with music and follows the device's silent switch.
+        let previous = (audioSession.category, audioSession.mode, audioSession.categoryOptions)
+        do {
+            try audioSession.setCategory(.ambient, mode: .default)
+            previousSession = previous
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func stop() {
         cleanup?.cancel()
         cleanup = nil
         player?.stop()
         player = nil
+        if currentUtterance != nil {
+            currentUtterance = nil
+            speaker.stopSpeaking(at: .immediate)
+        }
         guard let (category, mode, options) = previousSession else { return }
         previousSession = nil
         try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)

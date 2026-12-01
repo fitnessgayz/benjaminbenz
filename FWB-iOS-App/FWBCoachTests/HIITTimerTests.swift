@@ -47,12 +47,32 @@ final class HIITTimerTests: XCTestCase {
         let timer = FWBHIITSession(plan: plan, startedAt: start)
         XCTAssertEqual(plan.totalSeconds, 12)
         XCTAssertEqual(timer.progress(at: start + 2.5).nextLabel, "Bike")
+        XCTAssertEqual(timer.progress(at: start + 2.5).nextPhase, .work)
         XCTAssertEqual(timer.progress(at: start + 3).movement, "Bike")
+        XCTAssertEqual(timer.progress(at: start + 5).nextPhase, .work)
         let next = timer.progress(at: start + 6)
         XCTAssertEqual(next.phase, .work)
         XCTAssertEqual(next.round, 2)
         XCTAssertEqual(next.movement, "Row")
         XCTAssertEqual(next.completedRounds, 1)
+    }
+
+    func testCountdownTicksAlignWithWorkAndRestTransitions() throws {
+        let timer = FWBHIITSession(plan: .init(workSeconds: 8, restSeconds: 5, rounds: 2), startedAt: start)
+        for (seconds, transition) in [(8, FWBHIITProgress.Phase.rest), (13, .work)] {
+            var date = start + Double(seconds) - 3.5
+            for count in [3, 2, 1] {
+                date = try XCTUnwrap(timer.nextSecond(after: date))
+                let progress = timer.progress(at: date)
+                XCTAssertEqual(progress.remainingSeconds, count)
+                XCTAssertEqual(progress.nextPhase, transition)
+            }
+            date = try XCTUnwrap(timer.nextSecond(after: date))
+            XCTAssertEqual(date, start + Double(seconds))
+            XCTAssertEqual(timer.progress(at: date).phase, transition)
+        }
+        XCTAssertEqual(timer.progress(at: start + 20).nextPhase, .finished)
+        XCTAssertNil(timer.nextSecond(after: start + 21))
     }
 
     func testPausedClockRecoversWithoutCountingPausedTime() throws {
@@ -62,7 +82,9 @@ final class HIITTimerTests: XCTestCase {
         let paused = timer.progress(at: start + 120)
         XCTAssertTrue(paused.isPaused)
         XCTAssertEqual(paused.remainingSeconds, 2)
+        XCTAssertNil(timer.nextSecond(after: start + 120))
         timer.resume(at: start + 120)
+        XCTAssertEqual(timer.nextSecond(after: start + 120), start + 120.5)
         XCTAssertEqual(timer.progress(at: start + 121.5).phase, .rest)
         timer.end(at: start + 400)
         let summary = try XCTUnwrap(timer.summary(at: start + 400))
