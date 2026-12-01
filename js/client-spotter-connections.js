@@ -112,7 +112,7 @@
       if (!notice) {
         notice = element("p");
         notice.dataset.spotterNotice = "";
-        panel.querySelector("h2").after(notice);
+        (panel.querySelector(".spotter-member-name") || panel.querySelector("h2")).after(notice);
       }
       notice.className = failure ? "spotter-error" : "spotter-muted";
       notice.setAttribute("role", failure ? "alert" : "status");
@@ -274,14 +274,24 @@
     async function renderProfile(connection, back, chatBack = back) {
       const {member} = connection;
       const matched = connection.status === "accepted";
-      const panel = page(member.name, back);
+      const panel = page("Profile", back);
+      const header = element("header", null, "spotter-member-header");
+      const [backButton, title] = panel.children;
+      backButton.setAttribute("aria-label", "Back");
+      backButton.textContent = "";
+      backButton.append(icon("m15 18-6-6 6-6"));
+      header.append(backButton, title);
+      panel.append(header);
       const avatar = element("div", member.name?.slice(0, 1), "spotter-portrait");
-      const info = element("div", null, "spotter-stack");
+      const info = element("div", null, "spotter-stack spotter-member-summary");
       const summary = element("dl", null, "spotter-card spotter-availability-card");
       const details = element("dl", null, "spotter-profile-details spotter-profile-rows");
       const actions = element("div", null, "spotter-actions");
       const options = element("details", null, "spotter-member-options");
-      options.append(element("summary", "Profile options"), actions);
+      const optionsButton = element("summary", "…");
+      optionsButton.setAttribute("aria-label", "Profile options");
+      options.append(optionsButton, actions);
+      header.append(options);
       const gallery = element("div", null, "spotter-photo-carousel");
       const track = element("div", null, "spotter-photo-track");
       track.append(avatar);
@@ -299,9 +309,10 @@
       updateAvailability([]);
       if (!matched) addTraining();
       panel.classList.add("spotter-member-profile");
-      if (matched) panel.querySelector("h2").append(element("span", "Matched", "spotter-match-badge"));
-      info.append(summary, gallery, details);
-      panel.append(info, options);
+      const name = element("h2", member.name, "spotter-member-name");
+      if (matched) name.append(element("span", "Matched", "spotter-match-badge"));
+      info.append(name, summary, gallery, details);
+      panel.append(info);
       void portrait(panel, member.portrait_path, avatar, member.name);
       const openProfile = () => renderProfile(connection, back, chatBack);
       if (matched && chatBack === back) {

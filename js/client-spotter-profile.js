@@ -658,6 +658,7 @@
       if (!photo?.path) return frame;
       const image = node("img");
       image.alt = label;
+      image.addEventListener("error", () => { frame.textContent = label; }, {once: true});
       if (!photos.has(photo.path)) {
         const request = currentAccount(async () => {
           if (!alive()) return null;

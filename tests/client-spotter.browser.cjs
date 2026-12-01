@@ -100,6 +100,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
 
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.protocol === "blob:") return route.continue();
     if (url.hostname === "cdn.jsdelivr.net" && url.pathname.includes("supabase")) {
       return route.fulfill({ contentType: "text/javascript", body: "window.supabase = window.fixtureSupabase;" });
     }
@@ -247,6 +248,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       assert(headings.indexOf("Height") < headings.indexOf("Training goals"));
       assert(headings.indexOf("Activities") < headings.indexOf("Strength workouts · last 30 days"));
       await page.getByText("1 of 2", { exact: true }).waitFor();
+      await page.locator(".spotter-member-profile .spotter-photo-track img").first().evaluate(image => image.decode());
       if (width === 390) {
         await page.locator(".spotter-photo-track").evaluate(track => track.scrollTo({left: track.clientWidth}));
       } else {
@@ -257,17 +259,18 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       assert.equal(await page.evaluate(() => spotterFixture.photoDownloads.includes("synthetic/under-review.jpg")), false);
       await button("Message").evaluate(control => {
         control.scrollIntoView({ block: "end" });
-        const dock = document.querySelector(".spotter-navigation").getBoundingClientRect();
-        if (control.getBoundingClientRect().bottom > dock.top) throw new Error("Message must stay above the dock");
+        const content = document.querySelector(".spotter-member-summary").getBoundingClientRect();
+        const button = control.getBoundingClientRect();
+        if (button.top < content.bottom || button.bottom > innerHeight) throw new Error("Message must stay below the scrollable profile");
       });
-      await button("Matches").click();
+      await button("Back").click();
       await button("Inbox").click();
       await heading("Inbox").waitFor();
       await button("Profile").click();
       await heading("Synthetic client").waitFor();
       await page.getByRole("switch", { name: "Workout partner matching", exact: true }).waitFor();
       await button("Open profile photo").click();
-      await page.getByRole("dialog", { name: "Profile photo" }).getByRole("img").waitFor();
+      await page.getByRole("dialog", { name: "Profile photo" }).getByRole("img").evaluate(image => image.decode());
       await button("Close").click();
       await button("Open photo 2").waitFor();
       await button("Manage photos").click();

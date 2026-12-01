@@ -282,6 +282,7 @@
 .spotter-club-list .spotter-list-row { padding: .45rem .65rem; border-radius: .85rem; background: var(--spotter-surface); }
 .spotter-club-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: .65rem; }
 .spotter-club-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; border-radius: .85rem; background: var(--spotter-surface); padding: .5rem .65rem; }
+.spotter-city-picker { padding-block: .28rem; }
 .spotter-city-picker > summary { cursor: pointer; font-weight: 650; min-height: 44px; align-content: center; }
 .spotter-city-picker form { padding-top: .45rem; }
 .spotter-city-search { align-items: end; }
@@ -290,7 +291,51 @@
 .spotter-club-icon svg { stroke: #ffd400; }
 .spotter-match-chat { position: relative; display: grid; flex: none; place-items: center; padding: .2rem; }
 .spotter-match-chat svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.spotter-profile-message { position: sticky; bottom: 0; box-shadow: 0 3px 12px var(--spotter-surface); }
+.spotter-page:has([data-spotter-network]:not([hidden]) .spotter-member-profile) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.spotter-page:has([data-spotter-network]:not([hidden]) .spotter-member-profile) > :is(.spotter-header, .spotter-navigation),
+.spotter-content:has([data-spotter-network]:not([hidden]) .spotter-member-profile) > [data-spotter-notice] {
+  display: none;
+}
+.spotter-page .spotter-content:has([data-spotter-network]:not([hidden]) .spotter-member-profile) {
+  overflow: hidden;
+  padding-block: max(.5rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom));
+}
+[data-spotter-network]:has(.spotter-member-profile) { height: 100%; grid-template-rows: minmax(0, 1fr); }
+.spotter-member-profile { grid-template-rows: auto minmax(0, 1fr) auto; gap: .5rem; }
+.spotter-member-header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; gap: .5rem; }
+.spotter-member-header > button, .spotter-member-header summary {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-height: 44px;
+  width: 44px;
+  border: 1px solid var(--spotter-line);
+  border-radius: 50%;
+  background: var(--spotter-raised);
+}
+.spotter-member-header > button svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spotter-member-header .spotter-member-options { position: relative; z-index: 1; }
+.spotter-member-header summary { list-style: none; font-size: 1.3rem; font-weight: 700; }
+.spotter-member-header summary::-webkit-details-marker { display: none; }
+.spotter-member-header .spotter-actions {
+  position: absolute;
+  inset: calc(100% + .35rem) 0 auto auto;
+  width: max-content;
+  max-width: 70vw;
+  flex-direction: column;
+  align-items: stretch;
+  padding: .4rem;
+  border: 1px solid var(--spotter-line);
+  border-radius: .8rem;
+  background: var(--spotter-surface);
+}
+.spotter-member-summary { overflow: auto; overscroll-behavior: contain; align-content: start; padding: .4rem .2rem .75rem; }
+.spotter-page .spotter-member-name { font-size: clamp(1.6rem, 5vw, 2rem); }
+.spotter-photo-track .spotter-portrait { aspect-ratio: .94; }
+.spotter-profile-message { margin-inline: .2rem; }
+
 .spotter-match-badge { display: inline-block; margin-inline-start: .5rem; padding: .25em .55em; border-radius: 999px; background: var(--spotter-gold); color: var(--spotter-gold-ink); font-size: .55em; vertical-align: middle; }
 .spotter-own-photo-button {
   position: relative;
