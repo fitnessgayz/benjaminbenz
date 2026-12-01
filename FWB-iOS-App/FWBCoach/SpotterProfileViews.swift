@@ -680,18 +680,11 @@ struct SpotterClubMembersView: View {
 struct SpotterDiscoveryPortrait: View {
     let store: SpotterStore
     let member: SpotterMember
-    let nextMember: SpotterMember?
+    var aspectRatio: CGFloat? = nil
 
     var body: some View {
-        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: nil) {
+        SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: aspectRatio) {
             try await store.discoveryPortrait(for: member)
-        }
-        .task(id: nextMember?.portraitPath, priority: .utility) {
-            guard let nextMember, nextMember.portraitPath != nil else { return }
-            // Let the visible portrait finish using the connection before downloading ahead.
-            _ = try? await store.discoveryPortrait(for: member)
-            guard !Task.isCancelled else { return }
-            _ = try? await store.discoveryPortrait(for: nextMember)
         }
     }
 }
@@ -938,14 +931,26 @@ struct SpotterOwnProfileView: View {
 }
 
 struct SpotterMemberProfileView: View {
-    let store: SpotterStore
+    @ObservedObject var store: SpotterStore
     let member: SpotterMember
+    let showsDiscoverySummary: Bool
     let onMessage: (() -> Void)?
 
     @State private var details: SpotterProfileDetails?
-    @State private var selectedPhoto: SpotterPhoto?
+    @State private var selectedPhotoSlot = 0
+    @State private var showsFullPhoto = false
     @State private var reportingPhoto: SpotterPhoto?
     @State private var photoNotice: String?
+
+    private var isMatched: Bool {
+        store.connections.contains { $0.member.id == member.id && $0.status == .accepted }
+    }
+
+    private var visiblePhotos: [SpotterPhoto] {
+        (details?.photos ?? [])
+            .filter { $0.status == .approved && ($0.slot == 0 || isMatched) }
+            .sorted { $0.slot < $1.slot }
+    }
 
     var body: some View {
         ScrollView {
@@ -955,26 +960,52 @@ struct SpotterMemberProfileView: View {
                 .frame(maxWidth: .infinity)
         }
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .navigationTitle(member.name)
+        .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
-        .task(id: member.id) {
-            details = nil
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let onMessage {
+                Button(action: onMessage) {
+                    Label("Message", systemImage: "bubble.left")
+                }
+                .buttonStyle(SpotterDiscoveryButtonStyle(prominent: true))
+                .accessibilityLabel("Message \(member.name)")
+                .accessibilityIdentifier("spotter.member.message")
+                .frame(maxWidth: 520)
+                .padding(.horizontal, FWBLayout.pagePadding)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background { Color.fwbCanvas.ignoresSafeArea(edges: .bottom) }
+            }
+        }
+        .task(id: isMatched) {
             let fetched = try? await store.profileDetails(memberID: member.id)
             if !Task.isCancelled { details = fetched }
         }
-        .sheet(item: $selectedPhoto) { photo in
+        .onChange(of: visiblePhotos.map(\.id)) { _, slots in
+            if !slots.contains(selectedPhotoSlot) { selectedPhotoSlot = slots.first ?? 0 }
+            if slots.isEmpty { showsFullPhoto = false }
+        }
+        .onChange(of: isMatched) { _, matched in
+            if !matched {
+                showsFullPhoto = false
+                if reportingPhoto?.slot != 0 { reportingPhoto = nil }
+            }
+        }
+        .sheet(isPresented: $showsFullPhoto) {
             NavigationStack {
-                SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: 1)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.fwbCanvas.ignoresSafeArea())
-                    .navigationTitle(member.name)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Close") { selectedPhoto = nil } }
-                    }
+                SpotterPhotoPager(photos: visiblePhotos, selectedSlot: $selectedPhotoSlot, aspectRatio: 1) { photo in
+                    SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: nil)
+                }
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.fwbCanvas.ignoresSafeArea())
+                .navigationTitle(member.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { showsFullPhoto = false } }
+                }
             }
         }
         .alert("Report this photo?", isPresented: Binding(
@@ -997,30 +1028,34 @@ struct SpotterMemberProfileView: View {
 
     private var profileContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let photo = details?.photos.first(where: { $0.slot == 0 }) {
-                memberPhoto(photo, aspectRatio: 4.0 / 3.0)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    nameHeading.fixedSize()
+                    if isMatched { matchedLabel }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    nameHeading
+                    if isMatched { matchedLabel }
+                }
+            }
+            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
+                                       fallback: member.availability, usesBanner: true)
+            if !visiblePhotos.isEmpty {
+                SpotterPhotoPager(photos: visiblePhotos, selectedSlot: $selectedPhotoSlot, aspectRatio: 0.94) { photo in
+                    memberPhoto(photo)
+                }
+            } else if showsDiscoverySummary {
+                SpotterDiscoveryPortrait(store: store, member: member, aspectRatio: 0.94)
+                    .clipShape(.rect(cornerRadius: 16))
             } else {
-                SpotterPortraitTile(store: store, member: member)
-                    .frame(maxWidth: 210).clipShape(.rect(cornerRadius: 16))
+                SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: 0.94)
+                    .clipShape(.rect(cornerRadius: 16))
             }
-            if let extras = details?.photos.filter({ $0.slot > 0 }).sorted(by: { $0.slot < $1.slot }), !extras.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(extras) { memberPhoto($0, aspectRatio: 1) }
-                }
-            }
-            if let onMessage {
-                Button(action: onMessage) {
-                    Label("Message", systemImage: "bubble.left")
-                }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityLabel("Message \(member.name)")
-                .accessibilityIdentifier("spotter.member.message")
-            }
-            if !member.about.isEmpty { Text(member.about).foregroundStyle(Color.fwbWarmWhite) }
-            if !member.goals.isEmpty { SpotterProfileField("Goals", member.goals.joined(separator: " · ")) }
-            if !member.preferences.isEmpty {
-                SpotterProfileField("Looking for", member.preferences.joined(separator: " · "))
-            }
+            SpotterDiscoveryProfileDetails(
+                goal: member.goals.joined(separator: " · "),
+                lookingFor: member.preferences.joined(separator: " · ")
+            )
+            if !member.about.isEmpty { SpotterProfileField("About", member.about) }
             let training = [member.level, member.gym, member.frequency].filter { !$0.isEmpty }
             if !training.isEmpty { SpotterProfileField("Training", training.joined(separator: " · ")) }
             if let details {
@@ -1034,15 +1069,32 @@ struct SpotterMemberProfileView: View {
                 }
                 SpotterProfileStats(stats: details.sharedStats)
             }
-            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: member.availability)
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
         }
     }
 
-    private func memberPhoto(_ photo: SpotterPhoto, aspectRatio: CGFloat) -> some View {
-        Button { selectedPhoto = photo } label: {
-            SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: aspectRatio)
-                .clipShape(.rect(cornerRadius: 12))
+    private var nameHeading: some View {
+        Text(member.name)
+            .font(FWBFont.largeTitle.weight(.bold))
+            .foregroundStyle(Color.fwbInk)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var matchedLabel: some View {
+        Text("Matched")
+            .font(FWBFont.caption.weight(.semibold))
+            .foregroundStyle(Color.fwbGoldText)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.fwbBrandPrimary.opacity(0.16), in: Capsule())
+    }
+
+    private func memberPhoto(_ photo: SpotterPhoto) -> some View {
+        Button {
+            selectedPhotoSlot = photo.slot
+            showsFullPhoto = true
+        } label: {
+            SpotterPhotoImage(store: store, path: photo.path, name: member.name, aspectRatio: nil)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(photo.slot == 0 ? "Open profile photo" : "Open photo \(photo.slot + 1)")
@@ -1052,11 +1104,107 @@ struct SpotterMemberProfileView: View {
     }
 }
 
+private struct SpotterPhotoPager<Photo: View>: View {
+    let photos: [SpotterPhoto]
+    @Binding var selectedSlot: Int
+    let aspectRatio: CGFloat
+    @ViewBuilder let photoContent: (SpotterPhoto) -> Photo
+
+    private var selectedIndex: Int {
+        photos.firstIndex { $0.slot == selectedSlot } ?? 0
+    }
+
+    var body: some View {
+        if let first = photos.first {
+            Group {
+                if photos.count == 1 {
+                    photoContent(first)
+                } else {
+                    TabView(selection: $selectedSlot) {
+                        ForEach(photos) { photo in
+                            photoContent(photo)
+                                .tag(photo.slot)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .accessibilityIdentifier("spotter.member.photoCarousel")
+                }
+            }
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: 16))
+            .overlay(alignment: .topTrailing) {
+                if photos.count > 1 { counter.padding(10) }
+            }
+            .overlay(alignment: .bottom) {
+                if photos.count > 1 { pageDots.padding(.bottom, 10) }
+            }
+        }
+    }
+
+    private var counter: some View {
+        Text("\(selectedIndex + 1) of \(photos.count)")
+            .font(FWBFont.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.68), in: Capsule())
+            .accessibilityLabel("Photo \(selectedIndex + 1) of \(photos.count)")
+            .accessibilityIdentifier("spotter.member.photoPosition")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: changePage(by: 1)
+                case .decrement: changePage(by: -1)
+                @unknown default: break
+                }
+            }
+    }
+
+    private var pageDots: some View {
+        HStack(spacing: 5) {
+            ForEach(photos) { photo in
+                Circle()
+                    .fill(photo.slot == selectedSlot ? Color.fwbBrandPrimary : Color.white.opacity(0.55))
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .padding(7)
+        .background(.black.opacity(0.55), in: Capsule())
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func changePage(by offset: Int) {
+        let next = selectedIndex + offset
+        if photos.indices.contains(next) { selectedSlot = photos[next].slot }
+    }
+}
+
 private struct SpotterProfileAvailability: View {
     let schedule: [SpotterAvailabilitySlot]
     let fallback: [String]
+    var usesBanner = false
 
     var body: some View {
+        if !schedule.isEmpty || !fallback.isEmpty {
+            if usesBanner {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "calendar")
+                        .font(FWBFont.title3)
+                        .foregroundStyle(Color.fwbGoldText)
+                        .accessibilityHidden(true)
+                    content
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 14))
+            } else {
+                content
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if !schedule.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Availability").font(FWBFont.headline.weight(.semibold))
@@ -1073,10 +1221,10 @@ private struct SpotterProfileAvailability: View {
                             timesLabel(group)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, usesBanner ? 0 : 10)
+                    .padding(.vertical, usesBanner ? 0 : 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 8))
+                    .background(usesBanner ? Color.clear : Color.fwbSurfaceRaised, in: .rect(cornerRadius: 8))
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -1169,171 +1317,82 @@ private struct SpotterProfileStats: View {
     }
 }
 
-struct SpotterDiscoveryPhotoCard<Portrait: View, Summary: View, Options: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.18)))
-    private var dragOffset: CGFloat = 0
-    let isDemo: Bool
-    let canGoBack: Bool
-    let canGoForward: Bool
-    let onPrevious: () -> Void
-    let onNext: () -> Void
-    @ViewBuilder let portrait: () -> Portrait
-    @ViewBuilder let summary: () -> Summary
-    @ViewBuilder let options: () -> Options
-
-    var body: some View {
-        Color.fwbSurfaceRaised
-            .overlay { portrait().allowsHitTesting(false) }
-            .contentShape(Rectangle())
-            .simultaneousGesture(profileSwipe)
-            .overlay(alignment: .bottomLeading) {
-                summary()
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background {
-                        LinearGradient(stops: [.init(color: .clear, location: 0),
-                                               .init(color: .black.opacity(0.72), location: 0.53),
-                                               .init(color: .black.opacity(0.96), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .padding(.top, -48)
-                            .allowsHitTesting(false)
-                    }
-            }
-            .overlay(alignment: .topLeading) {
-                if isDemo { demoBadge.padding(12) }
-            }
-            .overlay(alignment: .topTrailing) { options().padding(8) }
-            .overlay(alignment: .trailing) { pageButtons }
-            .clipShape(.rect(cornerRadius: 20))
-            .offset(y: reduceMotion ? 0 : dragOffset)
-    }
-
-    private var demoBadge: some View {
-        Text("Demo")
-            .font(FWBFont.caption.weight(.bold))
-            .foregroundStyle(Color.fwbBrandPrimaryInk)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.fwbBrandPrimary, in: Capsule())
-            .accessibilityLabel("Demo profile")
-    }
-
-    private var pageButtons: some View {
-        VStack(spacing: 0) {
-            pageButton("Previous profile", icon: "chevron.up", enabled: canGoBack, action: onPrevious)
-            pageButton("Next profile", icon: "chevron.down", enabled: canGoForward, action: onNext)
-        }
-        .padding(.trailing, 3)
-    }
-
-    private func pageButton(_ title: String, icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
-                .frame(width: 30, height: 30)
-                .background(.black.opacity(0.34), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.42)
-        .accessibilityLabel(title)
-    }
-
-    private var profileSwipe: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .updating($dragOffset) { gesture, offset, _ in
-                let vertical = gesture.translation.height
-                let canPage = vertical < 0 ? canGoForward : canGoBack
-                if canPage, isVerticalSwipe(gesture.translation) {
-                    offset = max(-96, min(96, vertical * 0.7))
-                } else {
-                    offset = 0
-                }
-            }
-            .onEnded { gesture in
-                let vertical = gesture.translation.height
-                guard abs(vertical) >= 60, isVerticalSwipe(gesture.translation) else { return }
-                if vertical < 0, canGoForward { onNext() }
-                if vertical > 0, canGoBack { onPrevious() }
-            }
-    }
-
-    private func isVerticalSwipe(_ translation: CGSize) -> Bool {
-        abs(translation.height) > abs(translation.width) * 1.5
-    }
-}
-
-struct SpotterDiscoveryProfileSummary: View {
+struct SpotterDiscoveryRow<Portrait: View>: View {
     let name: String
-    let focus: String
-    let brief: String
-    let profileLabel: String
-    let onOpen: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let goal: String?
+    let availability: String?
+    let action: () -> Void
+    @ViewBuilder let portrait: () -> Portrait
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .bottom, spacing: 12) {
-                identity.fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 0)
-                openButton.fixedSize(horizontal: true, vertical: false)
+        Button(action: action) {
+            HStack(spacing: 13) {
+                portrait()
+                    .frame(width: 72, height: 72)
+                    .clipShape(.rect(cornerRadius: 13))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name)
+                        .font(FWBFont.headline)
+                        .foregroundStyle(Color.fwbInk)
+                    if let goal, !goal.isEmpty { Text(goal) }
+                    if let availability, !availability.isEmpty { Text(availability) }
+                }
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                identity
-                openButton
-            }
-        }
-    }
-
-    private var identity: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-                .font(FWBFont.title.bold())
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            if !focus.isEmpty {
-                Text(focus)
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(red: 90 / 255, green: 169 / 255, blue: 232 / 255))
-                    .lineLimit(1)
-            }
-            if !brief.isEmpty && !dynamicTypeSize.isAccessibilitySize {
-                Text(brief)
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(.white.opacity(0.84))
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    private var openButton: some View {
-        Button(action: onOpen) {
-            Label("View profile", systemImage: "person.crop.circle")
-                .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(.white.opacity(0.13), in: Capsule())
-                .overlay { Capsule().strokeBorder(.white.opacity(0.24)) }
-                .contentShape(Capsule())
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(profileLabel)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this Spotter profile")
+        .overlay(alignment: .bottom) {
+            Color.fwbLine.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 
-struct SpotterDemoProfilesDeck: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private struct SpotterDiscoveryProfileDetails: View {
+    let goal: String
+    let lookingFor: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            field("Training goal", goal)
+            field("Looking for", lookingFor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func field(_ title: String, _ value: String) -> some View {
+        if !value.isEmpty {
+            Color.fwbLine.frame(height: 1).accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(title).fontWeight(.semibold).fixedSize()
+                    Spacer(minLength: 4)
+                    Text(value).foregroundStyle(Color.fwbMuted).fixedSize()
+                }
+                SpotterProfileField(title, value)
+            }
+            .font(FWBFont.subheadline)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+struct SpotterDemoProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let hiddenIDs: Set<Int>
-    @Binding var selectedID: Int?
-    @State private var openedExample: Example?
-    @State private var direction = 1
+    let example: Example
 
     static let profileIDs = Set(Example.all.map(\.id))
 
@@ -1342,68 +1401,27 @@ struct SpotterDemoProfilesDeck: View {
     }
 
     var body: some View {
-        let profiles = Self.visibleProfiles(excluding: hiddenIDs)
-        Group {
-            if let index = profiles.firstIndex(where: { $0.id == selectedID }) ?? profiles.indices.first {
-                let example = profiles[index]
-                card(example, profiles: profiles, index: index)
-                    .id(example.id)
-                    .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .offset(y: CGFloat(direction) * 42).combined(with: .opacity),
-                        removal: .offset(y: CGFloat(direction) * -42).combined(with: .opacity)
-                    ))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(example.name)
+                    .font(FWBFont.largeTitle.weight(.bold))
+                    .foregroundStyle(Color.fwbInk)
+                    .accessibilityAddTraits(.isHeader)
+                SpotterProfileAvailability(schedule: [], fallback: [example.availability])
+                Self.portrait(example, aspectRatio: 4.0 / 3.0)
+                    .clipShape(.rect(cornerRadius: 16))
+                SpotterDiscoveryProfileDetails(goal: example.focus, lookingFor: example.lookingFor)
+                Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
+                sampleStats(example)
             }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(FWBLayout.pagePadding)
+            .frame(maxWidth: .infinity)
         }
-        .clipped()
-        .sheet(item: $openedExample) { example in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        examplePortrait(example)
-                            .clipShape(.rect(cornerRadius: 16))
-                        Text(example.focus).font(FWBFont.headline)
-                        Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
-                        sampleStats(example)
-                    }
-                    .frame(maxWidth: 460)
-                    .padding(FWBLayout.pagePadding)
-                    .frame(maxWidth: .infinity)
-                }
-                .background(Color.fwbCanvas.ignoresSafeArea())
-                .navigationTitle(example.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Close") { openedExample = nil } }
-                }
-            }
-        }
-    }
-
-    private func card(_ example: Example, profiles: [Example], index: Int) -> some View {
-        SpotterDiscoveryPhotoCard(isDemo: true,
-                                  canGoBack: index > profiles.startIndex,
-                                  canGoForward: index + 1 < profiles.endIndex,
-                                  onPrevious: { move(in: profiles, from: index, by: -1) },
-                                  onNext: { move(in: profiles, from: index, by: 1) }) {
-            examplePortrait(example, fillsFrame: true)
-        } summary: {
-            SpotterDiscoveryProfileSummary(name: example.name, focus: example.focus, brief: example.lookingFor,
-                                           profileLabel: "View \(example.name)’s demo profile") {
-                openedExample = example
-            }
-        } options: {
-            EmptyView()
-        }
-        .accessibilityIdentifier("spotter.demos.card.\(example.id)")
-    }
-
-    private func move(in profiles: [Example], from index: Int, by distance: Int) {
-        let next = index + distance
-        guard profiles.indices.contains(next) else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-            direction = distance
-            selectedID = profiles[next].id
-        }
+        .background(Color.fwbCanvas.ignoresSafeArea())
+        .navigationTitle("Demo profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
     }
 
     private func sampleStats(_ example: Example) -> some View {
@@ -1421,8 +1439,6 @@ struct SpotterDemoProfilesDeck: View {
                 }
             }
             Divider()
-            sampleStat("Looking for", value: example.lookingFor)
-            sampleStat("Availability", value: example.availability)
             if !example.gyms.isEmpty { sampleStat("Gyms", value: example.gyms) }
             sampleStat("Current program", value: example.program)
         }
@@ -1458,10 +1474,10 @@ struct SpotterDemoProfilesDeck: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func examplePortrait(_ example: Example, fillsFrame: Bool = false) -> some View {
+    static func portrait(_ example: Example, aspectRatio: CGFloat? = nil) -> some View {
         Group {
-            if fillsFrame { Color.fwbSurfaceRaised }
-            else { Color.fwbSurfaceRaised.aspectRatio(1, contentMode: .fit) }
+            if let aspectRatio { Color.fwbSurfaceRaised.aspectRatio(aspectRatio, contentMode: .fit) }
+            else { Color.fwbSurfaceRaised }
         }
         .overlay {
             GeometryReader { geometry in

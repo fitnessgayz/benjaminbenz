@@ -41,6 +41,10 @@ struct ClientNotification: Codable, Identifiable, Equatable {
         kind == "general" && webURL == "/client-spotter.html#requests"
     }
 
+    var isSpotterMatch: Bool {
+        kind == "general" && webURL == "/client-spotter.html#matches"
+    }
+
     func opensSquadRequests(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && isSquadRequest
     }
@@ -49,8 +53,13 @@ struct ClientNotification: Codable, Identifiable, Equatable {
         !account.isCoach && userID == account.id && isSpotterRequest
     }
 
+    func opensSpotter(for account: SignedInAccount) -> Bool {
+        opensSpotterRequests(for: account) || (!account.isCoach && userID == account.id && isSpotterMatch)
+    }
+
     var category: ClientNotificationCategory {
         if isSquadRequest { return .squadRequest }
+        if isSpotterMatch { return .spotterMatch }
         if isSpotterRequest { return .spotterRequest }
         return ClientNotificationCategory(rawValue: kind) ?? .general
     }
@@ -63,6 +72,11 @@ struct ClientNotification: Codable, Identifiable, Equatable {
     }
 }
 
+struct SpotterNotificationRoute: Equatable {
+    let id = UUID()
+    let opensSavedInterests: Bool
+}
+
 enum ClientNotificationCategory: String, CaseIterable {
     case coachReply = "coach_reply"
     case programUpdate = "program_update"
@@ -72,6 +86,7 @@ enum ClientNotificationCategory: String, CaseIterable {
     case monthlyReport = "monthly_report"
     case squadRequest = "squad_request"
     case spotterRequest = "spotter_request"
+    case spotterMatch = "spotter_match"
     case general
 
     var label: String {
@@ -84,6 +99,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .monthlyReport: "Monthly report"
         case .squadRequest: "Squad request"
         case .spotterRequest: "Spotter request"
+        case .spotterMatch: "Spotter match"
         case .general: "\(FWBBrand.productName) update"
         }
     }
@@ -97,6 +113,7 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .weeklyCheckIn: "checklist"
         case .monthlyReport: "chart.bar.doc.horizontal"
         case .squadRequest, .spotterRequest: "person.badge.plus"
+        case .spotterMatch: "link"
         case .general: "bell.fill"
         }
     }
@@ -288,10 +305,10 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     // Fetch by ID rather than relying on the newest 100 entries in the inbox.
-    func loadSquadRequestForTap(_ notificationID: UUID, account: SignedInAccount) async -> Bool {
-        guard account.id == accountID, !account.isCoach, client.auth.currentUser?.id == accountID else { return false }
-        if let cached = notifications.first(where: { $0.id == notificationID }) {
-            return cached.opensSquadRequests(for: account)
+    func loadNotificationForTap(_ notificationID: UUID, account: SignedInAccount) async -> ClientNotification? {
+        guard account.id == accountID, !account.isCoach, client.auth.currentUser?.id == accountID else { return nil }
+        if let cached = notifications.first(where: { $0.id == notificationID && $0.userID == accountID }) {
+            return cached
         }
         let result: ClientNotification? = try? await client.from("client_notifications")
             .select("id,user_id,kind,title,body,created_at,read_at,web_url")
@@ -299,11 +316,11 @@ final class NotificationInboxStore: ObservableObject {
             .eq("user_id", value: accountID.uuidString)
             .maybeSingle().execute().value
         guard !Task.isCancelled, client.auth.currentUser?.id == accountID,
-              let result, result.id == notificationID, result.opensSquadRequests(for: account) else { return false }
+              let result, result.id == notificationID, result.userID == accountID else { return nil }
         if !notifications.contains(where: { $0.id == result.id }) {
             notifications.insert(result, at: 0)
         }
-        return true
+        return result
     }
 
     private func retryPendingReadReceipts() async {
@@ -577,7 +594,7 @@ struct NotificationInboxView: View {
         var id: String { rawValue }
     }
 
-    @Environment(\.openClientSpotterRequests) private var openSpotterRequests
+    @Environment(\.openClientSpotterNotification) private var openSpotterNotification
     @ObservedObject var store: NotificationInboxStore
     var account: SignedInAccount? = nil
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
@@ -720,16 +737,16 @@ struct NotificationInboxView: View {
 
     @ViewBuilder
     private func notificationLink(for notification: ClientNotification) -> some View {
-        if let account, notification.opensSpotterRequests(for: account), let openSpotterRequests {
+        if let account, notification.opensSpotter(for: account), let openSpotterNotification {
             Button {
-                guard openSpotterRequests(notification) else { return }
+                guard openSpotterNotification(notification) else { return }
                 Task { await store.markRead(notification.id) }
             } label: {
                 NotificationRow(notification: notification)
                     .contentShape(Rectangle())
             }
-            .accessibilityHint("Opens your Spotter requests")
-            .accessibilityIdentifier("notifications.openSpotterRequests")
+            .accessibilityHint(notification.isSpotterMatch ? "Opens your Spotter matches" : "Opens your saved interests")
+            .accessibilityIdentifier(notification.isSpotterMatch ? "notifications.openSpotterMatches" : "notifications.openSpotterRequests")
         } else {
             NavigationLink {
                 if let account, notification.opensSquadRequests(for: account) {

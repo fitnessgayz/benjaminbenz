@@ -219,7 +219,7 @@ private struct ClientOpenWorkoutsKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
-private struct ClientOpenSpotterRequestsKey: EnvironmentKey {
+private struct ClientOpenSpotterNotificationKey: EnvironmentKey {
     static let defaultValue: ((ClientNotification) -> Bool)? = nil
 }
 
@@ -271,9 +271,9 @@ extension EnvironmentValues {
         set { self[ClientOpenWorkoutsKey.self] = newValue }
     }
 
-    var openClientSpotterRequests: ((ClientNotification) -> Bool)? {
-        get { self[ClientOpenSpotterRequestsKey.self] }
-        set { self[ClientOpenSpotterRequestsKey.self] = newValue }
+    var openClientSpotterNotification: ((ClientNotification) -> Bool)? {
+        get { self[ClientOpenSpotterNotificationKey.self] }
+        set { self[ClientOpenSpotterNotificationKey.self] = newValue }
     }
 
     var clientMotionDisabled: Bool {
@@ -327,7 +327,7 @@ struct ClientRootView: View {
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
     @State private var returnFromSpotterTab: ClientRootTab = .today
-    @State private var spotterRequestsRoute: UUID?
+    @State private var spotterNotificationRoute: SpotterNotificationRoute?
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var tabsShowingRoot: Set<ClientRootTab> = []
     @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
@@ -527,7 +527,7 @@ struct ClientRootView: View {
             AppleCompanionCoordinator.shared.activate(account: account, activeWorkoutStore: activeWorkout)
             handleWorkoutIdleReminderRoute()
             handleSystemRoute()
-            handleSquadNotificationTap()
+            handleGeneralNotificationTap()
             RememberedProfileStore.shared.remember(account: account)
             async let photoLoad: Void = profilePhotoStore.load()
             async let checkInLoad: Void = refreshCheckIns()
@@ -571,7 +571,7 @@ struct ClientRootView: View {
             showNotificationModal(.notifications)
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbSquadNotificationTap)) { _ in
-            handleSquadNotificationTap()
+            handleGeneralNotificationTap()
         }
         .sheet(item: $modal, onDismiss: {
             if let next = pendingNotificationModal {
@@ -624,7 +624,7 @@ struct ClientRootView: View {
         }
         .onChange(of: selectedTab) { previous, tab in
             if tab == .spotter, previous != .spotter { returnFromSpotterTab = previous }
-            if previous == .spotter, tab != .spotter { spotterRequestsRoute = nil }
+            if previous == .spotter, tab != .spotter { spotterNotificationRoute = nil }
             isDockMinimized = false
             if tab == .today { Task { await refreshCheckIns() } }
         }
@@ -652,7 +652,7 @@ struct ClientRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListAvailabilityChanged")),
                    perform: updateWorkoutLoggerVisibility)
         .environment(\.workoutGymCheckIn, workoutGymCheckInContext)
-        .environment(\.openClientSpotterRequests, openSpotterRequests)
+        .environment(\.openClientSpotterNotification, openSpotterNotification)
         .environment(\.clientMotionDisabled, true)
     }
 
@@ -741,7 +741,7 @@ struct ClientRootView: View {
             SpotterView(
                 account: account, previewMode: programStore.isPreview,
                 notificationUnreadCount: notificationStore.unreadCount,
-                requestsRoute: spotterRequestsRoute,
+                notificationRoute: spotterNotificationRoute,
                 onOpenNotifications: { showNotificationModal(.notifications) },
                 onExit: exitSpotter
             )
@@ -880,23 +880,28 @@ struct ClientRootView: View {
         if modal == nil { modal = destination } else { pendingNotificationModal = destination }
     }
 
-    private func openSpotterRequests(_ notification: ClientNotification) -> Bool {
-        guard sessionStore.state == .signedIn(account), notification.opensSpotterRequests(for: account) else { return false }
+    private func openSpotterNotification(_ notification: ClientNotification) -> Bool {
+        guard sessionStore.state == .signedIn(account), notification.opensSpotter(for: account) else { return false }
         if case .notifications = modal { modal = nil }
         if !tabsShowingRoot.contains(.spotter) { tabRootResetRequests[.spotter] = UUID() }
-        spotterRequestsRoute = UUID()
+        spotterNotificationRoute = SpotterNotificationRoute(opensSavedInterests: notification.isSpotterRequest)
         selectTab(.spotter)
         return true
     }
 
-    private func handleSquadNotificationTap() {
+    private func handleGeneralNotificationTap() {
         guard sessionStore.state == .signedIn(account),
               let id = SquadNotificationTapRouter.shared.consume() else { return }
         let revision = UUID()
         notificationTapRevision = revision
         Task {
-            let opensSquad = await notificationStore.loadSquadRequestForTap(id, account: account)
+            let notification = await notificationStore.loadNotificationForTap(id, account: account)
             guard revision == notificationTapRevision else { return }
+            if let notification, openSpotterNotification(notification) {
+                await notificationStore.markRead(notification.id)
+                return
+            }
+            let opensSquad = notification?.opensSquadRequests(for: account) == true
             showNotificationModal(opensSquad ? .squadRequests(id) : .notifications)
         }
     }
