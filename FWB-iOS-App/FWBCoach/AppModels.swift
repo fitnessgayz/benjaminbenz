@@ -1824,6 +1824,10 @@ struct WorkoutHistoryRecord: Codable, Equatable {
         !isCardio && resolvedSetType == .warmUp
     }
 
+    var isSessionWarmUpExercise: Bool {
+        isWarmUp && exerciseCode == WorkoutWarmUpExercise.exerciseCode && warmUpOrdinal != nil
+    }
+
     var warmUpOrdinal: Int? {
         WorkoutSetNumber.warmUpOrdinal(from: setNumber)
     }
@@ -1872,7 +1876,7 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     }
 
     func exercises(using exerciseIdentity: ExerciseHistoryIdentity) -> [WorkoutHistoryExercise] {
-        let grouped = Dictionary(grouping: records) { record -> String in
+        let grouped = Dictionary(grouping: records.filter { !$0.isSessionWarmUpExercise }) { record -> String in
             let nameKey = exerciseIdentity.key(for: record.exerciseName)
             if !nameKey.isEmpty {
                 return "name:\(nameKey)"
@@ -1912,6 +1916,9 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     }
 
     var totalSets: Int { records.filter { !$0.isWarmUp }.count }
+    var sessionWarmUpExercises: [WorkoutHistoryRecord] {
+        records.filter(\.isSessionWarmUpExercise).sorted { $0.setNumber < $1.setNumber }
+    }
     var workoutDurationSeconds: Double? { records.compactMap(\.workoutDurationSeconds).max() }
     var strengthSetCount: Int { records.filter(\.countsTowardWorkingMetrics).count }
     var totalReps: Double { records.filter(\.countsTowardWorkingMetrics).reduce(0) { $0 + ($1.reps ?? 0) } }

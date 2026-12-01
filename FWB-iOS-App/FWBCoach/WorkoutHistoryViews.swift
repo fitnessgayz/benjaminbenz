@@ -2261,6 +2261,27 @@ struct WorkoutHistoryDetailView: View {
                             .foregroundStyle(Color.fwbMuted)
                     }
 
+                    if !currentSession.sessionWarmUpExercises.isEmpty {
+                        if !usesCoachCards { FWBRule() }
+                        historySection {
+                            VStack(alignment: .leading, spacing: 9) {
+                                Label("Warm-up", systemImage: "flame").font(FWBFont.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                ForEach(currentSession.sessionWarmUpExercises, id: \.setNumber) { record in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(record.exerciseName).font(FWBFont.subheadline.weight(.semibold))
+                                        if let summary = record.notes, !summary.isEmpty {
+                                            Text(summary).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                                        }
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        }
+                    }
+
                     ForEach(exercises) { exercise in
                         VStack(alignment: .leading, spacing: 14) {
                             if !usesCoachCards { FWBRule() }

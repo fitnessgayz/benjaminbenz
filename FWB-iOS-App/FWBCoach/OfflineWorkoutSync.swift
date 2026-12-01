@@ -143,7 +143,9 @@ struct OfflineWorkoutSession: Codable, Equatable {
         }
 
         var containsEntry: Bool {
-            !weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            (isCompleted && setType == .warmUp && exerciseCode == WorkoutWarmUpExercise.exerciseCode
+                && !exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
+                !weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !duration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -165,6 +167,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let sets: [SetSnapshot]
     // Missing in older snapshots. Zero is an explicit Off, not an unset timer.
     let restTimerOverrides: [String: Int]?
+    let warmUpExercises: [WorkoutWarmUpExercise]?
     let updatedAt: Date
     let baseRemoteUpdatedAt: Date?
     var isFinished: Bool
@@ -187,6 +190,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
         restTimerOverrides: [String: Int] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         updatedAt: Date = Date(),
         baseRemoteUpdatedAt: Date? = nil,
         isFinished: Bool = false,
@@ -208,6 +212,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         }
         sets = drafts.map(SetSnapshot.init)
         self.restTimerOverrides = restTimerOverrides.isEmpty ? nil : restTimerOverrides
+        self.warmUpExercises = warmUpExercises.isEmpty ? nil : warmUpExercises
         self.updatedAt = updatedAt
         self.baseRemoteUpdatedAt = baseRemoteUpdatedAt
         self.isFinished = isFinished
@@ -271,25 +276,36 @@ struct OfflineWorkoutSession: Codable, Equatable {
     }
 
     var containsEntry: Bool {
-        sets.contains(where: \.containsEntry)
+        sets.contains(where: \.containsEntry) || !(warmUpExercises ?? []).isEmpty
     }
 
     /// The full snapshot remains recoverable; only explicitly logged rows enter
     /// workout history when the new logger opts into this mode.
     var loggableSets: [SetSnapshot] {
+        loggableWorkoutSets + finishedWarmUpSets
+    }
+
+    private var loggableWorkoutSets: [SetSnapshot] {
         sets.filter { $0.containsEntry && (loggedSetsOnly != true || $0.isCompleted) }
+    }
+
+    private var finishedWarmUpSets: [SetSnapshot] {
+        guard isFinished else { return [] }
+        return (warmUpExercises ?? []).enumerated().compactMap { index, exercise in
+            exercise.loggedSet(at: index + 1).map(SetSnapshot.init)
+        }
     }
 
     /// Reopening a logged row makes it editable; it is not a delete. In explicit
     /// logging mode only a row removed from the complete snapshot can be deleted.
     func remoteDeletionCandidateIDs(from remoteSetIDs: [UUID]) -> Set<UUID> {
-        let retainedSets = loggedSetsOnly == true ? sets : loggableSets
+        let retainedSets = loggedSetsOnly == true ? sets + finishedWarmUpSets : loggableSets
         let retainedIDs = Set(retainedSets.map(\.stableID))
         return Set(remoteSetIDs).subtracting(retainedIDs)
     }
 
     var saveValidationMessage: String? {
-        let eligible = loggableSets
+        let eligible = loggableWorkoutSets
         if eligible.contains(where: { $0.setType == .timed && (Double($0.duration) ?? 0) <= 0 }) {
             return "Enter a duration for every timed set before saving."
         }
@@ -788,6 +804,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
         restTimerOverrides: [String: Int] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         baseRemoteUpdatedAt: Date?
     ) async {
         let session = OfflineWorkoutSession(
@@ -801,6 +818,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             drafts: drafts,
             groupAssignments: groupAssignments,
             restTimerOverrides: restTimerOverrides,
+            warmUpExercises: warmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt
         )
 
@@ -845,6 +863,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         baseRemoteUpdatedAt: Date?,
         isFinished: Bool,
         workoutDurationSeconds: Int? = nil,
@@ -864,6 +883,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
+            warmUpExercises: warmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt,
             isFinished: isFinished,
             workoutDurationSeconds: workoutDurationSeconds,
@@ -1112,7 +1132,9 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 effortScale: effortValue == nil ? nil : set.effortScale,
                 effortValue: effortValue,
                 setType: set.setType,
-                durationSeconds: set.setType == .timed ? Double(set.duration) : nil,
+                durationSeconds: set.setType == .timed ||
+                    (set.setType == .warmUp && set.exerciseCode == WorkoutWarmUpExercise.exerciseCode)
+                    ? Double(set.duration) : nil,
                 progressionTarget: supportsProgression ? set.progressionTarget : nil,
                 gymName: session.gymName
             )
