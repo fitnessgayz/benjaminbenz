@@ -22,7 +22,6 @@ struct SpotterProfile: Codable, Equatable {
     var active = false
     var clubsOnly: Bool?
 
-    var canAccessClubs: Bool { active || clubsOnly == true }
 
     enum CodingKeys: String, CodingKey {
         case name, about, goals, preferences, availability, level, gym, zip, radius, frequency, gender, active
@@ -657,7 +656,7 @@ final class SpotterStore: ObservableObject {
             let updated: SpotterProfile = try await rpc("spotter_enable_clubs", params: Parameters(
                 p_zip: zip, p_display_name: displayName, p_adult: true, p_waiver_version: Self.waiverVersion
             ))
-            guard updated.canAccessClubs else { throw SpotterError.notConfirmed }
+            guard updated.clubsOnly == true, !updated.active else { throw SpotterError.notConfirmed }
             applyProfileMutation(updated)
         }
     }
@@ -747,7 +746,7 @@ final class SpotterStore: ObservableObject {
             return
         }
         #endif
-        guard profile?.canAccessClubs == true else { return }
+        guard profile != nil else { return }
         let requestID = UUID()
         clubsRequestID = requestID
         isLoadingClubs = true
@@ -777,7 +776,7 @@ final class SpotterStore: ObservableObject {
     }
 
     func selectGroupCity(_ city: SpotterGroupCity) async {
-        guard profile?.canAccessClubs == true, supportsCityGroups, selectedGroupCity?.id != city.id else { return }
+        guard profile != nil, supportsCityGroups, selectedGroupCity?.id != city.id else { return }
         selectedGroupCity = city
         localClubs = []
         await refreshLocalClubs()
@@ -790,7 +789,7 @@ final class SpotterStore: ObservableObject {
             return Self.auditGroupCities.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
         }
         #endif
-        guard profile?.canAccessClubs == true else { throw CancellationError() }
+        guard profile != nil else { throw CancellationError() }
         let result: GroupCitySearchResult = try await rpc("spotter_group_cities", params: GroupCitySearchParameters(p_query: query))
         return result.cities
     }
@@ -802,7 +801,7 @@ final class SpotterStore: ObservableObject {
             return
         }
         #endif
-        guard profile?.canAccessClubs == true else { return }
+        guard profile != nil else { return }
         let requestID = UUID()
         joinedClubsRequestID = requestID
         isLoadingJoinedClubs = true
@@ -925,7 +924,7 @@ final class SpotterStore: ObservableObject {
             }
             guard confirmed else { throw SpotterError.notConfirmed }
 
-            guard profile?.canAccessClubs == true else { return }
+            guard profile != nil else { return }
             invalidateClubListRequests()
             updateLocalClub(club, joined: joined, acceptedWaiver: joined && waiverVersion != nil)
             if club.city?.id == selectedGroupCity?.id { await refreshLocalClubs() }
@@ -971,7 +970,7 @@ final class SpotterStore: ObservableObject {
         }
 
         let key = club.key
-        guard profile?.canAccessClubs == true, let current = localClub(withKey: key),
+        guard profile != nil, let current = localClub(withKey: key),
               current.joined && current.waiverAccepted else {
             if selectedClubID == key { closeClubBoard() }
             return
@@ -1194,6 +1193,24 @@ final class SpotterStore: ObservableObject {
             guard confirmed else { throw SpotterError.notConfirmed }
             invalidateConnectionsRequest()
             connections.removeAll { $0.id == connectionID && $0.status == .pending }
+            await refreshConnections()
+        }
+    }
+
+    func cancelRequest(connectionID: UUID) async -> Bool {
+        struct Parameters: Encodable { let p_connection_id: UUID }
+
+        guard connections.contains(where: {
+            $0.id == connectionID && $0.status == .pending && $0.direction == .outgoing
+        }) else { return false }
+
+        return await mutation("This connection request couldn’t be canceled. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_cancel_request", params: Parameters(
+                p_connection_id: connectionID
+            ))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            invalidateConnectionsRequest()
+            connections.removeAll { $0.id == connectionID && $0.status == .pending && $0.direction == .outgoing }
             await refreshConnections()
         }
     }
@@ -1558,7 +1575,7 @@ final class SpotterStore: ObservableObject {
             nextMemberOffset = 0
             members = []
         }
-        let canAccessClubs = updated?.canAccessClubs == true
+        let canAccessClubs = updated != nil
         if !canAccessClubs || trainingZIPChanged {
             invalidateClubListRequests()
             if selectedGroupCity?.id == defaultGroupCity?.id || !canAccessClubs { selectedGroupCity = nil }

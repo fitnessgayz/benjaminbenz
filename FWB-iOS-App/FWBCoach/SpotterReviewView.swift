@@ -31,7 +31,7 @@ struct SpotterView: View {
     @State private var setupPhotoUploaded = false
     @State private var setupPhotoError: String?
     @State private var section = Section.discover
-    @State private var expandsProfileRequests = false
+    @State private var expandsMatchRequests = false
     @State private var profileDestination: ProfileDestination?
     @State private var pendingProfileChatID: UUID?
     @State private var ownProfileReloadID = UUID()
@@ -118,10 +118,10 @@ struct SpotterView: View {
             } message: {
                 Text("Tap Connect on a member’s profile to send them a request.")
             }
-            .confirmationDialog("Pause Spotter?", isPresented: $confirmsPause, titleVisibility: .visible) {
-                Button("Pause Spotter", role: .destructive) { changeActive(false) }
+            .confirmationDialog("Turn off workout partner matching?", isPresented: $confirmsPause, titleVisibility: .visible) {
+                Button("Turn off matching", role: .destructive) { changeActive(false) }
             } message: {
-                Text("Your profile will be hidden from discovery until you resume.")
+                Text("Your profile will be hidden from Discover. You can still use Groups, and your matches will be here when you turn matching back on.")
             }
     }
 
@@ -145,7 +145,7 @@ struct SpotterView: View {
     }
 
     private var showsSpotterNavigation: Bool {
-        stage == .browse && (!previewMode || isGlassAudit)
+        (stage == .browse || stage == .clubsOnly) && (!previewMode || isGlassAudit)
     }
 
     private var spotterTopBar: some View {
@@ -266,8 +266,7 @@ struct SpotterView: View {
         }
         .onChange(of: requestsRoute, initial: true) { _, route in
             guard route != nil else { return }
-            expandsProfileRequests = true
-            section = .profile
+            showMatchRequests()
         }
         .task(id: liveUpdates) {
             if let updates = liveUpdates, !updates.isConversation { await pollIncomingActivity(updates) }
@@ -338,7 +337,7 @@ struct SpotterView: View {
                     Color.clear.frame(height: 0).id("spotter.top").accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 16) {
                         if previewMode && !isGlassAudit {
-                            note("Sign in to use Spotter.")
+                            spotterPreview
                         } else if store.hasLoaded {
                             statusMessages
                             stageContent
@@ -369,13 +368,14 @@ struct SpotterView: View {
     private var stageContent: some View {
         switch stage {
         case .welcome: welcome
-        case .age: ageGate
+        case .age(let groupsOnly): ageGate(groupsOnly: groupsOnly)
         case .setup(let step): setup(step)
         case .activated: activation
-        case .paused: paused
         case .browse: browse
-        case .outsidePilot: outsidePilot
-        case .clubsOnly: clubsOnly
+        case .clubSetup(let outsideMatchingArea): clubSetup(outsideMatchingArea: outsideMatchingArea)
+        case .clubsOnly:
+            if selectedSection == .profile { spotterProfileTab }
+            else { clubsOnly }
         }
     }
 
@@ -387,6 +387,14 @@ struct SpotterView: View {
         }
         if let notice {
             Text(notice).font(FWBFont.subheadline).foregroundStyle(Color.fwbSuccessText)
+        }
+    }
+
+    private var spotterPreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heading("Join a group or find a workout partner", icon: "person.3")
+            Text("Create a GRUNTR account or sign in to join a local group. You can create a Spotter profile just for Groups and keep workout partner matching off.")
+            note("You can turn on Discover and Matches later in your Spotter profile.")
         }
     }
 
@@ -417,19 +425,18 @@ struct SpotterView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
                 .accessibilityHidden(true)
-            heading("Find your next workout partner", icon: "person.2.fill")
-            Text("Meet people who share your training goals, schedule, and gym preferences.")
-            Label("Discover nearby workout partners", systemImage: "location.fill")
-            Label("Connect through groups and local clubs", systemImage: "person.3.fill")
-            Label("Chat when you both agree to connect", systemImage: "bubble.left.and.bubble.right.fill")
-            note("You’ll confirm your age and accept the waiver before answering eight matching questions. A Spotter photo is optional.")
-            Button("Sign up for Spotter") { beginSetup() }
-            .buttonStyle(FWBPrimaryButtonStyle())
-            .accessibilityIdentifier("spotter.beginSetup")
+            heading("Join a group or find a workout partner", icon: "person.2.fill")
+            Text("Join local groups with workout partner matching off. Turn it on whenever you want to use Discover and Matches.")
+            Button("Join groups only") { beginSetup(groupsOnly: true) }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("spotter.beginGroupsOnly")
+            Button("Set up workout partner matching") { beginSetup() }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("spotter.beginSetup")
         }
     }
 
-    private var ageGate: some View {
+    private func ageGate(groupsOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             heading("Before you set up", icon: "doc.text")
             Text("Spotter is for adults 18 and older.")
@@ -445,7 +452,9 @@ struct SpotterView: View {
                 .accessibilityIdentifier("spotter.age.confirm")
             Toggle("I have read and agree to the Spotter waiver.", isOn: $agreesToWaiver)
                 .accessibilityIdentifier("spotter.waiver.agree")
-            Button("Agree and continue") { open(.setup(.location)) }
+            Button("Agree and continue") {
+                open(groupsOnly ? .clubSetup(outsideMatchingArea: false) : .setup(.location))
+            }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(!confirmsAdult || !agreesToWaiver)
                 .accessibilityIdentifier("spotter.age.continue")
@@ -498,31 +507,44 @@ struct SpotterView: View {
                 if let previous = Step(rawValue: step.rawValue - 1) {
                     open(.setup(previous))
                 } else {
-                    open(editingProfile || store.profile?.clubsOnly == true ? profileStage : .age)
+                    open(editingProfile || store.profile?.clubsOnly == true ? profileStage : .age(groupsOnly: false))
                 }
             }
         }
     }
 
-    private var outsidePilot: some View {
+    private func clubSetup(outsideMatchingArea: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("City clubs", icon: "person.3")
-            Text(SpotterStore.outsidePilotMessage)
-                .accessibilityIdentifier("spotter.pilot.outside")
-            TextField("Display name for city clubs", text: $draft.name)
+            heading("Set up your Groups profile", icon: "person.3")
+            if outsideMatchingArea {
+                Text(SpotterStore.outsidePilotMessage)
+                    .accessibilityIdentifier("spotter.pilot.outside")
+            } else {
+                Text("Choose a display name and enter your training ZIP to find local groups. Workout partner matching stays off.")
+            }
+            TextField("Display name", text: $draft.name)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("spotter.pilot.clubName")
-            Button("Continue to city clubs") { enableClubs() }
+            TextField("Training ZIP", text: $draft.zip)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("spotter.groups.trainingZIP")
+            Button("Continue to groups") { enableClubs() }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || draft.name.unicodeScalars.count > SpotterStore.displayNameLimit || store.isWorking)
+                          || draft.name.unicodeScalars.count > SpotterStore.displayNameLimit
+                          || !isComplete(.location) || store.isWorking)
                 .accessibilityIdentifier("spotter.pilot.openClubs")
-            Button("Change training ZIP") {
-                store.clearError()
-                open(.setup(.location))
+            if outsideMatchingArea {
+                Button("Back to matching setup") {
+                    store.clearError()
+                    open(.setup(.location))
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .disabled(store.isWorking)
+            } else {
+                backButton { open(.age(groupsOnly: true)) }
             }
-            .buttonStyle(FWBSecondaryButtonStyle())
-            .disabled(store.isWorking)
         }
     }
 
@@ -537,10 +559,6 @@ struct SpotterView: View {
                     localClubRow(club)
                 }
             }
-            Button("Set up workout partner matching") { beginSetup(clubProfile: store.profile) }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .disabled(store.isWorking)
-                .accessibilityIdentifier("spotter.pilot.startMatching")
         }
     }
 
@@ -740,21 +758,6 @@ struct SpotterView: View {
         }
     }
 
-    private var paused: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heading("Your profile is paused", icon: "pause.circle")
-            note("Other members can’t find your profile in discovery.")
-            Button("Resume Spotter") { changeActive(true) }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(store.isWorking)
-                .accessibilityIdentifier("spotter.resume")
-            Button("My Spotter Profile") { profileDestination = .own(firstActivation: false) }
-                .buttonStyle(FWBSecondaryButtonStyle())
-                .accessibilityIdentifier("spotter.profile.open")
-            profileSetupActions
-        }
-    }
-
     private var browse: some View {
         VStack(alignment: .leading, spacing: 16) {
             switch section {
@@ -768,7 +771,8 @@ struct SpotterView: View {
 
     private var spotterSections: some View {
         HStack(spacing: 4) {
-            ForEach(Section.allCases) { tab in sectionButton(tab) }
+            let tabs: [Section] = stage == .clubsOnly ? [.groups, .profile] : Section.allCases
+            ForEach(tabs) { tab in sectionButton(tab) }
         }
         .padding(4)
         .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 22)))
@@ -784,9 +788,9 @@ struct SpotterView: View {
             Image(systemName: tab.symbol)
                 .font(.system(size: 19, weight: .semibold))
                 .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(section == tab ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
+                .foregroundStyle(selectedSection == tab ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
                 .background {
-                    if section == tab {
+                    if selectedSection == tab {
                         RoundedRectangle(cornerRadius: 17).fill(SpotterDiscoveryButtonStyle.gold)
                     }
                 }
@@ -802,7 +806,7 @@ struct SpotterView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tab.rawValue)
         .accessibilityValue(unreadMessageLabel(unreadCount))
-        .accessibilityAddTraits(section == tab ? .isSelected : [])
+        .accessibilityAddTraits(selectedSection == tab ? .isSelected : [])
         .accessibilityIdentifier("spotter.tab.\(tab.rawValue.lowercased())")
     }
 
@@ -1052,13 +1056,16 @@ struct SpotterView: View {
 
     private var spotterProfileTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            profileActions
-            profileSetupActions
-            if expandsProfileRequests {
-                requests
-            }
+            matchingSetting
             if let profile = store.profile {
-                SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
+                if profile.clubsOnly == true {
+                    heading(profile.name, icon: "person.crop.circle")
+                    Link("Spotter support", destination: AppConfiguration.supportURL)
+                } else {
+                    profileActions
+                    profileSetupActions
+                    SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
+                }
             }
             FWBRule()
             heading("Joined groups", icon: "person.3")
@@ -1090,8 +1097,32 @@ struct SpotterView: View {
         .frame(maxWidth: 560, alignment: .leading)
     }
 
+    private var matchingSetting: some View {
+        Toggle(isOn: Binding(
+            get: { store.profile?.active == true },
+            set: { enabled in
+                guard let profile = store.profile, profile.active != enabled else { return }
+                if !enabled {
+                    confirmsPause = true
+                } else if profile.clubsOnly == true {
+                    beginSetup(clubProfile: profile)
+                } else {
+                    changeActive(true)
+                }
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Workout partner matching")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                note("Shows your profile in Discover and enables Matches. Groups are available either way.")
+            }
+        }
+        .tint(Color.fwbBrandPrimary)
+        .disabled(store.isWorking || previewMode)
+        .accessibilityIdentifier("spotter.profile.matching")
+    }
+
     private var profileActions: some View {
-        let incomingCount = store.connections.filter { $0.status == .pending && $0.direction == .incoming }.count
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
             AnyLayout(HStackLayout(spacing: 8))
         return layout {
@@ -1102,20 +1133,6 @@ struct SpotterView: View {
             }
             .accessibilityLabel("Edit Spotter profile")
             .accessibilityIdentifier("spotter.profile.open")
-
-            Button {
-                expandsProfileRequests.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Label("Requests", systemImage: "tray")
-                    if incomingCount > 0 {
-                        unreadBadge(incomingCount).accessibilityLabel("\(incomingCount) incoming")
-                    }
-                }
-                .frame(minHeight: 44)
-            }
-            .accessibilityAddTraits(expandsProfileRequests ? .isSelected : [])
-            .accessibilityIdentifier("spotter.profile.requests")
 
             Spacer(minLength: 0)
             profileOptions
@@ -1158,14 +1175,13 @@ struct SpotterView: View {
 
     private var profileOptions: some View {
         Menu {
-            if !discoveryPreferences.hiddenMembers.isEmpty {
+            if store.profile?.active == true && !discoveryPreferences.hiddenMembers.isEmpty {
                 Button("Show hidden profiles", systemImage: "eye") {
                     section = .discover
                     showHiddenProfiles()
                 }
                 .accessibilityIdentifier("spotter.discover.showHidden")
             }
-            Button("Pause Spotter") { confirmsPause = true }
             Link("Spotter support", destination: AppConfiguration.supportURL)
         } label: {
             Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
@@ -1712,10 +1728,7 @@ struct SpotterView: View {
                 Button("Open chat") { openChat(connection.id) }
                     .buttonStyle(neutralDiscoveryAction)
             } else if connection.direction == .incoming {
-                Button("View request") {
-                    expandsProfileRequests = true
-                    section = .profile
-                }
+                Button("View request", action: showMatchRequests)
                     .buttonStyle(neutralDiscoveryAction)
             } else {
                 note("Request sent")
@@ -1729,6 +1742,32 @@ struct SpotterView: View {
                 }
             }
         }
+    }
+
+    private func showMatchRequests() {
+        if showsConversation { closeChat() }
+        expandsMatchRequests = true
+        section = .matches
+    }
+
+    private var matchRequests: some View {
+        let incomingCount = store.connections.filter { $0.status == .pending && $0.direction == .incoming }.count
+        return DisclosureGroup(isExpanded: $expandsMatchRequests) {
+            requests
+                .padding(.top, 8)
+        } label: {
+            HStack(spacing: 6) {
+                Label("Requests", systemImage: "tray")
+                if incomingCount > 0 {
+                    unreadBadge(incomingCount).accessibilityLabel("\(incomingCount) incoming")
+                }
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .foregroundStyle(Color.fwbFocus)
+            .frame(minHeight: 44)
+        }
+        .tint(Color.fwbFocus)
+        .accessibilityIdentifier("spotter.matches.requests")
     }
 
     private var requests: some View {
@@ -1759,11 +1798,25 @@ struct SpotterView: View {
             let outgoing = pending.filter { $0.direction == .outgoing }
             if outgoing.isEmpty { note("No outgoing requests.") }
             ForEach(outgoing) { connection in
-                HStack {
-                    Label(connection.member.name, systemImage: "clock")
-                        .foregroundStyle(Color.fwbWarmWhite)
-                    Spacer()
-                    memberProfileButton(connection.member)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(connection.member.name, systemImage: "clock")
+                            .foregroundStyle(Color.fwbWarmWhite)
+                        Spacer(minLength: 0)
+                        memberProfileButton(connection.member)
+                    }
+                    Button("Cancel request") {
+                        Task {
+                            notice = nil
+                            if await store.cancelRequest(connectionID: connection.id) {
+                                notice = "Request canceled."
+                            }
+                        }
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(store.isWorking || previewMode)
+                    .accessibilityLabel("Cancel request to \(connection.member.name)")
+                    .accessibilityIdentifier("spotter.requests.cancel")
                 }
             }
             Button("Refresh requests") { Task { await store.refreshConnections() } }
@@ -1784,6 +1837,7 @@ struct SpotterView: View {
                 }
             }
             .padding(.top, 4)
+            matchRequests
             if accepted.isEmpty {
                 if store.isLoadingConnections {
                     ProgressView("Loading matches…")
@@ -2301,16 +2355,20 @@ struct SpotterView: View {
 
     private var profileStage: Stage {
         guard let profile = store.profile else { return .welcome }
-        if profile.clubsOnly == true { return .clubsOnly }
-        return profile.active ? .browse : .paused
+        return profile.active ? .browse : .clubsOnly
+    }
+
+    private var selectedSection: Section {
+        stage == .clubsOnly && section != .profile ? .groups : section
     }
 
     private var contentLoad: ContentLoad {
-        let groupsOnly = stage == .clubsOnly
-        return ContentLoad(active: (isSpotterActive && !showsConversation) || (groupsOnly && isSelectedTab && !previewMode),
-                           section: groupsOnly ? .groups : section, filters: appliedDiscoveryFilters,
-                           trainingZIP: groupsOnly || section == .groups || section == .profile ? store.profile?.zip : nil,
-                           requestsRoute: section == .profile ? requestsRoute : nil)
+        let current = selectedSection
+        let groupsOnly = stage == .clubsOnly && isSelectedTab && !previewMode
+        return ContentLoad(active: (isSpotterActive && !showsConversation) || groupsOnly,
+                           section: current, filters: appliedDiscoveryFilters,
+                           trainingZIP: current == .groups || current == .profile ? store.profile?.zip : nil,
+                           requestsRoute: current == .matches ? requestsRoute : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
@@ -2353,7 +2411,7 @@ struct SpotterView: View {
             await loadLocalClubs()
         case .profile:
             async let clubs: Void = store.refreshJoinedLocalClubs()
-            await store.refreshConnections()
+            if isSpotterActive { await store.refreshConnections() }
             await clubs
         case .matches:
             await store.refreshConnections()
@@ -2632,7 +2690,7 @@ struct SpotterView: View {
         }
     }
 
-    private func beginSetup(clubProfile: SpotterProfile? = nil) {
+    private func beginSetup(clubProfile: SpotterProfile? = nil, groupsOnly: Bool = false) {
         draft = clubProfile ?? SpotterProfile()
         draftPartnerGender = partnerGender
         trainingDetailsDraft = SpotterProfileDetails()
@@ -2645,7 +2703,7 @@ struct SpotterView: View {
         setupPhotoError = nil
         trainingZIPError = nil
         store.clearError()
-        open(clubProfile == nil ? .age : .setup(.location))
+        open(clubProfile == nil ? .age(groupsOnly: groupsOnly) : .setup(.location))
     }
 
     private func advanceSetup(_ step: Step) {
@@ -2666,7 +2724,7 @@ struct SpotterView: View {
             case .eligible: open(.setup(next))
             case .outsidePilot:
                 if editingProfile { trainingZIPError = SpotterStore.outsidePilotMessage }
-                else { open(.outsidePilot) }
+                else { open(.clubSetup(outsideMatchingArea: true)) }
             case .invalidZIP: trainingZIPError = SpotterStore.invalidTrainingZIPMessage
             case nil: break
             }
@@ -2708,7 +2766,7 @@ struct SpotterView: View {
                 waiverVersion: isEditing ? nil : SpotterStore.waiverVersion) else {
                 if !isEditing && store.errorMessage == SpotterStore.outsidePilotMessage {
                     store.clearError()
-                    open(.outsidePilot)
+                    open(.clubSetup(outsideMatchingArea: true))
                 }
                 return
             }
@@ -2753,8 +2811,8 @@ struct SpotterView: View {
         Task {
             guard await store.setActive(active) else { return }
             closeChat()
-            clubBoardID = nil
             resetDiscoveryPosition()
+            section = .profile
             open(profileStage)
         }
     }
@@ -3322,12 +3380,13 @@ private extension SpotterView {
     }
 
     enum Stage: Hashable {
-        case welcome, age, setup(Step), activated, paused, browse, outsidePilot, clubsOnly
+        case welcome, age(groupsOnly: Bool), setup(Step), activated, browse
+        case clubSetup(outsideMatchingArea: Bool), clubsOnly
 
         var isEnrolling: Bool {
             switch self {
-            case .age, .setup, .activated, .outsidePilot: true
-            case .welcome, .paused, .browse, .clubsOnly: false
+            case .age, .setup, .activated, .clubSetup: true
+            case .welcome, .browse, .clubsOnly: false
             }
         }
     }
