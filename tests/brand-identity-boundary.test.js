@@ -67,7 +67,7 @@ test("client auth and onboarding stay inside the GRUNTR identity", () => {
 
   const login = read("client-login.html");
   assert.match(login, /<h1 id="access-title">Welcome back<\/h1>/);
-  assert.match(login, /Train with intention\. Feel your progress\./);
+  assert.match(login, /A fitness app for everyone\./);
   assert.doesNotMatch(login, /Training portal|<h2>Client access<\/h2>/);
   assert.doesNotMatch(read("js/client-portal.js"), /Use the email and password from your coach\./);
   assert.match(read("client-invite.html"), /Welcome to GRUNTR/);
