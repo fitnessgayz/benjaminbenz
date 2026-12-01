@@ -226,11 +226,11 @@ struct HIITTimerView: View {
             if soundsEnabled {
                 VStack(alignment: .leading, spacing: 8) {
                     soundPicker("Work sound", selection: $workCue,
-                                options: [.workBeep, .threeBeeps, .chime, .voiceCountdown, .muted],
+                                options: [.workBeep, .threeBeeps, .chime, .softGong, .boxingBell, .voiceCountdown, .muted],
                                 phase: .work, identifier: "hiit.workSound")
                     FWBRule()
                     soundPicker("Rest sound", selection: $restCue,
-                                options: [.restBeep, .whistle, .chime, .voiceCountdown, .muted],
+                                options: [.restBeep, .whistle, .chime, .softGong, .boxingBell, .voiceCountdown, .muted],
                                 phase: .rest, identifier: "hiit.restSound")
                     FWBRule()
                     LabeledContent("Cue volume", value: cueVolume.formatted(.percent.precision(.fractionLength(0))))
@@ -673,6 +673,8 @@ private enum HIITTimerCue: String, Identifiable {
     case threeBeeps = "three-beeps"
     case chime
     case whistle
+    case softGong = "soft-gong"
+    case boxingBell = "boxing-bell"
     case voiceCountdown = "voice-countdown"
     case muted
     case finished
@@ -685,6 +687,8 @@ private enum HIITTimerCue: String, Identifiable {
         case .threeBeeps: "3 Beeps"
         case .chime: "Chime"
         case .whistle: "Whistle"
+        case .softGong: "Soft Gong"
+        case .boxingBell: "Boxing Bell"
         case .voiceCountdown: "Voice Countdown"
         case .muted: "None"
         case .finished: "Finished"
