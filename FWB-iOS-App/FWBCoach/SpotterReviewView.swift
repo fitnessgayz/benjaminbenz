@@ -1374,7 +1374,7 @@ struct SpotterView: View {
             HStack(spacing: 12) {
                 Image(systemName: localClubPresentation(club.id).icon)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.fwbActionTint)
+                    .foregroundStyle(Color.fwbActionSurfaceIcon)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbActionSurface, in: Circle())
                     .accessibilityHidden(true)
@@ -2137,7 +2137,7 @@ struct SpotterView: View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.fwbActionTint)
+                .foregroundStyle(Color.fwbActionSurfaceIcon)
                 .frame(width: 46, height: 46)
                 .background(Color.fwbActionSurface, in: .rect(cornerRadius: 14))
                 .accessibilityHidden(true)
