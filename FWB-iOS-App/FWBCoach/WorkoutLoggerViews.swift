@@ -1248,7 +1248,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var scrollRequest: WorkoutScrollRequest?
     @State private var navigationTargetExerciseID: String?
     @State private var duoSelectedExerciseID: String?
-    @State private var duoViewportWidth: CGFloat = 0
     @State private var seedLoadedDate: String?
     @State private var seedBaselineToken: String?
     @State private var seededCopyWasEdited = false
@@ -1386,13 +1385,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var workoutContent: some View {
-        HStack(spacing: 0) {
+        let split = duoLayout.expandedColumns(leadingFraction: 0.32)
+        return HStack(spacing: 0) {
             if usesDuoWorkoutLayout {
-                duoExerciseSidebar
-                Color.clear.frame(width: duoLayout.leadingColumnWidth == nil ? 0 : duoLayout.columnSpacing)
+                let sidebarWidth = split?.leadingWidth ?? min(310, max(250, duoLayout.measuredWidth - 460))
+                duoExerciseSidebar(width: sidebarWidth)
+                Color.clear.frame(width: split?.spacing ?? 0)
             }
-        ZStack {
-            Color.fwbBackground.ignoresSafeArea()
 
             ScrollViewReader { scrollProxy in
             ScrollView {
@@ -1552,13 +1551,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 scrollRequest = nil
             }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        .background(Color.fwbBackground.ignoresSafeArea())
     }
 
     private var usesDuoWorkoutLayout: Bool {
-        coachAccountID == nil && duoLayout.showsLoggerColumns
+        coachAccountID == nil && duoLayout.showsExpandedColumns
     }
 
     private var showsRepsInReserve: Bool {
@@ -1581,7 +1580,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private var duoExerciseSidebar: some View {
+    private func duoExerciseSidebar(width: CGFloat) -> some View {
         let tourTarget = firstWorkoutTourStep?.target
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -1696,8 +1695,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .padding(10)
         }
-        // Give long exercise names more room while reserving 460 points for set entry.
-        .frame(width: duoLayout.leadingColumnWidth ?? min(310, max(250, duoViewportWidth - 460)))
+        .frame(width: width)
         .background(Color.fwbBackground)
         .overlay(alignment: .trailing) { Color.fwbLine.frame(width: 1) }
         .accessibilityIdentifier("workout.duo.sidebar")
@@ -1874,7 +1872,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var workoutWithReferenceData: some View {
         duoLayout.measuring(workoutContent)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { duoViewportWidth = $0 }
         .onChange(of: exercises) { _ in refreshEntryReferenceData() }
         .onChange(of: suggestedExercises) { _ in refreshEntryReferenceData() }
         .onChange(of: exerciseLibraryStore.exercises) { _ in refreshEntryReferenceData() }

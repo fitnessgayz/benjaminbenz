@@ -362,13 +362,15 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        let layout = duoLayout.showsColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
+        let split = duoLayout.expandedColumns(leadingFraction: 0.42)
+        let showsColumns = duoLayout.showsExpandedColumns
+        let layout = showsColumns
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: split?.spacing ?? duoLayout.columnSpacing))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         return duoLayout.measuring(layout {
             weekOverview
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
+                .frame(width: showsColumns ? (split?.leadingWidth ?? duoLayout.leadingColumnWidth) : nil)
             VStack(alignment: .leading, spacing: 16) {
             if let activeSession {
                 resumeSection(activeSession)
