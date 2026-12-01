@@ -18,14 +18,15 @@ test("Home keeps the primary actions and removes the More disclosure", () => {
   assert.doesNotMatch(home, /client-home-glance-title|client-home-note-title/);
   assert.match(home, /data-home-workout-action-label>Resume Workout/);
   assert.match(home, /data-client-home-start-next\b[^>]*>Start workout/);
-  assert.match(home, /client-home-planner[\s\S]*data-client-home-start-next[\s\S]*client-home-last-workout/);
+  assert.match(home, /client-home-planner[\s\S]*client-home-workouts-card[\s\S]*data-client-home-start-next[\s\S]*client-home-last-workout/);
   assert.doesNotMatch(home, /More from your dashboard|client-home-more|client-home-snapshot-deck/);
   assert.match(home, /client-home-last-workout[\s\S]*data-client-achievements-home/);
   assert.doesNotMatch(home, /client-home-mood-form/);
 });
 
-test("Home shows the GRUNTR logo as its profile button beside notifications", () => {
-  assert.match(home, /class="client-home-topbar"[\s\S]*?class="client-home-profile-button"[^>]*data-client-settings-destination="profile"[\s\S]*?wave-barbell-dark\/icon-192\.png\?v=wave-barbell-1[\s\S]*?id="client-home-title"[\s\S]*?data-client-home-notifications/);
+test("Home has an appearance toggle opposite notifications", () => {
+  assert.match(home, /class="client-home-topbar"[\s\S]*?data-client-home-theme-toggle[\s\S]*?id="client-home-title"[\s\S]*?data-client-home-notifications/);
+  assert.doesNotMatch(home, /class="client-home-profile-button"/);
   assert.match(styles, /\.client-home-topbar/);
 });
 

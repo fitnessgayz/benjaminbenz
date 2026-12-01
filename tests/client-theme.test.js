@@ -7,7 +7,7 @@ const source = fs.readFileSync(require.resolve("../js/client-theme.js"), "utf8")
 
 function appearance({ choice = null, light = true, blocked = false } = {}) {
   const documentElement = { dataset: {}, style: {} };
-  const meta = { content: "" };
+  const meta = { content: "", dataset: {} };
   const inputs = ["light", "dark", "system"].map(value => ({
     value, checked: false, addEventListener(_, callback) { this.change = callback; }
   }));
@@ -21,7 +21,7 @@ function appearance({ choice = null, light = true, blocked = false } = {}) {
     setItem(_, value) { if (blocked) throw Error("Storage unavailable"); choice = value; }
   };
   const document = {
-    documentElement, querySelector: () => meta,
+    documentElement, querySelector: selector => selector.startsWith("meta") ? meta : null,
     querySelectorAll: selector => selector.startsWith("img") ? [logo] : inputs,
     addEventListener(_, ready) { ready(); }
   };

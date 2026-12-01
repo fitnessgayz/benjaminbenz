@@ -181,11 +181,11 @@
     async function refreshWall(id, version) {
       if (social) return social.refreshFeed();
       if (!wallList || !wallStatus) return;
-      wallStatus.textContent = 'Loading the FWB Wall…';
+      wallStatus.textContent = 'Loading the GRUNTR Feed…';
       const { data, error } = await client.rpc('community_wall_feed');
       if (!current(id, version)) return;
       wallList.replaceChildren();
-      if (error) { wallStatus.textContent = 'The FWB Wall could not load. Try opening Community again.'; return; }
+      if (error) { wallStatus.textContent = 'The GRUNTR Feed could not load. Try opening Community again.'; return; }
       for (const event of data || []) {
         const card = field('article', '', 'client-community-wall-card');
         const heading = field('div', '', 'client-community-wall-heading');

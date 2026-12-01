@@ -4,8 +4,18 @@
   const clubNames = {
     running: "Run Club", pickleball: "Pickleball", volleyball: "Volleyball", tennis: "Tennis",
     hiking: "Hiking", cycling: "Cycling", basketball: "Basketball", soccer: "Soccer",
-    frisbee: "Frisbee", swimming: "Swim Club"
+    frisbee: "Frisbee", swimming: "Swim Club", dodgeball: "Dodgeball", kickball: "Kickball", weightlifting: "Weightlifting"
   };
+  const clubIcons = {
+    running: "m4 17 6-2 2-5 4 3h4m-8-3-4 1-3 3m5 1 2 4 4 2M16 4h.01",
+    cycling: "M7 17a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm17 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 17l5-9 7 9H4m12 0 3-10h-4",
+    hiking: "m2 19 7-12 4 6 3-4 6 10H2Zm5-8 2 2 2-2",
+    weightlifting: "M2 9v6m4-9v12m12-12v12m4-9v6M6 12h12",
+    swimming: "M3 17q3-4 6 0t6 0 6 0M4 13l5-3 5 3m-5-3 2-5 4 1m3 3h.01"
+  };
+  const ballIcon = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM5 7c5 0 9 5 9 13m5-13c-5 0-9 5-9 13M3 12h18";
+  const arrowIcon = "m9 18 6-6-6-6";
+  const chatIcon = "M21 11.5a8 8 0 0 1-8 8H4l1.5-4A8 8 0 1 1 21 11.5ZM9 11.5h.01m4 0h.01m4 0h.01";
   const waiverVersion = "spotter-club-waiver-v1";
   const waiverTerms = [
     ["Activity and meetup risks", "Participation is voluntary. Member-organized activities and in-person meetups can involve injury, illness, or property loss from falls, collisions, traffic, weather, water conditions, or other people's conduct. I accept the inherent risks of activities and meetups I choose to attend."],
@@ -17,11 +27,6 @@
     mesomorph: "Typically describes a naturally muscular build.",
     endomorph: "Typically describes a broader or rounder build."
   };
-  const weekdays = {
-    mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday",
-    fri: "Friday", sat: "Saturday", sun: "Sunday"
-  };
-  const clock = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
   const date = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"});
 
   function cityName(city) {
@@ -41,22 +46,9 @@
     return {p_club: club.id, ...(club.city ? {p_city_id: club.city.id} : {})};
   }
 
-  function showTime(minutes) {
-    return clock.format(new Date(2000, 0, 1, 0, minutes));
-  }
-
   function formattedDate(value) {
     const time = new Date(value);
     return value && Number.isFinite(time.getTime()) ? date.format(time) : "";
-  }
-
-  function formattedAvailability(schedule, fallback) {
-    if (!schedule?.length) return fallback?.join(" · ");
-    return schedule.map(({day, periods, start_minute: start, end_minute: end}) => {
-      const period = (periods || []).map((value) => value[0].toUpperCase() + value.slice(1)).join(", ");
-      const hours = Number.isInteger(start) && Number.isInteger(end) ? ` (${showTime(start)}–${showTime(end)})` : "";
-      return `${weekdays[day] || day} ${period}${hours}`.trim();
-    }).join(" · ");
   }
 
   function create({root, client, rpc, getProfile, showTab, refreshDiscovery}) {
@@ -81,6 +73,17 @@
       return node;
     }
 
+    function icon(path) {
+      const namespace = "http://www.w3.org/2000/svg";
+      const svg = doc.createElementNS(namespace, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const outline = doc.createElementNS(namespace, "path");
+      outline.setAttribute("d", path);
+      svg.append(outline);
+      return svg;
+    }
+
     function cleanup() {
       clearInterval(chatRefresh);
       urls.forEach((url) => URL.revokeObjectURL(url));
@@ -94,6 +97,7 @@
       if (back) panel.append(button("Back", back));
       panel.append(heading);
       root.replaceChildren(panel);
+      root.closest("main").scrollTop = 0;
       screen = panel;
       return panel;
     }
@@ -108,7 +112,7 @@
       if (!notice) {
         notice = element("p");
         notice.dataset.spotterNotice = "";
-        panel.querySelector("h2").after(notice);
+        (panel.querySelector(".spotter-member-name") || panel.querySelector("h2")).after(notice);
       }
       notice.className = failure ? "spotter-error" : "spotter-muted";
       notice.setAttribute("role", failure ? "alert" : "status");
@@ -148,6 +152,8 @@
         image.src = url;
         image.alt = name;
         image.loading = "lazy";
+        const fallback = host.textContent;
+        image.addEventListener("error", () => { host.textContent = fallback; }, {once: true});
         host.replaceChildren(image);
       } catch {
         // The initial remains available when the private image cannot be read.
@@ -156,7 +162,10 @@
 
     function addField(container, name, value) {
       if (value === "" || value == null) return;
-      container.append(element("dt", name), element("dd", value));
+      const row = element("div");
+      row.append(element("dt", name), element("dd", value));
+      container.append(row);
+      return row;
     }
 
     function textForm(panel, label, limit, submitLabel, fallback, onSubmit) {
@@ -203,30 +212,119 @@
       }));
     }
 
+    function profilePhotos(panel, carousel, mainPhoto, photos, member, onReport) {
+      const track = mainPhoto.parentElement;
+      const slides = [mainPhoto];
+      const paths = [member.portrait_path];
+      photos.forEach((photo) => {
+        const slide = element("div", member.name?.slice(0, 1), "spotter-portrait");
+        track.append(slide);
+        slides.push(slide);
+        paths.push(photo.path);
+      });
+      const counter = element("span", "", "spotter-photo-counter");
+      counter.setAttribute("aria-live", "polite");
+      const controls = element("div", null, "spotter-photo-controls");
+      const dots = element("div", null, "spotter-photo-dots");
+      dots.setAttribute("aria-hidden", "true");
+      slides.forEach(() => dots.append(element("span")));
+      const previous = button("‹", () => move(-1));
+      previous.setAttribute("aria-label", "Previous photo");
+      const next = button("›", () => move(1));
+      next.setAttribute("aria-label", "Next photo");
+      const reportPhoto = button("Report photo", () => onReport(paths[index]));
+      controls.append(previous, reportPhoto, next);
+      carousel.append(counter, dots, controls);
+      let index = 0;
+      const requested = new Set([0]);
+      function update() {
+        counter.textContent = `${index + 1} of ${slides.length}`;
+        previous.disabled = index === 0;
+        next.disabled = index === slides.length - 1;
+        reportPhoto.hidden = !paths[index];
+        slides.forEach((slide, position) => {
+          slide.setAttribute("aria-hidden", String(position !== index));
+          dots.children[position].toggleAttribute("data-active", position === index);
+        });
+        for (const position of [index, index + 1]) {
+          if (!paths[position] || requested.has(position)) continue;
+          requested.add(position);
+          void portrait(panel, paths[position], slides[position], `${member.name}, photo ${position + 1}`);
+        }
+      }
+      function move(delta) {
+        const target = Math.max(0, Math.min(index + delta, slides.length - 1));
+        const distance = slides[target].getBoundingClientRect().left - slides[0].getBoundingClientRect().left;
+        track.scrollTo({left: distance});
+      }
+      track.tabIndex = 0;
+      track.setAttribute("aria-label", "Profile photos");
+      track.addEventListener("scroll", () => {
+        const closest = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth)));
+        if (closest !== index) { index = closest; update(); }
+      }, {passive: true});
+      track.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        move(event.key === "ArrowLeft" ? -1 : 1);
+      });
+      update();
+    }
+
     async function renderProfile(connection, back, chatBack = back) {
       const {member} = connection;
-      const panel = page(member.name, back);
+      const matched = connection.status === "accepted";
+      const panel = page("Profile", back);
+      const header = element("header", null, "spotter-member-header");
+      const [backButton, title] = panel.children;
+      backButton.setAttribute("aria-label", "Back");
+      backButton.textContent = "";
+      backButton.append(icon("m15 18-6-6 6-6"));
+      header.append(backButton, title);
+      panel.append(header);
       const avatar = element("div", member.name?.slice(0, 1), "spotter-portrait");
-      const info = element("div", null, "spotter-card spotter-stack");
-      const details = element("dl", null, "spotter-profile-details");
+      const info = element("div", null, "spotter-stack spotter-member-summary");
+      const summary = element("dl", null, "spotter-card spotter-availability-card");
+      const details = element("dl", null, "spotter-profile-details spotter-profile-rows");
       const actions = element("div", null, "spotter-actions");
-      info.append(avatar);
-      if (member.about) info.append(element("p", member.about));
-      info.append(details);
-      panel.append(info, actions);
+      const options = element("details", null, "spotter-member-options");
+      const optionsButton = element("summary", "…");
+      optionsButton.setAttribute("aria-label", "Profile options");
+      options.append(optionsButton, actions);
+      header.append(options);
+      const gallery = element("div", null, "spotter-photo-carousel");
+      const track = element("div", null, "spotter-photo-track");
+      track.append(avatar);
+      gallery.append(track);
+      function updateAvailability(schedule) {
+        summary.replaceChildren();
+        addField(summary, "Availability", global.FWBSpotterProfile.formatAvailability(schedule, member.availability));
+        addField(summary, "Looking for", member.preferences?.join(" · "));
+        summary.hidden = !summary.children.length;
+      }
+      function addTraining() {
+        addField(details, "Training goals", member.goals?.join(" · "));
+        addField(details, "Training level", member.level);
+      }
+      updateAvailability([]);
+      if (!matched) addTraining();
+      panel.classList.add("spotter-member-profile");
+      const name = element("h2", member.name, "spotter-member-name");
+      if (matched) name.append(element("span", "Matched", "spotter-match-badge"));
+      info.append(name, summary, gallery, details);
+      panel.append(info);
       void portrait(panel, member.portrait_path, avatar, member.name);
-      addField(details, "Training goals", member.goals?.join(" · "));
-      addField(details, "Looking for", member.preferences?.join(" · "));
       const openProfile = () => renderProfile(connection, back, chatBack);
-      if (connection.status === "accepted" && chatBack === back) {
-        actions.append(button("Message", () => openChat(connection, openProfile), true));
+      if (matched && chatBack === back) {
+        const message = button("Message", () => openChat(connection, openProfile), true);
+        message.classList.add("spotter-profile-message");
+        panel.append(message);
       }
       actions.append(button("Report profile", () => report("Report profile", openProfile, (reason) =>
         confirmWrite("spotter_report", {p_member_id: member.id, p_reason: reason}))));
-      if (member.portrait_path) {
-        actions.append(button("Report profile photo", () => report("Report photo", openProfile, (reason) =>
-          confirmWrite("spotter_report_photo", {p_path: member.portrait_path, p_reason: reason}))));
-      }
+      const reportPhoto = (path) => report("Report photo", openProfile, (reason) =>
+        confirmWrite("spotter_report_photo", {p_path: path, p_reason: reason}));
+      if (member.portrait_path) actions.append(button("Report profile photo", () => reportPhoto(member.portrait_path)));
       actions.append(button("Block", () => {
         const confirm = page(`Block ${member.name}?`, openProfile);
         confirm.append(element("p", "Blocking removes this member from your Spotter conversations and discovery."));
@@ -238,6 +336,11 @@
       try {
         const result = await call("spotter_profile_details", {p_member_id: member.id});
         if (!result || !current(panel)) return;
+        updateAvailability(result.availability_schedule);
+        if (!matched) {
+          addField(details, "Clubs joined", result.joined_clubs?.join(" · "));
+          return;
+        }
         const height = result.height_inches;
         addField(details, "Height", height == null ? null : `${Math.floor(height / 12)} ft ${height % 12} in`);
         addField(details, "Weight", result.weight_lb == null ? null : `${result.weight_lb} lb`);
@@ -246,107 +349,117 @@
         if (explanation) {
           const glossary = element("details");
           glossary.append(element("summary", "About this body type"), element("p", explanation));
-          details.lastElementChild.append(glossary);
+          details.lastElementChild.querySelector("dd").append(glossary);
         }
+        addField(details, "About", member.about);
+        addTraining();
         addField(details, "Current program", result.current_program);
-        addField(details, "Current supplements", result.supplements);
-        addField(details, "Weekly availability", formattedAvailability(result.availability_schedule, member.availability));
+        addField(details, "Training setup", [member.gym, member.frequency].filter(Boolean).join(" · "));
         addField(details, "Gyms", result.gym_names?.join(" · "));
-        addField(details, "Workouts", result.shared_stats?.workouts);
-        addField(details, "Working sets", result.shared_stats?.working_sets);
-        addField(details, "Streak (weeks)", result.shared_stats?.streak_weeks);
-        const photos = result.photos?.filter((photo) => photo.status === "approved" && photo.slot > 0) || [];
-        if (connection.status === "accepted" && photos.length) {
-          const gallery = element("div", null, "spotter-gallery");
-          info.append(gallery);
-          photos.forEach((photo) => {
-            const tile = element("div", null, "spotter-stack");
-            const image = element("div", null, "spotter-portrait");
-            tile.append(image, button("Report photo", () => report("Report photo", openProfile, (reason) =>
-              confirmWrite("spotter_report_photo", {p_path: photo.path, p_reason: reason}))));
-            gallery.append(tile);
-            void portrait(panel, photo.path, image, `${member.name}, photo ${photo.slot + 1}`);
-          });
-        }
+        addField(details, "Current supplements", result.supplements);
+        addField(details, "Clubs joined", result.joined_clubs?.join(" · "));
+        addField(details, "Activities", result.activities);
+        const photos = (result.photos || [])
+          .filter((photo) => photo.status === "approved" && photo.slot > 0 && photo.path && photo.path !== member.portrait_path)
+          .sort((first, second) => first.slot - second.slot);
+        if (photos.length) profilePhotos(panel, gallery, avatar, photos, member, reportPhoto);
+        const stats = element("dl", null, "spotter-profile-details spotter-profile-rows");
+        addField(stats, "Strength workouts · last 30 days", result.shared_stats?.workouts);
+        addField(stats, "Working sets · last 30 days", result.shared_stats?.working_sets);
+        addField(stats, "Current training streak · weeks", result.shared_stats?.streak_weeks);
+        if (stats.children.length) info.append(element("h3", "Shared training stats"), stats);
       } catch {
+        if (matched && current(panel)) addTraining();
         announce(panel, "Spotter couldn’t load additional profile details.", true);
       }
     }
 
     async function openConnections(tab, message) {
-      const title = {matches: "Matches", requests: "Requests", inbox: "Inbox"}[tab];
-      const back = tab === "requests" ? () => showTab("matches") : null;
+      const title = {matches: "Matches", requests: "Saved interests", inbox: "Inbox"}[tab];
+      const back = ["requests", "inbox"].includes(tab) ? () => showTab("matches") : null;
       const panel = page(title, back);
-      const list = element("div", null, tab === "matches" ? "spotter-matches-grid" : "spotter-stack");
+      const list = element("div", null, "spotter-stack");
       const reload = () => render(tab);
       const tools = element("div", null, "spotter-actions");
-      if (tab === "matches") tools.append(button("Requests", () => showTab("requests")));
+      if (tab === "matches") tools.append(button("Saved interests", () => showTab("requests")), button("Inbox", () => showTab("inbox")));
       tools.append(button("Refresh", reload));
-      panel.append(tools, list);
+      const count = element("p", null, "spotter-muted");
+      count.hidden = true;
+      panel.append(count, tools, list);
       if (message) announce(panel, message);
       list.textContent = "Loading…";
       try {
         const connections = await call("spotter_connections");
         if (!current(panel)) return;
-        const rows = (connections || []).filter(({status}) => status === (tab === "requests" ? "pending" : "accepted"));
+        const rows = (connections || []).filter(({status, direction}) =>
+          tab === "requests" ? status === "pending" && direction === "outgoing" : status === "accepted");
         list.replaceChildren();
         if (!rows.length) {
-          list.append(element("p", {matches: "Your matches will appear here.", requests: "You have no pending requests.", inbox: "Your conversations will appear here."}[tab], "spotter-muted"));
+          list.append(element("p", {matches: "When you both tap Connect, you’ll match and can message each other here.", requests: "You have no saved interests.", inbox: "Your conversations will appear here."}[tab], "spotter-muted"));
+        }
+        if (tab === "matches" && rows.length) {
+          count.textContent = `${rows.length} ${rows.length === 1 ? "connection" : "connections"}`;
+          count.hidden = false;
+          const groups = new Map();
+          for (const connection of rows) {
+            const goal = connection.member.goals?.map(value => value.trim()).find(Boolean);
+            const key = goal?.toLowerCase().replace(/^improve endurance$/, "endurance") || "";
+            if (!groups.has(key)) groups.set(key, {title: key === "endurance" ? "Endurance" : goal || "Other connections", connections: []});
+            groups.get(key).connections.push(connection);
+          }
+          const ordered = [...groups].sort(([first], [second]) => first && second ? first.localeCompare(second) : Number(!first) - Number(!second));
+          for (const [, group] of ordered) {
+            const section = element("section", null, "spotter-stack");
+            const matchList = element("div", null, "spotter-match-list");
+            section.append(element("h3", group.title), matchList);
+            list.append(section);
+            for (const connection of group.connections) {
+              const {member} = connection;
+              const row = element("div");
+              const profileButton = button("", () => renderProfile(connection, reload));
+              profileButton.className = "spotter-list-row";
+              profileButton.setAttribute("aria-label", "View profile for " + member.name);
+              const avatar = element("span", member.name?.slice(0, 1), "spotter-portrait spotter-row-portrait");
+              avatar.setAttribute("aria-hidden", "true");
+              const label = element("span", null, "spotter-row-summary");
+              label.append(element("strong", member.name));
+              const availability = member.availability?.find(value => value.trim());
+              if (availability) label.append(element("span", availability, "spotter-muted"));
+              profileButton.append(avatar, label);
+              const chat = button("", () => openChat(connection, reload));
+              chat.classList.add("spotter-match-chat");
+              const unread = Number(connection.unread_count) || 0;
+              chat.setAttribute("aria-label", "Message " + member.name + (unread ? `, ${unread} unread` : ""));
+              chat.append(icon(chatIcon));
+              if (unread > 0) chat.append(element("span", unread > 99 ? "99+" : unread, "spotter-match-unread"));
+              row.append(profileButton, chat);
+              matchList.append(row);
+              void portrait(panel, member.portrait_path, avatar, "");
+            }
+          }
+          return;
         }
         rows.forEach((connection) => {
           const {member} = connection;
           const unread = Number(connection.unread_count) || 0;
           const isInbox = tab === "inbox";
-          const item = element("article", null, tab === "matches" ? "spotter-match-tile" : "spotter-card spotter-stack");
+          const item = element("article", null, "spotter-card spotter-stack");
           const label = unread > 0 ? `${member.name} · ${unread} new` : member.name;
-          const open = button(tab === "matches" ? member.name : label,
-            isInbox ? () => openChat(connection, reload) : () => renderProfile(connection, reload));
-          if (!isInbox) {
-            const avatar = element("span", member.name?.slice(0, 1), "spotter-portrait");
-            open.prepend(avatar);
-            if (tab === "matches" && unread > 0) {
-              open.setAttribute("aria-label", label);
-              const badge = element("span", String(unread), "spotter-match-unread");
-              badge.setAttribute("aria-hidden", "true");
-              open.append(badge);
-            }
-            item.append(open);
-            list.append(item);
-            void portrait(panel, member.portrait_path, avatar, "");
-          } else {
-            item.append(open);
-            list.append(item);
-          }
-          if (tab === "requests" && connection.direction === "incoming") {
+          const open = button(label, isInbox ? () => openChat(connection, reload) : () => renderProfile(connection, reload));
+          item.append(open);
+          list.append(item);
+          if (tab === "requests") {
             const actions = element("div", null, "spotter-actions");
-            [true, false].forEach((accept) => {
-              actions.append(button(accept ? "Accept" : "Decline", (event) => {
-                const control = event.currentTarget;
-                void mutate(panel, control, "Spotter couldn’t update this request. Try again.", async () => {
-                  for (const other of actions.children) other.disabled = true;
-                  try {
-                    await confirmWrite("spotter_respond", {p_connection_id: connection.id, p_accept: accept});
-                    if (current(panel)) reload();
-                  } finally {
-                    for (const other of actions.children) other.disabled = false;
-                  }
-                });
-              }, accept));
-            });
-            item.append(actions);
-          }
-          if (tab === "requests" && connection.direction === "outgoing") {
-            const actions = element("div", null, "spotter-actions");
-            const cancel = button("Cancel request", (event) => {
-              void mutate(panel, event.currentTarget, "Spotter couldn’t cancel this request. Refresh to check its status.", async () => {
+            const cancel = button("Remove interest", (event) => {
+              void mutate(panel, event.currentTarget, "Spotter couldn’t remove your interest. Refresh to check its status.", async () => {
                 await confirmWrite("spotter_cancel_request", {p_connection_id: connection.id});
                 void refreshDiscovery();
-                if (current(panel)) await openConnections(tab, "Request canceled.");
+                if (current(panel)) await openConnections(tab, "Interest removed.");
               });
             });
-            cancel.setAttribute("aria-label", `Cancel request to ${member.name}`);
+            cancel.setAttribute("aria-label", `Remove interest in ${member.name}`);
             actions.append(cancel);
-            item.append(element("p", "Request sent", "spotter-muted"), actions);
+            item.append(element("p", "Private until you both connect", "spotter-muted"), actions);
           }
         });
       } catch {
@@ -506,7 +619,16 @@
         }
       };
 
-      panel.append(textForm(panel, "Write a post", 1000, "Post", "Spotter couldn’t confirm your post. Try again.", async (body) => {
+      const options = element("details", null, "spotter-member-options");
+      options.append(element("summary", "Club options"), button("Leave", () => {
+        const confirm = page(`Leave ${clubName(club)}?`, () => openBoard(club));
+        confirm.append(element("p", "You’ll need to rejoin to open the club board."));
+        confirm.append(button("Leave group", (event) => mutate(confirm, event.currentTarget, "Spotter couldn’t leave this group. Try again.", async () => {
+          await confirmWrite("spotter_set_club_membership", {...params, p_joined: false});
+          if (current(confirm)) back();
+        })));
+      }));
+      panel.append(options, textForm(panel, "Write a post", 1000, "Post", "Spotter couldn’t confirm your post. Try again.", async (body) => {
         await withStableWrite(`post:${clubKey(club)}`, body, (postID) =>
           confirmWrite("spotter_post_to_club", {...params, p_post_id: postID, p_body: body}));
         if (current(panel)) await refresh();
@@ -514,32 +636,32 @@
       void refresh();
     }
 
-    function groupCard(panel, club) {
-      const card = element("article", null, "spotter-card spotter-stack");
-      const actions = element("div", null, "spotter-actions");
+    function groupRow(panel, club) {
+      const row = element("article", null, "spotter-club-row");
+      const badge = element("span", null, "spotter-club-icon");
+      badge.append(icon(clubIcons[club.id] || ballIcon));
+      const info = element("span", null, "spotter-row-summary");
       const count = club.member_count || 0;
+      const title = clubName(club);
+      info.append(element("strong", title), element("span", `${count} ${count === 1 ? "member" : "members"}`, "spotter-muted"));
       const reload = () => render("groups");
-      card.append(element("h3", clubName(club)), element("p", `${count} ${count === 1 ? "member" : "members"}`, "spotter-muted"), actions);
-
       if (club.joined) {
-        actions.append(button("Open club board", () => openBoard(club), true));
-        actions.append(button("Leave", () => {
-          const confirm = page(`Leave ${clubName(club)}?`, reload);
-          confirm.append(element("p", "You’ll need to rejoin to open the club board."));
-          confirm.append(button("Leave group", (event) => mutate(confirm, event.currentTarget, "Spotter couldn’t leave this group. Try again.", async () => {
-            await confirmWrite("spotter_set_club_membership", {...clubParameters(club), p_joined: false});
-            if (current(confirm)) reload();
-          })));
-        }));
-      } else if (club.waiver_accepted) {
-        actions.append(button("Join", (event) => mutate(panel, event.currentTarget, "Spotter couldn’t join this group. Try again.", async () => {
+        const open = button("", () => openBoard(club));
+        open.className = "spotter-list-row";
+        open.setAttribute("aria-label", "Open club board for " + title);
+        open.append(badge, info, icon(arrowIcon));
+        return open;
+      }
+      const join = button("Join", (event) => {
+        if (!club.waiver_accepted) return showClubWaiver(club, reload, reload);
+        return mutate(panel, event.currentTarget, "Spotter couldn’t join this group. Try again.", async () => {
           await confirmWrite("spotter_set_club_membership", {...clubParameters(club), p_joined: true});
           if (current(panel)) reload();
-        }), true));
-      } else {
-        actions.append(button("Review waiver to join", () => showClubWaiver(club, reload, reload), true));
-      }
-      return card;
+        });
+      }, true);
+      join.setAttribute("aria-label", "Join " + title);
+      row.append(badge, info, join);
+      return row;
     }
 
     async function openGroups() {
@@ -574,7 +696,9 @@
           submit.type = "submit";
           const results = element("div", null, "spotter-actions");
           field.append(search);
-          cityForm.append(field, submit, results);
+          const fields = element("div", null, "spotter-actions spotter-city-search");
+          fields.append(field, submit);
+          cityForm.append(fields, results);
           const listCities = (cities) => {
             results.replaceChildren();
             if (!cities?.length) results.append(element("p", "No cities found.", "spotter-muted"));
@@ -589,8 +713,11 @@
               if (current(panel)) listCities(result?.cities);
             });
           });
+          const picker = element("details", null, "spotter-city-picker spotter-card");
+          picker.append(element("summary", city ? cityName(city) : "Choose a city"), cityForm);
+          picker.open = !city;
           if (!city && context.cities?.length) listCities(context.cities);
-          panel.append(cityForm);
+          panel.append(picker);
         }
 
         const shownClubs = (clubs || []).map((club) => ({...club, city}));
@@ -600,12 +727,16 @@
           ...shownClubs.filter((club) => club.joined)
         ].map((club) => [clubKey(club), club]));
         if (mine.size) {
-          panel.append(element("h3", "Joined groups"));
-          for (const club of mine.values()) panel.append(groupCard(panel, club));
+          const joinedList = element("div", null, "spotter-club-list");
+          for (const club of mine.values()) joinedList.append(groupRow(panel, club));
+          panel.append(element("h3", "Joined groups"), joinedList);
         }
         const nearby = shownClubs.filter((club) => !club.joined);
-        if (!context || city) panel.append(element("h3", city ? cityName(city) : "Local groups"));
-        nearby.forEach((club) => panel.append(groupCard(panel, club)));
+        if (nearby.length) {
+          const localList = element("div", null, "spotter-club-list");
+          nearby.forEach((club) => localList.append(groupRow(panel, club)));
+          panel.append(element("h3", city ? cityName(city) : "Local groups"), localList);
+        }
         if (!nearby.length && !mine.size) {
           panel.append(element("p", city || !context ? "No groups are available here yet." : "Choose a city to browse groups.", "spotter-muted"));
         }
@@ -620,7 +751,7 @@
       if (!["groups", "matches", "inbox", "requests"].includes(tab)) return;
       const profile = getProfile();
       if (!profile || (tab !== "groups" && !profile.active)) {
-        const panel = page({groups: "Groups", matches: "Matches", inbox: "Inbox", requests: "Requests"}[tab]);
+        const panel = page({groups: "Groups", matches: "Matches", inbox: "Inbox", requests: "Saved interests"}[tab]);
         panel.append(element("p", "Set up your Spotter profile to use this section.", "spotter-muted"));
         panel.append(button("Go to Spotter profile", () => showTab("profile"), true));
         return;

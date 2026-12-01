@@ -1,0 +1,125 @@
+.client-session-warmup {
+  --warmup-divider: #45494d;
+  --warmup-subtext: #bfc3cc;
+  --warmup-control: #25282c;
+  margin-block: 0.75rem 1rem;
+  border-block: 1px solid var(--warmup-divider);
+}
+
+[data-client-theme="light"] .client-session-warmup {
+  --warmup-divider: #d3d5d1;
+  --warmup-subtext: #52606b;
+  --warmup-control: #fff;
+}
+
+.client-session-warmup summary {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.client-session-warmup summary::-webkit-details-marker { display: none; }
+
+.client-session-warmup summary::before {
+  content: "›";
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.client-session-warmup[open] summary::before { transform: rotate(90deg); }
+
+.client-session-warmup summary span { margin-inline-start: auto; }
+
+.client-session-warmup summary span,
+.client-session-warmup [data-session-warmup-edit] span {
+  font-size: 0.82rem;
+  color: var(--warmup-subtext);
+}
+
+.client-session-warmup ul { padding: 0; margin: 0; list-style: none; }
+
+.client-session-warmup li {
+  border-block-start: 1px solid var(--warmup-divider);
+  padding-block: 0.2rem;
+}
+
+.client-session-warmup button {
+  min-height: 44px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.client-session-warmup [data-session-warmup-edit] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  padding: 0.3rem 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.client-session-warmup [data-session-warmup-edit] span { margin-inline-start: auto; }
+
+.client-session-warmup [data-session-warmup-add] {
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  color: var(--client-neon, #71bfff);
+  font-weight: 700;
+}
+
+.client-session-warmup form {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 0.3rem 0.75rem;
+}
+
+.client-session-warmup-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.client-session-warmup-fields label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.client-session-warmup input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+  font-size: 16px;
+}
+
+.client-session-warmup-actions { display: flex; justify-content: space-between; gap: 0.5rem; }
+
+.client-session-warmup-actions button {
+  padding-inline: 0.85rem;
+  border: 1px solid var(--warmup-divider);
+  border-radius: 0.55rem;
+  background: var(--warmup-control);
+}
+
+.client-session-warmup-actions [type="submit"] {
+  border: 1px solid #ffd400;
+  background: #ffd400;
+  color: #181818;
+  font-weight: 700;
+}
+
+.client-session-warmup [data-session-warmup-status] { font-size: 0.85rem; }
+
+@media (max-width: 370px) {
+  .client-session-warmup-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

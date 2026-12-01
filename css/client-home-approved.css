@@ -5,6 +5,47 @@
   font-weight: 800; line-height: 1.15; letter-spacing: -.03em;
 }
 :root body.client-dashboard-page .client-home-grid { display: flex; flex-direction: column; gap: 16px; }
+:root body.client-dashboard-page .client-home-theme-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 !important;
+  border: 1px solid #45494d;
+  border-radius: 50%;
+  background: #242528;
+  color: #73bbef;
+}
+:root[data-client-theme="light"] body.client-dashboard-page .client-home-theme-toggle {
+  border-color: #d3d5d1;
+  background: #fff;
+  color: #205789;
+}
+.client-home-theme-toggle svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.client-home-theme-toggle svg[hidden] { display: none; }
+:root body.client-dashboard-page .client-home-gym-centered { display: grid; justify-items: center; gap: 4px; }
+:root body.client-dashboard-page .client-home-gym-centered .client-home-gym-pill { min-height: 44px; }
+:root body.client-dashboard-page .client-home-gym-centered .client-home-gym-status { text-align: center; }
+:root body.client-dashboard-page .client-home-workouts-card {
+  order: 2;
+  overflow: hidden;
+  border: 1px solid #45494d;
+  border-radius: 24px;
+  background: #242528;
+}
+:root body.client-dashboard-page .client-home-workouts-card :is(.client-home-next, .client-home-last-workout) {
+  border: 0;
+  border-radius: 0 !important;
+  background: transparent;
+}
+:root body.client-dashboard-page .client-home-workouts-card .client-home-last-workout { border-top: 1px solid #45494d; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-home-workouts-card { background: #fff; border-color: #d3d5d1; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-home-workouts-card :is(.client-home-next, .client-home-last-workout) { background: transparent; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-home-workouts-card .client-home-last-workout { border-top-color: #d3d5d1; }
+.client-home-plan-loading { order: 2; }
+.client-home-plan-loading:not([hidden]) ~ .client-home-workouts-card { display: none; }
 :root body.client-dashboard-page .client-home-next {
   order: 1; display: grid; gap: 9px; width: 100%; padding: 20px;
   border: 1px solid #45494d; border-radius: 24px;

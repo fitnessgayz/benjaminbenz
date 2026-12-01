@@ -99,7 +99,7 @@
   function iconFor(id) {
     const source = tabNodes().get(id)?.querySelector(".client-dashboard-tab-icon");
     const icon = source?.cloneNode(true) || element("span", "client-bottom-tab-icon", "•");
-    icon.className = "client-bottom-tab-icon";
+    icon.setAttribute("class", "client-bottom-tab-icon");
     icon.setAttribute("aria-hidden", "true");
     return icon;
   }

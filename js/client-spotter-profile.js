@@ -34,6 +34,21 @@
   const capitalize = value => value.charAt(0).toUpperCase() + value.slice(1);
   const finiteCount = value => Number.isInteger(value) && value >= 0 && value < 1e9;
 
+  function formatAvailability(slots, fallback) {
+    if (!Array.isArray(slots) || !slots.length) return fallback?.join(" · ") || "";
+    const clock = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"});
+    const showTime = minutes => clock.format(new Date(2000, 0, 1, 0, minutes));
+    const schedule = new Map();
+    for (const slot of slots) {
+      const hours = Number.isInteger(slot.start_minute) && Number.isInteger(slot.end_minute)
+        ? ` ${showTime(slot.start_minute)}–${showTime(slot.end_minute)}` : "";
+      const daypart = ((slot.periods || []).map(capitalize).join(" · ") + hours).trim();
+      if (!schedule.has(daypart)) schedule.set(daypart, []);
+      schedule.get(daypart).push((dayLabel(slot.day) || slot.day).slice(0, 3));
+    }
+    return [...schedule].map(([daypart, weekdays]) => weekdays.join(" · ") + (daypart ? " | " + daypart : "")).join(" / ");
+  }
+
   function legacyAvailability(schedule) {
     const labels = schedule.flatMap(({ day, periods }) => periods.map(period => `${["sat", "sun"].includes(day) ? "Weekend" : "Weekday"} ${period}s`));
     return [...new Set(labels)];
@@ -273,6 +288,7 @@
       info = "";
       render();
       if (!focus) return;
+      root.closest("main").scrollTop = 0;
       const heading = root.querySelector("h2");
       if (heading) {
         heading.tabIndex = -1;
@@ -380,7 +396,10 @@
         check("Share height and weight with accepted connections", detailsDraft.share_measurements, update("share_measurements")),
         select("Body type (optional)", bodyTypes, detailsDraft.body_type || "", update("body_type")), bodyGuide,
         input("Current workout program (optional)", detailsDraft.current_program, update("current_program"), { maxLength: 120 }),
-        input("Current supplements (optional)", detailsDraft.supplements, update("supplements"), { multiline: true, rows: 2, maxLength: 240 }));
+        input("Current supplements (optional)", detailsDraft.supplements, update("supplements"), { multiline: true, rows: 2, maxLength: 240 }),
+        input("Activities (optional)", detailsDraft.activities, update("activities"), {
+          multiline: true, rows: 2, maxLength: 240, placeholder: "Volleyball, hiking, weightlifting"
+        }), node("p", "Activities are visible to your Spotter matches.", "spotter-muted"));
       return wrap;
     }
 
@@ -589,7 +608,7 @@
         const shared = { ...detailsDraft.shared_stats };
         if (stats) for (const [key] of metrics) if (finiteCount(shared[key])) shared[key] = stats[key];
         try {
-          const result = await rpc("spotter_save_profile_details", {
+          const result = await rpc("spotter_save_profile_details_with_activities", {
             p_body_type: detailsDraft.body_type || "",
             p_supplements: detailsDraft.supplements || "",
             p_current_program: detailsDraft.current_program || "",
@@ -599,7 +618,8 @@
             p_share_measurements: Boolean(detailsDraft.share_measurements),
             p_availability_schedule: schedule,
             p_gym_names: gymNames,
-            p_share_gyms: gymNames.length > 0 && Boolean(detailsDraft.share_gyms)
+            p_share_gyms: gymNames.length > 0 && Boolean(detailsDraft.share_gyms),
+            p_activities: detailsDraft.activities ?? null
           });
           if (!alive()) return;
           if (!result) throw new Error("Spotter details were not saved.");
@@ -638,6 +658,7 @@
       if (!photo?.path) return frame;
       const image = node("img");
       image.alt = label;
+      image.addEventListener("error", () => { frame.textContent = label; }, {once: true});
       if (!photos.has(photo.path)) {
         const request = currentAccount(async () => {
           if (!alive()) return null;
@@ -748,46 +769,103 @@
       }, "Workout partner matching couldn’t be updated. Try again.");
     }
 
+    function ownPhoto(photo, label, name) {
+      const open = button("", () => {
+        const dialog = node("dialog", undefined, "spotter-dialog spotter-own-photo-dialog");
+        dialog.setAttribute("aria-label", label);
+        const header = node("header", undefined, "spotter-heading-row");
+        header.append(node("h2", label), button("Close", () => dialog.close()));
+        dialog.append(header, photoPreview(photo, label));
+        root.append(dialog);
+        dialog.addEventListener("close", () => dialog.remove(), {once: true});
+        dialog.showModal();
+      });
+      open.className = "spotter-own-photo-button";
+      open.setAttribute("aria-label", "Open " + label.toLowerCase());
+      open.append(photoPreview(photo, name));
+      const status = {pending: "In review", rejected: "Needs a different photo"}[photo.status];
+      if (status) open.append(node("span", status, "spotter-own-photo-status"));
+      return open;
+    }
+
     function readOnlyProfile(profile) {
-      const content = card(profile.name || "My Spotter profile");
-      const matching = check("Workout partner matching", profile.active === true, value => { void updateActive(value); });
-      matching.querySelector("input").disabled = busy;
-      content.append(matching,
+      const content = node("section", undefined, "spotter-stack spotter-own-profile");
+      const matching = check("Workout partner matching", profile.active === true, value => {
+        void updateActive(value);
+      });
+      matching.classList.add("spotter-profile-toggle");
+      matching.querySelector("input").setAttribute("role", "switch");
+      const privacy = node("div", undefined, "spotter-card spotter-stack");
+      privacy.append(matching,
         node("p", "Shows your profile in Discover and enables Matches. Groups are available either way.", "spotter-muted"));
-      if (profile.about) content.append(node("p", profile.about));
-      const list = node("dl", undefined, "spotter-profile-details");
-      const add = (label, detail) => {
+      const edit = button("Edit Spotter profile", () => startSetup(profile));
+      const photosButton = button("Manage photos", () => show("manage-photos"));
+      edit.disabled = photosButton.disabled = busy || !details;
+      const options = actions(edit, photosButton);
+      const name = profile.name || "My Spotter profile";
+      content.append(privacy, options);
+      const ownPhotos = details?.photos || [];
+      const mainPhoto = ownPhotos.find(photo => photo.slot === 0);
+      if (mainPhoto) {
+        content.append(ownPhoto(mainPhoto, "Profile photo", name));
+      } else {
+        const initial = node("div", name.slice(0, 1).toUpperCase(), "spotter-portrait spotter-row-portrait");
+        initial.setAttribute("aria-hidden", "true");
+        content.append(initial);
+      }
+      const primaryStatus = mainPhoto ? {approved: "Profile photo approved", pending: "Profile photo is in review",
+        rejected: "Choose a different profile photo"}[mainPhoto.status] : "No profile photo yet";
+      if (details && primaryStatus) content.append(node("p", primaryStatus, "spotter-muted"));
+      const extraPhotos = ownPhotos.filter(photo => photo.slot > 0).sort((first, second) => first.slot - second.slot);
+      if (extraPhotos.length) {
+        const gallery = node("div", undefined, "spotter-own-gallery");
+        extraPhotos.forEach(photo => gallery.append(ownPhoto(photo, `Photo ${photo.slot + 1}`, name)));
+        content.append(node("h3", "Photos"), node("p", "Only your matches can see your approved extra photos.", "spotter-muted"), gallery);
+      }
+      content.append(node("h2", name));
+      if (profile.about) content.append(node("p", profile.about, "spotter-muted"));
+
+      const summary = node("dl", undefined, "spotter-card spotter-availability-card");
+      const list = node("dl", undefined, "spotter-profile-details spotter-profile-rows");
+      const add = (target, label, detail) => {
         if (!detail) return;
+        const row = node("div");
         const entry = node("dd");
         entry.append(detail);
-        list.append(node("dt", label), entry);
+        row.append(node("dt", label), entry);
+        target.append(row);
       };
-      add("Training goals", profile.goals?.join(" · "));
-      add("Looking for", profile.preferences?.join(" · "));
-      add("Gender", genders.find(([value]) => value !== "undisclosed" && value === profile.gender)?.[1]);
-      add("Experience", profile.level);
-      add("Training schedule", profile.frequency);
-      add("Availability", (details?.availability_schedule || []).map(slot => {
-        const time = Number.isInteger(slot.start_minute) && Number.isInteger(slot.end_minute)
-          ? ` ${formatClock(slot.start_minute)}–${formatClock(slot.end_minute)}` : "";
-        return `${dayLabel(slot.day)} · ${slot.periods.map(capitalize).join(", ")}${time}`;
-      }).join(" / ") || profile.availability?.join(" · "));
-      add("Gyms", details?.gym_names?.join(" · ") || profile.gym_name);
-      add("Current workout program", details?.current_program);
-      add("Current supplements", details?.supplements);
+      add(summary, "Availability", formatAvailability(details?.availability_schedule, profile.availability));
+      add(summary, "Looking for", profile.preferences?.join(" · "));
+      const measurements = node("dl", undefined, "spotter-card spotter-own-measurements");
+      add(measurements, "Height", details?.height_inches && `${Math.floor(details.height_inches / 12)} ft ${details.height_inches % 12} in`);
+      add(measurements, "Weight", details?.weight_lb && `${details.weight_lb} lb`);
       const bodyType = bodyTypes.find(([value]) => value && value === details?.body_type);
       if (bodyType) {
         const guide = node("details");
         guide.append(node("summary", bodyType[1]), node("p", bodyType[2]));
-        add("Body type", guide);
+        add(measurements, "Body type", guide);
       }
-      add("Height", details?.height_inches && `${Math.floor(details.height_inches / 12)} ft ${details.height_inches % 12} in`);
-      add("Weight", details?.weight_lb && `${details.weight_lb} lb`);
-      for (const [key, label] of metrics) if (finiteCount(details?.shared_stats?.[key])) add(label, String(details.shared_stats[key]));
-      content.append(list);
-      const edit = button("Edit Spotter profile", () => startSetup(profile), true);
-      edit.disabled = busy || !details;
-      content.append(actions(edit));
+      if (measurements.children.length) content.append(measurements);
+      if (summary.children.length) content.append(summary);
+      add(list, "Training goals", profile.goals?.join(" · "));
+      add(list, "Training level", profile.level);
+      add(list, "Current program", details?.current_program);
+      add(list, "Training schedule", profile.frequency);
+      add(list, "Gender", genders.find(([value]) => value !== "undisclosed" && value === profile.gender)?.[1]);
+      add(list, "Gyms", details?.gym_names?.join(" · ") || profile.gym_name);
+      add(list, "Current supplements", details?.supplements);
+      add(list, "Activities", details?.activities);
+      if (list.children.length) content.append(list);
+      const clubs = details?.joined_clubs || [];
+      if (clubs.length) {
+        const joined = node("ul", undefined, "spotter-list");
+        clubs.forEach(club => joined.append(node("li", club)));
+        content.append(node("h3", "Joined groups"), joined);
+      }
+      const stats = node("dl", undefined, "spotter-profile-details spotter-profile-rows");
+      for (const [key, label] of metrics) if (finiteCount(details?.shared_stats?.[key])) add(stats, label, String(details.shared_stats[key]));
+      if (stats.children.length) content.append(node("h3", "Shared training stats"), stats);
       if (!details) {
         if (detailsError) content.append(node("p", "Training details and photos are unavailable.", "spotter-error"),
           button("Reload profile", () => { void loadDetails(); }));
@@ -804,12 +882,14 @@
       else if (mode === "setup") root.append(setup());
       else if (mode === "outside-pilot" || mode === "club-setup") root.append(clubSetup(mode === "outside-pilot"));
       else if (mode === "photos" && profile) root.append(photoEditor(profile));
+      else if (mode === "manage-photos" && profile) {
+        root.append(button("Back to profile", () => show("view")), photoEditor(profile));
+      }
       else if (!profile) root.append(welcome());
       else if (profile.clubs_only === true) root.append(clubProfile(profile));
       else {
         root.append(readOnlyProfile(profile));
-        if (details) root.append(photoEditor(profile));
-        else if (!detailsError && !detailsLoading) void loadDetails();
+        if (!details && !detailsError && !detailsLoading) void loadDetails();
       }
       status();
     }
@@ -824,5 +904,5 @@
     };
   }
 
-  window.FWBSpotterProfile = { create };
+  window.FWBSpotterProfile = { create, formatAvailability };
 })();

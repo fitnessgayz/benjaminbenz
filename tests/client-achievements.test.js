@@ -240,7 +240,7 @@ test("milestones retain their first crossing date, use clamped progress, and unl
   assert.equal(badge(result, "mobility-25").earnedOn, "2025-01-25");
   assert.equal(badge(result, "yoga-10").earnedOn, "2025-01-10");
   assert.equal(badge(result, "cardio-50").earnedOn, "2025-02-19");
-  assert.deepEqual(result.level, { number: 8, name: "FWB Legend", minimumXP: 12000, nextXP: null, nextName: null, progress: 1 });
+  assert.deepEqual(result.level, { number: 8, name: "GRUNTR Legend", minimumXP: 12000, nextXP: null, nextName: null, progress: 1 });
   assert.equal(new Set(result.events.map(event => event.id)).size, result.events.length);
 });
 

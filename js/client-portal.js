@@ -6418,6 +6418,11 @@ function workoutGymStorageKey(title, date) {
   return email && title && date ? `fwb_workout_gym:${email}:${programId}:${date}:${title}` : "";
 }
 
+function sessionWorkoutWarmUpKey(panel) {
+  if (!panel?.querySelector?.("[data-session-warmup]")) return "";
+  return workoutGymStorageKey(panel.dataset.customWorkoutTitle, panel.querySelector("[data-workout-date]")?.value || todayDate());
+}
+
 function storedWorkoutGymLocation(title, date = todayDate()) {
   const key = workoutGymStorageKey(title, date);
   if (key) {
@@ -8278,7 +8283,7 @@ function restTimerNotificationUiState() {
       enabled: false,
       disabled: true,
       label: "Timer alerts blocked",
-      help: "Allow notifications for FWB in your browser or device settings."
+      help: "Allow notifications for GRUNTR in your browser or device settings."
     };
   }
 
@@ -14746,6 +14751,7 @@ function customWorkoutPanelMarkup(index) {
             : '<details class="custom-workout-launcher-options"><summary aria-label="Workout options">•••</summary><div><button type="button" data-reset-custom-workout>Reset workout</button><button type="button" data-generate-workout>Generate workout</button></div></details>'}
         </div>
         <p class="custom-workout-reset-status" data-custom-workout-reset-status role="status" aria-live="polite" hidden></p>
+        ${!isCoachDashboardPreview ? globalThis.GRUNTR_WORKOUT_WARMUP?.markup() || "" : ""}
         <div class="custom-workout-launcher-exercise-card">
           <div class="custom-workout-launcher-exercise-heading">
             <div><h3>Your exercises</h3><p>Build as you go.</p></div>
@@ -14818,7 +14824,7 @@ function resetCustomWorkout(panel) {
   if (
     !panel ||
     !window.confirm(
-      "Discard this workout? Unsaved exercises, sets, notes, and cardio will be cleared. Any sets already saved will stay in your history."
+      "Discard this workout? Unsaved exercises, sets, warm-ups, notes, and cardio will be cleared. Any sets already saved will stay in your history."
     )
   ) {
     return null;
@@ -14842,6 +14848,7 @@ function resetCustomWorkout(panel) {
     finishWorkoutElapsedTimer();
   }
 
+  globalThis.GRUNTR_WORKOUT_WARMUP?.clear(panel, sessionWorkoutWarmUpKey(panel));
   clearCustomWorkoutDraft();
   activeCustomWorkoutFormat = "single";
   storeCustomWorkoutFormat("single");
@@ -14878,6 +14885,7 @@ function resetAssignedWorkout(panel) {
   const panelIndex = panels.indexOf(panel);
   if (panelIndex < 0) return null;
   cancelTrainingLogAutosaves(panel);
+  globalThis.GRUNTR_WORKOUT_WARMUP?.clear(panel, sessionWorkoutWarmUpKey(panel));
   const workoutTitle = String(panel.querySelector("[data-workout-start]")?.dataset.workoutTitle || "").trim();
   const workoutDate = panel.querySelector("[data-workout-date]")?.value || todayDate();
   if (workoutElapsedTimerState && workoutTitle === String(workoutElapsedTimerState.workoutTitle || "").trim()
@@ -14903,6 +14911,7 @@ function syncWorkoutPanelDate(panel, value, refresh = true) {
   if (picker && picker.value !== date) {
     picker.value = date;
   }
+  globalThis.GRUNTR_WORKOUT_WARMUP?.render(panel, sessionWorkoutWarmUpKey(panel));
   syncCustomWorkoutSetupSummary(panel);
 
   panel?.querySelectorAll("[data-exercise-log] [data-log-date]").forEach((input) => {
@@ -15814,6 +15823,7 @@ function activateClientWorkoutPanel(nextIndex, options = {}) {
     panel.classList.toggle("is-active", isActive);
     panel.hidden = !isActive;
   });
+  globalThis.GRUNTR_WORKOUT_WARMUP?.render(activePanel, sessionWorkoutWarmUpKey(activePanel));
   const gymInput = activePanel.querySelector("[data-workout-gym]");
   if (gymInput && !gymInput.readOnly && !workoutElapsedTimerState && !activePanel.dataset.repeatWorkoutSource &&
       (!gymInput.value || sameWorkoutGym(gymInput.value, defaultWorkoutGymName()))) {
@@ -15950,6 +15960,7 @@ function renderClientWorkoutTabs(workouts = []) {
       <div class="workout-duo-shell"><div class="workout-duo-layout">
         ${globalThis.ClientWorkoutDuo && !isCoachDashboardPreview ? globalThis.ClientWorkoutDuo.markup() : ""}
       <div class="custom-workout-builder" data-assigned-workout-list role="list" aria-label="${escapeHtml(title)} exercises">
+        ${!isCoachDashboardPreview ? globalThis.GRUNTR_WORKOUT_WARMUP?.markup() || "" : ""}
         ${warmupLogFields(title, { showDate: false })}
         ${workoutExerciseMarkup(workout, title)}
         <button class="button button-ghost custom-workout-add-bottom" type="button" data-add-assigned-exercise>Add exercise</button>
@@ -16438,6 +16449,14 @@ function resetCardioHybridTimer(log) {
 }
 
 function warmupDisplay(log) {
+  if (Number(log.set_number) > warmUpSetNumberBase) {
+    if (log.notes) return log.notes;
+    const duration = Number(log.duration_seconds) || 0;
+    return [
+      Number(log.reps) > 0 && `${log.reps} reps`,
+      duration > 0 && `${duration} sec`
+    ].filter(Boolean).join(" · ") || "Warm-up saved";
+  }
   const parts = [];
 
   if (log.weight_used !== null && log.weight_used !== undefined && log.weight_used !== "") {
@@ -17448,6 +17467,7 @@ function customWorkoutPanelHasAuxiliaryContent(panel) {
   const cardioType = enteredValue("[data-cardio-type]");
 
   return Boolean(
+    globalThis.GRUNTR_WORKOUT_WARMUP?.hasEntries(sessionWorkoutWarmUpKey(panel)) ||
     (warmupType && warmupType.toLowerCase() !== "warm up") ||
     (cardioType && cardioType.toLowerCase() !== "cardio") ||
     enteredValue("[data-warmup-duration]") ||
@@ -18081,6 +18101,7 @@ function savedWorkoutExerciseSetsMarkup(exercise, workout) {
   const setRows = orderedSets.map((set) => {
     const cardioDetails = cardio ? parseCardioNotes(set.notes) : null;
     const warmupSet = isWarmUp(set);
+    const isSessionWarmUp = warmupActivity && Number(set.set_number) > warmUpSetNumberBase;
     const timedSet = set.set_type === "timed" || Number(set.duration_seconds) > 0;
     const label = warmupActivity || warmupSet ? `Warm-up ${warmUpOrdinal(set.set_number)}`
       : `Set ${setNumberLabel(set.set_number, set.set_type)}`;
@@ -18088,10 +18109,10 @@ function savedWorkoutExerciseSetsMarkup(exercise, workout) {
       : set.set_type === "failure" ? "Failure" : set.set_type === "drop" ? "Drop" : "";
     const load = Number(set.weight_used) > 0 ? `${set.weight_used} lb` : "";
     const seconds = Number(set.duration_seconds) > 0 ? set.duration_seconds : set.reps;
-    const result = cardio ? cardioDisplay(set) : warmupActivity ? warmupDisplay({ ...set, notes: "" })
+    const result = cardio ? cardioDisplay(set) : warmupActivity ? warmupDisplay(isSessionWarmUp ? set : { ...set, notes: "" })
       : timedSet ? [Number(seconds) > 0 ? `${seconds} sec` : "", load].filter(Boolean).join(" · ")
         : [load, Number(set.reps) > 0 ? `${set.reps} reps` : ""].filter(Boolean).join(" × ");
-    const note = String(cardioDetails?.notes ?? set.notes ?? "").trim();
+    const note = isSessionWarmUp ? "" : String(cardioDetails?.notes ?? set.notes ?? "").trim();
     const cardioContext = cardioDetails ? [
       cardioDetails.placement && (cardioDetails.placement === "before" ? "Before workout" : "After workout"),
       cardioDetails.workSeconds && `${cardioDetails.workSeconds} sec work`,
@@ -23590,6 +23611,35 @@ async function loadClientWorkoutLogHistory(clientEmail = activeClientEmail) {
   }
 }
 
+function configureClientInviteFriend() {
+  const link = document.querySelector("[data-client-invite-friend]");
+  if (!link) return;
+  const status = document.querySelector("[data-client-invite-status]");
+  link.addEventListener("click", async (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!navigator.share && !navigator.clipboard?.writeText) return;
+    event.preventDefault();
+    status.hidden = true;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "GRUNTR", text: "Join me on GRUNTR.", url: link.href });
+        return;
+      } catch (error) {
+        if (error.name === "AbortError") return;
+      }
+    }
+
+    status.hidden = false;
+    try {
+      await navigator.clipboard.writeText(link.href);
+      status.textContent = "Invite link copied.";
+    } catch {
+      status.textContent = `Share this link: ${link.href}`;
+    }
+  });
+}
+
 async function loadDashboard() {
   if (!document.querySelector(".dashboard-page")) {
     return;
@@ -23609,6 +23659,7 @@ async function loadDashboard() {
   clientProfilePhotoController = null;
   window.FWB_CLIENT_ACCOUNT_SETTINGS_CONTROLLER?.destroy();
   window.FWB_CLIENT_ACCOUNT_SETTINGS_CONTROLLER = null;
+  const homePlanLoading = document.querySelector("[data-client-home-plan-loading]");
 
   try {
     if (!supabaseClient) {
@@ -23674,6 +23725,13 @@ async function loadDashboard() {
       return;
     }
 
+    if (homePlanLoading && activeClientDashboardTab === "home" && !isCoachDashboardPreview) {
+      const firstName = String(user.user_metadata?.full_name || "").trim().split(/\s+/)[0];
+      setText("#client-home-welcome", firstName ? `Welcome back, ${firstName}.` : "Welcome back.");
+      homePlanLoading.hidden = false;
+      showDashboardContent();
+    }
+
     renderClientQuestionnaire(null, "loading");
 
     const trainerAssignmentRequest = !isCoachPortalEmail(signedInEmail)
@@ -23726,6 +23784,7 @@ async function loadDashboard() {
       isCoach: isCoachPortalEmail(signedInEmail), programs: clientAvailablePrograms, auth: supabaseClient.auth
     });
     renderProgram(data);
+    if (homePlanLoading) homePlanLoading.hidden = true;
     void loadClientFitnessPlan(user.id);
     configureClientSessionBalance();
     configureClientGoogleHealth();
@@ -24414,6 +24473,8 @@ async function saveTrainingLogRows(button, logElements, status, options = {}) {
   }
 
   const panel = logElements[0]?.closest?.(".client-workout-panel");
+  const warmupKey = options.workoutCompletion && globalThis.GRUNTR_WORKOUT_WARMUP
+    ? sessionWorkoutWarmUpKey(panel) : "";
   if (panel?.querySelector("[data-workout-gym]") && !requireWorkoutGymLocation(panel, { focus: Boolean(button) })) {
     if (status) status.textContent = "Choose a gym location before logging a set.";
     return { saved: false };
@@ -24482,6 +24543,13 @@ async function saveTrainingLogRows(button, logElements, status, options = {}) {
     return { saved: false };
   }
 
+  if (warmupKey) {
+    const warmupRows = globalThis.GRUNTR_WORKOUT_WARMUP.rows(warmupKey, rows[0], {
+      code: warmupExerciseCode, setType: warmUpSetType, setNumberBase: warmUpSetNumberBase
+    });
+    rows.push(...warmupRows.map((row) => ({ ...row, ...options.workoutCompletion })));
+  }
+
   let persistedRows = rows;
   let { data, error } = await supabaseClient
     .from("client_workout_logs")
@@ -24528,6 +24596,7 @@ async function saveTrainingLogRows(button, logElements, status, options = {}) {
   }
 
   (data || persistedRows).forEach((row) => upsertLocalTrainingLog(row));
+  if (warmupKey) globalThis.GRUNTR_WORKOUT_WARMUP.clear(panel, warmupKey);
   syncWorkoutGymLock(panel);
   if (!options.skipLogRefresh) {
     logElements.forEach(updateExerciseLogField);
@@ -24576,6 +24645,12 @@ async function handleTrainingLogSave() {
 
       const difficultyTrigger = section?.querySelector("[data-custom-grouped-finish-workout]") || finishWorkoutButton;
       if (!section || section.dataset.workoutFinishing === "true") return;
+      const invalidWarmupField = section.querySelector("[data-session-warmup] input:invalid");
+      if (invalidWarmupField) {
+        invalidWarmupField.closest("details").open = true;
+        invalidWarmupField.reportValidity();
+        return;
+      }
       if (!requireWorkoutGymLocation(section, { near: finishWorkoutButton })) return;
       const issues = workoutFinishIssues(section, { allowUnstarted: allowIncompleteWorkoutFinish });
       if (!showWorkoutFinishIssues(difficultyTrigger, issues)) return;
@@ -24713,6 +24788,11 @@ handleLogin();
 handleCoachPortalLogin();
 void restorePortalLogin();
 handlePasswordResetRequests();
+configureClientInviteFriend();
+globalThis.GRUNTR_WORKOUT_WARMUP?.install({
+  keyForPanel: sessionWorkoutWarmUpKey,
+  openLibrary: openClientExerciseLibrary
+});
 loadDashboard();
 handleSignOut();
 handleTrainingDateChange();

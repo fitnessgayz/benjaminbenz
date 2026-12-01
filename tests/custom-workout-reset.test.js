@@ -30,7 +30,7 @@ test("renders a compact reset action only inside the Custom Workout builder", ()
   assert.match(launcherStyles, /\.custom-workout-primary-actions\s*\{[^}]*display: flex;/);
 });
 
-test("uses the exercise-first launcher without a separate warm-up section", () => {
+test("keeps the exercise launcher below the workout-wide warm-up", () => {
   const customPanel = sourceForFunction("customWorkoutPanelMarkup");
   const exerciseControls = sourceForFunction("syncCustomWorkoutExerciseControls");
 
@@ -39,6 +39,7 @@ test("uses the exercise-first launcher without a separate warm-up section", () =
   assert.ok(customPanel.indexOf("customWorkoutFormatPickerMarkup()") < customPanel.indexOf("data-custom-workout-launcher-add"));
   assert.match(customPanel, /data-custom-workout-launcher-add-label>Add first exercise/);
   assert.match(customPanel, /Build your workout as you go/);
+  assert.ok(customPanel.indexOf("GRUNTR_WORKOUT_WARMUP") < customPanel.indexOf("data-custom-workout-launcher-add-label"));
   assert.doesNotMatch(customPanel, /warmupLogFields\(/);
   assert.ok(customPanel.indexOf("data-custom-workout-launcher-add-label") < customPanel.indexOf("customWorkoutCarouselMarkup(format, workoutStorageTitle)"));
   assert.ok(customPanel.indexOf("data-custom-workout-footer-add") > customPanel.indexOf("customWorkoutCarouselMarkup(format, workoutStorageTitle)"));
