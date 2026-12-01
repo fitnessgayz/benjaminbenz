@@ -885,6 +885,7 @@ test("queued grouped Log taps run in order after a save", async () => {
   const carousel = {
     dataset: {},
     isConnected: true,
+    querySelector: () => carousel.promptOpen ? {} : null,
     querySelectorAll: () => rows
   };
   queue.set(carousel, rows.map((row) => row.identity));
@@ -897,6 +898,10 @@ test("queued grouped Log taps run in order after a save", async () => {
     return drainCustomWorkoutGroupedLogQueue;
   `)(queue, logged);
 
+  carousel.promptOpen = true;
+  await drain(carousel);
+  assert.deepEqual(logged, []);
+  carousel.promptOpen = false;
   await drain(carousel);
   assert.deepEqual(logged, ["0|working|1", "1|working|1"]);
   assert.deepEqual(queue.get(carousel), []);
