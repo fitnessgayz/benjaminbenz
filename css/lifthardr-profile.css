@@ -255,6 +255,15 @@ body.client-dashboard-page .lifthardr-profile-metrics button[aria-pressed="true"
   font-size: clamp(1.24rem, 1.11rem + .45vw, 1.64rem);
   line-height: 1.2;
 }
+.lifthardr-profile-coach {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--profile-muted);
+  font-size: .875rem;
+}
+.lifthardr-profile-coach strong { color: var(--profile-ink); }
+.lifthardr-profile-coach [data-client-profile-coach-studio]:not([hidden])::before { content: " · "; }
+.lifthardr-profile-coach[hidden] { display: none !important; }
 .lifthardr-profile-counts {
   display: flex;
   align-items: center;

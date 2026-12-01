@@ -1,6 +1,10 @@
 [auth]
 site_url = "https://benjaminbenz.com"
-additional_redirect_urls = ["https://benjaminbenz.com/client-invite.html"]
+additional_redirect_urls = [
+  "https://benjaminbenz.com/client-invite.html",
+  "https://benjaminbenz.com/trainer-invite.html",
+  "https://benjaminbenz.com/trainer-workspace.html"
+]
 
 [auth.oauth_server]
 enabled = true

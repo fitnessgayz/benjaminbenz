@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" class="client-app-canvas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#18191d">
+  <script src="/js/client-theme.js?v=system-default-1"></script>
+  <title>Trainer requests | GRUNTR</title>
+  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=2">
+</head>
+<body class="trainer-connection-page">
+  <header class="trainer-connection-header">
+    <a href="/client-dashboard.html" aria-label="Back to GRUNTR dashboard"><img
+      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
+      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+  </header>
+  <main class="trainer-connection-main">
+    <nav class="trainer-connection-actions" aria-label="Trainer requests navigation">
+      <a href="/client-trainer.html">Your trainer</a>
+      <a href="/client-parq.html" id="parq-requests-link" hidden>All requests</a>
+    </nav>
+    <h1 id="parq-page-title" tabindex="-1">Trainer requests</h1>
+    <p id="parq-status" role="status" aria-live="polite">Loading your requests…</p>
+    <div id="parq-content"></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
+  <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
+  <script src="/js/auth-session.js?v=remember-login-2"></script>
+  <script src="/js/gruntr-parq-fields.js?v=1"></script>
+  <script src="/js/client-parq.js?v=1"></script>
+</body>
+</html>

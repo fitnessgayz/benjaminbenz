@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" data-coach-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f2f4f6">
+  <meta name="application-name" content="G Coach web">
+  <meta name="apple-mobile-web-app-title" content="G Coach web">
+  <title>G Coach web</title>
+  <link rel="icon" sizes="32x32" href="/images/gruntr/wave-barbell-light/icon-32.png">
+  <link rel="apple-touch-icon" href="/images/gruntr/wave-barbell-light/icon-180.png">
+  <script src="/js/coach-theme.js?v=mode-logos-1"></script>
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=ai-settings-1">
+</head>
+<body class="trainer-page">
+  <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
+  <header class="trainer-topbar">
+    <div class="trainer-brand">
+      <img src="/images/gruntr/wave-barbell-light/icon-192.png" width="40" height="40" alt=""
+        data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
+        data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png">
+      <div class="trainer-brand-copy">
+        <strong>G Coach web</strong>
+        <p id="trainer-identity" class="trainer-identity" hidden>
+          <span id="trainer-name"></span><span id="trainer-studio" hidden></span>
+        </p>
+      </div>
+    </div>
+    <div class="trainer-header-actions">
+      <button type="button" class="trainer-secondary" id="trainer-settings-button" data-view="settings" aria-controls="trainer-settings-panel" hidden>Settings</button>
+      <button type="button" class="trainer-secondary" id="trainer-signout" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main id="trainer-main" class="trainer-shell">
+    <section id="trainer-access" class="trainer-card trainer-access" aria-labelledby="trainer-access-title">
+      <h1 id="trainer-access-title">Trainer sign-in</h1>
+      <p id="trainer-auth-status" role="status">Checking your sign-in…</p>
+      <form id="trainer-auth" hidden>
+        <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="trainer-actions">
+          <button class="trainer-primary" type="submit" value="signin">Sign in</button>
+          <button class="trainer-secondary" type="submit" value="signup">Create trainer account</button>
+          <a href="/client-login.html">Client sign-in</a>
+        </div>
+      </form>
+      <button id="trainer-recheck" class="trainer-secondary" type="button" hidden>Check access again</button>
+    </section>
+
+    <div id="trainer-workspace" hidden>
+      <nav class="trainer-navigation" aria-label="Coach workspace">
+        <button type="button" data-view="home" aria-current="page">Home</button>
+        <button type="button" data-view="clients">Clients</button>
+        <button type="button" data-view="log">Log workout</button>
+      </nav>
+      <p id="trainer-workspace-status" class="trainer-status" role="status"></p>
+      <section data-panel="home" aria-labelledby="trainer-home-title">
+        <div class="trainer-hero">
+          <div>
+            <h1 id="trainer-home-title" tabindex="-1">Coach Home</h1>
+          </div>
+          <button id="trainer-invite-start" class="trainer-primary" type="button">Invite a new client</button>
+        </div>
+        <section id="trainer-invite-card" class="trainer-card" aria-labelledby="trainer-invite-title" hidden>
+          <h2 id="trainer-invite-title">Invite a client</h2>
+          <form id="trainer-invite-form">
+            <label>Client email<input name="email" type="email" autocomplete="off" maxlength="254" required></label>
+            <p class="trainer-muted">Share the link privately. Your client will sign in and confirm the connection.</p>
+            <button type="submit" class="trainer-primary">Create invite link</button>
+          </form>
+          <div id="trainer-invite-result" class="trainer-invite-result" hidden>
+            <label>Private invitation link<input id="trainer-invite-url" type="text" autocomplete="off" readonly></label>
+            <div class="trainer-actions">
+              <button id="trainer-invite-copy" type="button" class="trainer-secondary">Copy invite link</button>
+              <a id="trainer-invite-email" class="trainer-secondary" rel="noreferrer">Open email draft</a>
+            </div>
+          </div>
+        </section>
+        <div class="trainer-metrics" aria-label="Coach summary">
+          <button type="button" data-open-view="clients"><strong id="trainer-client-count">0</strong><span>Assigned clients</span></button>
+          <button type="button" data-home-section="trainer-invites-title"><strong id="trainer-invite-count">0</strong><span>Pending invites</span></button>
+          <button type="button" data-home-section="trainer-inbox-title"><strong id="trainer-unread-count">0</strong><span>Unread messages</span></button>
+        </div>
+        <div class="trainer-home-grid">
+          <section class="trainer-card" aria-labelledby="trainer-activity-title">
+            <h2 id="trainer-activity-title">Recent activity</h2>
+            <ul class="trainer-list" id="trainer-activity"></ul>
+          </section>
+          <section class="trainer-card" aria-labelledby="trainer-inbox-title">
+            <h2 id="trainer-inbox-title" tabindex="-1">Inbox</h2>
+            <ul class="trainer-list" id="trainer-inbox"></ul>
+          </section>
+          <section class="trainer-card" aria-labelledby="trainer-invites-title">
+            <h2 id="trainer-invites-title" tabindex="-1">Invitations</h2>
+            <ul class="trainer-list" id="trainer-invites"></ul>
+          </section>
+        </div>
+      </section>
+
+      <section data-panel="clients" aria-labelledby="trainer-clients-title" hidden>
+        <div class="trainer-heading"><h1 id="trainer-clients-title" tabindex="-1">Clients</h1></div>
+        <div class="trainer-roster">
+          <section class="trainer-card" aria-labelledby="trainer-roster-title">
+            <h2 id="trainer-roster-title">Client list</h2>
+            <ul class="trainer-list" id="trainer-clients"></ul>
+          </section>
+          <section class="trainer-card" id="trainer-client-detail" aria-labelledby="trainer-client-title">
+            <h2 id="trainer-client-title" tabindex="-1">Client profile</h2>
+            <p id="trainer-client-subtitle"></p>
+            <nav class="trainer-client-nav" id="trainer-client-nav" aria-label="Client details" hidden>
+              <button type="button" data-client-view="profile">Profile</button>
+              <button type="button" data-client-view="program">Workout program</button>
+              <button type="button" data-client-view="history">Workout history</button>
+              <button type="button" data-client-view="progress">Progress</button>
+              <button type="button" data-client-view="checkins">Check-ins</button>
+              <button type="button" data-client-view="parq">PAR-Q</button>
+              <button type="button" data-client-view="messages">Messages</button>
+              <button type="button" data-client-view="notes">Private notes</button>
+            </nav>
+            <div id="trainer-client-content"><p>Select an assigned client to get started.</p></div>
+          </section>
+        </div>
+      </section>
+
+      <section data-panel="log" aria-labelledby="trainer-log-title" hidden>
+        <div class="trainer-heading"><h1 id="trainer-log-title" tabindex="-1">Log workout</h1></div>
+        <form id="trainer-log-form" class="trainer-card trainer-log">
+          <div class="trainer-field-grid">
+            <div class="trainer-field">
+              <label for="trainer-log-client">Client</label>
+              <select id="trainer-log-client" name="client" required></select>
+            </div>
+            <label>Workout date<input type="date" id="trainer-log-date" name="date" required></label>
+          </div>
+          <div class="trainer-field">
+            <label for="trainer-log-template">Start from</label>
+            <select id="trainer-log-template" name="template" disabled><option value="">Blank workout</option></select>
+          </div>
+          <label>Workout title<input type="text" name="title" maxlength="160" required></label>
+          <h2>Sets</h2>
+          <div id="trainer-log-sets" class="trainer-form-list"></div>
+          <div class="trainer-actions">
+            <button id="trainer-add-set" type="button" class="trainer-secondary">Add set</button>
+            <button id="trainer-save-log" type="submit" class="trainer-primary">Save workout</button>
+          </div>
+          <p id="trainer-log-status" class="trainer-status" role="status"></p>
+        </form>
+      </section>
+      <section data-panel="settings" id="trainer-settings-panel" aria-labelledby="trainer-settings-title" hidden>
+        <div class="trainer-heading"><h1 id="trainer-settings-title" tabindex="-1">Settings</h1></div>
+        <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-ai-title">
+          <h2 id="trainer-ai-title">AI assistance</h2>
+          <p>Trainer account connections aren’t available yet. Clients can connect their own GRUNTR workout account from their Settings.</p>
+          <div><a href="/client-ai-connections.html">View client setup guide</a></div>
+        </section>
+      </section>
+    </div>
+    <datalist id="trainer-exercise-library"></datalist>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
+  <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
+  <script src="/js/auth-session.js?v=remember-login-2"></script>
+  <script src="/js/gruntr-parq-fields.js?v=1"></script>
+  <script src="/js/trainer-workspace.js?v=ai-settings-1"></script>
+</body>
+</html>

@@ -63,3 +63,16 @@ test("personal route opens the nested Trainer Program only for entitled clients"
   assert.equal(panels.get("trainer").hidden, false);
   assert.match(scope.clientWorkoutListMarkup([]), /data-preview-program="1"/);
 });
+test("an accepted trainer connection enables only its assigned owned program", () => {
+  const assigned = program("app_access_only", {id: "assigned"});
+  const unrelated = program("app_access_only", {id: "unrelated"});
+  const foreign = program("app_access_only", {id: "foreign", client_email: "someone-else@example.test"});
+  scope.clientAvailablePrograms = [unrelated, assigned, foreign];
+  scope.activeDashboardUser = {email: owner, trainerProgramId: assigned.id};
+  const access = scope.currentClientPersonalTrainingAccess();
+  assert.equal(access.state, "available");
+  assert.deepEqual(Array.from(access.programs, row => row.id), ["assigned"]);
+  assert.equal(scope.clientPersonalTrainingAccess(scope.clientAvailablePrograms, owner, foreign.id).state, "app-only");
+  scope.activeDashboardUser = {email: owner};
+  assert.equal(scope.currentClientPersonalTrainingAccess().state, "app-only");
+});

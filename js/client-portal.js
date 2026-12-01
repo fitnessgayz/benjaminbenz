@@ -77,6 +77,7 @@ let clientSessionBalanceController = null;
 let clientWeeklyInboxController = null;
 let clientGoogleHealthController = null;
 let clientProfilePhotoController = null;
+let clientProfileCoachRequest = 0;
 let clientAppleHealthController = null;
 let clientAppleHealthWorkouts = [];
 const dashboardRequestTimeout = 15000;
@@ -4419,7 +4420,7 @@ function configureClientProgressAccess() {
   });
 
   if (coachPreview) {
-    setClientProgressStatus("Client measurements are read-only here. Use GRUNTR Coach to make changes.");
+    setClientProgressStatus("Client measurements are read-only here. Use G Coach web to make changes.");
     setClientProgressPhotoStatus("Client progress photos are read-only in Coach View.");
     setClientDexaStatus("DEXA reports are read-only in Coach View.");
   }
@@ -5253,7 +5254,7 @@ function handleClientProgressPhotoUpload() {
       fileInput.value = "";
       noteInput.value = "";
       await loadClientProgressPhotos();
-      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and GRUNTR Coach.");
+      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and G Coach web.");
     } catch (error) {
       setClientProgressPhotoStatus(error?.message || "Photo upload failed.");
     } finally {
@@ -15353,13 +15354,14 @@ function clientCoachingMembership(program) {
   return ["personal_training", "online_training"].includes(membership) ? "available" : "unverified";
 }
 
-function clientPersonalTrainingAccess(programs, email) {
+function clientPersonalTrainingAccess(programs, email, trainerProgramId = null) {
   const owner = normalizeClientEmail(email);
   const own = owner ? (programs || []).filter(program =>
     program?.active === true && program.client_archived !== true &&
     normalizeClientEmail(program.client_email) === owner
   ) : [];
-  const eligible = own.filter(program => clientCoachingMembership(program) === "available");
+  const eligible = own.filter(program => clientCoachingMembership(program) === "available"
+    || (trainerProgramId && program.id === trainerProgramId));
   return {
     programs: eligible,
     state: eligible.length ? "available" : own.some(program => clientCoachingMembership(program) === "app-only")
@@ -15369,7 +15371,8 @@ function clientPersonalTrainingAccess(programs, email) {
 
 function currentClientPersonalTrainingAccess() {
   const email = isCoachDashboardPreview ? activeClientEmail : activeDashboardUser?.email;
-  return clientPersonalTrainingAccess(clientAvailablePrograms, email);
+  return clientPersonalTrainingAccess(clientAvailablePrograms, email,
+    isCoachDashboardPreview ? null : activeDashboardUser?.trainerProgramId);
 }
 
 function allowedClientWorkoutHubSection(section, state) {
@@ -20013,6 +20016,9 @@ function initializeClientDashboardBrowserHistory(availableTabs) {
     });
     if (nextTab === "home") window.scrollTo({ top: 0, behavior: "auto" });
   });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && activeClientDashboardTab === "profile") void refreshClientProfileCoach();
+  });
 }
 
 function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false) {
@@ -20034,6 +20040,45 @@ function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false)
 function clientDashboardNavigationTab(tabName) {
   return ["logs", "progress", "stats", "nutrition", "sessions", "questionnaire", "notifications"].includes(tabName)
     ? "profile" : tabName;
+}
+
+function clearClientProfileCoach() {
+  clientProfileCoachRequest++;
+  const row = document.querySelector("[data-client-profile-coach]");
+  if (!row) return null;
+  row.hidden = true;
+  row.querySelector("[data-client-profile-coach-name]").textContent = "";
+  const studio = row.querySelector("[data-client-profile-coach-studio]");
+  studio.textContent = "";
+  studio.hidden = true;
+  return row;
+}
+
+async function refreshClientProfileCoach() {
+  const row = clearClientProfileCoach();
+  const user = activeDashboardUser;
+  const email = normalizeClientEmail(user?.email);
+  if (!row || !supabaseClient || !user?.id || !email || isCoachDashboardPreview ||
+      isCoachPortalEmail(email) || normalizeClientEmail(activeClientEmail) !== email) return;
+
+  const request = clientProfileCoachRequest;
+  try {
+    const { data, error } = await withTimeout(supabaseClient.rpc("gruntr_client_profile_coach"), "Coach profile request timed out.");
+    if (error || request !== clientProfileCoachRequest || activeDashboardUser?.id !== user.id ||
+        normalizeClientEmail(activeDashboardUser?.email) !== email || isCoachDashboardPreview ||
+        normalizeClientEmail(activeClientEmail) !== email) return;
+
+    const name = typeof data?.coach_name === "string" ? data.coach_name.trim() : "";
+    if (!name) return;
+    const studio = row.querySelector("[data-client-profile-coach-studio]");
+    const studioName = typeof data?.studio_name === "string" ? data.studio_name.trim() : "";
+    row.querySelector("[data-client-profile-coach-name]").textContent = name;
+    studio.textContent = studioName;
+    studio.hidden = !studioName;
+    row.hidden = false;
+  } catch {
+    // The optional coaching line must not interrupt the rest of Profile.
+  }
 }
 
 function setClientDashboardTab(tabName, options = {}) {
@@ -20102,6 +20147,7 @@ function setClientDashboardTab(tabName, options = {}) {
   if (nextTab === "notifications" || nextTab === "profile") {
     void clientProfilePhotoController?.refresh();
   }
+  if (nextTab === "profile") void refreshClientProfileCoach();
   if (nextTab === "community" || nextTab === "profile") {
     void window.FWB_COMMUNITY_CONNECTIONS?.refresh();
   }
@@ -20885,7 +20931,7 @@ function handleClientProgressSave() {
     }
 
     renderProgress(data || []);
-    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and GRUNTR Coach.");
+    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and G Coach web.");
 
     if (button) {
       button.disabled = false;
@@ -23529,6 +23575,7 @@ async function loadDashboard() {
     return;
   }
 
+  clearClientProfileCoach();
   clientMessagesController?.destroy();
   clientMessagesController = null;
   clientAchievementHistoryStatus = "loading";
@@ -23602,13 +23649,17 @@ async function loadDashboard() {
     if (!targetClientEmail) {
       setDashboardMessage(
         "Choose a client",
-        "Select a client in GRUNTR Coach, then open Client View."
+        "Select a client in G Coach web, then open Client View."
       );
       return;
     }
 
     renderClientQuestionnaire(null, "loading");
 
+    const trainerAssignmentRequest = !isCoachPortalEmail(signedInEmail)
+      ? withTimeout(supabaseClient.rpc("gruntr_trainer_my_assignment"), "Trainer connection request timed out.")
+        .then(({ data, error }) => error ? null : data?.program_id || null).catch(() => null)
+      : Promise.resolve(null);
     const { data: programRows, error } = await withTimeout(
       supabaseClient
         .from("client_programs")
@@ -23645,6 +23696,9 @@ async function loadDashboard() {
     window.FWB_COMMUNITY_CONNECTIONS?.configure(supabaseClient, user.id, isCoachDashboardPreview);
     configureClientAppleWorkouts();
     clientAvailablePrograms = Array.isArray(programRows) ? programRows : [];
+    const trainerProgramId = await trainerAssignmentRequest;
+    if (activeDashboardUser?.id !== user.id) return;
+    activeDashboardUser = { ...user, trainerProgramId };
     // Use the original owner-scoped rows before the existing Sessions controller
     // copies display balance fields across programs for other dashboard views.
     window.FWB_LIFTHARDR_PROFILE?.configurePack?.({
@@ -24596,6 +24650,7 @@ async function handleSignOut() {
   buttons.forEach((button) => {
     button.addEventListener("click", async () => {
       clearClientQuestionnaire();
+      clearClientProfileCoach();
       clientWeeklyInboxController?.destroy();
       clientWeeklyInboxController = null;
       window.FWB_CLIENT_HOME_PARITY?.closeWeeklyCheckIn?.();
