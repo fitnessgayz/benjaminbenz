@@ -681,8 +681,8 @@
       if (row.coach_workout_email) link.dataset.webCoachWorkoutEmail = row.coach_workout_email;
       if (isLocal || opensWeekly) link.setAttribute("aria-haspopup", "dialog");
       if (!isLocal && opensWeekly) link.dataset.webWeeklyCheckIn = "";
-      title.textContent = String(row.title || "FWB update");
-      body.textContent = String(row.body || "Open FWB for the latest update.");
+      title.textContent = String(row.title || "GRUNTR update");
+      body.textContent = String(row.body || "Open GRUNTR for the latest update.");
       date.dateTime = String(row.created_at || "");
       date.textContent = formatNotificationDate(row.created_at);
       if (role === "coach") {
@@ -907,7 +907,7 @@
 
       const registration = await serviceWorkerRegistration();
       if (!registration) {
-        throw new Error("FWB could not start background alerts on this device.");
+        throw new Error("GRUNTR could not start background alerts on this device.");
       }
       const existing = await registration.pushManager.getSubscription();
       if (destroyed) return false;
@@ -1142,7 +1142,7 @@
             // Inbox availability must not prevent restoring this device's alerts.
             await loadInbox();
             if (connectionError) {
-              setSettingsStatus("Could not reconnect background alerts. Reopen FWB or try again in Settings.", "error");
+              setSettingsStatus("Could not reconnect background alerts. Reopen GRUNTR or try again in Settings.", "error");
             }
             return !connectionError;
           } catch (error) {

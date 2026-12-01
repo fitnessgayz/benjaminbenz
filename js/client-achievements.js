@@ -5,7 +5,7 @@
   const LEVELS = [
     [0, "Getting Started"], [300, "Finding Your Groove"], [750, "Momentum Maker"],
     [1500, "Consistency Crew"], [3000, "Dedicated"], [5000, "Trailblazer"],
-    [8000, "All-Star"], [12000, "FWB Legend"]
+    [8000, "All-Star"], [12000, "GRUNTR Legend"]
   ];
   const BADGES = [
     ["workout-1", "First Spark", "workouts", "bronze", 1, "sparkles"],
