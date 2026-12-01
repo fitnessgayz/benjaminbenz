@@ -248,7 +248,10 @@
         const result = await call("spotter_profile_details", {p_member_id: member.id});
         if (!result || !current(panel)) return;
         updateAvailability(result.availability_schedule);
-        if (!matched) return;
+        if (!matched) {
+          addField(details, "Clubs joined", result.joined_clubs?.join(" · "));
+          return;
+        }
         const height = result.height_inches;
         addField(details, "Height", height == null ? null : `${Math.floor(height / 12)} ft ${height % 12} in`);
         addField(details, "Weight", result.weight_lb == null ? null : `${result.weight_lb} lb`);

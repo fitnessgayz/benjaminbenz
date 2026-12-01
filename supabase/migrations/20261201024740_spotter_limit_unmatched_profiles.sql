@@ -60,7 +60,7 @@ returns jsonb language sql stable set search_path = '' as $$
         'share_gyms', case when access.is_owner then coalesce(details.share_gyms, false) else false end,
         'activities', case when access.is_owner or access.is_accepted
             then coalesce(details.activities, '') else '' end,
-        'joined_clubs', case when access.is_owner or access.is_accepted then coalesce((
+        'joined_clubs', coalesce((
             select jsonb_agg(clubs.label order by clubs.label)
             from (
                 select distinct concat_ws(' ', city.name,
@@ -75,7 +75,7 @@ returns jsonb language sql stable set search_path = '' as $$
                     )
                 )
             ) clubs
-        ), '[]'::jsonb) else '[]'::jsonb end,
+        ), '[]'::jsonb),
         'photos', coalesce((
             select jsonb_agg(jsonb_build_object(
                 'slot', photo.slot, 'path', photo.path,

@@ -559,6 +559,7 @@
       const details = await rpc("spotter_profile_details", { p_member_id: member.id });
       if (activeDialog !== request || !dialog.open || !details) return;
       availability.replaceChildren(...profileAvailability(member, scheduleText(details.availability_schedule)).children);
+      detailsRow(training, "Clubs joined", details.joined_clubs?.join(" · "));
     } catch (_) { /* The discovery summary remains visible if the detailed schedule fails. */ }
   }
 

@@ -81,7 +81,8 @@ begin
     where value @> jsonb_build_object('id', partner);
     assert preview @> '{"about":"","gym":"","frequency":"","goals":["Build strength"],"level":"Advanced","preferences":["Accountability"]}';
     details := public.spotter_profile_details(partner);
-    assert details @> '{"body_type":"","supplements":"","current_program":"","activities":"","joined_clubs":[],"gym_names":[],"height_inches":null,"weight_lb":null}';
+    assert details @> '{"body_type":"","supplements":"","current_program":"","activities":"","gym_names":[],"height_inches":null,"weight_lb":null}';
+    assert details -> 'joined_clubs' = '["San Francisco Volleyball"]';
     assert details -> 'shared_stats' = '{}';
     assert jsonb_array_length(details -> 'availability_schedule') = 1;
     assert jsonb_array_length(public.spotter_profile_details(partner) -> 'photos') = 1,
