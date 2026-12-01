@@ -102,8 +102,8 @@
     if (range || tab || muscle || event.target.closest("[data-progress-show-lifts], #client-progress-sort, #client-progress-axis")) render();
     if (event.target.closest("#client-progress-share")) {
       const sessions = workoutData(filteredLogs());
-      const text = `My FWB progress: ${sessions.length} workouts and ${sessions.reduce((sum, row) => sum + row.sets, 0)} sets logged.`;
-      try { if (navigator.share) await navigator.share({ title: "FWB Progress", text }); else { await navigator.clipboard.writeText(text); event.target.setAttribute("aria-label", "Progress summary copied"); } } catch (_) { /* Dismissed share sheet. */ }
+      const text = `My GRUNTR progress: ${sessions.length} workouts and ${sessions.reduce((sum, row) => sum + row.sets, 0)} sets logged.`;
+      try { if (navigator.share) await navigator.share({ title: "GRUNTR Progress", text }); else { await navigator.clipboard.writeText(text); event.target.setAttribute("aria-label", "Progress summary copied"); } } catch (_) { /* Dismissed share sheet. */ }
     }
   });
   state.logs = typeof trainingLogs !== "undefined" && Array.isArray(trainingLogs) ? trainingLogs : [];
