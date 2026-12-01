@@ -27,7 +27,7 @@ final class WorkoutLayoutTests: XCTestCase {
     }
 
     func testIntervalSoundAssetsAreBundled() throws {
-        for name in ["work", "rest", "finished", "three-beeps", "chime", "whistle"] {
+        for name in ["work", "rest", "finished", "three-beeps", "chime", "whistle", "soft-gong", "boxing-bell"] {
             let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "HIITCues"), name)
             let cue = try AVAudioPlayer(contentsOf: url)
             XCTAssertGreaterThan(cue.duration, 0, name)
