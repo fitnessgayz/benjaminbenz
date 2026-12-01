@@ -1042,7 +1042,8 @@ struct SpotterMemberProfileView: View {
             ScrollView { profileContent() }
         } else {
             GeometryReader { geometry in
-                let photoHeight = min(280, max(175, geometry.size.height * 0.43))
+                let photoShare: CGFloat = details?.joinedClubs?.isEmpty == false ? 0.40 : 0.43
+                let photoHeight = min(280, max(175, geometry.size.height * photoShare))
                 ScrollView { profileContent(photoHeight: photoHeight) }
                     .scrollBounceBehavior(.basedOnSize)
             }
@@ -1069,6 +1070,9 @@ struct SpotterMemberProfileView: View {
                 matchedProfileDetails(matchedMember)
             } else {
                 trainingFields(member)
+                if let details {
+                    SpotterProfileCommunityFields(details: details, showsActivities: false)
+                }
             }
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
         }
@@ -1371,12 +1375,13 @@ private struct SpotterProfileField: View {
 
 private struct SpotterProfileCommunityFields: View {
     let details: SpotterProfileDetails
+    var showsActivities = true
 
     var body: some View {
         if let clubs = details.joinedClubs, !clubs.isEmpty {
             SpotterProfileField("Clubs joined", clubs.joined(separator: " · "))
         }
-        if let activities = details.activities, !activities.isEmpty {
+        if showsActivities, let activities = details.activities, !activities.isEmpty {
             SpotterProfileField("Activities", activities)
         }
     }

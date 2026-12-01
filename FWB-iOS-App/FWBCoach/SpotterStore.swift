@@ -1395,6 +1395,9 @@ final class SpotterStore: ObservableObject {
                 var details = SpotterProfileDetails()
                 if let member = members.first(where: { $0.id == memberID }), let path = member.portraitPath {
                     details.photos = [.init(slot: 0, path: path, status: .approved)]
+                    if path == "spotter-glass-audit-mateo" {
+                        details.joinedClubs = ["San Francisco Volleyball", "San Francisco Weightlifting"]
+                    }
                     if connections.contains(where: { $0.member.id == memberID && $0.status == .accepted }) {
                         details.photos += [
                             .init(slot: 1, path: "spotter-glass-audit-mateo-extra", status: .approved),
@@ -1405,7 +1408,6 @@ final class SpotterStore: ObservableObject {
                         details.bodyType = "Mesomorph"
                         details.supplements = "Creatine"
                         details.activities = "Volleyball, hiking, and weightlifting"
-                        details.joinedClubs = ["San Francisco Volleyball", "San Francisco Weightlifting"]
                         details.heightInches = 70
                         details.weightPounds = 181
                         details.sharedStats = .init(workouts: 12, workingSets: 72, streakWeeks: 4)
