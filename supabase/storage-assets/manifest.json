@@ -2,6 +2,7 @@
   "version": 1,
   "migrations": [
     "20261130181103_spotter_cancel_match_requests.sql",
+    "20261130221815_separate_spotter_groups_from_matching.sql",
     "20261130054036_expand_spotter_us_matching_hubs.sql",
     "20261130004213_gruntr_studio_program_transfers.sql",
     "20261129230531_gruntr_admin_spotter_city_dropdown.sql",
