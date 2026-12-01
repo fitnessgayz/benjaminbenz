@@ -131,9 +131,7 @@ struct SpotterView: View {
                 } else {
                     scrollContent.scrollDismissesKeyboard(.interactively)
                 }
-                if showsSpotterNavigation {
-                    spotterBottomBar
-                }
+                spotterBottomBar
             }
         )
         .background(Color.fwbCanvas.ignoresSafeArea())
@@ -160,7 +158,7 @@ struct SpotterView: View {
     private var spotterBottomBar: some View {
         groupedGlass {
             spotterSections
-                .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
+                .frame(maxWidth: showsSpotterNavigation ? (duoLayout.showsColumns ? 900 : 520) : 96)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
@@ -170,35 +168,16 @@ struct SpotterView: View {
 
     private var spotterHeader: some View {
         HStack(spacing: 7) {
-            Button(action: onExit) {
-                ViewThatFits(in: .horizontal) {
-                    Label("Back", systemImage: "chevron.left")
-                        .font(FWBFont.caption.weight(.semibold))
-                        .fixedSize(horizontal: true, vertical: false)
-                    Image(systemName: "chevron.left")
-                        .font(FWBFont.body.weight(.semibold))
-                }
-                .foregroundStyle(Color.fwbFocus)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .modifier(SpotterGlassSurface(shape: Capsule(), interactive: true))
-            .accessibilityLabel("Back to GRUNTR")
-            .accessibilityIdentifier("spotter.exit")
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+                .accessibilityHidden(true)
 
-            HStack(spacing: 7) {
-                FWBMark(size: 26, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
-                Text("Spotter")
-                    .font(FWBFont.title3.weight(.bold))
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .layoutPriority(1)
+            Text("Spotter")
+                .font(FWBFont.title3.weight(.bold))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+                .accessibilityAddTraits(.isHeader)
+                .layoutPriority(1)
 
             Group {
                 if showsSpotterNavigation {
@@ -794,9 +773,22 @@ struct SpotterView: View {
     }
 
     private var spotterSections: some View {
-        HStack(spacing: 4) {
-            let tabs: [Section] = stage == .clubsOnly ? [.groups, .profile] : Section.allCases
-            ForEach(tabs) { tab in sectionButton(tab) }
+        HStack(alignment: .top, spacing: 4) {
+            if showsSpotterNavigation {
+                let tabs: [Section] = stage == .clubsOnly ? [.groups, .profile] : Section.allCases
+                ForEach(tabs) { tab in sectionButton(tab) }
+            }
+            Button(action: onExit) {
+                dockLabel("GRUNTR") {
+                    Image("SpotterDockGRUNTR")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 20)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to GRUNTR")
+            .accessibilityIdentifier("spotter.exit")
         }
         .padding(4)
         .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 22)))
@@ -804,34 +796,51 @@ struct SpotterView: View {
 
     private func sectionButton(_ tab: Section) -> some View {
         let unreadCount = tab == .matches ? acceptedConnections.reduce(0) { $0 + $1.unreadCount } : 0
+        let selected = selectedSection == tab
         return Button {
             section = tab
             notice = nil
             store.clearError()
         } label: {
-            Image(systemName: tab.symbol)
-                .font(.system(size: 19, weight: .semibold))
-                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(selectedSection == tab ? Color.fwbBrandPrimaryInk : Color.fwbWarmWhite)
-                .background {
-                    if selectedSection == tab {
-                        RoundedRectangle(cornerRadius: 17).fill(SpotterDiscoveryButtonStyle.gold)
-                    }
+            dockLabel(tab.rawValue, selected: selected) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 19, weight: .semibold))
+            }
+            .overlay(alignment: .topTrailing) {
+                if unreadCount > 0 {
+                    unreadBadge(unreadCount)
+                        .scaleEffect(0.8, anchor: .topTrailing)
+                        .accessibilityHidden(true)
                 }
-                .overlay(alignment: .topTrailing) {
-                    if unreadCount > 0 {
-                        unreadBadge(unreadCount)
-                            .scaleEffect(0.8, anchor: .topTrailing)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.rawValue)
         .accessibilityValue(unreadMessageLabel(unreadCount))
-        .accessibilityAddTraits(selectedSection == tab ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("spotter.tab.\(tab.rawValue.lowercased())")
+    }
+
+    private func dockLabel<Icon: View>(_ title: String, selected: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
+        VStack(spacing: 3) {
+            icon()
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .foregroundStyle(selected ? Color.fwbBrandPrimaryInk : Color.fwbInk)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 14).fill(SpotterDiscoveryButtonStyle.gold)
+                    }
+                }
+
+            Text(title)
+                .font(FWBFont.caption2.weight(.semibold))
+                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .padding(.bottom, 3)
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .top)
+        .contentShape(Rectangle())
     }
 
     private var discover: some View {

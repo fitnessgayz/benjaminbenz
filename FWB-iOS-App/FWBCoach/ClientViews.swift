@@ -8,7 +8,6 @@ struct ClientDashboardView: View {
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
     @ObservedObject var messagingStore: MessagingInboxStore
-    let openProfile: () -> Void
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
     @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
@@ -17,6 +16,8 @@ struct ClientDashboardView: View {
     var showsCommunityPreview = true
     var highlightsNotificationButton = false
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(AppAppearancePreference.modeKey) private var appearanceMode = AppAppearancePreference.defaultMode.rawValue
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -26,20 +27,19 @@ struct ClientDashboardView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            let profileItem = ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: openProfile) {
-                    FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
-                        .accessibilityHidden(true)
+            ToolbarItem(placement: .navigationBarLeading) {
+                let nextMode: AppAppearanceMode = colorScheme == .dark ? .light : .dark
+                Button {
+                    appearanceMode = nextMode.rawValue
+                } label: {
+                    Image(systemName: nextMode == .light ? "sun.max" : "moon")
+                        .imageScale(.large)
+                        .foregroundStyle(Color.fwbFocus)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .accessibilityLabel("Open your profile")
-                .accessibilityIdentifier("home.profile")
-            }
-            if #available(iOS 26, *) {
-                profileItem.sharedBackgroundVisibility(.hidden)
-            } else {
-                profileItem
+                .accessibilityLabel("Switch to \(nextMode.title.lowercased()) mode")
+                .accessibilityIdentifier("home.toggleAppearance")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

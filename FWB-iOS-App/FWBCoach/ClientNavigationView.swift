@@ -721,7 +721,6 @@ struct ClientRootView: View {
             ClientDashboardView(
                 store: programStore, notificationStore: notificationStore, account: account,
                 messagingStore: messagingStore,
-                openProfile: { selectTab(.profile) },
                 dailyReadiness: dailyReadiness, openDailyCheckIn: { entry in
                     guard dailyReadiness.state == .loaded, modal == nil else { return }
                     modal = .daily(entry)
