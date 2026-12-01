@@ -22,7 +22,7 @@ struct MessageCoachCard: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(FWBFont.title2).foregroundStyle(Color.fwbLime)
                     .frame(width: 46, height: 46)
-                    .background(Color.fwbLime.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.fwbFocusSurface(opacity: 0.1), in: RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Message coach").font(FWBFont.headline.weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
                     Text(inbox.unreadCount > 0 ? "You have a new reply" : "Questions, updates, or a little support.")
@@ -86,7 +86,7 @@ private struct MessageInboxRow: View {
             Text(String(item.displayName.prefix(1)).uppercased())
                 .font(FWBFont.headline.bold()).foregroundStyle(Color.fwbLime)
                 .frame(width: 42, height: 42)
-                .background(Color.fwbLime.opacity(0.1), in: Circle())
+                .background(Color.fwbFocusSurface(opacity: 0.1), in: Circle())
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(item.displayName).font(FWBFont.headline).foregroundStyle(Color.fwbWarmWhite)
@@ -311,7 +311,7 @@ private struct MessageBubble: View {
                 }.font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
             }
             .padding(13)
-            .background(isOwn ? Color.fwbLime.opacity(0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
+            .background(isOwn ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(isOwn ? Color.fwbLime.opacity(0.35) : Color.fwbLine))
             if !isOwn { Spacer(minLength: 36) }
         }.accessibilityElement(children: .combine)

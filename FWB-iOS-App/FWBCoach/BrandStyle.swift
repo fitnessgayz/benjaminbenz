@@ -74,7 +74,7 @@ enum FWBContrastPalette {
     static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
     static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
     static let success = Adaptive(light: 0x05623E, dark: 0x75DEAA)
-    static let inputBorder = Adaptive(light: 0x697990, dark: 0x8D8588)
+    static let inputBorder = Adaptive(light: 0x777E72, dark: 0x8D8588)
 }
 
 private extension Color {
@@ -106,6 +106,23 @@ extension Color {
 
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbActionTint = Color("AccentColor")
+    static let fwbActionSurface = fwbNeutralLightSurface(darkTint: "AccentColor", opacity: 0.12)
+
+    static func fwbFocusSurface(opacity: CGFloat) -> Color {
+        fwbNeutralLightSurface(darkTint: "Focus", opacity: opacity)
+    }
+
+    private static func fwbNeutralLightSurface(darkTint: String, opacity: CGFloat) -> Color {
+        Color(uiColor: UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return (UIColor(named: darkTint) ?? .systemBlue)
+                    .resolvedColor(with: traits)
+                    .withAlphaComponent(opacity)
+            }
+            return (UIColor(named: "SurfaceSoft") ?? .secondarySystemBackground).resolvedColor(with: traits)
+        })
+    }
+
     static let fwbWorkoutAccent = fwbActionTint
     static let fwbWorkoutAccentInk = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : .white

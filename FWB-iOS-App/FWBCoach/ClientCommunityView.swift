@@ -195,7 +195,7 @@ struct ClientCommunityView: View {
                         .frame(width: 32, height: 32)
                         .foregroundStyle(Color.fwbLime)
                         .frame(width: 60, height: 60)
-                        .background(Color.fwbLime.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
+                        .background(Color.fwbFocusSurface(opacity: 0.1), in: RoundedRectangle(cornerRadius: 18))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Better Together")
