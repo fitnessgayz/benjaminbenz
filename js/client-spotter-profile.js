@@ -380,7 +380,10 @@
         check("Share height and weight with accepted connections", detailsDraft.share_measurements, update("share_measurements")),
         select("Body type (optional)", bodyTypes, detailsDraft.body_type || "", update("body_type")), bodyGuide,
         input("Current workout program (optional)", detailsDraft.current_program, update("current_program"), { maxLength: 120 }),
-        input("Current supplements (optional)", detailsDraft.supplements, update("supplements"), { multiline: true, rows: 2, maxLength: 240 }));
+        input("Current supplements (optional)", detailsDraft.supplements, update("supplements"), { multiline: true, rows: 2, maxLength: 240 }),
+        input("Activities (optional)", detailsDraft.activities, update("activities"), {
+          multiline: true, rows: 2, maxLength: 240, placeholder: "Volleyball, hiking, weightlifting"
+        }), node("p", "Activities are visible to your Spotter matches.", "spotter-muted"));
       return wrap;
     }
 
@@ -589,7 +592,7 @@
         const shared = { ...detailsDraft.shared_stats };
         if (stats) for (const [key] of metrics) if (finiteCount(shared[key])) shared[key] = stats[key];
         try {
-          const result = await rpc("spotter_save_profile_details", {
+          const result = await rpc("spotter_save_profile_details_with_activities", {
             p_body_type: detailsDraft.body_type || "",
             p_supplements: detailsDraft.supplements || "",
             p_current_program: detailsDraft.current_program || "",
@@ -599,7 +602,8 @@
             p_share_measurements: Boolean(detailsDraft.share_measurements),
             p_availability_schedule: schedule,
             p_gym_names: gymNames,
-            p_share_gyms: gymNames.length > 0 && Boolean(detailsDraft.share_gyms)
+            p_share_gyms: gymNames.length > 0 && Boolean(detailsDraft.share_gyms),
+            p_activities: detailsDraft.activities ?? null
           });
           if (!alive()) return;
           if (!result) throw new Error("Spotter details were not saved.");
@@ -775,6 +779,8 @@
       add("Gyms", details?.gym_names?.join(" · ") || profile.gym_name);
       add("Current workout program", details?.current_program);
       add("Current supplements", details?.supplements);
+      add("Clubs joined", details?.joined_clubs?.join(" · "));
+      add("Activities", details?.activities);
       const bodyType = bodyTypes.find(([value]) => value && value === details?.body_type);
       if (bodyType) {
         const guide = node("details");

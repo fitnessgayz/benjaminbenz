@@ -205,20 +205,29 @@
 
     async function renderProfile(connection, back, chatBack = back) {
       const {member} = connection;
+      const matched = connection.status === "accepted";
       const panel = page(member.name, back);
       const avatar = element("div", member.name?.slice(0, 1), "spotter-portrait");
-      const info = element("div", null, "spotter-card spotter-stack");
+      const info = element("div", null, "spotter-stack");
+      const summary = element("dl", null, "spotter-card spotter-profile-details");
       const details = element("dl", null, "spotter-profile-details");
       const actions = element("div", null, "spotter-actions");
-      info.append(avatar);
-      if (member.about) info.append(element("p", member.about));
-      info.append(details);
+      function updateAvailability(schedule) {
+        summary.replaceChildren();
+        addField(summary, "Availability", formattedAvailability(schedule, member.availability));
+        addField(summary, "Looking for", member.preferences?.join(" · "));
+      }
+      function addTraining() {
+        addField(details, "Training goals", member.goals?.join(" · "));
+        addField(details, "Training level", member.level);
+      }
+      updateAvailability([]);
+      if (!matched) addTraining();
+      info.append(summary, avatar, details);
       panel.append(info, actions);
       void portrait(panel, member.portrait_path, avatar, member.name);
-      addField(details, "Training goals", member.goals?.join(" · "));
-      addField(details, "Looking for", member.preferences?.join(" · "));
       const openProfile = () => renderProfile(connection, back, chatBack);
-      if (connection.status === "accepted" && chatBack === back) {
+      if (matched && chatBack === back) {
         actions.append(button("Message", () => openChat(connection, openProfile), true));
       }
       actions.append(button("Report profile", () => report("Report profile", openProfile, (reason) =>
@@ -238,6 +247,8 @@
       try {
         const result = await call("spotter_profile_details", {p_member_id: member.id});
         if (!result || !current(panel)) return;
+        updateAvailability(result.availability_schedule);
+        if (!matched) return;
         const height = result.height_inches;
         addField(details, "Height", height == null ? null : `${Math.floor(height / 12)} ft ${height % 12} in`);
         addField(details, "Weight", result.weight_lb == null ? null : `${result.weight_lb} lb`);
@@ -248,15 +259,16 @@
           glossary.append(element("summary", "About this body type"), element("p", explanation));
           details.lastElementChild.append(glossary);
         }
+        addField(details, "About", member.about);
+        addTraining();
         addField(details, "Current program", result.current_program);
-        addField(details, "Current supplements", result.supplements);
-        addField(details, "Weekly availability", formattedAvailability(result.availability_schedule, member.availability));
+        addField(details, "Training setup", [member.gym, member.frequency].filter(Boolean).join(" · "));
         addField(details, "Gyms", result.gym_names?.join(" · "));
-        addField(details, "Workouts", result.shared_stats?.workouts);
-        addField(details, "Working sets", result.shared_stats?.working_sets);
-        addField(details, "Streak (weeks)", result.shared_stats?.streak_weeks);
+        addField(details, "Current supplements", result.supplements);
+        addField(details, "Clubs joined", result.joined_clubs?.join(" · "));
+        addField(details, "Activities", result.activities);
         const photos = result.photos?.filter((photo) => photo.status === "approved" && photo.slot > 0) || [];
-        if (connection.status === "accepted" && photos.length) {
+        if (photos.length) {
           const gallery = element("div", null, "spotter-gallery");
           info.append(gallery);
           photos.forEach((photo) => {
@@ -268,7 +280,13 @@
             void portrait(panel, photo.path, image, `${member.name}, photo ${photo.slot + 1}`);
           });
         }
+        const stats = element("dl", null, "spotter-profile-details");
+        addField(stats, "Strength workouts · last 30 days", result.shared_stats?.workouts);
+        addField(stats, "Working sets · last 30 days", result.shared_stats?.working_sets);
+        addField(stats, "Current training streak · weeks", result.shared_stats?.streak_weeks);
+        if (stats.children.length) info.append(element("h3", "Shared training stats"), stats);
       } catch {
+        if (matched && current(panel)) addTraining();
         announce(panel, "Spotter couldn’t load additional profile details.", true);
       }
     }

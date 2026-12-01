@@ -9,20 +9,14 @@
   const days = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
   const periods = [["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]];
   const dayLabels = Object.fromEntries(days);
-  const bodyTypeHelp = {
-    Ectomorph: "A leaner build with a narrower frame.",
-    Mesomorph: "A naturally muscular build.",
-    Endomorph: "A broader or rounder build.",
-    Mixed: "A combination of traits."
-  };
   const demos = [
-    ["Mateo", "man", "Build strength", "I’m on a four-day strength split and usually train after work.", "demo-mateo.jpg", "5 ft 10 in", "181 lb", "Mesomorph", "Four-day upper/lower strength", "A regular workout buddy", "M · W · F evenings, 6–8 PM", "Northside Strength · Harbor Barbell", ["mon", "wed", "fri"], ["evening"]],
-    ["Janelle", "woman", "Build strength", "I’m getting ready for my first meet and looking for an early-morning training partner.", "demo-janelle.jpg", "5 ft 7 in", "150 lb", "Mixed", "Powerlifting meet prep", "A training partner for meet prep", "T · Th mornings, 6:30–8 AM", "Iron Yard", ["tue", "thu"], ["morning"]],
-    ["Ari", "nonbinary", "Improve overall fitness", "I mix pickup games with two full-body gym sessions each week.", null, "5 ft 9 in", "162 lb", "Ectomorph", "Basketball strength and mobility", "Pick-up games and gym sessions", "W · F evenings, 6–8 PM", "Court Lab", ["wed", "fri"], ["evening"]],
-    ["Theo", "man", "Improve endurance", "I’m building up to a half marathon and do a strength session on Saturdays.", null, "6 ft 1 in", "176 lb", "Ectomorph", "Half marathon + full-body strength", "A weekend running partner", "Sa · Su mornings, 8–10 AM", "", ["sat", "sun"], ["morning"]]
-  ].map(([name, gender, goal, about, image, height, weight, bodyType, program, preference, schedule, gyms, availabilityDays, availabilityPeriods]) => ({
+    ["Mateo", "man", "Build strength", "Intermediate", "demo-mateo.jpg", "A regular workout buddy", "M · W · F evenings, 6–8 PM", ["mon", "wed", "fri"], ["evening"]],
+    ["Janelle", "woman", "Build strength", "Intermediate", "demo-janelle.jpg", "A training partner for meet prep", "T · Th mornings, 6:30–8 AM", ["tue", "thu"], ["morning"]],
+    ["Ari", "nonbinary", "Improve overall fitness", "Intermediate", null, "Pick-up games and gym sessions", "W · F evenings, 6–8 PM", ["wed", "fri"], ["evening"]],
+    ["Theo", "man", "Improve endurance", "Intermediate", null, "A weekend running partner", "Sa · Su mornings, 8–10 AM", ["sat", "sun"], ["morning"]]
+  ].map(([name, gender, goal, level, image, preference, schedule, availabilityDays, availabilityPeriods]) => ({
     id: "demo-" + name.toLowerCase(),
-    demo: true, name, gender, goals: [goal], about, image, height, weight, bodyType, program, schedule, gyms,
+    demo: true, name, gender, goals: [goal], level, image, schedule,
     preferences: [preference], availabilityDays, availabilityPeriods, availability: []
   }));
 
@@ -379,7 +373,6 @@
     content.append(element("h3", member.name || "Spotter member"));
     const meta = [...(member.goals || []), ...(member.availability || [])].filter(Boolean).join(" · ");
     if (meta) content.append(element("p", meta, "spotter-meta"));
-    if (member.about) content.append(element("p", member.about));
     content.append(button("View profile", () => showMember(member)));
     const media = element("div", null, "spotter-discover-media");
     const previous = iconButton("Previous", "m15 18-6-6 6-6", () => browse(-1), "spotter-deck-arrow spotter-deck-previous");
@@ -521,24 +514,11 @@
     list.append(item);
   }
 
-  function appendBodyType(list, bodyType) {
-    if (!bodyType) return;
-    const readable = bodyType[0].toUpperCase() + bodyType.slice(1);
-    detailsRow(list, "Body type", readable);
-    if (Object.hasOwn(bodyTypeHelp, readable)) {
-      const explanation = element("details");
-      explanation.append(element("summary", "What does " + readable.toLowerCase() + " mean?"), element("p", bodyTypeHelp[readable]));
-      list.lastElementChild.lastElementChild.append(explanation);
-    }
-  }
-
-  function metadataRows(member) {
-    const list = element("dl");
-    detailsRow(list, "Looking for", member.preferences?.join(" · "));
-    detailsRow(list, "Availability", member.schedule || member.availability?.join(" · "));
-    detailsRow(list, "Training level", member.level);
-    detailsRow(list, "Sessions per week", member.frequency);
-    return list;
+  function profileAvailability(member, schedule) {
+    const summary = element("dl", null, "spotter-card spotter-stack");
+    detailsRow(summary, "Availability", schedule || member.schedule || member.availability?.join(" · "));
+    detailsRow(summary, "Looking for", member.preferences?.join(" · "));
+    return summary;
   }
 
   function scheduleText(slots) {
@@ -554,13 +534,15 @@
   async function showMember(member) {
     const request = openDialog(member.name || "Spotter profile");
     const summary = element("section", null, "spotter-stack");
-    summary.append(portrait(member));
+    const availability = profileAvailability(member);
+    const training = element("dl");
+    detailsRow(training, "Training goals", member.goals?.join(" · "));
+    detailsRow(training, "Training level", member.level);
+    summary.append(availability, portrait(member), training);
     if (member.demo) summary.append(element("p", "Demo profile", "spotter-muted"));
-    if (member.about) summary.append(element("p", member.about));
-    const list = metadataRows(member);
-    summary.append(list);
     const actions = element("div", null, "spotter-actions");
     if (!member.demo) {
+      if (member.portrait_path) actions.append(button("Report photo", () => report(member, member.portrait_path)));
       actions.append(button("Report profile", () => report(member)), button("Block member", async () => {
         if (!window.confirm("Block this member on Spotter?")) return;
         try {
@@ -572,37 +554,12 @@
       }));
     }
     dialogContent.append(summary, actions);
-    if (member.demo) {
-      detailsRow(list, "Height", member.height);
-      detailsRow(list, "Weight", member.weight);
-      appendBodyType(list, member.bodyType);
-      detailsRow(list, "Current program", member.program);
-      detailsRow(list, "Gyms", member.gyms);
-      return;
-    }
+    if (member.demo) return;
     try {
       const details = await rpc("spotter_profile_details", { p_member_id: member.id });
       if (activeDialog !== request || !dialog.open || !details) return;
-      if (details.height_inches != null) detailsRow(list, "Height", Math.floor(details.height_inches / 12) + " ft " + details.height_inches % 12 + " in");
-      if (details.weight_lb != null) detailsRow(list, "Weight", details.weight_lb + " lb");
-      appendBodyType(list, details.body_type);
-      detailsRow(list, "Current program", details.current_program);
-      detailsRow(list, "Current supplements", details.supplements);
-      detailsRow(list, "Schedule", scheduleText(details.availability_schedule));
-      detailsRow(list, "Gyms", details.gym_names?.join(" · "));
-      detailsRow(list, "Workouts", details.shared_stats?.workouts);
-      detailsRow(list, "Working sets", details.shared_stats?.working_sets);
-      detailsRow(list, "Streak weeks", details.shared_stats?.streak_weeks);
-      const gallery = element("div", null, "spotter-gallery");
-      for (const photo of details.photos || []) {
-        if (photo.slot !== 0 || photo.status !== "approved" || !photo.path) continue;
-        const card = element("figure", null, "spotter-stack");
-        card.append(button("Report photo", () => report(member, photo.path)));
-        gallery.append(card);
-        if (photo.path !== member.portrait_path) void showStoredPhoto(card, photo.path);
-      }
-      if (gallery.children.length) summary.append(gallery);
-    } catch (_) { /* The discovery profile remains available if optional details fail. */ }
+      availability.replaceChildren(...profileAvailability(member, scheduleText(details.availability_schedule)).children);
+    } catch (_) { /* The discovery summary remains visible if the detailed schedule fails. */ }
   }
 
   function report(member, photoPath) {
