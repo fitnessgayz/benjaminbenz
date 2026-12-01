@@ -73,8 +73,8 @@ enum FWBContrastPalette {
     static let drop = Adaptive(light: 0x006171, dark: 0x66DBEF)
     static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
     static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
-    static let success = Adaptive(light: 0x05623E, dark: 0x75DEAA)
-    static let inputBorder = Adaptive(light: 0x777E72, dark: 0x8D8588)
+    static let success = Adaptive(light: 0x434343, dark: 0x75DEAA)
+    static let inputBorder = Adaptive(light: 0x767676, dark: 0x8D8588)
 }
 
 private extension Color {

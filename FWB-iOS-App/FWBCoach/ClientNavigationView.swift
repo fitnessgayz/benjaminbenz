@@ -1416,7 +1416,7 @@ private struct ClientProfileCounts: View {
     private var gymCount: some View {
         metric("Gym workouts logged", count: gymWorkouts, icon: "dumbbell", color: colorScheme == .dark
             ? Color(red: 0.34, green: 0.86, blue: 0.64)
-            : Color(red: 0.04, green: 0.37, blue: 0.25))
+            : .fwbSuccessText)
             .accessibilityIdentifier("profile.gymWorkouts.count")
     }
 

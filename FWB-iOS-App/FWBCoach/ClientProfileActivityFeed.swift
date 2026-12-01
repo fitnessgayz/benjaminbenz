@@ -48,7 +48,7 @@ struct ClientProfileActivityFeed: View {
                 case .checkIn(let visit):
                     VStack(alignment: .leading, spacing: 5) {
                         ProfileActivityRow(title: "Gym Check-In", subtitle: visit.gymName, date: entry.day,
-                                           icon: "mappin", color: .profileActivityGreen, kind: "checkIn")
+                                           icon: "mappin", color: .profileActivityCheckIn, kind: "checkIn")
                         if let shared = sharedActivity.gymCheckIns[visit.entryDate] {
                             ProfileSharedPostActions(shared: shared, account: account, headline: shared.thread.headline)
                                 .padding(.leading, 44)
@@ -210,7 +210,7 @@ private struct ProfileWorkoutActivityEntry: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Label("Workout", systemImage: "dumbbell")
                     .font(FWBFont.caption.weight(.semibold))
-                    .foregroundStyle(Color.profileActivityGreen)
+                    .foregroundStyle(Color.profileActivityCheckIn)
                 Spacer(minLength: 0)
                 if shared != nil {
                     Text("Shared")
@@ -418,9 +418,9 @@ private struct ProfileActivityDate: View {
 }
 
 private extension Color {
-    static let profileActivityGreen = Color(UIColor { traits in
+    static let profileActivityCheckIn = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(red: 87 / 255, green: 220 / 255, blue: 163 / 255, alpha: 1)
-            : UIColor(red: 17 / 255, green: 111 / 255, blue: 71 / 255, alpha: 1)
+            : UIColor(white: 67 / 255, alpha: 1)
     })
 
     static let profileActivityPurple = Color(UIColor { traits in
