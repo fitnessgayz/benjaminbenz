@@ -1,6 +1,8 @@
 {
   "version": 1,
   "migrations": [
+    "20261201024740_spotter_limit_unmatched_profiles.sql",
+    "20261201023717_spotter_mutual_connections.sql",
     "20261130181103_spotter_cancel_match_requests.sql",
     "20261130221815_separate_spotter_groups_from_matching.sql",
     "20261130054036_expand_spotter_us_matching_hubs.sql",
