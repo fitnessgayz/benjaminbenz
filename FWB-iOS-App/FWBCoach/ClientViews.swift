@@ -8,7 +8,6 @@ struct ClientDashboardView: View {
     @ObservedObject var notificationStore: NotificationInboxStore
     let account: SignedInAccount
     @ObservedObject var messagingStore: MessagingInboxStore
-    let openProfile: () -> Void
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
     @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
@@ -17,75 +16,30 @@ struct ClientDashboardView: View {
     var showsCommunityPreview = true
     var highlightsNotificationButton = false
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(AppAppearancePreference.modeKey) private var appearanceMode = AppAppearancePreference.defaultMode.rawValue
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
-        ZStack {
-            Color.fwbBackground.ignoresSafeArea()
-
-            switch store.state {
-            case .idle, .loading:
-                VStack {
-                    ResumeWorkoutCard().padding(.horizontal, 16)
-                    DashboardPlaceholder()
-                }
-            case .loaded:
-                if let program = store.program {
-                    dashboard(program)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 16) {
-                            Text("Welcome back.")
-                                .font(FWBFont.title.weight(.bold))
-                                .foregroundStyle(Color.fwbWarmWhite)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            ClientHomeWeekPlanner(
-                                account: account,
-                                clientEmail: account.email,
-                                assignedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
-                                recommendedWorkouts: [],
-                                suggestedExercises: ExerciseLibrary.items.map(\.exercise),
-                                previewMode: store.isPreview,
-                                activeSession: activeWorkout.session,
-                                openWorkouts: openWorkouts,
-                                resumeWorkout: resumeWorkout
-                            )
-                            if showsCommunityPreview {
-                                ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
-                            }
-                            FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
-                                message: "Your active training program will appear here after your coach publishes it.")
-                        }.padding(16)
-                    }
-                    .observesClientTabDockScroll()
-                }
-            case .failed(let message):
-                VStack(spacing: 16) {
-                    ResumeWorkoutCard()
-                    FWBErrorState(message: message) {
-                        Task { await store.reload() }
-                    }
-                }.padding(16)
-            }
-        }
+        dashboard
+        .background(Color.fwbBackground.ignoresSafeArea())
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            let profileItem = ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: openProfile) {
-                    FWBMark(size: 36, assetName: "ApprovedGRUNTRIcon")
-                        .accessibilityHidden(true)
+            ToolbarItem(placement: .navigationBarLeading) {
+                let nextMode: AppAppearanceMode = colorScheme == .dark ? .light : .dark
+                Button {
+                    appearanceMode = nextMode.rawValue
+                } label: {
+                    Image(systemName: nextMode == .light ? "sun.max" : "moon")
+                        .imageScale(.large)
+                        .foregroundStyle(Color.fwbFocus)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .accessibilityLabel("Open your profile")
-                .accessibilityIdentifier("home.profile")
-            }
-            if #available(iOS 26, *) {
-                profileItem.sharedBackgroundVisibility(.hidden)
-            } else {
-                profileItem
+                .accessibilityLabel("Switch to \(nextMode.title.lowercased()) mode")
+                .accessibilityIdentifier("home.toggleAppearance")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -111,14 +65,17 @@ struct ClientDashboardView: View {
                 onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
         }
         .refreshable {
-            await store.reload()
-            await notificationStore.reload()
-            await messagingStore.refresh()
+            async let programs: Void = store.reload()
+            async let notifications: Void = notificationStore.reload()
+            async let messages: Void = messagingStore.refresh()
+            _ = await (programs, notifications, messages)
         }
     }
 
-    private func dashboard(_ program: ClientProgram) -> some View {
-        ScrollView {
+    private var dashboard: some View {
+        let program = store.program
+        let assignedWorkouts = store.personalTrainingPrograms(for: account.email).flatMap(\.workouts)
+        return ScrollView {
             // Keep the week planner mounted while scrolling. Its initial task
             // loads workout history, which should not restart as it leaves and
             // re-enters a lazy stack's viewport.
@@ -127,9 +84,9 @@ struct ClientDashboardView: View {
                 ClientHomeWeekPlanner(
                     account: account,
                     clientEmail: account.email,
-                    assignedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
-                    recommendedWorkouts: store.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
-                    suggestedExercises: ExerciseLibrary.items.map(\.exercise) + program.workouts.flatMap(\.exercises),
+                    assignedWorkouts: assignedWorkouts,
+                    recommendedWorkouts: program == nil ? [] : assignedWorkouts,
+                    suggestedExercises: ExerciseLibrary.items.map(\.exercise) + (program?.workouts.flatMap(\.exercises) ?? []),
                     previewMode: store.isPreview,
                     activeSession: activeWorkout.session,
                     openWorkouts: openWorkouts,
@@ -138,6 +95,7 @@ struct ClientDashboardView: View {
                 if showsCommunityPreview {
                     ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                 }
+                programStatus
             }
             .padding(16)
         }
@@ -149,6 +107,30 @@ struct ClientDashboardView: View {
         }
     }
 
+    @ViewBuilder
+    private var programStatus: some View {
+        switch store.state {
+        case .idle, .loading:
+            if store.program == nil {
+                ProgressView("Loading your training plan")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        case .loaded:
+            if store.program == nil {
+                FWBEmptyState(icon: "calendar.badge.clock", title: "Your plan is on the way",
+                    message: "Your active training program will appear here after your coach publishes it.")
+            }
+        case .failed(let message):
+            Text(message)
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            Button("Retry training plan") {
+                Task { await store.reload() }
+            }
+            .buttonStyle(FWBSecondaryButtonStyle())
+        }
+    }
 }
 
 enum ClientWorkoutWeekStreak {
@@ -901,10 +883,10 @@ private struct ClientHomeWeekPlanner: View {
 }
 
 private struct ClientGreeting: View {
-    let program: ClientProgram
+    let program: ClientProgram?
 
     var body: some View {
-        Text("Welcome back, \(program.clientName).")
+        Text(program.map { "Welcome back, \($0.clientName)." } ?? "Welcome back.")
             .font(FWBFont.title.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
             .lineLimit(1)
@@ -2783,10 +2765,6 @@ struct AccountView: View {
                     }
 
                     SettingsGroup(title: "ACCOUNT") {
-                        if !account.isCoach, !programStore.isPreview, matches("Weekly coach check-in") {
-                            WeeklyCoachCheckInLink(clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted)
-                                .accessibilityIdentifier("settings.weeklyCoachCheckIn")
-                        }
                         if matches("Notifications") {
                             settingsLink(.notifications, title: "Notifications", icon: "bell", detail: notificationPermissionLabel) {
                                 NotificationPreferencesView(account: account)
@@ -2877,6 +2855,13 @@ struct AccountView: View {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
                                 ClientTutorialVideoView()
                             }.accessibilityIdentifier("settings.appTutorial")
+                        }
+                        if matches("Invite a friend share GRUNTR") {
+                            ShareLink(item: AppConfiguration.publicWebsiteURL, message: Text("Join me on GRUNTR.")) {
+                                SettingsRow(title: "Invite a friend", icon: "person.badge.plus", trailingIcon: "square.and.arrow.up")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("settings.inviteFriend")
                         }
                         Link(destination: AppConfiguration.clientWebPortalURL) {
                             SettingsRow(title: "Open web app", icon: "globe")
@@ -3234,31 +3219,6 @@ struct FWBErrorState: View {
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
-    }
-}
-
-private struct DashboardPlaceholder: View {
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                HStack {
-                    Rectangle().frame(width: 48, height: 48)
-                    VStack(alignment: .leading) {
-                        Text("WELCOME BACK")
-                        Text("Client Name").font(FWBFont.title2.bold())
-                    }
-                    Spacer()
-                }
-
-                ForEach(0..<2, id: \.self) { _ in
-                    Rectangle()
-                        .fill(Color.fwbCard)
-                        .frame(height: 180)
-                }
-            }
-            .padding(20)
-            .redacted(reason: .placeholder)
-        }
     }
 }
 

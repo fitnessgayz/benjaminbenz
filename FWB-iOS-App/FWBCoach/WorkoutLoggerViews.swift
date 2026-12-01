@@ -5136,7 +5136,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         case .restored:
             LoggerStatusBanner(text: "Recovered your unsaved workout from this iPhone.", icon: "clock.arrow.circlepath", color: .fwbLime)
         case .restoredFromWeb:
-            LoggerStatusBanner(text: "Continued your newer workout draft from the web app.", icon: "laptopcomputer.and.iphone", color: .fwbLime)
+            LoggerStatusBanner(text: "Workout draft restored.", icon: "laptopcomputer.and.iphone", color: .fwbLime)
         case .draftSaved:
             LoggerStatusBanner(text: "Draft saved on this iPhone.", icon: "iphone.and.arrow.forward", color: .fwbMuted)
         case .syncing:
