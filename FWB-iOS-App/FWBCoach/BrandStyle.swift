@@ -106,6 +106,12 @@ extension Color {
 
     static let fwbAccentFill = fwbBrandPrimary
     static let fwbActionTint = Color("AccentColor")
+    private static let lightControlIcon = UIColor(white: 77 / 255, alpha: 1)
+    static let fwbLightControlIcon = Color(uiColor: lightControlIcon)
+    static let fwbActionSurfaceIcon = Color(uiColor: UIColor { traits in
+        guard traits.userInterfaceStyle == .dark else { return lightControlIcon }
+        return (UIColor(named: "AccentColor") ?? .systemYellow).resolvedColor(with: traits)
+    })
     static let fwbActionSurface = fwbNeutralLightSurface(darkTint: "AccentColor", opacity: 0.12)
 
     static func fwbFocusSurface(opacity: CGFloat) -> Color {

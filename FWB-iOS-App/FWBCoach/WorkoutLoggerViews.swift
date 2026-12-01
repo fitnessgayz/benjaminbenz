@@ -2715,7 +2715,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Button { compactSetupSection = .settings } label: {
                 Image(systemName: "gearshape")
                     .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
+                    .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbLightControlIcon)
                     .frame(width: 44, height: 44)
                     .background(Color.fwbSurfaceSoft, in: Circle())
                     .contentShape(Circle())
@@ -2818,7 +2818,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .foregroundStyle(Color.fwbActionTint)
         } icon: {
             Image(systemName: icon)
-                .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbFocus)
+                .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbLightControlIcon)
         }
         .font(FWBFont.caption.weight(.semibold))
         .lineLimit(1)
@@ -9898,6 +9898,10 @@ private struct ExercisePickerSheet: View {
         exerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var pickerIconTint: Color {
+        colorScheme == .dark ? .fwbLime : .fwbLightControlIcon
+    }
+
     private var exactSuggestion: WorkoutExerciseBrowseCatalog.Entry? {
         catalog.exactMatch(for: trimmedExerciseName)
     }
@@ -10036,11 +10040,15 @@ private struct ExercisePickerSheet: View {
                                 }
                             }
                         } label: {
-                            Label("Add cardio", systemImage: "figure.run")
-                                .font(FWBFont.subheadline.weight(.semibold))
-                                .frame(minHeight: 44)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, FWBLayout.pagePadding)
+                            Label {
+                                Text("Add cardio")
+                            } icon: {
+                                Image(systemName: "figure.run").foregroundStyle(pickerIconTint)
+                            }
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, FWBLayout.pagePadding)
                         }
                         .foregroundStyle(Color.fwbLime)
                         .accessibilityIdentifier("workout.addCardio")
@@ -10055,7 +10063,7 @@ private struct ExercisePickerSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
-                                .foregroundStyle(Color.fwbLime)
+                                .foregroundStyle(pickerIconTint)
                             TextField("Search exercises", text: $exerciseName)
                                 .focused($searchFocused)
                                 .textInputAutocapitalization(.words)
@@ -10106,7 +10114,7 @@ private struct ExercisePickerSheet: View {
                                 Image(systemName: selectedCategory == "All" && selectedEquipment == nil
                                       ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                                     .font(FWBFont.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.fwbLime)
+                                    .foregroundStyle(pickerIconTint)
                                     .frame(width: 32, height: 32)
                                     .contentShape(Rectangle())
                             }
@@ -10172,6 +10180,8 @@ private struct ExercisePickerSheet: View {
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: isSelected ? "checkmark" : "plus")
+                                            .foregroundStyle(isSelected ? Color.black
+                                                : (colorScheme == .light ? Color.fwbLightControlIcon : Color.fwbWarmWhite))
                                         Text(entry.displayName).lineLimit(1)
                                     }
                                     .font(FWBFont.sized(11).weight(.semibold))
@@ -10254,6 +10264,7 @@ private struct ExercisePickerSheet: View {
                         Text(groupFormat.title)
                         Image(systemName: "chevron.down")
                             .font(FWBFont.sized(11).weight(.bold))
+                            .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbLightControlIcon)
                     }
                     .font(FWBFont.headline.weight(.semibold))
                     .foregroundStyle(Color.fwbWarmWhite)
@@ -10350,7 +10361,7 @@ private struct ExercisePickerSheet: View {
                                     }
                                     .padding(.vertical, 8)
                                 }
-                                .tint(Color.fwbLime)
+                                .tint(pickerIconTint)
                                 .accessibilityLabel("\(family.title), \(family.entries.count) variations")
                             }
                         }
@@ -10478,7 +10489,7 @@ private struct ExercisePickerSheet: View {
                                     if groupFormat == .circuit && index >= 3 && isNext {
                                         Image(systemName: "plus.circle.fill")
                                             .font(FWBFont.sized(15).weight(.semibold))
-                                            .foregroundStyle(Color.fwbGoldText)
+                                            .foregroundStyle(colorScheme == .dark ? Color.fwbGoldText : Color.fwbLightControlIcon)
                                     }
                                     if index < existingGroupExercises.count || isSelected {
                                         Text("\(index + 1)")
@@ -10512,7 +10523,7 @@ private struct ExercisePickerSheet: View {
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(FWBFont.sized(12))
-                                        .foregroundStyle(Color.fwbLime)
+                                        .foregroundStyle(pickerIconTint)
                                         .frame(width: 28, height: 52)
                                         .contentShape(Rectangle())
                                 }
@@ -10625,7 +10636,9 @@ private struct ExercisePickerSheet: View {
     private func filterLabel(_ title: String) -> some View {
         HStack(spacing: 4) {
             Text(title).lineLimit(1)
-            Image(systemName: "chevron.down").font(FWBFont.sized(9).weight(.bold))
+            Image(systemName: "chevron.down")
+                .font(FWBFont.sized(9).weight(.bold))
+                .foregroundStyle(pickerIconTint)
         }
         .font(FWBFont.footnote.weight(.semibold))
         .foregroundStyle(Color.fwbLime)
@@ -10654,6 +10667,8 @@ private struct ExercisePickerSheet: View {
 }
 
 private struct WorkoutExerciseLibraryRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let entry: WorkoutExerciseBrowseCatalog.Entry
     let approvedExercises: [ApprovedExercise]
     let muscleLabel: String
@@ -10689,9 +10704,9 @@ private struct WorkoutExerciseLibraryRow: View {
             } else {
                 Image(systemName: "plus")
                     .font(FWBFont.sized(15).weight(.bold))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(colorScheme == .dark ? Color.black : Color.fwbLightControlIcon)
                     .frame(width: 30, height: 30)
-                    .background(Color.fwbLime, in: Circle())
+                    .background(colorScheme == .dark ? Color.fwbLime : Color.fwbSurfaceSoft, in: Circle())
                     .accessibilityHidden(true)
             }
         }
