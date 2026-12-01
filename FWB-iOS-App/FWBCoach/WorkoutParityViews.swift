@@ -52,7 +52,7 @@ private enum WorkoutParityStyle {
     static let complete = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 16 / 255, green: 52 / 255, blue: 31 / 255, alpha: 1)
-            : UIColor(red: 230 / 255, green: 248 / 255, blue: 228 / 255, alpha: 1)
+            : UIColor(white: 229 / 255, alpha: 1)
     })
 
     static func heading(_ size: CGFloat) -> Font { FWBFont.sized(size).weight(.heavy) }
