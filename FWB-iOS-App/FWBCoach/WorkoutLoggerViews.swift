@@ -2423,14 +2423,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(item: $completionCelebration) { celebration in
-            WorkoutCelebrationView(celebration: celebration, showsAnalysis: coachAccountID == nil) {
-                if !embedded {
-                    dismiss()
+        .sheet(isPresented: Binding(
+            get: { completionCelebration != nil },
+            set: { if !$0 { completionCelebration = nil } }
+        )) {
+            if let celebration = completionCelebration {
+                WorkoutCelebrationView(celebration: celebration, showsAnalysis: coachAccountID == nil) {
+                    if !embedded {
+                        dismiss()
+                    }
                 }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
             }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
         }
         .sheet(item: $historyCopyPrompt) { request in
             WorkoutHistoryCopyPromptView(request: request) { source in
