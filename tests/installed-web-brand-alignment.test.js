@@ -14,9 +14,9 @@ test("installed apps keep distinct product identities and useful launch shortcut
   assert.equal(coach.name, "GRUNTR Coach");
   assert.notEqual(client.id, coach.id);
   assert.notEqual(client.start_url, coach.start_url);
-  assert.equal(client.background_color, "#18191d");
+  assert.equal(client.background_color, "#19191b");
   assert.equal(coach.background_color, "#f4f8ff");
-  assert.equal(client.theme_color, "#18191d");
+  assert.equal(client.theme_color, "#19191b");
   assert.equal(coach.theme_color, "#f4f8ff");
   assert.ok(client.shortcuts.length >= 3);
   assert.ok(coach.shortcuts.length >= 3);
@@ -41,7 +41,7 @@ test("auth, support, and privacy surfaces preserve install-to-launch identity", 
 
   for (const file of clientPages) {
     const html = read(file);
-    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=charcoal-1"/);
+    assert.match(html, /rel="manifest" href="\/client\.webmanifest\?v=charcoal-2"/);
     assert.match(html, /rel="apple-touch-icon"[^>]*href="\/images\/gruntr\/wave-barbell-dark\/icon-180\.png\?v=wave-barbell-1"/);
     assert.match(html, /apple-mobile-web-app-title" content="GRUNTR"/);
     assert.match(html, /application-name" content="GRUNTR"/);
@@ -93,7 +93,7 @@ test("Coach workspace keeps its independent light and dark palettes", () => {
   })) {
     assert.match(css, new RegExp(`--${token}: ${value};`, "i"));
   }
-  assert.match(css, /--canvas: #101113;/i);
+  assert.match(css, /--canvas: #19191b;/i);
   assert.match(read("css/coach-workspace.css"), /background: var\(--canvas\)/);
 
   for (const file of [
@@ -103,7 +103,8 @@ test("Coach workspace keeps its independent light and dark palettes", () => {
     "coach-exercise-library.html",
     "coach-community-wall.html",
   ]) {
-    assert.match(read(file), /coach-workspace\.css\?v=[34]/);
+    assert.match(read(file), /coach-workspace\.css\?v=\d+\b/);
+    assert.match(read(file), /coach-theme\.css\?v=blue-gold-1&amp;canvas=2/);
     assert.match(read(file), /theme-color" content="#f4f8ff"/);
   }
 });

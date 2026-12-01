@@ -50,7 +50,7 @@ test("a fresh install selects System and follows the device appearance and logo"
   assert.equal(browser.logo(), "light.png");
   browser.setDeviceMode("dark");
   assert.equal(browser.theme(), "dark");
-  assert.equal(browser.tint(), "#18191d");
+  assert.equal(browser.tint(), "#19191b");
   assert.equal(browser.logo(), "dark.png");
   assert.equal(appearance({ light: false }).theme(), "dark");
   assert.equal(appearance({ choice: "unknown" }).selected(), "system");

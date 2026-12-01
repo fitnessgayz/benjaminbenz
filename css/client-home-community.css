@@ -8,7 +8,7 @@
 }
 :root body.client-dashboard-page :is(.client-home-panel, .client-community-panel) {
   color: #f4f5f3;
-  background: #101113;
+  background: var(--canvas);
   border: 0;
   box-shadow: none;
 }
@@ -340,7 +340,7 @@
 :root body.client-dashboard-page .client-daily-actions button[data-daily-reroll] { background: #173454; color: #78bbff; }
 :root body.client-dashboard-page .client-daily-wins p { margin: 8px 0; }
 @media (max-width: 900px) {
-  :root body.client-dashboard-page { background: #101113; }
+  :root body.client-dashboard-page { background: var(--canvas); }
   :root body.client-dashboard-page .client-home-panel { padding: 16px 15px 28px; }
   :root body.client-dashboard-page .client-home-intro h3 { font-size: 25px; }
   :root body.client-dashboard-page .dashboard-shell { padding-top: 0; }
