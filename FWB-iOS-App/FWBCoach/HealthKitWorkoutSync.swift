@@ -35,9 +35,9 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
         case .unavailable:
             return "Apple Health is unavailable on this device."
         case .notConnected:
-            return "Connect when you’re ready. FWB will ask only for permission to save workouts."
+            return "Connect when you’re ready. GRUNTR will ask only for permission to save workouts."
         case .connected:
-            return "Connected. Completed FWB workouts save to Apple Health automatically."
+            return "Connected. Completed GRUNTR workouts save to Apple Health automatically."
         case .denied:
             return "Workout access is off. You can change Health permissions in iPhone Settings."
         }
@@ -257,7 +257,7 @@ final class HealthKitWorkoutSyncStore: ObservableObject {
             markSynced(syncIdentifier)
             message = "Completed workout saved to Apple Health."
         } catch {
-            message = "Your FWB workout was saved, but Apple Health sync didn’t finish."
+            message = "Your GRUNTR workout was saved, but Apple Health sync didn’t finish."
         }
     }
 

@@ -48,7 +48,7 @@ final class CoachAuthTests: XCTestCase {
         await store.signIn(email: "coach@example.com", password: "password")
         XCTAssertEqual(store.state, .signedOut)
         XCTAssertEqual(auth.signOutCount, 1)
-        XCTAssertTrue(store.message?.contains("Use FWB Coach") == true)
+        XCTAssertTrue(store.message?.contains("Use GCoach") == true)
         XCTAssertFalse(store.canRetryAccess)
     }
 

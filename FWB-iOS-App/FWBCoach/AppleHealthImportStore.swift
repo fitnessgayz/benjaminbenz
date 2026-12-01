@@ -58,7 +58,7 @@ final class AppleHealthImportStore: ObservableObject {
         detectionNotifications.configure(accountID: account?.id)
         snapshot = nil; refreshedAt = nil; lastAttempt = nil; isWorking = false
         sharedCategories = []; sharingLoaded = false; isUpdatingSharing = false
-        sharingMessage = "Choose which categories to share with your FWB account and coach."
+        sharingMessage = "Choose which categories to share with your GRUNTR account and coach."
         selectedCategories = Set((account.flatMap { defaults.stringArray(forKey: key($0)) } ?? []).compactMap(AppleHealthImportCategory.init(rawValue:)))
         automaticWorkoutSyncEnabled = account.map { defaults.bool(forKey: automaticKey($0)) } == true
             && selectedCategories.contains(.workouts)
@@ -195,10 +195,10 @@ final class AppleHealthImportStore: ObservableObject {
                     do {
                         try await repository.sync(result, categories: consented, account: account)
                         guard token == generation, !Task.isCancelled else { return false }
-                        sharingMessage = "Selected information synced to your FWB account and coach."
+                        sharingMessage = "Selected information synced to your GRUNTR account and coach."
                     } catch {
                         guard token == generation, !Task.isCancelled else { return false }
-                        sharingMessage = "Device readings refreshed, but sharing could not finish. FWB will retry when active."
+                        sharingMessage = "Device readings refreshed, but sharing could not finish. GRUNTR will retry when active."
                         return false
                     }
                 }
@@ -206,7 +206,7 @@ final class AppleHealthImportStore: ObservableObject {
             return true
         } catch {
             guard token == generation, !Task.isCancelled else { return false }
-            message = "The refresh did not finish. Previously loaded information is still shown. FWB will retry when active."
+            message = "The refresh did not finish. Previously loaded information is still shown. GRUNTR will retry when active."
             return false
         }
     }
@@ -238,7 +238,7 @@ final class AppleHealthImportStore: ObservableObject {
             let categories = try await repository.sharedCategories(account: account)
             guard token == generation, revision == sharingRevision, !Task.isCancelled else { return }
             sharedCategories = categories; sharingLoaded = true
-            sharingMessage = categories.isEmpty ? "Sharing is off." : "Only selected categories are shared. Turn off a category to delete its imported FWB data."
+            sharingMessage = categories.isEmpty ? "Sharing is off." : "Only selected categories are shared. Turn off a category to delete its imported GRUNTR data."
         } catch {
             guard token == generation, revision == sharingRevision, !Task.isCancelled else { return }
             sharingLoaded = false
@@ -257,7 +257,7 @@ final class AppleHealthImportStore: ObservableObject {
             try await repository.setSharedCategories(categories, account: account)
             guard token == generation else { return }
             sharedCategories = categories
-            sharingMessage = categories.isEmpty ? "Sharing stopped and imported FWB data deleted. Apple Health and manual logs are unchanged." : "Sharing choices saved. Refreshing selected information…"
+            sharingMessage = categories.isEmpty ? "Sharing stopped and imported GRUNTR data deleted. Apple Health and manual logs are unchanged." : "Sharing choices saved. Refreshing selected information…"
             isUpdatingSharing = false
             if !categories.isEmpty { await refresh(force: true) }
         } catch {
@@ -286,8 +286,8 @@ final class AppleHealthImportStore: ObservableObject {
                 try await reader.setBackgroundWorkoutDelivery(enabled: enabled)
                 guard token == generation else { return }
                 backgroundSyncMessage = enabled
-                    ? "Automatic import is on. iOS decides when background updates arrive; opening FWB also refreshes workouts."
-                    : "Automatic background import is off. Workouts still refresh when you open FWB or tap Sync now."
+                    ? "Automatic import is on. iOS decides when background updates arrive; opening GRUNTR also refreshes workouts."
+                    : "Automatic background import is off. Workouts still refresh when you open GRUNTR or tap Sync now."
             } catch {
                 guard token == generation else { return }
                 backgroundSyncMessage = "Background updates are unavailable. Open \(FWBBrand.productName) or tap Sync now to import workouts."

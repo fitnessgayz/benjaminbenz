@@ -680,7 +680,7 @@ struct WorkoutHistoryView: View {
                     ProgressView("Checking Apple Health…")
                         .font(FWBFont.footnote).tint(Color.fwbLime)
                 } else if importedWorkouts.isEmpty {
-                    Text("No readable workouts yet. Record a workout in Apple Watch or a connected app and allow FWB to read workouts in Apple Health.")
+                    Text("No readable workouts yet. Record a workout in Apple Watch or a connected app and allow GRUNTR to read workouts in Apple Health.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 } else if filteredImportedWorkouts.isEmpty {
                     Text("No Apple Health workouts match this date or workout search.")

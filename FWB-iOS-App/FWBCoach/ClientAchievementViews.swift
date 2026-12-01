@@ -516,7 +516,7 @@ struct ClientAchievementsSection: View {
             }
             DisclosureGroup("Explore all 8 levels") {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(zip(["Getting Started", "Finding Your Groove", "Momentum Maker", "Consistency Crew", "Dedicated", "Trailblazer", "All-Star", "FWB Legend"], [0, 300, 750, 1_500, 3_000, 5_000, 8_000, 12_000]).enumerated()), id: \.offset) { index, level in
+                    ForEach(Array(zip(["Getting Started", "Finding Your Groove", "Momentum Maker", "Consistency Crew", "Dedicated", "Trailblazer", "All-Star", "GRUNTR Legend"], [0, 300, 750, 1_500, 3_000, 5_000, 8_000, 12_000]).enumerated()), id: \.offset) { index, level in
                         HStack(alignment: .firstTextBaseline) {
                             Text("\(index + 1). \(level.0)").font(FWBFont.subheadline.weight(.semibold))
                             Spacer(minLength: 8)

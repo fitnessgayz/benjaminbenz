@@ -322,7 +322,7 @@ struct GymDirectoryView: View {
                         Button("Delete my review and photos", role: .destructive) { isConfirmingReviewDelete = true }
                             .disabled(saving)
                     }
-                    Text("Reviews and photos are visible to signed-in FWB clients by nickname and avatar.")
+                    Text("Reviews and photos are visible to signed-in GRUNTR clients by nickname and avatar.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .padding()

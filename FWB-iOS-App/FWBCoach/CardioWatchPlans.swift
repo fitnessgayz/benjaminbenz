@@ -56,7 +56,7 @@ struct FWBCardioPlanDraft: Equatable {
             }
             let block = IntervalBlock(steps: [IntervalStep(.work, goal: workGoal), IntervalStep(.recovery, goal: recoveryGoal)], iterations: rounds)
             return WorkoutPlan(.custom(CustomWorkout(activity: type, location: location,
-                                                      displayName: "FWB \(activity.title) intervals", blocks: [block])), id: id)
+                                                      displayName: "GRUNTR \(activity.title) intervals", blocks: [block])), id: id)
         }
         let goal = WorkoutGoal.time(Double(durationMinutes), .minutes)
         guard SingleGoalWorkout.supportsActivity(type),
@@ -81,7 +81,7 @@ enum FWBCardioPlanError: LocalizedError {
         case .unsupportedIntervals: return "Apple’s Workout app doesn’t support these timed intervals for this activity and location on this device. Choose another activity or a single duration."
         case .unsupportedGoal: return "Apple’s Workout app doesn’t support this duration goal for this activity and location on this device."
         case .unavailable: return "Workout scheduling needs a paired Apple Watch with a compatible version of watchOS and Apple’s Workout app."
-        case .permissionDenied: return "Allow FWB to add workout plans in iPhone Settings to schedule on Apple Watch."
+        case .permissionDenied: return "Allow GRUNTR to add workout plans in iPhone Settings to schedule on Apple Watch."
         case .restricted: return "Workout scheduling is restricted on this device."
         case .limitReached: return "Apple’s workout schedule is full. Remove a scheduled workout before adding another."
         case .notConfirmed: return "Apple hasn’t confirmed this schedule change yet. Refresh the list before trying again."
@@ -169,7 +169,7 @@ struct CardioWatchPlansView: View {
     var body: some View {
         List {
             Section {
-                Text("Create a cardio plan for Apple’s Workout app on your paired Watch. FWB strength sets stay in the FWB Watch app.")
+                Text("Create a cardio plan for Apple’s Workout app on your paired Watch. GRUNTR strength sets stay in the GRUNTR Watch app.")
                     .font(FWBFont.subheadline).foregroundStyle(.secondary)
                 if !scheduler.isSupported {
                     Label(FWBCardioPlanError.unavailable.localizedDescription, systemImage: "applewatch.slash")
@@ -212,7 +212,7 @@ struct CardioWatchPlansView: View {
                     .listRowBackground(Color.fwbBackground)
             }
             Section("Scheduled workouts") {
-                if scheduler.scheduled.isEmpty { Text("No scheduled FWB cardio plans.").foregroundStyle(.secondary) }
+                if scheduler.scheduled.isEmpty { Text("No scheduled GRUNTR cardio plans.").foregroundStyle(.secondary) }
                 ForEach(scheduler.scheduled, id: \.plan.id) { workout in
                     HStack {
                         VStack(alignment: .leading) {
@@ -248,8 +248,14 @@ struct CardioWatchPlansView: View {
     }
 
     private func title(for workout: ScheduledWorkoutPlan) -> String {
-        if case .custom(let custom) = workout.plan.workout { return custom.displayName ?? "FWB cardio" }
-        return "FWB \(FWBCardioActivity.allCases.first(where: { $0.healthKitType == workout.plan.workout.activity })?.title ?? "Cardio")"
+        if case .custom(let custom) = workout.plan.workout {
+            guard let name = custom.displayName else { return "GRUNTR cardio" }
+            if name.hasPrefix("FWB "), name.hasSuffix(" intervals") {
+                return "GRUNTR " + name.dropFirst(4)
+            }
+            return name
+        }
+        return "GRUNTR \(FWBCardioActivity.allCases.first(where: { $0.healthKitType == workout.plan.workout.activity })?.title ?? "Cardio")"
     }
 }
 
@@ -307,7 +313,7 @@ struct AppleWorkoutFeaturesView: View {
             Section("Siri and Shortcuts") {
                 Label("“Open my workout in \(FWBBrand.productName)”", systemImage: "dumbbell.fill")
                 Label("“Start a rest timer in \(FWBBrand.productName)”", systemImage: "timer")
-                Text("The rest shortcut opens FWB and starts a 90-second timer. Change its duration in the Shortcuts app. You can also assign it to the Action button on supported iPhones.")
+                Text("The rest shortcut opens GRUNTR and starts a 90-second timer. Change its duration in the Shortcuts app. You can also assign it to the Action button on supported iPhones.")
                     .font(FWBFont.footnote).foregroundStyle(.secondary)
             }
             .listRowBackground(Color.fwbBackground)

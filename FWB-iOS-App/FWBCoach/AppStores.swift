@@ -624,7 +624,7 @@ final class SessionStore: ObservableObject {
                 return
             }
             if case SessionAccessError.clientRequired = error {
-                await clearRejectedSession(message: "This is the FWB client app. Use FWB Coach or the coach website for your coach account.", version: version)
+                await clearRejectedSession(message: "This is the GRUNTR client app. Use GCoach or the coach website for your coach account.", version: version)
                 return
             }
             if Self.requiresSignIn(error) {
