@@ -1,6 +1,8 @@
 {
   "version": 1,
   "migrations": [
+    "20261201060439_gruntr_notification_branding.sql",
+    "20261201060317_gruntr_program_notification_copy.sql",
     "20261130181103_spotter_cancel_match_requests.sql",
     "20261130221815_separate_spotter_groups_from_matching.sql",
     "20261130054036_expand_spotter_us_matching_hubs.sql",

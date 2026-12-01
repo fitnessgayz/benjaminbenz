@@ -7,7 +7,7 @@
   'use strict';
   const views = {
     wall: {
-      title: 'FWB Wall',
+      title: 'GRUNTR Feed',
       body: 'Celebrate the progress your community chooses to share.'
     },
     leaderboard: {

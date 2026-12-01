@@ -11,6 +11,7 @@ const root = path.join(__dirname, "..");
 const migrations = path.join(root, "supabase/migrations");
 const migration = fs.readFileSync(path.join(migrations, fs.readdirSync(migrations).find(name => name.endsWith("_client_session_balance_notifications.sql"))), "utf8");
 const thresholdMigration = fs.readFileSync(path.join(migrations, fs.readdirSync(migrations).find(name => name.endsWith("_client_session_balance_threshold_two.sql"))), "utf8");
+const programCopyMigration = fs.readFileSync(path.join(migrations, "20261201060317_gruntr_program_notification_copy.sql"), "utf8");
 const currentMigrations = migration + "\n" + thresholdMigration;
 const integration = fs.readFileSync(path.join(root, "supabase/tests/client_session_balance_notifications.sql"), "utf8");
 const modernSource = fs.readFileSync(path.join(migrations, "20260917124828_add_web_push_notifications.sql"), "utf8");
@@ -233,6 +234,46 @@ for (const backend of ["legacy", "modern"]) {
       const key = backend === "legacy" ? "web_dedupe_key" : "dedupe_key";
       assert.equal((await db.query(`select count(*)::int as count from public.client_notifications where user_id=$1 and ${key} like 'client-session-balance:v2:%'`, [client])).rows[0].count, 1);
       assert.equal((await db.query(`select count(*)::int as count from public.client_notifications where user_id=$1 and ${key} like ${backend === "legacy" ? "'balance:%'" : "'client-session-balance:%'"} and ${key} not like 'client-session-balance:v2:%'`, [client])).rows[0].count, 0);
+    } finally { await db.close(); }
+  });
+}
+
+for (const backend of ["legacy", "modern"]) {
+  test(`${backend}: program updates use GRUNTR and existing notices keep their metadata`, {
+    skip: !PGlite && "Install optional @electric-sql/pglite to run isolated database tests"
+  }, async () => {
+    const db = await database(backend);
+    try {
+      const client = "11111111-1111-4111-8111-111111111111";
+      const oldBody = backend === "legacy"
+        ? "Open FWB to review your latest training plan."
+        : "Open FWB to review the latest workout plan from your coach.";
+      await db.query("insert into auth.users(id,email) values ($1,'program-copy@example.invalid')", [client]);
+      if (backend === "legacy") {
+        await db.query("insert into public.fwb_notification_settings(user_id) values ($1)", [client]);
+      }
+      await db.exec(`
+        insert into public.client_programs(client_email,client_name,program_title)
+          values ('program-copy@example.invalid','Test','Plan');
+        update public.client_programs set program_title='Previous revision', updated_at='2026-11-01T12:00:00Z';
+        update public.client_notifications set read_at='2026-11-01T13:00:00Z' where kind='program_update';
+      `);
+      await db.query("insert into public.client_notifications(user_id,kind,title,body) values ($1,'general','Other', $2)", [client, oldBody]);
+      const readMetadata = () => db.query("select to_jsonb(n) - 'body' as fields from public.client_notifications n order by id");
+      const before = (await readMetadata()).rows;
+      const previous = (await db.query("select id from public.client_notifications where kind='program_update' and body=$1", [oldBody])).rows;
+      assert.equal(previous.length, 1);
+
+      await db.exec(programCopyMigration);
+      await db.exec(programCopyMigration);
+      assert.deepEqual((await readMetadata()).rows, before);
+      assert.equal((await db.query("select body from public.client_notifications where id=$1", [previous[0].id])).rows[0].body,
+        oldBody.replace("Open FWB ", "Open GRUNTR "));
+      assert.equal((await db.query("select body from public.client_notifications where kind='general'")).rows[0].body, oldBody);
+
+      await db.exec("update public.client_programs set program_title='Next revision', updated_at='2026-11-02T12:00:00Z'");
+      assert.equal((await db.query("select body from public.client_notifications where read_at is null and kind='program_update'")).rows[0].body,
+        oldBody.replace("Open FWB ", "Open GRUNTR "));
     } finally { await db.close(); }
   });
 }

@@ -39,7 +39,7 @@ function validatedRedirect(request: Request, configuredUri: string): string {
   let redirect: URL;
   try { redirect = new URL(configuredUri); } catch (_) { throw new HealthError("Google Health's return address is not configured correctly.", "CONFIGURATION_ERROR", 503); }
   if (redirect.origin !== allowedOriginFor(request) || redirect.pathname !== "/client-dashboard.html" || redirect.search || redirect.hash) {
-    throw new HealthError("Open FWB using its configured website address before connecting Google Health.", "REDIRECT_ORIGIN_MISMATCH", 409);
+    throw new HealthError("Open GRUNTR using its configured website address before connecting Google Health.", "REDIRECT_ORIGIN_MISMATCH", 409);
   }
   return redirect.toString();
 }

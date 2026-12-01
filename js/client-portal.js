@@ -8275,7 +8275,7 @@ function restTimerNotificationUiState() {
       enabled: false,
       disabled: true,
       label: "Timer alerts blocked",
-      help: "Allow notifications for FWB in your browser or device settings."
+      help: "Allow notifications for GRUNTR in your browser or device settings."
     };
   }
 
