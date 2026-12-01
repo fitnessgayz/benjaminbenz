@@ -169,7 +169,8 @@ struct SpotterView: View {
     private var spotterHeader: some View {
         HStack(spacing: 7) {
             Color.clear
-                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+                .frame(width: 44, height: 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
 
             Text("Spotter")
