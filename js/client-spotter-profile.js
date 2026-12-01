@@ -148,6 +148,7 @@
     const abort = new AbortController();
     const photos = new Map();
     let mode = "view";
+    let groupsOnlySetup = false;
     let step = 0;
     let profileDraft;
     let detailsDraft;
@@ -279,7 +280,8 @@
       }
     }
 
-    function startSetup(profile) {
+    function startSetup(profile, groupsOnly = false) {
+      groupsOnlySetup = groupsOnly;
       isNew = !profile || profile.clubs_only === true;
       profileDraft = { ...storeDefaults(), ...profile };
       detailsDraft = draftDetails(details || {});
@@ -294,7 +296,7 @@
     }
 
     function welcome() {
-      const content = card("Find your next workout partner");
+      const content = card("Join a group or find a workout partner");
       const preview = node("div", undefined, "spotter-setup-preview");
       for (const name of ["mateo", "janelle"]) {
         const portrait = node("img");
@@ -302,13 +304,9 @@
         portrait.alt = "";
         preview.append(portrait);
       }
-      const benefits = node("ul");
-      for (const benefit of ["Discover nearby workout partners", "Join local clubs and browse their message boards", "Chat when you both agree to connect"]) {
-        benefits.append(node("li", benefit));
-      }
-      content.append(preview, node("p", "Meet people who share your training goals, schedule, and gym preferences."), benefits,
-        node("p", "Confirm your age and accept the waiver before answering eight matching questions. Adding a Spotter photo is optional.", "spotter-muted"),
-        button("Sign up for Spotter", () => startSetup(null), true));
+      content.append(preview, node("p", "Join local groups with workout partner matching off. Turn it on whenever you want to use Discover and Matches."),
+        actions(button("Join groups only", () => startSetup(null, true), true),
+          button("Set up workout partner matching", () => startSetup(null))));
       return content;
     }
 
@@ -318,7 +316,7 @@
       waiver.append(node("summary", "Review Spotter liability waiver"), node("p", "Meeting and exercising with other members is voluntary and involves risks, including injury. Spotter connects members. You decide where, how, and with whom you train."),
         node("p", "To the extent permitted by law, you assume those risks and release GRUNTR from claims arising from your voluntary participation in workouts or meetups you arrange through Spotter."));
       const continueButton = button("Agree and continue", () => {
-        if (acceptedAge && acceptedWaiver) show("setup");
+        if (acceptedAge && acceptedWaiver) show(groupsOnlySetup ? "club-setup" : "setup");
       }, true);
       const update = () => { continueButton.disabled = !acceptedAge || !acceptedWaiver; };
       update();
@@ -524,8 +522,11 @@
       }
     }
 
-    function outsidePilot() {
-      const content = card("City clubs");
+    function clubSetup(outsideMatchingArea) {
+      const content = card("Set up your Groups profile");
+      const zip = input("Training ZIP code", profileDraft.zip, value => { profileDraft.zip = value; }, { maxLength: 5 });
+      const zipField = zip.querySelector("input");
+      zipField.inputMode = "numeric";
       const displayName = input("Display name for city clubs", profileDraft.name, value => { profileDraft.name = value; }, { maxLength: 60 });
       const field = displayName.querySelector("input");
       const continueButton = button("Continue to city clubs", () => {
@@ -538,24 +539,28 @@
             p_waiver_version: waiverVersion
           });
           if (!alive()) return;
-          if (updated?.clubs_only !== true && updated?.active !== true) throw new Error("Club access was not confirmed.");
+          if (updated?.clubs_only !== true || updated.active !== false) throw new Error("Club access was not confirmed.");
           mode = "view";
           updateProfile(updated);
           showTab("groups");
         }, "Spotter couldn’t set up club access. Try again.");
       }, true);
-      const update = () => { continueButton.disabled = busy || !field.value.trim(); };
+      const update = () => { continueButton.disabled = busy || !field.value.trim() || !/^\d{5}$/.test(zipField.value.trim()); };
+      zipField.addEventListener("input", update);
       field.addEventListener("input", update);
       update();
-      content.append(node("p", outsidePilotMessage), displayName,
-        actions(button("Change training ZIP", () => show("setup")), continueButton));
+      content.append(node("p", outsideMatchingArea ? outsidePilotMessage
+        : "Choose a display name and enter your training ZIP to find local groups. Workout partner matching stays off."),
+        zip, displayName,
+        actions(button("Back", () => show(outsideMatchingArea ? "setup" : "consent")), continueButton));
       return content;
     }
 
     function clubProfile(profile) {
       const content = card(profile.name || "Your city clubs");
-      content.append(actions(button("Open Groups", () => showTab("groups"), true),
-        button("Set up workout partner matching", () => startSetup(profile))));
+      content.append(node("p", "Workout partner matching is off. You can join groups and set up matching any time.", "spotter-muted"),
+        actions(button("Open Groups", () => showTab("groups"), true),
+          button("Set up workout partner matching", () => startSetup(profile))));
       return content;
     }
 
@@ -733,18 +738,22 @@
       return content;
     }
 
-    function updateActive(profile) {
+    function updateActive(active) {
       return act(async () => {
-        const updated = await rpc("spotter_set_active", { p_active: !profile.active });
-        if (!alive() || !updated) return;
+        const updated = await rpc("spotter_set_active", { p_active: active });
+        if (!alive()) return;
+        if (updated?.active !== active) throw new Error("Matching preference was not confirmed.");
         updateProfile(updated);
-        info = updated.active ? "Spotter profile resumed." : "Spotter profile paused.";
-      }, "Your Spotter visibility could not be updated. Try again.");
+        info = active ? "Workout partner matching is on." : "Workout partner matching is off.";
+      }, "Workout partner matching couldn’t be updated. Try again.");
     }
 
     function readOnlyProfile(profile) {
       const content = card(profile.name || "My Spotter profile");
-      content.append(node("p", profile.active ? "Active on Spotter" : "Paused on Spotter", "spotter-muted"));
+      const matching = check("Workout partner matching", profile.active === true, value => { void updateActive(value); });
+      matching.querySelector("input").disabled = busy;
+      content.append(matching,
+        node("p", "Shows your profile in Discover and enables Matches. Groups are available either way.", "spotter-muted"));
       if (profile.about) content.append(node("p", profile.about));
       const list = node("dl", undefined, "spotter-profile-details");
       const add = (label, detail) => {
@@ -778,7 +787,7 @@
       content.append(list);
       const edit = button("Edit Spotter profile", () => startSetup(profile), true);
       edit.disabled = busy || !details;
-      content.append(actions(edit, button(profile.active ? "Pause profile" : "Resume profile", () => { void updateActive(profile); })));
+      content.append(actions(edit));
       if (!details) {
         if (detailsError) content.append(node("p", "Training details and photos are unavailable.", "spotter-error"),
           button("Reload profile", () => { void loadDetails(); }));
@@ -793,7 +802,7 @@
       const profile = getProfile();
       if (mode === "consent") root.append(consent());
       else if (mode === "setup") root.append(setup());
-      else if (mode === "outside-pilot") root.append(outsidePilot());
+      else if (mode === "outside-pilot" || mode === "club-setup") root.append(clubSetup(mode === "outside-pilot"));
       else if (mode === "photos" && profile) root.append(photoEditor(profile));
       else if (!profile) root.append(welcome());
       else if (profile.clubs_only === true) root.append(clubProfile(profile));

@@ -43,6 +43,9 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
             if (!args.p_adult || args.p_waiver_version !== "spotter-waiver-v1") throw new Error("Missing fixture consent");
             holder.profile = { zip: args.p_zip, name: args.p_display_name, clubs_only: true, active: false };
             return { data: holder.profile };
+          case "spotter_set_active":
+            holder.profile = { ...holder.profile, active: args.p_active };
+            return { data: holder.profile };
           case "spotter_discover_filtered": return { data: holder.members };
           case "spotter_profile_details": return { data: { body_type: "mixed", current_program: "Strength 3× a week", photos: [
             { slot: 1, path: "private/under-review.jpg", status: "pending" }
@@ -230,10 +233,36 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     const welcome = await browser.newPage();
     await useFixtures(welcome, null);
     await welcome.goto(host + "/client-spotter.html#inbox");
-    await welcome.getByRole("button", { name: "Sign up for Spotter" }).click();
+    await welcome.getByRole("button", { name: "Join groups only" }).click();
     assert.equal(await welcome.getByRole("navigation", { name: "Spotter sections" }).count(), 0);
     assert.equal(await welcome.getByRole("button", { name: "Agree and continue" }).isDisabled(), true);
     assert.deepEqual(await welcome.evaluate(() => spotterFixture.calls.map(call => call.name)), ["spotter_get_profile"]);
+
+    await welcome.getByLabel("I’m 18 or older").check();
+    await welcome.getByLabel("I have read and agree to the Spotter waiver.").check();
+    await welcome.getByRole("button", { name: "Agree and continue" }).click();
+    await welcome.getByLabel("Training ZIP code").fill("94103");
+    await welcome.getByLabel("Display name for city clubs").fill("New group member");
+    await welcome.getByRole("button", { name: "Continue to city clubs" }).click();
+    await welcome.getByRole("navigation", { name: "Spotter sections" }).getByRole("button", { name: "Groups" }).waitFor();
+    assert.deepEqual(await welcome.evaluate(() => spotterFixture.calls.map(call => call.name).slice(0, 2)),
+      ["spotter_get_profile", "spotter_enable_clubs"]);
+    assert.equal(await welcome.getByRole("button", { name: "Discover", exact: true }).count(), 0);
+
+    const togglePage = await browser.newPage();
+    await useFixtures(togglePage, activeProfile);
+    await togglePage.goto(host + "/client-spotter.html#profile");
+    const matching = togglePage.getByLabel("Workout partner matching", { exact: true });
+    const toggleNav = togglePage.getByRole("navigation", { name: "Spotter sections" });
+    await matching.uncheck();
+    await togglePage.getByText("Workout partner matching is off.", { exact: true }).waitFor();
+    assert.equal(await toggleNav.getByRole("button", { name: "Matches" }).count(), 0);
+    await toggleNav.getByRole("button", { name: "Groups" }).click();
+    await togglePage.getByRole("heading", { name: "Groups", exact: true }).waitFor();
+    await toggleNav.getByRole("button", { name: "Profile" }).click();
+    await matching.check();
+    await toggleNav.getByRole("button", { name: "Matches" }).waitFor();
+    console.log("PASS groups-only onboarding and toggling matching without losing Groups");
 
     const pilot = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const session = await pilot.context().newCDPSession(pilot);
@@ -241,7 +270,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     await useFixtures(pilot, null, true, true);
     await pilot.goto(host + "/client-spotter.html");
     const pilotButton = name => pilot.getByRole("button", {name, exact: true});
-    await pilotButton("Sign up for Spotter").click();
+    await pilotButton("Set up workout partner matching").click();
     await pilot.getByLabel("I’m 18 or older").check();
     await pilot.getByLabel("I have read and agree to the Spotter waiver.").check();
     await pilotButton("Agree and continue").click();
@@ -276,6 +305,10 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     const signedOut = await browser.newPage();
     await useFixtures(signedOut, null, false);
     await signedOut.goto(host + "/client-spotter.html#groups");
+    await signedOut.getByText(/keep workout partner matching off/).waitFor();
+    assert.equal(await signedOut.getByRole("link", { name: "Request a GRUNTR account" }).getAttribute("href"), "/client-access-request.html");
+    assert.deepEqual(await signedOut.evaluate(() => spotterFixture.calls), []);
+    await signedOut.getByRole("link", { name: "Sign in", exact: true }).click();
     await signedOut.waitForURL("**/client-login.html?return_to=*");
     assert.equal(new URL(signedOut.url()).searchParams.get("return_to"), "/client-spotter.html#groups");
     console.log("PASS Spotter consent gate and login return path");

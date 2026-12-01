@@ -209,6 +209,19 @@ begin
     assert public.spotter_discover_filtered('{}'::jsonb) @> '[{"id":"00000000-0000-4000-8000-000000000302"}]';
     assert public.spotter_joined_city_clubs() #>> '{0,city,name}' = 'Benicia';
     assert public.spotter_club_posts('running','us-place-0605290') #>> '{0,body}' = 'A club-only post';
+
+    assert public.spotter_set_active(false) @> '{"active":false,"clubs_only":false}';
+    assert public.spotter_joined_city_clubs() #>> '{0,city,name}' = 'Benicia';
+    assert public.spotter_club_posts('running','us-place-0605290') #>> '{0,body}' = 'A club-only post';
+    assert public.spotter_post_to_club('running','10000000-0000-4000-8000-000000000302',
+        'Groups are still active','us-place-0605290');
+    begin
+        perform public.spotter_discover_filtered('{}'::jsonb);
+        raise exception 'A member who turned matching off could still use Discover.';
+    exception when insufficient_privilege then null;
+    end;
+    assert public.spotter_set_active(true) @> '{"active":true,"clubs_only":false,"zip":"94103"}';
+    assert public.spotter_discover_filtered('{}'::jsonb) @> '[{"id":"00000000-0000-4000-8000-000000000302"}]';
     assert public.spotter_delete_club_post('running','10000000-0000-4000-8000-000000000301','us-place-0605290');
     assert public.spotter_set_club_membership('running',false,'us-place-0605290');
     assert public.spotter_joined_city_clubs() = '[]'::jsonb;
