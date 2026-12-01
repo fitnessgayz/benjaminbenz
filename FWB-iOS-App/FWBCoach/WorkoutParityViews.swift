@@ -428,7 +428,7 @@ struct WorkoutParityGroupView: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Workout calculators for \(exercise.name)")
-                    .accessibilityHint("Opens the plate and one-rep max calculators")
+                    .accessibilityHint("Opens plate loading, simple addition, and one-rep max calculators")
                     .accessibilityIdentifier("workout.parity.calculators.\(exercise.code)")
                 } else if showsSets {
                     Button {

@@ -3,6 +3,60 @@ import UIKit
 @testable import FWBCoach
 
 final class WorkoutCalculatorsTests: XCTestCase {
+    func testSimpleCalculatorAddsPlateWeightsExactlyAsEntered() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(4)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(2)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(5)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "45 + 25 + 5")
+        XCTAssertEqual(calculator.display, "75")
+    }
+
+    func testSimpleCalculatorKeepsDecimalsExactAndEditsCurrentEntry() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.decimal()
+        calculator.digit(1)
+        calculator.digit(9)
+        calculator.backspace()
+        calculator.add()
+        calculator.add()
+        calculator.decimal()
+        calculator.decimal()
+        calculator.digit(2)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "0.1 + 0.2")
+        XCTAssertEqual(calculator.display, "0.3")
+    }
+
+    func testSimpleCalculatorCanContinueFromAResultOrStartFresh() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(5)
+        calculator.add()
+        calculator.equals()
+        calculator.equals()
+        XCTAssertEqual(calculator.display, "5")
+
+        calculator.add()
+        calculator.digit(2)
+        calculator.equals()
+        XCTAssertEqual(calculator.expression, "5 + 2")
+        XCTAssertEqual(calculator.display, "7")
+
+        calculator.digit(3)
+        XCTAssertEqual(calculator.display, "3")
+        XCTAssertEqual(calculator.expression, "")
+    }
+
     func testOneRepMaxUsesEpleyFormula() throws {
         let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
 
