@@ -89,7 +89,8 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
         let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 25, hour: 12)))
         let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
-        let original = fixture(restTimerOverrides: ["CW01": 60], date: today)
+        var original = fixture(restTimerOverrides: ["CW01": 60], date: today)
+        original.snapshot.gymName = nil
         let store = ActiveWorkoutSessionStore(clientEmail: "client@example.com", previewMode: true, directory: directory)
         store.start(original)
         let originalLogger = UUID()
