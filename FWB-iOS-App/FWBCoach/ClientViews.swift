@@ -372,19 +372,10 @@ private struct ClientHomeWeekPlanner: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .frame(width: showsColumns ? (split?.leadingWidth ?? duoLayout.leadingColumnWidth) : nil)
             VStack(alignment: .leading, spacing: 16) {
-            if let activeSession {
-                resumeSection(activeSession)
-            } else {
-                nextWorkoutSection
-            }
-            if let lastWorkout {
-                FWBRule()
-                lastWorkoutSection(lastWorkout)
-            }
-            if let achievementSnapshot {
-                FWBRule()
-                homeWins(achievementSnapshot)
-            }
+                workoutCard
+                if let achievementSnapshot {
+                    homeWins(achievementSnapshot)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }.frame(maxWidth: .infinity))
@@ -454,19 +445,8 @@ private struct ClientHomeWeekPlanner: View {
             }
             weekActivity(dates: dates, gymDays: gymDays)
 
-            if gymCheckIns.isCheckedInToday {
-                gymCheckInLabel
-                    .accessibilityIdentifier("home.gymCheckIn")
-            } else {
-                Button {
-                    isShowingGymCheckIn = true
-                } label: {
-                    gymCheckInLabel
-                }
-                .buttonStyle(.plain)
-                .disabled(gymCheckIns.isSaving)
-                .accessibilityIdentifier("home.gymCheckIn")
-            }
+            gymCheckIn
+                .frame(maxWidth: .infinity, alignment: .center)
             if let calendarMessage {
                 Text(calendarMessage)
                     .font(FWBFont.caption)
@@ -586,6 +566,29 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
+    private var workoutCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(activeSession == nil ? "NEXT WORKOUT" : "WORKOUT IN PROGRESS")
+                .font(FWBFont.caption.weight(.bold))
+                .tracking(1)
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityAddTraits(.isHeader)
+            if let activeSession {
+                resumeSection(activeSession)
+            } else {
+                nextWorkoutSection
+            }
+            if let lastWorkout {
+                FWBRule()
+                lastWorkoutSection(lastWorkout)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .accessibilityIdentifier("home.workoutCard")
+    }
+
     private var nextWorkoutSection: some View {
         let recommendation = nextWorkout
         return VStack(alignment: .leading, spacing: 8) {
@@ -630,7 +633,10 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     private func lastWorkoutSection(_ lastWorkout: WorkoutHistorySession) -> some View {
-        HStack(spacing: 12) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             NavigationLink {
                 WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail,
                                          onCopy: repeatWorkout, previewMode: previewMode)
@@ -679,17 +685,35 @@ private struct ClientHomeWeekPlanner: View {
         isShowingCopy = true
     }
 
-    private var gymCheckInLabel: some View {
-        HStack(spacing: 8) {
-            Image(systemName: gymCheckIns.isCheckedInToday ? "checkmark.circle.fill" : "location.circle")
-            Text(gymCheckIns.isCheckedInToday ? "Checked In At The Gym" : "Gym Check In")
-            Spacer(minLength: 4)
-            if !gymCheckIns.isCheckedInToday { Image(systemName: "chevron.right") }
+    private var gymCheckIn: some View {
+        Group {
+            if gymCheckIns.isCheckedInToday {
+                gymCheckInLabel
+            } else {
+                Button {
+                    isShowingGymCheckIn = true
+                } label: {
+                    gymCheckInLabel
+                }
+                .buttonStyle(.plain)
+                .disabled(gymCheckIns.isSaving)
+            }
         }
+        .accessibilityIdentifier("home.gymCheckIn")
+    }
+
+    private var gymCheckInLabel: some View {
+        Label(
+            gymCheckIns.isCheckedInToday ? "Checked In At The Gym" : "Gym Check In",
+            systemImage: gymCheckIns.isCheckedInToday ? "checkmark.circle.fill" : "location.circle"
+        )
         .font(FWBFont.subheadline.weight(.semibold))
+        .multilineTextAlignment(.center)
         .foregroundStyle(Color.fwbLime)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(Color.fwbSurfaceSoft, in: Capsule())
+        .contentShape(Capsule())
     }
 
     private func homeWins(_ snapshot: AchievementSnapshot) -> some View {
