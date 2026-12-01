@@ -4,7 +4,8 @@
   const clubNames = {
     running: "Run Club", pickleball: "Pickleball", volleyball: "Volleyball", tennis: "Tennis",
     hiking: "Hiking", cycling: "Cycling", basketball: "Basketball", soccer: "Soccer",
-    frisbee: "Frisbee", swimming: "Swim Club"
+    frisbee: "Frisbee", swimming: "Swim Club", dodgeball: "Dodgeball",
+    kickball: "Kickball", weightlifting: "Weightlifting"
   };
   const waiverVersion = "spotter-club-waiver-v1";
   const waiverTerms = [
