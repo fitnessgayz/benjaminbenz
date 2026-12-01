@@ -8,6 +8,7 @@ enum AppConfiguration {
     static let coachEmail = "benjaminbenz.fit@gmail.com"
 
     static let clientWebPortalURL = URL(string: "https://benjaminbenz.com/client-dashboard.html")!
+    static let publicWebsiteURL = URL(string: "https://gruntr.app/")!
     static let passwordResetURL = URL(string: "fwb://auth/password-reset")!
     static let supportURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=GRUNTR%20support")!
     static let accountDeletionURL = supabaseURL.appendingPathComponent("functions/v1/delete-account")

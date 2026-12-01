@@ -2765,10 +2765,6 @@ struct AccountView: View {
                     }
 
                     SettingsGroup(title: "ACCOUNT") {
-                        if !account.isCoach, !programStore.isPreview, matches("Weekly coach check-in") {
-                            WeeklyCoachCheckInLink(clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted)
-                                .accessibilityIdentifier("settings.weeklyCoachCheckIn")
-                        }
                         if matches("Notifications") {
                             settingsLink(.notifications, title: "Notifications", icon: "bell", detail: notificationPermissionLabel) {
                                 NotificationPreferencesView(account: account)
@@ -2859,6 +2855,13 @@ struct AccountView: View {
                             settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
                                 ClientTutorialVideoView()
                             }.accessibilityIdentifier("settings.appTutorial")
+                        }
+                        if matches("Invite a friend share GRUNTR") {
+                            ShareLink(item: AppConfiguration.publicWebsiteURL, message: Text("Join me on GRUNTR.")) {
+                                SettingsRow(title: "Invite a friend", icon: "person.badge.plus", trailingIcon: "square.and.arrow.up")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("settings.inviteFriend")
                         }
                         Link(destination: AppConfiguration.clientWebPortalURL) {
                             SettingsRow(title: "Open web app", icon: "globe")
