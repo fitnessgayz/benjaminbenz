@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 
 const site = path.resolve(__dirname, "..");
 const host = "https://gruntr.example.test";
@@ -11,10 +11,11 @@ const partner = {
   name: "Taylor <member>",
   goals: ["Build strength"],
   availability: ["Weekday mornings"],
+  level: "Advanced",
   preferences: ["Accountability"],
   gender: "woman",
   about: "Safety-first gym sessions.",
-  portrait_path: null
+  portrait_path: "synthetic/main.jpg"
 };
 const activeProfile = { active: true, name: "Synthetic client", goals: [], preferences: [], availability: [], zip: "94103" };
 
@@ -22,6 +23,17 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
   await page.addInitScript(({ account, partner, profile, signedIn, pilotEnabled }) => {
     window.spotterFixture = { calls: [], profile, signedIn, members: [partner], connections: [], joined: false };
     const holder = window.spotterFixture;
+    const farther = { ...partner, id: "second-member", name: "Jordan", portrait_path: null };
+    if (profile?.active) holder.members.push(farther);
+    holder.photoDownloads = [];
+    holder.details = { body_type: "mixed", current_program: "Strength 3× a week", height_inches: 72,
+      weight_lb: 175, activities: "Hiking", joined_clubs: ["San Francisco Run Club"],
+      availability_schedule: ["mon", "tue", "wed", "thu", "fri"].map(day => ({day, periods: ["morning"]})),
+      shared_stats: { workouts: 1, working_sets: 27, streak_weeks: 1 }, photos: [
+        { slot: 0, path: partner.portrait_path, status: "approved" },
+        { slot: 1, path: "synthetic/approved.jpg", status: "approved" },
+        { slot: 2, path: "synthetic/under-review.jpg", status: "pending" }
+      ] };
     const session = { access_token: "synthetic", user: account };
     const auth = {
       getSession: async () => ({ data: { session: holder.signedIn ? session : null }, error: null }),
@@ -31,7 +43,10 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     };
     window.fixtureSupabase = { createClient: () => ({
       auth,
-      storage: { from() { return { download: async () => ({ error: { status: 404 } }) }; } },
+      storage: { from() { return { download: async (path) => {
+        holder.photoDownloads.push(path);
+        return { data: await (await fetch("/images/spotter/demo-mateo.jpg")).blob() };
+      } }; } },
       async rpc(name, args) {
         holder.calls.push({ name, args });
         switch (name) {
@@ -46,14 +61,19 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
           case "spotter_set_active":
             holder.profile = { ...holder.profile, active: args.p_active };
             return { data: holder.profile };
-          case "spotter_discover_filtered": return { data: holder.members };
-          case "spotter_profile_details": return { data: { body_type: "mixed", current_program: "Strength 3× a week", photos: [
-            { slot: 1, path: "private/under-review.jpg", status: "pending" }
-          ] } };
-          case "spotter_connect":
-            holder.members = [];
+          case "spotter_discover_filtered": {
+            if (args.p_offset > 0) return { data: holder.extraPage || [] };
+            const matches = args.p_filters?.gender ? holder.members.filter(member => member.gender === args.p_filters.gender) : holder.members;
+            return { data: matches };
+          }
+          case "spotter_save_profile":
+            holder.profile = args.p_profile;
+            return { data: holder.profile };
+          case "spotter_profile_details": return { data: holder.details };
+          case "spotter_connect_intent":
+            holder.members = holder.members.filter(member => member.id !== args.p_member_id);
             holder.connections.push({ id: "request-1", status: "pending", direction: "outgoing", member: partner });
-            return { data: true };
+            return { data: "saved" };
           case "spotter_connections": return { data: holder.connections };
           case "spotter_cancel_request":
             if (holder.failCancellation) return { error: { message: "Request could not be canceled" } };
@@ -67,8 +87,10 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
             return { data: { default_city: city, cities: [] } };
           }
           case "spotter_accept_club_waiver_and_join": holder.joined = true; return { data: true };
+          case "spotter_set_club_membership": holder.joined = args.p_joined; return { data: true };
           case "spotter_local_clubs": return { data: [{ id: "running", member_count: 2, joined: holder.joined, waiver_accepted: holder.joined }] };
-          case "spotter_club_posts": return { data: [] };
+          case "spotter_club_posts":
+          case "spotter_messages": return { data: [] };
           case "spotter_joined_city_clubs": return { data: [] };
           default: return { error: { message: "Unexpected fixture RPC " + name } };
         }
@@ -99,10 +121,11 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.GRUNTR_BROWSER, headless: true });
+  const browser = await (process.env.GRUNTR_WEBKIT ? webkit : chromium)
+    .launch({ executablePath: process.env.GRUNTR_BROWSER, headless: true });
   try {
-    for (const [width, theme] of [[320, "light"], [1200, "dark"]]) {
-      const page = await browser.newPage({ viewport: { width, height: 840 } });
+    for (const [width, height, theme] of [[320, 568, "light"], [390, 730, "dark"], [1200, 840, "dark"]]) {
+      const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500 });
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       await useFixtures(page, activeProfile);
@@ -111,14 +134,14 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       await page.goto(host + "/client-spotter.html");
       const heading = value => page.getByRole("heading", { name: value, exact: true });
       const button = value => page.getByRole("button", { name: value, exact: true });
-      await heading(partner.name).waitFor();
+      await button("View profile for " + partner.name).waitFor();
       assert.equal(await page.locator("html").getAttribute("data-client-theme"), theme);
-      const expectedCanvas = theme === "light" ? "rgb(244, 245, 239)" : "rgb(24, 25, 29)";
+      const expectedCanvas = theme === "light" ? "rgb(244, 244, 240)" : "rgb(24, 25, 29)";
       assert.deepEqual(await page.evaluate(() => [
         getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor
       ]), [expectedCanvas, expectedCanvas]);
       assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"),
-        theme === "light" ? "#f4f5ef" : "#18191d");
+        theme === "light" ? "#f4f4f0" : "#18191d");
       assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"),
         "/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1");
       assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),
@@ -130,59 +153,73 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       assert.equal(await page.getByLabel("Light").count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       const navigation = page.getByRole("navigation", { name: "Spotter sections" });
-      const navNames = ["Discover", "Groups", "Matches", "Profile", "Inbox"];
-      assert.deepEqual((await navigation.getByRole("button").allTextContents()).map(text => text.trim()), navNames);
+      const navNames = ["Discover", "Groups", "Matches", "Profile"];
+      for (const name of navNames) assert.equal(await navigation.getByRole("button", { name, exact: true }).count(), 1);
       await navigation.evaluate(nav => {
         const assert = (ok, message) => { if (!ok) throw new Error(message); };
-        const buttons = [...nav.querySelectorAll("button")].map(button => button.getBoundingClientRect());
+        const tabs = [...nav.querySelectorAll("button")].map(button => button.getBoundingClientRect());
         const dock = nav.getBoundingClientRect();
-        assert(dock.bottom < innerHeight && innerHeight - dock.bottom < 24, "Spotter dock should float above the viewport bottom");
+        assert(dock.bottom <= innerHeight, "The Spotter dock fits above the viewport edge");
         assert(dock.left > 0 && Math.abs(dock.left - (innerWidth - dock.right)) < 1, "Spotter dock should float in the center");
-        assert(buttons.every(button => button.top === buttons[0].top), "All five Spotter tabs should share one row");
-        assert(buttons.every(button => button.width >= 44 && button.height >= 44), "Spotter tabs should keep 44px touch targets");
-        assert(buttons.at(-1).right <= dock.right, "Inbox should fit on screen at default text size");
+        assert(tabs.every(button => button.top === tabs[0].top), "All four Spotter tabs should share one row");
+        assert(tabs.every(button => button.width >= 44 && button.height >= 44), "Spotter tabs should keep 44px touch targets");
+        assert(document.querySelector("main").getBoundingClientRect().bottom <= dock.top, "The dock must never cover content");
       });
-      const expandedHeight = await navigation.evaluate(nav => nav.offsetHeight);
-      await page.locator("#spotter-content").evaluate(main => { main.style.minHeight = "150vh"; });
-      await page.evaluate(() => window.scrollTo(0, 240));
-      await page.waitForFunction(height => document.querySelector("[data-spotter-navigation][data-compact]")?.offsetHeight <= height - 12, expandedHeight);
-      assert.equal(await navigation.getByRole("button").count(), navNames.length);
-      await page.evaluate(() => window.scrollTo(0, 100));
-      await page.waitForFunction(height => document.querySelector("[data-spotter-navigation]:not([data-compact])")?.offsetHeight === height, expandedHeight);
-      await page.evaluate(() => window.scrollTo(0, 240));
-      await page.waitForFunction(() => !!document.querySelector("[data-spotter-navigation][data-compact]"));
-      await navigation.getByRole("button", { name: "Inbox", exact: true }).click();
-      await heading("Inbox").waitFor();
-      assert.equal(await page.evaluate(() => scrollY), 0);
-      assert.equal(await navigation.getAttribute("data-compact"), null);
-      await navigation.getByRole("button", { name: "Discover", exact: true }).click();
-      await heading(partner.name).waitFor();
-      await page.locator("#spotter-content").evaluate(main => { main.style.minHeight = ""; });
-      await button("View profile").click();
-      await page.getByText("Strength 3× a week", { exact: true }).waitFor();
-      assert.equal(await page.getByRole("button", { name: "Report photo" }).count(), 0);
+      await heading("Nearby").waitFor();
+      assert.deepEqual(await page.locator("#spotter-discover li strong").allTextContents(), [partner.name, "Jordan"]);
+      await page.getByText("Closest first", { exact: true }).waitFor();
+      await button("View profile for " + partner.name).click();
+      const preview = page.getByRole("dialog");
+      await preview.getByText("San Francisco Run Club", { exact: true }).waitFor();
+      assert.equal(await preview.getByText("Strength 3× a week", { exact: true }).count(), 0);
+      assert.equal(await preview.getByText("Safety-first gym sessions.", { exact: true }).count(), 0);
+      assert.equal(await preview.getByText("Availability", { exact: true }).count(), 1);
+      assert.equal(await preview.getByText("Looking for", { exact: true }).count(), 1);
+      await preview.evaluate(dialog => {
+        const rect = dialog.getBoundingClientRect();
+        const footer = dialog.querySelector("footer").getBoundingClientRect();
+        if (rect.bottom > innerHeight || footer.bottom > rect.bottom) throw new Error("Connect must fit inside the preview on mobile");
+        const training = dialog.querySelector(".spotter-preview-training").getBoundingClientRect();
+        if (innerHeight >= 700 && training.bottom > footer.top) throw new Error("Preview details and Connect should fit together on screen");
+      });
+      assert.equal(await page.evaluate(() => spotterFixture.photoDownloads.includes("synthetic/approved.jpg")), false);
       await button("Close").click();
-      await button("Next").click();
-      await heading("Mateo").waitFor();
-      await button("Previous").click();
-      await heading(partner.name).waitFor();
+      await button("Browse demo profiles").click();
+      await heading("Demo profiles").waitFor();
+      await button("View profile for Mateo").waitFor();
+      await button("Back to nearby profiles").click();
       await button("Filters").click();
       await page.getByLabel("Partner gender").selectOption("woman");
+      await page.getByLabel("Search radius").selectOption("10");
       await button("Apply filters").click();
-      await button("Next").click();
-      await heading("Janelle").waitFor();
-      await button("Previous").click();
+      await button("Search area, Within 10 mi").waitFor();
+      await button("View profile for " + partner.name).click();
       await button("Connect").click();
-      await page.getByText("Connection request sent.", { exact: true }).waitFor();
-      assert.equal(await page.evaluate(() => spotterFixture.calls.filter(call => call.name === "spotter_connect").length), 1);
+      await page.getByText("Interest saved. They’ll only know if you both connect.", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => spotterFixture.calls.filter(call => call.name === "spotter_connect_intent").length), 1);
+
       await button("Groups").click();
-      await heading("San Francisco Run Club").waitFor();
+      const join = button("Join San Francisco Run Club");
+      await join.waitFor();
+      await page.locator(".spotter-city-picker summary").click();
+      await page.getByLabel("Find a city").fill("San Francisco");
+      await button("Search").click();
+      await page.getByText("No cities found.").waitFor();
+      await join.click();
+      await button("Agree and join").waitFor();
+      await page.getByLabel("I’ve read and agree to this club waiver.").check();
+      await button("Agree and join").click();
+      await button("Open club board for San Francisco Run Club").click();
+      await page.getByText("No posts yet. Start the conversation with your club.").waitFor();
+      await page.getByText("Club options", { exact: true }).click();
+      await button("Leave").waitFor();
+
       await button("Matches").click();
       await heading("Matches").waitFor();
-      await button("Requests").click();
-      await heading("Requests").waitFor();
-      assert.equal(await navigation.getByRole("button", { name: "Matches", exact: true }).getAttribute("aria-current"), "page");
-      const cancel = button("Cancel request to " + partner.name);
+      await button("Saved interests").click();
+      await heading("Saved interests").waitFor();
+      assert.equal(await button("Matches").getAttribute("aria-current"), "page");
+      const cancel = button("Remove interest in " + partner.name);
       await cancel.waitFor();
       await page.evaluate(() => {
         spotterFixture.connections.push({
@@ -191,39 +228,57 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
         spotterFixture.failCancellation = true;
       });
       await button("Refresh").click();
-      await button("Accept").waitFor();
-      assert.equal(await page.getByRole("button", { name: /^Cancel request/ }).count(), 1);
+      await cancel.waitFor();
+      assert.equal(await page.getByText("Incoming member").count(), 0);
       await cancel.click();
-      await page.getByRole("alert").filter({ hasText: "couldn’t cancel this request" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "couldn’t remove your interest" }).waitFor();
       await page.evaluate(() => { spotterFixture.failCancellation = false; });
       await cancel.click();
-      await page.getByText("Request canceled.", { exact: true }).waitFor();
-      await button("Accept").waitFor();
-      assert.equal(await cancel.count(), 0);
-      assert.deepEqual(await page.evaluate(() =>
-        spotterFixture.calls.filter(call => call.name === "spotter_cancel_request").map(call => call.args)
-      ), [{ p_connection_id: "request-1" }, { p_connection_id: "request-1" }]);
-      await page.locator("#spotter-network").getByRole("button", { name: "Back", exact: true }).click();
-      await heading("Matches").waitFor();
-      await button("Profile").click();
-      await heading("Synthetic client").waitFor();
-      assert.equal(await button("Requests").count(), 0);
-      await page.goto(host + "/client-spotter.html#requests");
-      await heading("Requests").waitFor();
-      assert.equal(await navigation.getByRole("button", { name: "Matches", exact: true }).getAttribute("aria-current"), "page");
-      await button("Discover").click();
-      await heading(partner.name).waitFor();
-      await button("Profile").click();
-      await heading("Synthetic client").waitFor();
+      await page.getByText("Interest removed.", { exact: true }).waitFor();
+      await page.evaluate(partner => {
+        spotterFixture.connections.push({ id: "accepted-1", status: "accepted", member: partner, unread_count: 3 });
+      }, partner);
+      await button("Matches").click();
+      await heading("Build strength").waitFor();
+      await button("Message " + partner.name + ", 3 unread").waitFor();
+      await button("View profile for " + partner.name).click();
+      await page.getByText("Shared training stats", { exact: true }).waitFor();
+      const headings = await page.locator(".spotter-member-profile dt").allTextContents();
+      assert(headings.indexOf("Height") < headings.indexOf("Training goals"));
+      assert(headings.indexOf("Activities") < headings.indexOf("Strength workouts · last 30 days"));
+      await page.getByText("1 of 2", { exact: true }).waitFor();
+      if (width === 390) {
+        await page.locator(".spotter-photo-track").evaluate(track => track.scrollTo({left: track.clientWidth}));
+      } else {
+        await button("Next photo").click();
+      }
+      await page.getByText("2 of 2", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => spotterFixture.photoDownloads.includes("synthetic/approved.jpg")), true);
+      assert.equal(await page.evaluate(() => spotterFixture.photoDownloads.includes("synthetic/under-review.jpg")), false);
+      await button("Message").evaluate(control => {
+        control.scrollIntoView({ block: "end" });
+        const dock = document.querySelector(".spotter-navigation").getBoundingClientRect();
+        if (control.getBoundingClientRect().bottom > dock.top) throw new Error("Message must stay above the dock");
+      });
+      await button("Matches").click();
       await button("Inbox").click();
       await heading("Inbox").waitFor();
+      await button("Profile").click();
+      await heading("Synthetic client").waitFor();
+      await page.getByRole("switch", { name: "Workout partner matching", exact: true }).waitFor();
+      await button("Open profile photo").click();
+      await page.getByRole("dialog", { name: "Profile photo" }).getByRole("img").waitFor();
+      await button("Close").click();
+      await button("Open photo 2").waitFor();
+      await button("Manage photos").click();
+      await heading("Photos").waitFor();
+      await button("Back to profile").click();
+      await heading("Synthetic client").waitFor();
       if (width === 320) {
         await page.addStyleTag({ content: "html { font-size: 200%; }" });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        await navigation.getByRole("button", { name: "Discover", exact: true }).click();
-        await heading("Discover").waitFor();
-        await navigation.getByRole("button", { name: "Inbox", exact: true }).click();
-        await heading("Inbox").waitFor();
+        await button("Discover").click();
+        await button("Filters").waitFor();
       }
       assert.deepEqual(errors, []);
       console.log("PASS Spotter controls, identity, privacy projections and " + theme + " theme at " + width + " px");
@@ -265,8 +320,10 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     console.log("PASS groups-only onboarding and toggling matching without losing Groups");
 
     const pilot = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const session = await pilot.context().newCDPSession(pilot);
-    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    if (!process.env.GRUNTR_WEBKIT) {
+      const session = await pilot.context().newCDPSession(pilot);
+      await session.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+    }
     await useFixtures(pilot, null, true, true);
     await pilot.goto(host + "/client-spotter.html");
     const pilotButton = name => pilot.getByRole("button", {name, exact: true});
@@ -283,15 +340,15 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     assert.equal(await pilotButton("Continue to city clubs").isDisabled(), true);
     await pilot.getByLabel("Display name for city clubs").fill("Synthetic club member");
     await pilotButton("Continue to city clubs").click();
-    await pilot.getByRole("heading", {name: "Benicia Run Club", exact: true}).waitFor();
+    await pilotButton("Join Benicia Run Club").waitFor();
     const pilotNav = pilot.getByRole("navigation", {name: "Spotter sections"});
-    assert.deepEqual(await pilotNav.getByRole("button").allTextContents().then(labels => labels.map(label => label.trim())), ["Groups", "Profile"]);
+    assert.deepEqual(await pilotNav.getByRole("button").evaluateAll(tabs => tabs.map(tab => tab.getAttribute("aria-label"))), ["Groups", "Profile"]);
     assert.equal(await pilot.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await pilotButton("Review waiver to join").first().click();
+    await pilotButton("Join Benicia Run Club").click();
     assert.equal(await pilotButton("Agree and join").isDisabled(), true);
     await pilot.getByLabel("I’ve read and agree to this club waiver.").check();
     await pilotButton("Agree and join").click();
-    await pilotButton("Open club board").click();
+    await pilotButton("Open club board for Benicia Run Club").click();
     await pilot.getByText("No posts yet. Start the conversation with your club.").waitFor();
     assert.equal(await pilot.evaluate(() => spotterFixture.calls.some(call => ["spotter_save_profile", "spotter_discover_filtered"].includes(call.name))), false);
     await pilotNav.getByRole("button", {name: "Profile"}).click();
@@ -300,12 +357,12 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
     await pilot.getByLabel("Training ZIP code").fill("94103");
     await pilotButton("Continue").click();
     await pilot.getByRole("heading", {name: "Training goals", exact: true}).waitFor();
-    console.log("PASS Spotter pilot eligibility, club-only enrollment and waiver at mobile width in standalone emulation");
+    console.log("PASS Spotter pilot eligibility, club-only enrollment and waiver at mobile width" + (process.env.GRUNTR_WEBKIT ? "" : " in standalone emulation"));
 
     const signedOut = await browser.newPage();
     await useFixtures(signedOut, null, false);
     await signedOut.goto(host + "/client-spotter.html#groups");
-    await signedOut.getByText(/keep workout partner matching off/).waitFor();
+    await signedOut.getByText(/turn on Discover and Matches later/).waitFor();
     assert.equal(await signedOut.getByRole("link", { name: "Request a GRUNTR account" }).getAttribute("href"), "/client-access-request.html");
     assert.deepEqual(await signedOut.evaluate(() => spotterFixture.calls), []);
     await signedOut.getByRole("link", { name: "Sign in", exact: true }).click();

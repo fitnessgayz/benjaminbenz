@@ -8,7 +8,7 @@
   const goals = ["Build strength", "Gain muscle", "Improve endurance", "Stay consistent", "Improve overall fitness", "Manage weight"];
   const days = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
   const periods = [["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]];
-  const dayLabels = Object.fromEntries(days);
+  const radii = [5, 10, 25, 50];
   const demos = [
     ["Mateo", "man", "Build strength", "Intermediate", "demo-mateo.jpg", "A regular workout buddy", "M · W · F evenings, 6–8 PM", ["mon", "wed", "fri"], ["evening"]],
     ["Janelle", "woman", "Build strength", "Intermediate", "demo-janelle.jpg", "A training partner for meet prep", "T · Th mornings, 6:30–8 AM", ["tue", "thu"], ["morning"]],
@@ -20,23 +20,32 @@
     preferences: [preference], availabilityDays, availabilityPeriods, availability: []
   }));
 
+  const content = document.querySelector("#spotter-content");
   const discover = document.querySelector("[data-spotter-discover]");
   const profileRoot = document.querySelector("[data-spotter-profile]");
   const networkRoot = document.querySelector("[data-spotter-network]");
   const nav = document.querySelector("[data-spotter-navigation]");
   const status = document.querySelector("[data-spotter-loading]");
   const signedOutPreview = document.querySelector("[data-spotter-preview]");
+  const notifications = document.querySelector("[data-spotter-notifications]");
   const notice = document.querySelector("[data-spotter-notice]");
   const dialog = document.querySelector("[data-spotter-dialog]");
   const dialogTitle = dialog.querySelector("[data-spotter-dialog-title]");
   const dialogContent = dialog.querySelector("[data-spotter-dialog-content]");
   const auth = window.FWB_AUTH_SESSION;
   let client, user, profile, preferences, profileView, networkView;
-  let tab, members = [], nextOffset = 0, more = false, cursor = 0, discoveryVersion = 0;
+  let tab, members = [], nextOffset = 0, more = false, discoveryVersion = 0;
   let discoveryLoading = false, discoveryError = "", working = false, closed = false;
   let activeDialog = 0;
-  let dockScrollAnchor = Math.max(0, window.scrollY);
+  let browsingDemos = false;
   const imageURLs = new Map();
+  const nearbyPhotos = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      nearbyPhotos.unobserve(target);
+      void showStoredPhoto(target, target.dataset.photoPath);
+    }
+  }, {root: content, rootMargin: "160px 0px"});
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -99,6 +108,7 @@
   }
 
   function clearImages() {
+    nearbyPhotos.disconnect();
     for (const url of imageURLs.values()) URL.revokeObjectURL(url);
     imageURLs.clear();
   }
@@ -168,7 +178,7 @@
     discoveryError = "";
     members = [];
     more = false;
-    cursor = 0;
+    browsingDemos = false;
     clearImages();
     if (tab) showTab(tab);
   }
@@ -188,17 +198,16 @@
       if (tab === "discover") clearImages();
       if (tab && !["profile", "discover"].includes(tab)) networkView.dispose?.();
       if (tab) {
+        content.scrollTop = 0;
         window.scrollTo(0, 0);
-        nav.removeAttribute("data-compact");
-        dockScrollAnchor = 0;
       }
     }
     tab = next;
-    nav.hidden = !profile;
+    nav.hidden = notifications.hidden = !profile;
     nav.toggleAttribute("data-clubs-only", clubsOnly);
     nav.querySelectorAll("[data-spotter-tab]").forEach(node => {
       node.hidden = clubsOnly && !["groups", "profile"].includes(node.dataset.spotterTab);
-      if (node.dataset.spotterTab === (next === "requests" ? "matches" : next)) node.setAttribute("aria-current", "page");
+      if (node.dataset.spotterTab === (["requests", "inbox"].includes(next) ? "matches" : next)) node.setAttribute("aria-current", "page");
       else node.removeAttribute("aria-current");
     });
     discover.hidden = next !== "discover";
@@ -209,22 +218,21 @@
     if (next === "profile") {
       profileView.render();
     } else if (next === "discover") {
-      renderDiscover();
       if (nextOffset === 0 && !discoveryLoading) void loadMembers(true);
+      else renderDiscover();
     } else {
       networkView.render(next);
     }
   }
 
-  async function loadMembers(reset = false, advance = false) {
+  async function loadMembers(reset = false) {
     if (closed || profile?.active !== true || (discoveryLoading && !reset)) return;
     const version = ++discoveryVersion;
-    const previous = visibleMembers()[cursor]?.id;
     if (reset) {
       clearImages();
       nextOffset = 0;
       members = [];
-      cursor = 0;
+      browsingDemos = false;
       more = false;
     }
     discoveryLoading = true;
@@ -240,11 +248,6 @@
       members = [...unique.values()];
       nextOffset += page.length;
       more = page.length === pageSize;
-      if (advance) {
-        const list = visibleMembers();
-        const oldIndex = list.findIndex(member => member.id === previous);
-        cursor = Math.min(Math.max(0, oldIndex + 1), Math.max(0, list.length - 1));
-      }
     } catch (_) {
       if (version === discoveryVersion) discoveryError = "Discover couldn’t refresh. Try again.";
     } finally {
@@ -266,7 +269,7 @@
     };
   }
 
-  function visibleMembers() {
+  function demoMembers() {
     const options = filters();
     const filteredDemos = preferences.demos ? demos.filter(member =>
       (!options.gender || options.gender === member.gender) &&
@@ -276,30 +279,22 @@
       (!options.days.length || options.days.some(item => member.availabilityDays.includes(item))) &&
       (!options.periods.length || options.periods.some(item => member.availabilityPeriods.includes(item)))
     ) : [];
-    return [...members, ...filteredDemos].filter(member => !preferences.hidden.has(member.id));
+    return filteredDemos.filter(member => !preferences.hidden.has(member.id));
   }
 
-  function browse(delta) {
-    const list = visibleMembers();
-    if (delta > 0 && more) {
-      const next = list[cursor + 1];
-      if ((!next || next.demo) && !list[cursor]?.demo) {
-        if (!discoveryLoading) void loadMembers(false, true);
-        return;
-      }
-    }
-    cursor = Math.max(0, Math.min(cursor + delta, list.length - 1));
-    renderDiscover();
-  }
-
-  function portrait(member) {
-    const figure = element("figure", null, "spotter-portrait");
+  function portrait(member, className = "") {
+    const figure = element("span", null, ("spotter-portrait " + className).trim());
     figure.setAttribute("aria-hidden", "true");
     figure.append(element("span", String(member.name || "?").slice(0, 1).toUpperCase()));
     if (member.image) {
       addPortrait(figure, "/images/spotter/" + member.image);
     } else if (member.portrait_path) {
-      void showStoredPhoto(figure, member.portrait_path);
+      if (className === "spotter-row-portrait") {
+        figure.dataset.photoPath = member.portrait_path;
+        nearbyPhotos.observe(figure);
+      } else {
+        void showStoredPhoto(figure, member.portrait_path);
+      }
     }
     return figure;
   }
@@ -334,94 +329,104 @@
   }
 
   function renderDiscover() {
-    const list = visibleMembers();
-    cursor = Math.min(cursor, Math.max(0, list.length - 1));
-    const member = list[cursor];
+    nearbyPhotos.disconnect();
+    const nearby = members.filter(member => !preferences.hidden.has(member.id));
+    const examples = demoMembers();
+    const showingDemos = examples.length > 0 && (browsingDemos || (!nearby.length && !more && !discoveryLoading && !discoveryError));
     const heading = element("div", null, "spotter-heading-row");
-    heading.append(element("h2", "Discover"), button("Filters", openFilters));
+    const title = element("div");
+    title.append(element("h2", showingDemos ? "Demo profiles" : "Nearby"));
+    if (!showingDemos && profile.zip) title.append(element("p", "Training ZIP " + profile.zip, "spotter-muted"));
+    heading.append(title, button("Filters", openFilters));
     discover.replaceChildren(heading);
-    if (discoveryLoading && !member) discover.append(element("p", "Finding workout partners…", "spotter-muted"));
+
+    if (showingDemos) {
+      if (nearby.length) discover.append(button("Back to nearby profiles", () => {
+        browsingDemos = false;
+        content.scrollTop = 0;
+        renderDiscover();
+      }));
+      else discover.append(element("p", "No nearby profiles match right now. You can browse these examples.", "spotter-muted"));
+    } else {
+      const controls = element("div", null, "spotter-actions spotter-discovery-controls");
+      const area = profile.search_area === "radius" && profile.radius ? `Within ${profile.radius} mi` : "Same ZIP";
+      const areaButton = button(area, openFilters);
+      areaButton.setAttribute("aria-label", "Search area, " + area);
+      controls.append(areaButton, element("span", "Closest first", "spotter-muted"));
+      discover.append(controls);
+    }
+
+    const list = element("ul", null, "spotter-list");
+    for (const member of showingDemos ? examples : nearby) {
+      const row = element("li");
+      const name = member.name || "Spotter member";
+      const open = iconButton("View profile for " + name, "m9 18 6-6-6-6", () => showMember(member), "spotter-list-row");
+      open.removeAttribute("title");
+      const summary = element("span", null, "spotter-row-summary");
+      summary.append(element("strong", name));
+      const meta = [member.goals?.find(Boolean), member.schedule || member.availability?.find(Boolean)].filter(Boolean).join(" · ");
+      if (meta) summary.append(element("span", meta, "spotter-muted"));
+      open.prepend(portrait(member, "spotter-row-portrait"), summary);
+      row.append(open);
+      list.append(row);
+    }
+    if (list.children.length) discover.append(list);
+    if (discoveryLoading) discover.append(element("p", "Finding workout partners…", "spotter-muted"));
     if (discoveryError) discover.append(element("p", discoveryError, "spotter-error"));
-    if (!member) {
-      if (!discoveryLoading) {
-        const empty = element("div", null, "spotter-card");
-        empty.append(element("p", "No profiles match your filters right now."),
-          button(more ? "Load more" : "Refresh", () => loadMembers(!more)));
-        discover.append(empty);
-      }
-      return;
-    }
+    if (!list.children.length && !discoveryLoading && !discoveryError) discover.append(element("p", "No profiles match your filters right now.", "spotter-muted"));
 
-    const card = element("article", null, "spotter-card spotter-discover-card");
-    const visual = portrait(member);
-    const content = element("div", null, "spotter-stack");
-    let start;
-    visual.addEventListener("pointerdown", event => { start = { x: event.clientX, y: event.clientY }; });
-    visual.addEventListener("pointercancel", () => { start = undefined; });
-    visual.addEventListener("pointerup", event => {
-      if (!start) return;
-      const dx = event.clientX - start.x;
-      const dy = event.clientY - start.y;
-      start = undefined;
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) browse(dx < 0 ? 1 : -1);
-    });
-    if (member.demo) {
-      const label = element("div");
-      label.append(element("span", "Demo", "spotter-demo-label"));
-      content.append(label);
+    const actions = element("div", null, "spotter-actions spotter-list-actions");
+    if (more && !showingDemos) {
+      const load = button("Load more", () => {
+        const priorCount = list.children.length;
+        void loadMembers().then(() => discover.querySelectorAll(".spotter-list-row")[priorCount]?.focus({ preventScroll: true }));
+      });
+      load.disabled = discoveryLoading;
+      actions.append(load);
     }
-    content.append(element("h3", member.name || "Spotter member"));
-    const meta = [...(member.goals || []), ...(member.availability || [])].filter(Boolean).join(" · ");
-    if (meta) content.append(element("p", meta, "spotter-meta"));
-    content.append(button("View profile", () => showMember(member)));
-    const media = element("div", null, "spotter-discover-media");
-    const previous = iconButton("Previous", "m15 18-6-6 6-6", () => browse(-1), "spotter-deck-arrow spotter-deck-previous");
-    previous.disabled = cursor <= 0;
-    const next = iconButton("Next", "m9 18 6-6-6-6", () => browse(1), "spotter-deck-arrow spotter-deck-next");
-    next.disabled = (cursor >= list.length - 1 && !more) || discoveryLoading;
-    media.append(visual, previous, next);
-    card.append(media, content);
-
-    const decisions = element("div", null, "spotter-actions spotter-discover-decisions");
-    const hide = button("Hide", () => {
-      preferences.hidden.add(member.id);
+    if (!showingDemos && nearby.length && examples.length) actions.append(button("Browse demo profiles", () => {
+      browsingDemos = true;
+      content.scrollTop = 0;
+      renderDiscover();
+    }));
+    if (preferences.hidden.size) actions.append(button("Show hidden profiles", () => {
+      preferences.hidden.clear();
       savePreferences();
       renderDiscover();
-      if (!visibleMembers().length && more) void loadMembers();
-    });
-    const refresh = iconButton("Refresh", "M20 11a8 8 0 1 1-2.2-5.5L21 8m0-5v5h-5", () => loadMembers(true), "spotter-secondary spotter-icon-button");
-    const connect = button("Connect", () => connectMember(member), "spotter-primary");
-    connect.disabled = hide.disabled = working;
+    }));
+    const refresh = button("Refresh", () => { content.scrollTop = 0; void loadMembers(true); });
     refresh.disabled = discoveryLoading;
-    decisions.append(hide, refresh, connect);
-    discover.append(card, decisions);
+    actions.append(refresh);
+    discover.append(actions);
   }
 
-  async function connectMember(member) {
+  async function connectMember(member, control, status) {
     if (member.demo) {
-      notify("This is a demo profile. Real members only get notified if you both connect.");
+      status.textContent = "This is a demo profile.";
       return;
     }
     if (working) return;
     working = true;
-    renderDiscover();
+    control.disabled = true;
     try {
       const result = await rpc("spotter_connect_intent", { p_member_id: member.id });
       if (result !== "saved" && result !== "matched") throw new Error();
+      if (dialog.contains(control) && dialog.open) dialog.close();
       members = members.filter(candidate => candidate.id !== member.id);
       notify(result === "matched" ? "It’s a match! Open Matches to chat."
         : "Interest saved. They’ll only know if you both connect.");
       await loadMembers(true);
     } catch (_) {
-      notify("Spotter couldn’t save your interest. Try again.", true);
+      status.textContent = "Spotter couldn’t save your interest. Try again.";
     } finally {
       working = false;
-      if (tab === "discover") renderDiscover();
+      control.disabled = false;
     }
   }
 
-  function openDialog(title) {
+  function openDialog(title, isProfile = false) {
     const request = ++activeDialog;
+    dialog.toggleAttribute("data-member-preview", isProfile);
     dialogTitle.textContent = title;
     dialogContent.replaceChildren();
     if (!dialog.open) dialog.showModal();
@@ -457,6 +462,15 @@
       option.selected = value === preferences.gender;
       gender.append(option);
     }
+    const radius = element("select");
+    radius.name = "radius";
+    for (const miles of [0, ...radii]) {
+      const option = element("option", miles ? `Within ${miles} miles` : "Same ZIP");
+      option.value = String(miles);
+      option.selected = miles === (profile.search_area === "radius" ? profile.radius : 0);
+      radius.append(option);
+    }
+    form.append(labeled("Search radius", radius), element("p", "Distances are approximate and based on your training ZIP.", "spotter-muted"));
     const gym = element("input");
     gym.name = "gym";
     gym.maxLength = 80;
@@ -483,25 +497,46 @@
       form.append(restoreButton);
     }
     const actions = element("div", null, "spotter-actions");
+    const failure = element("p", null, "spotter-error");
+    failure.setAttribute("role", "alert");
     const apply = element("button", "Apply filters", "spotter-primary");
     apply.type = "submit";
     actions.append(apply, button("Reset filters", () => {
       for (const input of form.querySelectorAll("input[name], select[name]")) {
         if (input.type === "checkbox" && input.name !== "demos") input.checked = false;
         else if (input.name === "gender" || input.name === "gym") input.value = "";
+        else if (input.name === "radius") input.value = "0";
       }
     }));
-    form.append(actions);
-    form.addEventListener("submit", event => {
+    form.append(actions, failure);
+    form.addEventListener("submit", async event => {
       event.preventDefault();
+      if (apply.disabled) return;
       const data = new FormData(form);
+      const miles = Number(data.get("radius"));
+      const savedMiles = profile.search_area === "radius" ? profile.radius : 0;
+      if (miles !== savedMiles) {
+        apply.disabled = true;
+        try {
+          const updated = await rpc("spotter_save_profile", {
+            p_profile: { ...profile, search_area: miles ? "radius" : "same_zip", radius: miles || profile.radius }
+          });
+          if (!updated) throw new Error();
+          profile = updated;
+        } catch (_) {
+          failure.textContent = "Your search radius couldn’t be saved. Try again.";
+          apply.disabled = false;
+          return;
+        }
+      }
       preferences.gender = cleanGender(data.get("gender"));
       preferences.filters = { photos_only: data.has("photos_only"), gym: gym.value.trim(),
         goals: data.getAll("goals"), days: data.getAll("days"), periods: data.getAll("periods") };
       preferences.demos = data.has("demos");
       if (restore) for (const member of demos) preferences.hidden.delete(member.id);
       savePreferences();
-      dialog.close();
+      if (dialog.contains(form) && dialog.open) dialog.close();
+      content.scrollTop = 0;
       void loadMembers(true);
     });
     dialogContent.append(form);
@@ -515,32 +550,33 @@
   }
 
   function profileAvailability(member, schedule) {
-    const summary = element("dl", null, "spotter-card spotter-stack");
+    const summary = element("dl", null, "spotter-card spotter-availability-card");
     detailsRow(summary, "Availability", schedule || member.schedule || member.availability?.join(" · "));
     detailsRow(summary, "Looking for", member.preferences?.join(" · "));
     return summary;
   }
 
-  function scheduleText(slots) {
-    if (!Array.isArray(slots) || !slots.length) return "";
-    const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-    return slots.map(slot => {
-      const times = Number.isInteger(slot.start_minute) && Number.isInteger(slot.end_minute)
-        ? " " + clock.format(new Date(2000, 0, 1, 0, slot.start_minute)) + "–" + clock.format(new Date(2000, 0, 1, 0, slot.end_minute)) : "";
-      return [dayLabels[slot.day] || slot.day, ...(slot.periods || [])].join(" ") + times;
-    }).join(" · ");
-  }
-
   async function showMember(member) {
-    const request = openDialog(member.name || "Spotter profile");
-    const summary = element("section", null, "spotter-stack");
+    const request = openDialog(member.name || "Spotter profile", true);
+    const summary = element("section", null, "spotter-preview-body");
     const availability = profileAvailability(member);
-    const training = element("dl");
+    const training = element("dl", null, "spotter-preview-training");
     detailsRow(training, "Training goals", member.goals?.join(" · "));
     detailsRow(training, "Training level", member.level);
-    summary.append(availability, portrait(member), training);
-    if (member.demo) summary.append(element("p", "Demo profile", "spotter-muted"));
+    const photo = portrait(member, "spotter-preview-photo");
+    summary.append(availability, photo, training);
+    availability.hidden = !availability.children.length;
+
+    const options = element("details", null, "spotter-member-options");
+    options.append(element("summary", "Profile options"));
     const actions = element("div", null, "spotter-actions");
+    actions.append(button("Hide profile", () => {
+      preferences.hidden.add(member.id);
+      savePreferences();
+      dialog.close();
+      renderDiscover();
+      if (!members.some(candidate => !preferences.hidden.has(candidate.id)) && more) void loadMembers();
+    }));
     if (!member.demo) {
       if (member.portrait_path) actions.append(button("Report photo", () => report(member, member.portrait_path)));
       actions.append(button("Report profile", () => report(member)), button("Block member", async () => {
@@ -553,12 +589,20 @@
         } catch (_) { notify("This member couldn’t be blocked. Try again.", true); }
       }));
     }
-    dialogContent.append(summary, actions);
+    options.append(actions);
+    summary.append(options);
+    const footer = element("footer", null, "spotter-preview-footer");
+    const status = element("p", member.demo ? "Demo profile" : "They’ll only know if they connect with you too.", "spotter-muted");
+    status.setAttribute("role", "status");
+    const connect = button("Connect", () => connectMember(member, connect, status), "spotter-primary");
+    footer.append(status, connect);
+    dialogContent.append(summary, footer);
     if (member.demo) return;
     try {
       const details = await rpc("spotter_profile_details", { p_member_id: member.id });
       if (activeDialog !== request || !dialog.open || !details) return;
-      availability.replaceChildren(...profileAvailability(member, scheduleText(details.availability_schedule)).children);
+      availability.replaceChildren(...profileAvailability(member, window.FWBSpotterProfile.formatAvailability(details.availability_schedule, member.availability)).children);
+      availability.hidden = !availability.children.length;
       detailsRow(training, "Clubs joined", details.joined_clubs?.join(" · "));
     } catch (_) { /* The discovery summary remains visible if the detailed schedule fails. */ }
   }
@@ -632,16 +676,24 @@
     const target = event.target.closest?.("[data-spotter-tab]");
     if (target) { notify(); showTab(target.dataset.spotterTab); }
   });
-  window.addEventListener("scroll", () => {
-    if (nav.hidden) return;
-    const scrollTop = Math.max(0, window.scrollY);
-    const delta = scrollTop - dockScrollAnchor;
-    if (scrollTop <= 24 || Math.abs(delta) >= 24) {
-      nav.toggleAttribute("data-compact", scrollTop > 24 && delta > 0);
-      dockScrollAnchor = scrollTop;
-    }
-  }, { passive: true });
-  dialog.addEventListener("close", () => { activeDialog++; dialogContent.replaceChildren(); });
+  function fitKeyboard() {
+    const viewport = window.visualViewport;
+    const editing = document.activeElement?.matches("textarea, input:is([type=search], [type=text], [type=number], [type=time], :not([type]))");
+    const obscured = editing && viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 120;
+    document.body.toggleAttribute("data-keyboard-open", Boolean(obscured));
+    if (obscured) document.body.style.setProperty("--spotter-visible-height", viewport.height + "px");
+    else document.body.style.removeProperty("--spotter-visible-height");
+  }
+
+  window.visualViewport?.addEventListener("resize", fitKeyboard);
+  document.addEventListener("focusin", fitKeyboard);
+  document.addEventListener("focusout", () => queueMicrotask(fitKeyboard));
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    activeDialog++;
+    dialogContent.replaceChildren();
+    dialog.removeAttribute("data-member-preview");
+  });
   window.addEventListener("hashchange", () => { if (location.hash !== "#spotter-content") showTab(currentRequestedTab()); });
   window.addEventListener("pagehide", closePage);
   window.addEventListener("pageshow", event => { if (event.persisted) window.location.reload(); });
