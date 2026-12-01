@@ -765,13 +765,16 @@ final class ClientProgramStore: ObservableObject {
     }
 
     func reload() async {
-        guard !isPreview, activeWorkoutLayoutSave == nil else { return }
+        guard !isPreview, activeWorkoutLayoutSave == nil, state != .loading else { return }
+        let previousState = state
         programReadGeneration += 1
         let generation = programReadGeneration
         state = .loading
 
         do {
             let session = try await client.auth.session
+            try Task.checkCancellation()
+            guard generation == programReadGeneration else { return }
             guard let accountEmail = session.user.email.map({ ContinuitySync.normalize(email: $0) }),
                   !accountEmail.isEmpty else {
                 state = .failed("Your account email is missing. Sign in again and retry.")
@@ -796,15 +799,18 @@ final class ClientProgramStore: ObservableObject {
             let selectedID = program?.id
             availablePrograms = programs
             program = programs.first(where: { $0.id == selectedID }) ?? programs.first
+            state = .loaded
             if let programID = program?.id,
-               let pending = await ContinuityOutbox.shared.nutritionMutation(programID: programID) {
+               let pending = await ContinuityOutbox.shared.nutritionMutation(programID: programID),
+               generation == programReadGeneration, !Task.isCancelled {
                 _ = await synchronizeNutrition(pending)
             }
-            state = .loaded
-        } catch is CancellationError {
-            return
         } catch {
             guard generation == programReadGeneration else { return }
+            if error is CancellationError || Task.isCancelled {
+                state = previousState
+                return
+            }
             ErrorReporting.capture(error, operation: .loadPrograms)
             state = .failed("Your training plan could not be loaded. Check your connection and try again.")
         }
