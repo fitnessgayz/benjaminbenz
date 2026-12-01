@@ -1223,6 +1223,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     @State private var drafts: [WorkoutSetDraft]
     @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
+    @State private var cardioEntryRequest: WorkoutInlineCardioEntry?
     @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -1389,6 +1390,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var workoutContent: some View {
         let split = duoLayout.expandedColumns(leadingFraction: 0.32)
+        let cardioGroups = inlineCardioGroups
+        let cardioGroupIDs = Set(cardioGroups.map(\.id))
         return HStack(spacing: 0) {
             if usesDuoWorkoutLayout {
                 let sidebarWidth = split?.leadingWidth ?? min(310, max(250, duoLayout.measuredWidth - 460))
@@ -1465,8 +1468,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             parityFocusedField = nil
                             isPickingWarmUpExercises = true
                         }
+                        if !cardioGroups.isEmpty || !hasCardioExercise {
+                            inlineCardioCard(groups: cardioGroups)
+                        }
                     }
-                    ForEach(displayedParityGroups) { group in
+                    ForEach(displayedParityGroups.filter { !cardioGroupIDs.contains($0.id) }) { group in
                         parityGroupView(group)
                             .padding(.horizontal, coachAccountID == nil ? -FWBLayout.pagePadding : 0)
                             .dropDestination(for: String.self) { groupIDs, _ in
@@ -2070,6 +2076,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     workoutTemplateID: workout.id,
                     workoutTitle: workout.title,
                     gymName: gymName,
+                    gymWasChosen: didChooseWorkoutGym,
                     entryDate: dateString,
                     exercises: exercises,
                     drafts: drafts,
@@ -2353,6 +2360,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 for name in names where existing.insert(ExerciseNameIdentity.key(for: name)).inserted {
                     sessionWarmUpExercises.append(WorkoutWarmUpExercise(name: name))
                 }
+            }
+        }
+        .sheet(item: $cardioEntryRequest) { entry in
+            WorkoutInlineCardioDetailsSheet(entry: entry) { draft in
+                guard logInlineCardio(entry, draft: draft) else { return false }
+                cardioEntryRequest = nil
+                return true
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListRequested"))) { _ in
@@ -2698,6 +2712,51 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var parityGroups: [WorkoutParityGroup] {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
+    }
+
+    private var inlineCardioGroups: [WorkoutParityGroup] {
+        guard coachAccountID == nil else { return [] }
+        return parityGroups.filter { group in
+            group.exercises.count == 1 && group.exercises.first?.code.uppercased() == "CARDIO"
+        }
+    }
+
+    private func inlineCardioCard(groups: [WorkoutParityGroup]) -> some View {
+        WorkoutInlineCardioSection(
+            hasCardio: !groups.isEmpty,
+            canEdit: canLogInlineCardio,
+            onLog: { entry in
+                guard canLogInlineCardio else { return }
+                focusedField = nil
+                parityFocusedField = nil
+                cardioEntryRequest = entry
+            }
+        ) {
+            ForEach(groups) { group in
+                parityGroupView(group).id("workout.parity.\(group.id)")
+            }
+        }
+        .id("workout.inlineCardio")
+    }
+
+    private var hasCardioExercise: Bool {
+        exercises.contains { $0.code.uppercased() == "CARDIO" }
+    }
+
+    private var canLogInlineCardio: Bool {
+        coachAccountID == nil && !hasCardioExercise && !isWorkoutEntryLocked
+            && !isLeavingWorkout && parityFinishedAt == nil && logStore.completedAt == nil
+    }
+
+    private func logInlineCardio(_ entry: WorkoutInlineCardioEntry, draft: WorkoutSetDraft) -> Bool {
+        guard canLogInlineCardio, WorkoutParityModel.validationMessage(for: draft) == nil else { return false }
+        let exercise = entry.exercise
+        let group = WorkoutParityModel.groups(exercises: [exercise], assignments: [:]).first
+        guard let group, parityStart() else { return false }
+        exercises.append(exercise)
+        drafts.append(draft)
+        parityLogSet(draft.id, in: group)
+        return true
     }
 
     private var usesCompactWorkoutSetup: Bool {
@@ -3121,11 +3180,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func applyWorkoutCheckIn(_ notification: Notification) {
-        guard coachAccountID == nil, didLoadSession, loggerIsVisible, clientNavigationTabIsSelected,
+        let isCurrentLogger = activeWorkoutStore?.isCurrentLogger(activeWorkoutOwner, for: sessionID) == true
+        guard coachAccountID == nil, didLoadSession, (loggerIsVisible && clientNavigationTabIsSelected) || isCurrentLogger,
               parityFinishedAt == nil, logStore.completedAt == nil, activeSaveIntent != .finish, !isLeavingWorkout,
+              !didChooseWorkoutGym, WorkoutGymCheckInContext.isInheritedGym(gymName, defaultGym: defaultGymName),
               let selection = notification.userInfo?["selection"] as? WorkoutGymCheckInSelection,
               let gym = selection.gymName(accountID: workoutGymCheckIn.accountID, loggerID: activeWorkoutOwner,
-                                          email: clientEmail, workoutDate: entryDate) else { return }
+                                          sessionID: sessionID, email: clientEmail, workoutDate: entryDate) else { return }
         selectWorkoutGym(gym)
         persistActiveWorkout()
     }
@@ -3545,7 +3606,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         let rows = incomingRows.map { row -> WorkoutSetDraft in
-            guard !isHistoryCopy, WorkoutAssistance.kind(row.exerciseName) == nil,
+            guard row.exerciseCode.uppercased() != "CARDIO", !isHistoryCopy, WorkoutAssistance.kind(row.exerciseName) == nil,
                   let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) })
             else { return row }
             let guidance = WorkoutSetFieldGuidance.make(
@@ -3593,6 +3654,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedDate = dateString
         let savedSessionID = sessionID
         let savedGymName = gymName
+        let savedGymWasChosen = didChooseWorkoutGym
         let assistancePRs: [String] = rows.compactMap { row in
             guard !row.isWarmUp, row.setType == .working,
                   WorkoutAssistance.kind(row.exerciseName) != nil,
@@ -3622,7 +3684,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else {
                 result = await offlineSyncStore.save(
                     email: clientEmail, sessionID: savedSessionID, workoutTemplateID: workout.id,
-                    workoutTitle: workoutLogTitle, gymName: savedGymName, entryDate: savedDate, exercises: savedExercises,
+                    workoutTitle: workoutLogTitle, gymName: savedGymName, gymWasChosen: savedGymWasChosen,
+                    entryDate: savedDate, exercises: savedExercises,
                     drafts: savedDrafts, groupAssignments: savedAssignments, warmUpExercises: sessionWarmUpExercises,
                     baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false,
                     loggedSetsOnly: true, deferNetworkSync: true
@@ -3691,7 +3754,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
                     }
                 }
-                if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }) {
+                if let row = rows.last(where: {
+                    $0.exerciseCode.uppercased() != "CARDIO" && effectiveRestSeconds(for: $0.exerciseCode) != nil
+                }) {
                     startClientRest(after: row)
                 }
                 return
@@ -3774,7 +3839,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             snapshot: OfflineWorkoutSession(
                 clientEmail: clientEmail, sessionID: sessionID, workoutTemplateID: workout.id,
                 entryDate: dateString, workoutTitle: workoutLogTitle, gymName: gymName,
-                exercises: exercises, drafts: drafts,
+                gymWasChosen: didChooseWorkoutGym, exercises: exercises, drafts: drafts,
                 groupAssignments: groupAssignments,
                 restTimerOverrides: restSecondsOverridesByExerciseCode,
                 warmUpExercises: sessionWarmUpExercises,
@@ -3809,6 +3874,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         paritySessionStarted = true
         parityFinishedAt = nil
         gymName = active.snapshot.gymName ?? ""
+        didChooseWorkoutGym = active.snapshot.gymWasChosen ?? false
         restoreWorkoutExercisesAndDrafts(from: active.snapshot)
         groupAssignments = active.snapshot.restoredGroupAssignments
         restSecondsOverridesByExerciseCode = active.snapshot.restoredRestTimerOverrides
@@ -3957,6 +4023,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 workoutTemplateID: workout.id,
                 workoutTitle: workout.title,
                 gymName: gymName,
+                gymWasChosen: didChooseWorkoutGym,
                 entryDate: dateString,
                 exercises: exercises,
                 drafts: drafts,
@@ -4336,10 +4403,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let orderedSections = isCustomWorkout && customWorkoutFormat != .single
             ? WorkoutRoundLayout.groupSlots(sections: sequenceSections, format: customWorkoutFormat).compactMap(\.section)
             : sequenceSections
+        let inlineCardioIDs = Set(inlineCardioGroups.flatMap(\.exercises).map(\.id))
         return orderedSections.flatMap { section in
             section.exercises.map { exercise in
                 let sets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
                 let nextSet = sets.first(where: { !$0.isCompleted }) ?? sets.first
+                let target = inlineCardioIDs.contains(exercise.id) ? "workout.inlineCardio"
+                    : nextSet.map { "workout.parity.draft.\($0.id)" }
+                        ?? "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
                 return WorkoutExerciseNavigationRow(
                     id: exercise.id,
                     label: displayExerciseLabel(exercise),
@@ -4347,8 +4418,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     group: section.assignment.map(displayGroupLabel),
                     completed: sets.filter(\.isCompleted).count,
                     total: sets.count,
-                    target: nextSet.map { "workout.parity.draft.\($0.id)" }
-                        ?? "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
+                    target: target
                 )
             }
         }
@@ -4492,7 +4562,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedSessionID = sessionID
         let token = draftPersistenceToken
         let result = await offlineSyncStore.save(email: clientEmail, sessionID: savedSessionID,
-            workoutTemplateID: workout.id, workoutTitle: workoutLogTitle, gymName: gymName, entryDate: dateString,
+            workoutTemplateID: workout.id, workoutTitle: workoutLogTitle, gymName: gymName,
+            gymWasChosen: didChooseWorkoutGym, entryDate: dateString,
             exercises: exercises, drafts: drafts, groupAssignments: groupAssignments,
             warmUpExercises: sessionWarmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true)
@@ -5307,12 +5378,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let warmUpPart = sessionWarmUpExercises.map {
             [$0.id.uuidString, $0.name, $0.summary].joined(separator: "\u{1F}")
         }.joined(separator: "\u{1E}")
-        return draftPersistenceToken + "\u{1D}" + timerPart + "\u{1D}" + warmUpPart
+        return draftPersistenceToken + "\u{1D}" + timerPart + "\u{1D}" + warmUpPart + "\u{1D}" + String(didChooseWorkoutGym)
     }
 
     private var shouldPersistDraft: Bool {
         let defaultDrafts = initialDrafts(for: exercises)
-        return !sessionWarmUpExercises.isEmpty || !restSecondsOverridesByExerciseCode.isEmpty || WorkoutGym.cleaned(gymName) != nil ||
+        return !sessionWarmUpExercises.isEmpty || !restSecondsOverridesByExerciseCode.isEmpty ||
+            didChooseWorkoutGym || WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
             groupAssignments != WorkoutSequencePlanner.inferredAssignments(for: workout) ||
@@ -5350,6 +5422,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             workoutTemplateID: workout.id,
             workoutTitle: workoutLogTitle,
             gymName: gymName,
+            gymWasChosen: didChooseWorkoutGym,
             entryDate: dateString,
             exercises: exercises,
             drafts: drafts,
@@ -5388,6 +5461,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedDate = dateString
         let savedDrafts = drafts
         let savedGym = gymName
+        let savedGymWasChosen = didChooseWorkoutGym
         let savedStartedAt = startedAt
         let finishingAt = Date()
         let savedDuration = intent == .finish ? max(1, Int(finishingAt.timeIntervalSince(savedStartedAt))) : nil
@@ -5439,6 +5513,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 workoutTemplateID: workout.id,
                 workoutTitle: savedTitle,
                 gymName: savedGym,
+                gymWasChosen: savedGymWasChosen,
                 entryDate: savedDate,
                 exercises: exercises,
                 drafts: savedDrafts,
@@ -6279,7 +6354,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             email: clientEmail,
             workoutTitle: workout.title,
             entryDate: dateString,
-            excludedExerciseCodes: ["WARMUP", "CARDIO"]
+            excludedExerciseCodes: ["WARMUP", "CARDIO"],
+            includesTimedCardio: coachAccountID == nil
         )
         guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
@@ -6366,9 +6442,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             entryDate: dateString
         ) {
             guard !Task.isCancelled else { return }
-            canPrefillCheckInGym = false
+            didChooseWorkoutGym = recovered.gymWasChosen ?? !WorkoutGymCheckInContext.isInheritedGym(
+                recovered.gymName, defaultGym: defaultGymName)
             sessionID = recovered.stableSessionID
-            gymName = recovered.gymName ?? gymName
+            if recovered.gymWasChosen == true {
+                gymName = recovered.gymName ?? ""
+            } else {
+                gymName = recovered.gymName ?? gymName
+            }
             baseRemoteUpdatedAt = recovered.baseRemoteUpdatedAt ?? baseRemoteUpdatedAt
             restoreWorkoutExercisesAndDrafts(from: recovered)
             let validExerciseIDs = Set(exercises.map(\.id))

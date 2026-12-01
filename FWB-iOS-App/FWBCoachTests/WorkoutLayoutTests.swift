@@ -5,6 +5,28 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutLayoutTests: XCTestCase {
+    func testHomeColumnsRefitWhenDuoRotatesBetweenWideAndNarrowViewports() throws {
+        for width: CGFloat in [637, 919, 637] {
+            let columns = try XCTUnwrap(ClientHomeColumns.fit(width: width, division: nil, allowsColumns: true))
+            XCTAssertEqual(columns.leadingWidth + columns.gap + columns.trailingWidth, width)
+            XCTAssertGreaterThan(columns.trailingWidth, columns.leadingWidth)
+        }
+        XCTAssertNil(ClientHomeColumns.fit(width: 370, division: nil, allowsColumns: true))
+        XCTAssertNil(ClientHomeColumns.fit(width: 919, division: nil, allowsColumns: false))
+    }
+
+    func testHomeColumnsStayOnTheirSideOfAnActiveDivision() throws {
+        let vertical = CGRect(x: 280, y: 0, width: 77, height: 800)
+        let columns = try XCTUnwrap(ClientHomeColumns.fit(width: 637, division: vertical, allowsColumns: true))
+        XCTAssertLessThanOrEqual(columns.leadingWidth, vertical.minX)
+        XCTAssertGreaterThanOrEqual(columns.leadingWidth + columns.gap, vertical.maxX)
+        XCTAssertEqual(columns.leadingWidth + columns.gap + columns.trailingWidth, 637)
+
+        let horizontal = CGRect(x: 0, y: 310, width: 637, height: 62)
+        XCTAssertNil(ClientHomeColumns.fit(width: 637, division: horizontal, allowsColumns: true))
+        XCTAssertNil(ClientHomeColumns.fit(width: 637, division: vertical.offsetBy(dx: 36, dy: 0), allowsColumns: true))
+    }
+
     func testWorkoutMusicAcceptsOnlySpotifyPlaylistLinks() {
         let playlist = "37i9dQZF1DX76Wlfdnj7AP"
         let expected = "https://open.spotify.com/playlist/\(playlist)"

@@ -145,6 +145,7 @@
 		F1000000000000000000000F /* WeeklyCoachCheckIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000000000000000000000F /* WeeklyCoachCheckIn.swift */; };
 		F10000000000000000000010 /* NotificationsFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* NotificationsFeature.swift */; };
 		F10000000000000000000011 /* NotificationAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000011 /* NotificationAppDelegate.swift */; };
+		273ADF8F318041AE899154A0 /* ClientBackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 273ADF8F318041AE899154A1 /* ClientBackgroundRefresh.swift */; };
 		F24BFB1C369FF90AADBC9460 /* CoachNotificationRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80413C348956DEF17F27659 /* CoachNotificationRoutingTests.swift */; };
 		F5CEE51BFE6F5B3D6B61F354 /* CoachNotificationSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B417E27B5D1F5627951AEE /* CoachNotificationSettingsTests.swift */; };
 		F736294BA8B7A92ECD6BA6A9 /* DailyCheckInFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */; };
@@ -381,6 +382,7 @@
 		F2000000000000000000000F /* WeeklyCoachCheckIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyCoachCheckIn.swift; sourceTree = "<group>"; };
 		F20000000000000000000010 /* NotificationsFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsFeature.swift; sourceTree = "<group>"; };
 		F20000000000000000000011 /* NotificationAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAppDelegate.swift; sourceTree = "<group>"; };
+		273ADF8F318041AE899154A1 /* ClientBackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientBackgroundRefresh.swift; sourceTree = "<group>"; };
 		F4D523BE46A1E238D9CC5ABA /* CoachWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachWorkspaceView.swift; sourceTree = "<group>"; };
 		F56CE12AE99DAED4F35752C8 /* CardioWatchPlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioWatchPlans.swift; sourceTree = "<group>"; };
 		FA15EBEC8AFB206C857CB5E0 /* FWBWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FWBWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -610,6 +612,7 @@
 				F2000000000000000000000F /* WeeklyCoachCheckIn.swift */,
 				F20000000000000000000010 /* NotificationsFeature.swift */,
 				F20000000000000000000011 /* NotificationAppDelegate.swift */,
+				273ADF8F318041AE899154A1 /* ClientBackgroundRefresh.swift */,
 				A20000000000000000000004 /* Assets.xcassets */,
 				A20000000000000000000005 /* Info.plist */,
 				A20000000000000000000010 /* PrivacyInfo.xcprivacy */,
@@ -995,6 +998,7 @@
 				F1000000000000000000000F /* WeeklyCoachCheckIn.swift in Sources */,
 				F10000000000000000000010 /* NotificationsFeature.swift in Sources */,
 				F10000000000000000000011 /* NotificationAppDelegate.swift in Sources */,
+				273ADF8F318041AE899154A0 /* ClientBackgroundRefresh.swift in Sources */,
 				FB57510C1B463324D70C52FB /* ClientTutorialView.swift in Sources */,
 				6BC63E89F4DF4CBDA5BB15F2 /* FirstWorkoutTour.swift in Sources */,
 			);

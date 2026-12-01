@@ -294,6 +294,7 @@ final class WorkoutCloudSync {
     }
 
     private func verifyStillSignedIn(_ account: SignedInAccount) async throws {
+        try Task.checkCancellation()
         guard let current = client.auth.currentUser,
               current.id == account.id,
               current.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == account.email else {

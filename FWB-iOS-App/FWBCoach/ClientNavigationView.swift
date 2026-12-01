@@ -543,15 +543,16 @@ struct ClientRootView: View {
             await PushRegistrationCoordinator.shared.activate(account: account)
             await exerciseLoad
         }
-        .onChange(of: scenePhase) { phase in
-            guard phase == .active else { return }
-            if !programStore.isPreview { WatchCompanionBridge.shared.retryQueuedWatchWork() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, !programStore.isPreview else { return }
+            WatchCompanionBridge.shared.retryQueuedWatchWork()
             Task {
                 async let weeklyReminder: Void = refreshMondayReminder(at: .now, verifyAgain: true)
-                await notificationStore.reload()
-                await profilePhotoStore.load()
-                await refreshCheckIns()
-                await weeklyReminder
+                async let programRefresh: Void = programStore.refreshAfterResume()
+                async let inboxRefresh: Void = notificationStore.reload()
+                async let photoRefresh: Void = profilePhotoStore.load()
+                async let checkInRefresh: Void = refreshCheckIns()
+                _ = await (weeklyReminder, programRefresh, inboxRefresh, photoRefresh, checkInRefresh)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -639,10 +640,7 @@ struct ClientRootView: View {
         .onDisappear {
             PushRegistrationCoordinator.shared.clearActiveAccount(account.id)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
-            Task { await programStore.reload() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: observeOtherGymCheckIn)
+        .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange), perform: handleConfirmedGymCheckIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
         }
@@ -659,16 +657,24 @@ struct ClientRootView: View {
     private var workoutGymCheckInContext: WorkoutGymCheckInContext {
         WorkoutGymCheckInContext(accountID: account.id, todayVisit: gymCheckIn.todayVisit,
                                  recentGymNames: gymCheckIn.recentGymNames,
-                                 loggerID: workoutGymLoggerIDs[selectedTab.rawValue],
                                  loadRecentGymNames: gymCheckIn.loadRecentNamedVisits)
     }
 
-    private func observeOtherGymCheckIn(_ notification: Notification) {
+    private func handleConfirmedGymCheckIn(_ notification: Notification) {
         let sender = notification.object as? GymCheckInStore
         let owner = notification.userInfo?["accountID"] as? UUID
-        guard sender !== gymCheckIn, owner == account.id,
+        guard owner == account.id, sessionStore.state == .signedIn(account),
               let visit = notification.userInfo?["visit"] as? GymVisit else { return }
-        gymCheckIn.observeConfirmedVisit(visit)
+        if sender !== gymCheckIn { gymCheckIn.observeConfirmedVisit(visit) }
+        guard WorkoutGym.cleaned(visit.gymName) != nil else { return }
+
+        let activeSessionID = activeWorkout.applyGymCheckIn(visit)
+        let loggerID = workoutGymLoggerIDs[selectedTab.rawValue]
+        guard activeSessionID != nil || loggerID != nil else { return }
+        let selection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                    activeSessionID: activeSessionID, visit: visit)
+        NotificationCenter.default.post(name: .fwbWorkoutGymSelectedAtCheckIn, object: nil,
+                                        userInfo: ["selection": selection])
     }
 
     private func updateWorkoutLoggerVisibility(_ notification: Notification) {

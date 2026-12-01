@@ -288,6 +288,11 @@ struct ClientDuoLayout: DynamicProperty {
         Self.division(in: geometry)?.frame
     }
 
+    static func activeDivision(in geometry: GeometryProxy) -> CGRect? {
+        guard let division = Self.division(in: geometry), division.isActive else { return nil }
+        return division.frame
+    }
+
     private static func division(in geometry: GeometryProxy) -> DuoMeasurement.Fold? {
         if #available(iOS 27.1, *),
            let region = geometry.reservedRegions(kind: .division, options: .includeInactive).first {

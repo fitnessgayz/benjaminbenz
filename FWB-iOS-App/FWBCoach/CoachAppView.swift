@@ -45,6 +45,7 @@ struct CoachAppView: View {
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
+            guard UIApplication.shared.applicationState != .background else { return }
             await WorkoutReminderManager.refreshLegacyPendingCopy()
             await sessionStore.restoreSession()
             await activateAccountServices()
@@ -53,25 +54,29 @@ struct CoachAppView: View {
             if state != .restoring { hasResolvedInitialRoute = true }
             guard case .signedIn = state else {
                 if case .signedOut = state {
+                    ClientBackgroundRefresh.cancel()
                     // A cold notification tap may arrive before sign-in restoration.
                     // Keep its opaque destination through the initial login screen.
                     AppleCompanionCoordinator.shared.clearAccount(preservingHealthWorkout: previous == .restoring)
                 }
                 return
             }
+            ClientBackgroundRefresh.schedule()
             Task { await activateAccountServices() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             guard case .signedIn(let account) = sessionStore.state, !account.isCoach else { return }
             Task(priority: .utility) { await workoutSyncStore.retryPending() }
         }
-        .onChange(of: scenePhase) { phase in
+        .onChange(of: scenePhase) { _, phase in
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
+            if phase == .background { ClientBackgroundRefresh.schedule() }
             guard phase == .active else { return }
             Task {
+                await sessionStore.restoreSession()
                 await sessionStore.refreshSession()
                 await activateAccountServices()
                 if case .signedIn(let account) = sessionStore.state, !account.isCoach {

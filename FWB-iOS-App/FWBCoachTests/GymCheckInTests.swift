@@ -202,17 +202,34 @@ final class GymCheckInTests: XCTestCase {
                                                       workoutDate: date("2026-09-26"), now: date("2026-09-26"), calendar: calendar))
     }
 
-    func testConfirmedCheckInSelectionTargetsOnlyTheLoggerUnderThePrompt() {
+    func testConfirmedCheckInTargetsTheActiveSessionOrTheVisibleLogger() {
         let today = date("2026-09-25")
         let named = GymVisit(clientEmail: account.email, entryDate: "2026-09-25", gymName: "Gym Name")
         let loggerID = UUID()
-        let selection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID, visit: named)
-        XCTAssertEqual(selection.gymName(accountID: account.id, loggerID: loggerID, email: account.email,
-                                         workoutDate: today, now: today, calendar: calendar), "Gym Name")
-        XCTAssertNil(selection.gymName(accountID: account.id, loggerID: UUID(), email: account.email,
-                                       workoutDate: today, now: today, calendar: calendar))
-        XCTAssertNil(selection.gymName(accountID: UUID(), loggerID: loggerID, email: account.email,
-                                       workoutDate: today, now: today, calendar: calendar))
+        let activeID = UUID()
+        let otherSessionID = UUID()
+        let activeSelection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                         activeSessionID: activeID, visit: named)
+        let visibleSelection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                          activeSessionID: nil, visit: named)
+
+        func gym(_ selection: WorkoutGymCheckInSelection, accountID: UUID, logger: UUID, session: UUID) -> String? {
+            selection.gymName(accountID: accountID, loggerID: logger, sessionID: session, email: account.email,
+                              workoutDate: today, now: today, calendar: calendar)
+        }
+
+        XCTAssertEqual(gym(activeSelection, accountID: account.id, logger: UUID(), session: activeID), "Gym Name")
+        XCTAssertNil(gym(activeSelection, accountID: account.id, logger: loggerID, session: otherSessionID))
+        XCTAssertNil(gym(activeSelection, accountID: UUID(), logger: loggerID, session: activeID))
+        XCTAssertEqual(gym(visibleSelection, accountID: account.id, logger: loggerID, session: otherSessionID), "Gym Name")
+        XCTAssertNil(gym(visibleSelection, accountID: account.id, logger: UUID(), session: otherSessionID))
+    }
+
+    func testExistingUnnamedAndDefaultGymsCanBePrefilledWithoutReplacingADifferentGym() {
+        XCTAssertTrue(WorkoutGymCheckInContext.isInheritedGym(nil, defaultGym: "Alex Fitness"))
+        XCTAssertTrue(WorkoutGymCheckInContext.isInheritedGym(" alex FITNESS ", defaultGym: "Alex Fitness"))
+        XCTAssertFalse(WorkoutGymCheckInContext.isInheritedGym("Home Studio", defaultGym: "Alex Fitness"))
+        XCTAssertFalse(WorkoutGymCheckInContext.isInheritedGym("Home Studio", defaultGym: nil))
     }
 
     func testAnInFlightRefreshKeepsAVisitJustConfirmedByAnotherView() async {

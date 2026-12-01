@@ -118,6 +118,17 @@ final class RememberedProfileTests: XCTestCase {
         XCTAssertNil(RememberedProfileStore(fileURL: url).profile?.photoData)
     }
 
+    func testOlderBackgroundPhotoCannotReplaceAConfirmedRemoval() async throws {
+        let store = RememberedProfileStore(fileURL: makeURL())
+        store.remember(account: account)
+        let olderRequest = Date.now
+        let removal = olderRequest.addingTimeInterval(1)
+        await store.updatePhoto(nil, accountID: account.id, requestedAt: removal)
+        await store.updatePhoto(try photo(), accountID: account.id, requestedAt: olderRequest)
+        XCTAssertNil(store.profile?.photoData)
+        XCTAssertEqual(store.photoUpdatedAt, removal)
+    }
+
     func testNilPhotoRemovalIsPersistedAndForeignRemovalIsIgnored() async throws {
         let url = makeURL()
         let store = RememberedProfileStore(fileURL: url)

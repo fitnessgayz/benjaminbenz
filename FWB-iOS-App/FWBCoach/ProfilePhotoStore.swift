@@ -103,6 +103,7 @@ final class ProfilePhotoStore: ObservableObject {
     private let repository: any ProfilePhotoRepository
     private let rememberedProfileStore: RememberedProfileStore
     private var operationGeneration = 0
+    private var displayedPhotoAt: Date = .distantPast
     private let maximumPhotoBytes = 6 * 1_024 * 1_024
 
     init(
@@ -113,10 +114,16 @@ final class ProfilePhotoStore: ObservableObject {
         self.accountID = accountID
         self.repository = repository ?? SupabaseProfilePhotoRepository()
         self.rememberedProfileStore = rememberedProfileStore ?? .shared
+        if let saved = self.rememberedProfileStore.profile, saved.accountID == accountID {
+            imageData = saved.photoData
+            displayedPhotoAt = self.rememberedProfileStore.photoUpdatedAt
+        }
     }
 
     func load() async {
         guard !isSaving, !isLoading else { return }
+        applyRefreshedThumbnail()
+        let requestedAt = Date()
         operationGeneration += 1
         let generation = operationGeneration
         isLoading = true
@@ -136,9 +143,18 @@ final class ProfilePhotoStore: ObservableObject {
             } else {
                 data = nil
             }
+            try Task.checkCancellation()
             guard generation == operationGeneration else { return }
+            await rememberedProfileStore.updatePhoto(data, accountID: accountID, requestedAt: requestedAt)
+            guard !Task.isCancelled, generation == operationGeneration else { return }
+            if rememberedProfileStore.photoUpdatedAt > requestedAt {
+                applyRefreshedThumbnail()
+                return
+            }
+            displayedPhotoAt = requestedAt
             imageData = data
-            await rememberedProfileStore.updatePhoto(data, accountID: accountID)
+        } catch is CancellationError {
+            return
         } catch {
             guard generation == operationGeneration else { return }
             errorMessage = "Your profile photo could not be loaded. Check your connection and try again."
@@ -159,8 +175,9 @@ final class ProfilePhotoStore: ObservableObject {
             let path = ProfilePhotoPath.make(accountID: accountID)
             try await repository.upload(jpegData: jpegData, path: path, accountID: accountID)
             try await updateMetadata(to: path, uploadedPath: path)
+            displayedPhotoAt = .now
             imageData = jpegData
-            await rememberedProfileStore.updatePhoto(jpegData, accountID: accountID)
+            await rememberedProfileStore.updatePhoto(jpegData, accountID: accountID, requestedAt: displayedPhotoAt)
             await cleanUp(previous.path, excluding: path)
             return true
         } catch {
@@ -177,14 +194,22 @@ final class ProfilePhotoStore: ObservableObject {
         do {
             let previous = try await verifiedProfile()
             try await updateMetadata(to: nil, uploadedPath: nil)
+            displayedPhotoAt = .now
             imageData = nil
-            await rememberedProfileStore.updatePhoto(nil, accountID: accountID)
+            await rememberedProfileStore.updatePhoto(nil, accountID: accountID, requestedAt: displayedPhotoAt)
             await cleanUp(previous.path)
             return true
         } catch {
             errorMessage = "Your profile photo could not be removed. Check your connection and try again."
             return false
         }
+    }
+
+    private func applyRefreshedThumbnail() {
+        guard let saved = rememberedProfileStore.profile, saved.accountID == accountID,
+              rememberedProfileStore.photoUpdatedAt > displayedPhotoAt else { return }
+        displayedPhotoAt = rememberedProfileStore.photoUpdatedAt
+        imageData = saved.photoData
     }
 
     private func beginMutation() {

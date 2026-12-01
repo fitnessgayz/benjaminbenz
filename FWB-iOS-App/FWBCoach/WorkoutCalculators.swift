@@ -416,8 +416,13 @@ enum WorkoutCalculatorKind: String, Identifiable {
 }
 
 struct WorkoutCalculatorSheet: View {
+    private enum Tool: Hashable {
+        case plates, calculator, oneRepMax
+    }
+
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedTool = WorkoutCalculatorKind.plates
+    @State private var selectedTool = Tool.plates
+    @State private var calculator = SimpleWorkoutCalculator()
 
     let kind: WorkoutCalculatorKind
     let exerciseName: String
@@ -447,8 +452,9 @@ struct WorkoutCalculatorSheet: View {
                 case .exerciseTools:
                     VStack(spacing: 0) {
                         Picker("Calculator", selection: $selectedTool) {
-                            Text("Plates").tag(WorkoutCalculatorKind.plates)
-                            Text("1RM").tag(WorkoutCalculatorKind.oneRepMax)
+                            Text("Plates").tag(Tool.plates)
+                            Text("Calculator").tag(Tool.calculator)
+                            Text("1RM").tag(Tool.oneRepMax)
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("workout.calculator.toolPicker")
@@ -457,9 +463,11 @@ struct WorkoutCalculatorSheet: View {
 
                         TabView(selection: $selectedTool) {
                             PlateCalculatorView(initialTargetWeight: suggestedWorkingWeight)
-                                .tag(WorkoutCalculatorKind.plates)
+                                .tag(Tool.plates)
+                            SimpleWorkoutCalculatorView(calculator: $calculator)
+                                .tag(Tool.calculator)
                             oneRepMaxContent
-                                .tag(WorkoutCalculatorKind.oneRepMax)
+                                .tag(Tool.oneRepMax)
                         }
                         .tabViewStyle(.page(indexDisplayMode: .never))
                     }
@@ -504,6 +512,159 @@ struct WorkoutCalculatorSheet: View {
         case .oneRepMax: return "1RM Calculator"
         case .exerciseTools: return "Workout Calculators"
         }
+    }
+}
+
+struct SimpleWorkoutCalculator {
+    private var terms: [String] = []
+    private var entry = ""
+    private var result: String?
+
+    var display: String { result ?? (entry.isEmpty ? (terms.last ?? "0") : entry) }
+
+    var expression: String {
+        if result != nil { return terms.joined(separator: " + ") }
+        guard !terms.isEmpty else { return "" }
+        let pending = terms.joined(separator: " + ") + " +"
+        return entry.isEmpty ? pending : pending + " " + entry
+    }
+
+    mutating func digit(_ digit: Int) {
+        if result != nil { self = Self() }
+        guard entry.count < 16 else { return }
+        if entry == "0" { entry = "" }
+        entry.append(String(digit))
+    }
+
+    mutating func decimal() {
+        if result != nil { self = Self() }
+        guard !entry.contains("."), entry.count < 16 else { return }
+        if entry.isEmpty { entry = "0" }
+        entry.append(".")
+    }
+
+    mutating func add() {
+        if let result {
+            terms = [result]
+            self.result = nil
+        } else if !entry.isEmpty {
+            terms.append(entry)
+            entry = ""
+        }
+    }
+
+    mutating func backspace() {
+        guard result == nil, !entry.isEmpty else { return }
+        entry.removeLast()
+    }
+
+    mutating func equals() {
+        guard result == nil, !terms.isEmpty || !entry.isEmpty else { return }
+        add()
+        let total = terms.reduce(Decimal.zero) { partial, operand in
+            let normalized = operand.hasSuffix(".") ? String(operand.dropLast()) : operand
+            return partial + (Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
+        }
+        result = NSDecimalNumber(decimal: total).stringValue
+    }
+}
+
+private struct SimpleWorkoutCalculatorView: View {
+    @Binding var calculator: SimpleWorkoutCalculator
+    @Environment(\.locale) private var locale
+
+    private var separator: String { locale.decimalSeparator ?? "." }
+
+    var body: some View {
+        calculatorScroll {
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(verbatim: localized(calculator.expression))
+                    .font(.title3)
+                    .foregroundStyle(Color.fwbMuted)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .accessibilityHidden(true)
+                Text(verbatim: localized(calculator.display))
+                    .font(.system(size: 58, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.fwbInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.28)
+                    .accessibilityLabel("Calculator display")
+                    .accessibilityValue(localized(calculator.display))
+                    .accessibilityIdentifier("workout.calculator.display")
+            }
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20).strokeBorder(Color.fwbLine)
+            }
+
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    digit(7)
+                    digit(8)
+                    digit(9)
+                    key("AC", label: "Clear") { calculator = SimpleWorkoutCalculator() }
+                }
+                GridRow {
+                    digit(4)
+                    digit(5)
+                    digit(6)
+                    key("delete.left", label: "Delete last digit", systemImage: true) { calculator.backspace() }
+                }
+                GridRow {
+                    digit(1)
+                    digit(2)
+                    digit(3)
+                    key("+", label: "Plus", color: .fwbActionTint) { calculator.add() }
+                }
+                GridRow {
+                    digit(0).gridCellColumns(2)
+                    key(separator, label: "Decimal point") { calculator.decimal() }
+                    key("=", label: "Equals", color: .black, fill: .fwbAccentFill) { calculator.equals() }
+                }
+            }
+        }
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func localized(_ value: String) -> String {
+        value.replacingOccurrences(of: ".", with: separator)
+    }
+
+    private func digit(_ value: Int) -> some View {
+        key(String(value)) { calculator.digit(value) }
+    }
+
+    private func key(
+        _ title: String,
+        label: String? = nil,
+        systemImage: Bool = false,
+        color: Color = .fwbInk,
+        fill: Color = .fwbSurface,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if systemImage {
+                    Image(systemName: title)
+                } else {
+                    Text(verbatim: title)
+                }
+            }
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(fill, in: RoundedRectangle(cornerRadius: 15))
+            .contentShape(RoundedRectangle(cornerRadius: 15))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label ?? title)
     }
 }
 

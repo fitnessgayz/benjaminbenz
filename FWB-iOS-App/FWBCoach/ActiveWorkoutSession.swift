@@ -93,7 +93,7 @@ extension Notification.Name {
 
 /// The complete in-progress workout, including unlogged entries and its original clock.
 struct ActiveWorkoutSession: Codable, Equatable, Hashable, Identifiable {
-    let snapshot: OfflineWorkoutSession
+    var snapshot: OfflineWorkoutSession
     let startedAt: Date
     let entryDate: Date
     let workoutID: UUID
@@ -198,6 +198,24 @@ final class ActiveWorkoutSessionStore: ObservableObject {
 
     func claim(owner: UUID) {
         currentOwner = owner
+    }
+
+    func isCurrentLogger(_ owner: UUID, for sessionID: UUID) -> Bool {
+        currentOwner == owner && session?.id == sessionID
+    }
+
+    /// A confirmed visit can update the active workout even when the logger is closed.
+    func applyGymCheckIn(_ visit: GymVisit, now: Date = .now, calendar: Calendar = .current) -> UUID? {
+        guard var active = session, !active.snapshot.isFinished, active.snapshot.entryDate == visit.entryDate,
+              active.snapshot.gymWasChosen != true,
+              WorkoutGymCheckInContext.isInheritedGym(active.snapshot.gymName, defaultGym: WorkoutGym.defaultName(for: clientEmail)),
+              let gym = WorkoutGymCheckInContext.gymName(for: visit, email: clientEmail,
+                                                        workoutDate: active.entryDate, now: now,
+                                                        calendar: calendar) else { return nil }
+        active.snapshot.gymName = gym
+        active.snapshot.gymWasChosen = true
+        updateMatching(active)
+        return active.id
     }
 
     func start(_ session: ActiveWorkoutSession) {

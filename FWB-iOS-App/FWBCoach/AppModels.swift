@@ -49,7 +49,7 @@ struct ClientProgram: Decodable, Identifiable, Equatable {
     let syncSource: String?
     let sourceVersion: Int?
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case clientEmail = "client_email"
         case clientName = "client_name"

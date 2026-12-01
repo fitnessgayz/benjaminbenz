@@ -99,27 +99,19 @@ struct FWBTodayWorkoutWidget: Widget {
 
 struct FWBRestTimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
+        if #available(iOS 18.0, *) {
+            return configuration.supplementalActivityFamilies([.small])
+        }
+        return configuration
+    }
+
+    private var configuration: some WidgetConfiguration {
         ActivityConfiguration(for: FWBRestActivityAttributes.self) { context in
-            HStack(spacing: 16) {
-                FWBWidgetBrandMark(size: 38)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("GRUNTR • \(status(context))").font(.headline)
-                    if let exerciseName = context.state.exerciseName {
-                        Text(exerciseName).font(.caption).lineLimit(1).privacySensitive()
-                    } else {
-                        Text("Tap to open your workout").font(.caption).foregroundStyle(.white.opacity(0.7))
-                    }
-                }
-                Spacer(minLength: 8)
-                countdown(context).font(.system(.title, design: .rounded, weight: .bold))
-                    .monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
-                    .frame(maxWidth: 115, alignment: .trailing)
+            if #available(iOS 18.0, *) {
+                AdaptiveRestTimerActivity(context: context)
+            } else {
+                RestTimerLockScreenActivity(context: context)
             }
-            .padding(18)
-            .activityBackgroundTint(FWBWidgetTheme.deepInk)
-            .activitySystemActionForegroundColor(.white)
-            .foregroundStyle(.white)
-            .widgetURL(FWBSystemRoute.workouts.url)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -132,12 +124,12 @@ struct FWBRestTimerLiveActivity: Widget {
                     .foregroundStyle(FWBWidgetTheme.primary)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    countdown(context).font(.title2.bold()).monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
+                    RestTimerActivityCountdown(context: context).font(.title2.bold()).monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
                         .frame(maxWidth: 110, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
-                        Text(status(context)).font(.headline)
+                        Text(restTimerActivityStatus(context)).font(.headline)
                         Spacer()
                         Link("Open workout", destination: FWBSystemRoute.workouts.url)
                             .foregroundStyle(FWBWidgetTheme.primary)
@@ -146,7 +138,7 @@ struct FWBRestTimerLiveActivity: Widget {
             } compactLeading: {
                 Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(FWBWidgetTheme.primary)
             } compactTrailing: {
-                countdown(context).monospacedDigit().font(.caption).frame(width: 48).foregroundStyle(FWBWidgetTheme.primary)
+                RestTimerActivityCountdown(context: context).monospacedDigit().font(.caption).frame(width: 48).foregroundStyle(FWBWidgetTheme.primary)
             } minimal: {
                 Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer").foregroundStyle(FWBWidgetTheme.primary)
             }
@@ -155,19 +147,89 @@ struct FWBRestTimerLiveActivity: Widget {
         }
     }
 
-    private func status(_ context: ActivityViewContext<FWBRestActivityAttributes>) -> String {
-        if context.state.phase == .complete || (context.isStale && context.state.phase == .running) { return "Rest complete" }
-        if context.isStale { return "Open GRUNTR to resume" }
-        return context.state.phase == .paused ? "Rest paused" : "Rest timer"
-    }
+}
 
-    @ViewBuilder
-    private func countdown(_ context: ActivityViewContext<FWBRestActivityAttributes>) -> some View {
+private func restTimerActivityStatus(_ context: ActivityViewContext<FWBRestActivityAttributes>) -> String {
+    if context.state.phase == .complete || (context.isStale && context.state.phase == .running) { return "Rest complete" }
+    if context.isStale { return "Open GRUNTR to resume" }
+    return context.state.phase == .paused ? "Rest paused" : "Rest timer"
+}
+
+private struct RestTimerActivityCountdown: View {
+    let context: ActivityViewContext<FWBRestActivityAttributes>
+
+    var body: some View {
         if context.state.phase == .running, let end = context.state.deadline, end > context.state.updatedAt {
             Text(timerInterval: context.state.updatedAt...end, countsDown: true, showsHours: false)
         } else if context.state.phase == .paused {
             Text(String(format: "%02d:%02d", context.state.pausedRemaining / 60, context.state.pausedRemaining % 60))
-        } else { Text("00:00") }
+        } else {
+            Text("00:00")
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct AdaptiveRestTimerActivity: View {
+    @Environment(\.activityFamily) private var family
+    let context: ActivityViewContext<FWBRestActivityAttributes>
+
+    var body: some View {
+        if family == .small {
+            HStack(spacing: 8) {
+                Label {
+                    Text(restTimerActivityStatus(context))
+                        .lineLimit(2)
+                } icon: {
+                    Image(systemName: context.state.phase == .paused ? "pause.fill" : "timer")
+                }
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+                Spacer(minLength: 0)
+                RestTimerActivityCountdown(context: context)
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(FWBWidgetTheme.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .multilineTextAlignment(.trailing)
+                    .layoutPriority(1)
+            }
+            .padding(.horizontal, 8)
+            .widgetURL(FWBSystemRoute.workouts.url)
+        } else {
+            RestTimerLockScreenActivity(context: context)
+        }
+    }
+}
+
+private struct RestTimerLockScreenActivity: View {
+    let context: ActivityViewContext<FWBRestActivityAttributes>
+
+    var body: some View {
+        HStack(spacing: 16) {
+            FWBWidgetBrandMark(size: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("GRUNTR • \(restTimerActivityStatus(context))").font(.headline)
+                if let exerciseName = context.state.exerciseName {
+                    Text(exerciseName).font(.caption).lineLimit(1).privacySensitive()
+                } else {
+                    Text("Tap to open your workout").font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            Spacer(minLength: 8)
+            RestTimerActivityCountdown(context: context)
+                .font(.system(.title, design: .rounded, weight: .bold))
+                .monospacedDigit().foregroundStyle(FWBWidgetTheme.primary)
+                .frame(maxWidth: 115, alignment: .trailing)
+        }
+        .padding(18)
+        .activityBackgroundTint(FWBWidgetTheme.deepInk)
+        .activitySystemActionForegroundColor(.white)
+        .foregroundStyle(.white)
+        .widgetURL(FWBSystemRoute.workouts.url)
     }
 }
 

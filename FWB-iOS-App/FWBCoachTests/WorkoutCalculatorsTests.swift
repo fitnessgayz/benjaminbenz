@@ -3,6 +3,85 @@ import UIKit
 @testable import FWBCoach
 
 final class WorkoutCalculatorsTests: XCTestCase {
+    func testSimpleCalculatorAddsPlateWeightsExactlyAsEntered() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(4)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(2)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(5)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "45 + 25 + 5")
+        XCTAssertEqual(calculator.display, "75")
+    }
+
+    func testSimpleCalculatorKeepsDecimalsExactAndEditsCurrentEntry() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.decimal()
+        calculator.digit(1)
+        calculator.digit(9)
+        calculator.backspace()
+        calculator.add()
+        calculator.add()
+        calculator.decimal()
+        calculator.decimal()
+        calculator.digit(2)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "0.1 + 0.2")
+        XCTAssertEqual(calculator.display, "0.3")
+    }
+
+    func testSimpleCalculatorCanContinueFromAResultOrStartFresh() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(5)
+        calculator.add()
+        calculator.equals()
+        calculator.equals()
+        XCTAssertEqual(calculator.display, "5")
+
+        calculator.add()
+        calculator.digit(2)
+        calculator.equals()
+        XCTAssertEqual(calculator.expression, "5 + 2")
+        XCTAssertEqual(calculator.display, "7")
+
+        calculator.digit(3)
+        XCTAssertEqual(calculator.display, "3")
+        XCTAssertEqual(calculator.expression, "")
+    }
+
+    func testInlineCardioSavesDistanceAndCaloriesUsingTheExistingTimedRecord() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Treadmill walk", minutes: "12", seconds: "30"))
+        let draft = try XCTUnwrap(entry.draft(distance: "1,25", calories: "110"))
+        XCTAssertEqual(draft.exerciseCode, "CARDIO")
+        XCTAssertEqual(draft.exerciseName, "Treadmill walk")
+        XCTAssertEqual(draft.setType, .timed)
+        XCTAssertEqual(draft.durationValue, 750)
+        XCTAssertEqual(draft.repsValue, 1.25)
+        XCTAssertEqual(CardioLogCodec.parseNotes(draft.notes).calories, "110")
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+    }
+
+    func testInlineCardioCanSkipBothDetailsAndRejectInvalidInput() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Bike", minutes: "", seconds: "45"))
+        let skipped = try XCTUnwrap(entry.draft(distance: "", calories: ""))
+        XCTAssertEqual(skipped.durationValue, 45)
+        XCTAssertTrue(skipped.reps.isEmpty)
+        XCTAssertTrue(skipped.notes.isEmpty)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: skipped))
+        XCTAssertNil(entry.draft(distance: "-1", calories: ""))
+        XCTAssertNil(entry.draft(distance: "", calories: "text"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "0", seconds: "0"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "1", seconds: "60"))
+    }
+
     func testOneRepMaxUsesEpleyFormula() throws {
         let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
 

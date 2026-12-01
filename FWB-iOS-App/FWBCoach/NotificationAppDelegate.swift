@@ -18,6 +18,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        ClientBackgroundRefresh.register()
         // Fixture/test launches must never read a person's Health data.
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
             && !ProcessInfo.processInfo.arguments.contains(where: { $0.contains("audit") || $0.contains("smoke") }) {

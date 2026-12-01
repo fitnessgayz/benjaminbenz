@@ -273,3 +273,243 @@ private struct WorkoutWarmUpEntryEditor: View {
         return number
     }
 }
+
+struct WorkoutInlineCardioEntry: Identifiable {
+    static let activities = ["Walk", "Treadmill walk", "Run", "Bike", "Elliptical", "Rowing", "Cardio"]
+
+    let id = UUID()
+    let activity: String
+    let seconds: Int
+
+    init?(activity: String, minutes: String, seconds: String) {
+        guard Self.activities.contains(activity),
+              let minutes = Int(minutes.isEmpty ? "0" : minutes), (0...1440).contains(minutes),
+              let seconds = Int(seconds.isEmpty ? "0" : seconds), (0...59).contains(seconds),
+              minutes > 0 || seconds > 0 else { return nil }
+        self.activity = activity
+        self.seconds = minutes * 60 + seconds
+    }
+
+    var durationLabel: String {
+        [seconds >= 60 ? "\(seconds / 60) min" : nil, seconds % 60 > 0 ? "\(seconds % 60) sec" : nil]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    var exercise: Exercise { Exercise(code: "CARDIO", name: activity) }
+
+    func draft(distance: String, calories: String) -> WorkoutSetDraft? {
+        guard let distance = Self.optionalNumber(distance), let calories = Self.optionalNumber(calories)
+        else { return nil }
+        return WorkoutSetDraft(
+            id: id, exercise: exercise, setNumber: 1, reps: distance, duration: String(seconds),
+            notes: CardioLogCodec.buildNotes(calories: calories, notes: ""), setType: .timed
+        )
+    }
+
+    // The existing cardio notes format expects a plain decimal, not a locale-
+    // specific separator or scientific notation.
+    static func optionalNumber(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard !value.isEmpty else { return "" }
+        guard value.range(of: #"^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$"#, options: .regularExpression) != nil,
+              let number = Double(value), number.isFinite else { return nil }
+        let normalized = value.hasPrefix(".") ? "0" + value : value
+        return normalized.hasSuffix(".") ? String(normalized.dropLast()) : normalized
+    }
+}
+
+struct WorkoutInlineCardioSection<LoggedContent: View>: View {
+    let hasCardio: Bool
+    let canEdit: Bool
+    let onLog: (WorkoutInlineCardioEntry) -> Void
+    @ViewBuilder let loggedContent: () -> LoggedContent
+    @State private var expanded = true
+    @State private var activity = "Walk"
+    @State private var minutes = ""
+    @State private var seconds = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "figure.walk")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbWorkoutAccent)
+                        .frame(width: 34, height: 34)
+                        .background(Color.fwbActionSurface, in: RoundedRectangle(cornerRadius: 9))
+                        .accessibilityHidden(true)
+                    Text("Cardio").font(FWBFont.headline)
+                    Spacer(minLength: 4)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 54)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(expanded ? "Collapses the cardio card" : "Expands the cardio card")
+            .accessibilityIdentifier("workout.inlineCardio.toggle")
+
+            if expanded {
+                FWBRule()
+                if hasCardio {
+                    loggedContent().padding(.vertical, 8)
+                } else {
+                    entryFields
+                        .padding(.vertical, 8)
+                        .disabled(!canEdit)
+                }
+            }
+        }
+        .foregroundStyle(Color.fwbWarmWhite)
+        .padding(.horizontal, 12)
+        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: FWBLayout.controlRadius)
+                .strokeBorder(Color.fwbLine)
+                .allowsHitTesting(false)
+        }
+        .onChange(of: hasCardio) { _, logged in
+            if logged {
+                minutes = ""
+                seconds = ""
+                expanded = true
+            }
+        }
+    }
+
+    private var entryFields: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("Activity").font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                Spacer()
+                Picker("Activity", selection: $activity) {
+                    ForEach(WorkoutInlineCardioEntry.activities, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(Color.fwbWorkoutAccent)
+                .accessibilityIdentifier("workout.inlineCardio.activity")
+            }
+            HStack(spacing: 8) {
+                durationField("min", label: "Minutes", value: $minutes, placeholder: "0")
+                durationField("sec", label: "Seconds", value: $seconds, placeholder: "00")
+                let entry = WorkoutInlineCardioEntry(activity: activity, minutes: minutes, seconds: seconds)
+                Button {
+                    if let entry { onLog(entry) }
+                } label: {
+                    Text("Log")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbWorkoutAccentInk)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Color.fwbWorkoutAccent, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .disabled(entry == nil)
+                .opacity(entry == nil ? 0.55 : 1)
+                .accessibilityIdentifier("workout.inlineCardio.log")
+            }
+        }
+    }
+
+    private func durationField(_ unit: String, label: String, value: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 4) {
+            TextField(placeholder, text: value)
+                .keyboardType(.numberPad)
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("workout.inlineCardio.\(unit)")
+            Text(unit).font(FWBFont.caption).foregroundStyle(Color.fwbMuted).accessibilityHidden(true)
+        }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .monospacedDigit()
+        .padding(.horizontal, 8)
+        .frame(minHeight: 44)
+        .background(Color.fwbBackground, in: RoundedRectangle(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.fwbLine).allowsHitTesting(false) }
+    }
+}
+
+struct WorkoutInlineCardioDetailsSheet: View {
+    let entry: WorkoutInlineCardioEntry
+    let save: (WorkoutSetDraft) -> Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var distance = ""
+    @State private var calories = ""
+    @State private var saveFailed = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                VStack(spacing: 4) {
+                    Text("Cardio details")
+                        .font(FWBFont.title2.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(entry.activity) · \(entry.durationLabel)")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                .multilineTextAlignment(.center)
+
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                layout {
+                    field("Distance (mi)", placeholder: "0.0", value: $distance, id: "distance")
+                    field("Calories burned", placeholder: "0", value: $calories, id: "calories")
+                }
+                Text("Both fields are optional.")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if saveFailed {
+                    Text("Cardio couldn’t be logged yet. Try again when the workout is ready.")
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbRed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("Save cardio") { commit(distance: distance, calories: calories) }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(entry.draft(distance: distance, calories: calories) == nil)
+                    .accessibilityIdentifier("workout.inlineCardio.save")
+                Button("Skip details") { commit(distance: "", calories: "") }
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("workout.inlineCardio.skip")
+            }
+            .foregroundStyle(Color.fwbWarmWhite)
+            .padding(FWBLayout.pagePadding)
+            .padding(.top, 8)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func field(_ label: String, placeholder: String, value: Binding<String>, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(FWBFont.subheadline.weight(.semibold)).accessibilityHidden(true)
+            TextField(placeholder, text: value)
+                .keyboardType(.decimalPad)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.fwbLine).allowsHitTesting(false) }
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("workout.inlineCardio.\(id)")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func commit(distance: String, calories: String) {
+        guard let draft = entry.draft(distance: distance, calories: calories) else { return }
+        saveFailed = !save(draft)
+    }
+}
