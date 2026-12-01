@@ -676,6 +676,31 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         XCTAssertEqual(first.session, session)
     }
 
+    func testRepeatedWorkoutShowsSavedHistoryAndPRBeforeFullHistoryLoads() throws {
+        let priorSet = record(gym: "Downtown Gym")
+        let source = sourceSession(records: [priorSet])
+        let exercise = try XCTUnwrap(WorkoutHistoryCopyPlan(session: source).workout.exercises.first)
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home")
+        let history = WorkoutHistoryCopyPlan.referenceHistory([], including: source)
+        let reference = WorkoutEntryReferenceData.make(exercises: [exercise], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: history, gymName: initialGym,
+            before: source.entryDate, excluding: UUID())
+
+        XCTAssertEqual(initialGym, "Downtown Gym")
+        XCTAssertNotEqual(exercise.code, priorSet.exerciseCode)
+        XCTAssertEqual(reference.historyForDisplay(selectedGym: initialGym), [source])
+        XCTAssertEqual(reference.previousRecord(for: exercise, setNumber: 1), priorSet)
+        XCTAssertEqual(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: initialGym), priorSet)
+        XCTAssertNil(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: "Home"))
+        XCTAssertEqual(WorkoutHistoryCopyPlan.referenceHistory([source], including: source), [source])
+    }
+
+    func testRepeatWithoutASavedGymDoesNotApplyAnUnrelatedDefault() {
+        let source = sourceSession(records: [record()])
+        XCTAssertEqual(WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home"), "")
+        XCTAssertEqual(WorkoutHistoryCopyPlan.initialGym(for: nil, defaultGym: "Home"), "Home")
+    }
+
     func testSeedPreservesSetTypeWithBlankValuesAndFreshIdentity() throws {
         let sourceID = UUID()
         let source = record(setID: sourceID, setType: .timed, duration: 45)
@@ -743,10 +768,10 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout", records: records)
     }
 
-    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1, setType: WorkoutSetType = .working, duration: Double? = nil) -> WorkoutHistoryRecord {
+    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1, setType: WorkoutSetType = .working, duration: Double? = nil, gym: String? = nil) -> WorkoutHistoryRecord {
         WorkoutHistoryRecord(
             sessionID: UUID(), setID: setID, entryDate: "2026-09-20", workoutTitle: "Custom workout",
-            exerciseCode: code, exerciseName: name, setNumber: setNumber, weightUsed: 25, reps: 8,
+            exerciseCode: code, exerciseName: name, gymName: gym, setNumber: setNumber, weightUsed: 25, reps: 8,
             notes: "Controlled tempo", completedAt: Date(), effortScale: .rir, effortValue: 2,
             setType: setType, durationSeconds: duration
         )

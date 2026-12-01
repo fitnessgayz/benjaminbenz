@@ -1338,7 +1338,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         let savedDefaultGym = previewMode ? nil : WorkoutGym.defaultName(for: clientEmail)
-        _gymName = State(initialValue: resumeSession?.snapshot.gymName ?? savedDefaultGym ?? "")
+        _gymName = State(initialValue: resumeSession?.snapshot.gymName
+            ?? WorkoutHistoryCopyPlan.initialGym(for: seedSession, defaultGym: savedDefaultGym))
         _recentGymNames = State(initialValue: previewMode ? [] : WorkoutGym.recent(for: clientEmail))
         _defaultGymName = State(initialValue: savedDefaultGym)
         _hiddenGymNames = State(initialValue: previewMode ? [] : WorkoutGym.hidden(for: clientEmail))
@@ -2018,7 +2019,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prefillGymFromCheckIn()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
-            refreshProgressionRecommendations()
+            refreshEntryReferenceData()
             if !previewMode { publishWatchWorkout() }
         }
         .task(id: "resume|\(draftPersistenceTaskID)|\(customWorkoutFormat.rawValue)|\(parityEnergyBefore ?? -1)|\(parityEnergyAfter ?? -1)") {
@@ -2888,6 +2889,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         return achievementHistoryStore.sessions
     }
 
+    private var entryHistory: [WorkoutHistorySession] {
+        WorkoutHistoryCopyPlan.referenceHistory(parityHistory, including: seedSession)
+    }
+
     private var paritySessionControls: some View {
         HStack(spacing: 6) {
             if paritySessionStarted {
@@ -3359,7 +3364,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func parityShowPR(_ group: WorkoutParityGroup, round: Int) {
         let selectedGym = selectedRecordGym
-        let history = WorkoutParityModel.history(atGym: selectedGym, sessions: parityHistory)
+        let history = WorkoutParityModel.history(atGym: selectedGym, sessions: entryHistory)
         parityPRHistory = WorkoutPRHistoryRequest(group: group, round: round,
             history: group.exercises.map { exercise in
                 (exercise, WorkoutParityModel.recentHistory(for: exercise, sessions: history,
@@ -4241,7 +4246,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             suggestedExercises: suggestedExercises,
             approvedExercises: exerciseLibraryStore.exercises,
             historyNames: suggestionStore.historyNames,
-            history: parityHistory,
+            history: entryHistory,
             gymName: coachAccountID == nil ? gymName : nil,
             before: dateString, excluding: sessionID
         )
@@ -4533,7 +4538,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             previousSets: PreviousWorkoutResults.sets(
                 for: exercise,
                 before: dateString,
-                in: achievementHistoryStore.sessions,
+                in: entryHistory,
                 gymName: coachAccountID == nil ? gymName : nil,
                 exerciseIdentity: entryReferenceData.exerciseIdentity
             ),
@@ -4956,7 +4961,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             ),
             personalBestWeight: displayedPersonalRecord(for: exercise, setType: .working)?.weightUsed,
             previousResult: PreviousWorkoutResults.sets(for: exercise, before: dateString,
-                in: achievementHistoryStore.sessions, gymName: coachAccountID == nil ? gymName : nil,
+                in: entryHistory, gymName: coachAccountID == nil ? gymName : nil,
                 exerciseIdentity: entryReferenceData.exerciseIdentity)[draft.setNumber],
             isPreviousHistoryLoading: false,
             canCopyPreviousSet: draft.setNumber > 1,
@@ -5093,7 +5098,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             for: exercise,
             workoutTitle: workoutLogTitle,
             before: dateString,
-            sessions: achievementHistoryStore.sessions,
+            sessions: entryHistory,
             gymName: coachAccountID == nil ? gymName : nil,
             exerciseIdentity: entryReferenceData.exerciseIdentity
         )
@@ -5923,7 +5928,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let sources = WorkoutCopyHistory.recentExercises(
             for: exercise,
             before: dateString,
-            sessions: achievementHistoryStore.sessions,
+            sessions: entryHistory,
             currentGym: currentGym,
             exerciseIdentity: entryReferenceData.exerciseIdentity
         )
@@ -11262,6 +11267,18 @@ struct WorkoutHistoryCopyPlan: Identifiable {
             format: "custom",
             exercises: exercises
         )
+    }
+
+    static func initialGym(for source: WorkoutHistorySession?, defaultGym: String?) -> String {
+        guard let source else { return defaultGym ?? "" }
+        guard let gym = WorkoutGym.cleaned(source.gymName),
+              source.records.allSatisfy({ WorkoutGym.matches($0.gymName, selectedGym: gym) }) else { return "" }
+        return gym
+    }
+
+    static func referenceHistory(_ history: [WorkoutHistorySession], including source: WorkoutHistorySession?) -> [WorkoutHistorySession] {
+        guard let source, !history.contains(where: { $0.id == source.id }) else { return history }
+        return history + [source]
     }
 
     static func seedDrafts(session: WorkoutHistorySession, exercises: [Exercise]) -> [WorkoutSetDraft] {
