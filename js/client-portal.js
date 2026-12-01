@@ -7506,7 +7506,10 @@ function applyCustomWorkoutDraft(panel) {
   }
 
   const gymInput = panel.querySelector("[data-workout-gym]");
-  if (gymInput) gymInput.value = normalizeWorkoutGymName(draft.gymName || storedWorkoutGymLocation(panel.dataset.customWorkoutTitle, draft.date || todayDate()));
+  if (gymInput) {
+    gymInput.value = normalizeWorkoutGymName(draft.copiedFrom ? draft.gymName
+      : draft.gymName || storedWorkoutGymLocation(panel.dataset.customWorkoutTitle, draft.date || todayDate()));
+  }
 
   if (draft.format) {
     updateCustomWorkoutFormat(panel, draft.format, { skipDraft: true });
@@ -14715,6 +14718,7 @@ function customWorkoutPanelMarkup(index) {
       id="client-workout-panel-${index}"
       data-custom-workout-format="${format}"
       data-custom-workout-title="${escapeHtml(workoutStorageTitle)}"
+      data-repeat-workout-source="${escapeHtml(activeDraft?.copiedFrom?.sessionKey || "")}"
       data-custom-workout-next-exercise-number="${Number(activeDraft?.nextExerciseNumber) || 1}"
       role="region"
       aria-labelledby="custom-workout-panel-title"
@@ -14727,7 +14731,7 @@ function customWorkoutPanelMarkup(index) {
       </div>
       <p class="custom-workout-copy-status" data-custom-workout-copy-status role="status" aria-live="polite" ${copyStatusMessage ? "" : "hidden"}>${escapeHtml(copyStatusMessage)}</p>
       ${workoutLoggerSetupMarkup(index, {
-        gymName: activeDraft?.gymName || storedWorkoutGymLocation(workoutStorageTitle) || "",
+        gymName: activeDraft?.copiedFrom ? activeDraft.gymName || "" : activeDraft?.gymName || storedWorkoutGymLocation(workoutStorageTitle),
         format, canChangeFormat: true
       })}
       <div class="workout-duo-shell"><div class="workout-duo-layout">
@@ -15811,7 +15815,7 @@ function activateClientWorkoutPanel(nextIndex, options = {}) {
     panel.hidden = !isActive;
   });
   const gymInput = activePanel.querySelector("[data-workout-gym]");
-  if (gymInput && !gymInput.readOnly && !workoutElapsedTimerState &&
+  if (gymInput && !gymInput.readOnly && !workoutElapsedTimerState && !activePanel.dataset.repeatWorkoutSource &&
       (!gymInput.value || sameWorkoutGym(gymInput.value, defaultWorkoutGymName()))) {
     const date = activePanel.querySelector("[data-workout-date]")?.value || todayDate();
     const gym = storedWorkoutGymLocation(activePanel.dataset.customWorkoutTitle, date);
@@ -15819,7 +15823,7 @@ function activateClientWorkoutPanel(nextIndex, options = {}) {
       gymInput.value = gym;
       syncGroupedWorkoutGymInputs(activePanel);
       refreshWorkoutGymControls(activePanel);
-      activePanel.querySelectorAll("[data-exercise-log]").forEach(renderPreviousExerciseWeights);
+      activePanel.querySelectorAll("[data-exercise-log]").forEach((log) => renderPreviousExerciseWeights(log));
     }
   }
   syncFloatingWorkoutFinishButtons();
@@ -16036,19 +16040,25 @@ function logsForExerciseDisplay(logElement) {
     .filter((row) => sameWorkoutGym(row.gym_name, gymName));
 }
 
+function repeatedWorkoutSourceKey(logElement) {
+  return logElement?.closest?.("[data-repeat-workout-source]")?.dataset?.repeatWorkoutSource || "";
+}
+
 function recentExerciseHistoryByGym(logElement, limit = 3) {
   const exerciseName = currentExerciseHistoryName(logElement);
   if (!exerciseName || logElement?.dataset.warmupLog !== undefined || logElement?.dataset.cardioLog !== undefined) return [];
   const selectedDate = logElement.querySelector("[data-log-date]")?.value || todayDate();
   const currentGym = normalizeWorkoutGymName(workoutGymLocationForElement(logElement));
+  const sourceKey = repeatedWorkoutSourceKey(logElement);
   const sessions = new Map();
 
   (exerciseHistoryLookup().get(exerciseName) || []).forEach((row) => {
-    if (!row.entry_date || row.entry_date >= selectedDate) return;
+    const session = clientWorkoutHistorySessionKey(row);
+    const isRepeatSource = Boolean(sourceKey) && session === sourceKey;
+    if (!row.entry_date || row.entry_date > selectedDate || (row.entry_date === selectedDate && !isRepeatSource)) return;
     const gym = normalizeWorkoutGymName(row.gym_name);
-    const session = String(row.session_id || `${row.entry_date}|${row.workout_title || ""}`);
     const key = `${gym.toLowerCase()}|${session}`;
-    if (!sessions.has(key)) sessions.set(key, { gym, date: row.entry_date, rows: [] });
+    if (!sessions.has(key)) sessions.set(key, { gym, date: row.entry_date, isRepeatSource, rows: [] });
     sessions.get(key).rows.push(row);
   });
 
@@ -16057,7 +16067,8 @@ function recentExerciseHistoryByGym(logElement, limit = 3) {
     .sort((a, b) => {
       const aCurrent = Boolean(currentGym) && a.gym.toLowerCase() === currentGym.toLowerCase();
       const bCurrent = Boolean(currentGym) && b.gym.toLowerCase() === currentGym.toLowerCase();
-      return Number(bCurrent) - Number(aCurrent) || b.date.localeCompare(a.date);
+      return Number(b.isRepeatSource) - Number(a.isRepeatSource) ||
+        Number(bCurrent) - Number(aCurrent) || b.date.localeCompare(a.date);
     })
     .slice(0, Math.max(0, limit))
     .map((session) => ({
@@ -16531,7 +16542,12 @@ function restoreStrengthSetRows(logElement, selectedLogs) {
     .join("");
 }
 
-function latestPreviousSetLogs(logs, selectedDate) {
+function latestPreviousSetLogs(logs, selectedDate, sourceKey = "") {
+  const sourceLogs = sourceKey ? logs.filter((log) => log.entry_date && log.entry_date <= selectedDate &&
+    clientWorkoutHistorySessionKey(log) === sourceKey) : [];
+  const setOrder = (left, right) => Number(left.set_number || 1) - Number(right.set_number || 1);
+  if (sourceLogs.length) return sourceLogs.sort(setOrder);
+
   const previousDate = logs.reduce((latestDate, log) => {
     const entryDate = String(log.entry_date || "");
 
@@ -16544,7 +16560,7 @@ function latestPreviousSetLogs(logs, selectedDate) {
 
   return logs
     .filter((log) => log.entry_date === previousDate)
-    .sort((left, right) => Number(left.set_number || 1) - Number(right.set_number || 1));
+    .sort(setOrder);
 }
 
 function personalBestWeightLog(logs) {
@@ -16618,6 +16634,7 @@ function syncExerciseFinishedState(logElement) {
 
 function updateSetHistoryPlaceholders(logElement, logs = logsForExerciseDisplay(logElement)) {
   const selectedDate = logElement?.querySelector("[data-log-date]")?.value || todayDate();
+  const sourceKey = repeatedWorkoutSourceKey(logElement);
   const best = personalBestWeightLog(logs);
   const personalRecordLabel = best ? `${Number(best.weight_used)} lb × ${Number(best.reps)}` : "—";
   const personalRecordDescription = best
@@ -16631,7 +16648,8 @@ function updateSetHistoryPlaceholders(logElement, logs = logsForExerciseDisplay(
         (setType === warmUpSetType
           ? Number.isFinite(Number(log.reps)) && Number(log.reps) >= 0
           : customWorkoutGroupedCopyValue(log.reps, "reps") !== null)),
-      selectedDate
+      selectedDate,
+      sourceKey
     )
   ]));
 
@@ -17451,6 +17469,8 @@ function customWorkoutDraftFromLogs(logs = [], options = {}) {
   const exerciseGroups = new Map();
 
   const copyable = (Array.isArray(logs) ? logs : []).filter(isCopyableWorkoutHistoryLog);
+  const firstGym = normalizeWorkoutGymName(copyable[0]?.gym_name);
+  const gymName = copyable.every((log) => sameWorkoutGym(log.gym_name, firstGym)) ? firstGym : "";
   const cardioLogs = copyable.filter((log) => String(log.exercise_code || "").trim().toUpperCase() === cardioExerciseCode);
   // Standalone and one-row cardio use the inline editor. Multi-set cardio uses timed cards.
   const cardio = cardioLogs.length === 1 ? cardioLogs[0] : null;
@@ -17492,7 +17512,7 @@ function customWorkoutDraftFromLogs(logs = [], options = {}) {
 
   return {
     format,
-    gymName: "",
+    gymName,
     date,
     workoutTitle: String(options.workoutTitle || customWorkoutTitle),
     ...(cardio ? {
@@ -19501,7 +19521,7 @@ function handleClientSavedSetEdit() {
       renderClientTrainingLogs();
       renderMonthlyProgressReport(trainingLogs);
       renderClientHomeSummary();
-      document.querySelectorAll("[data-exercise-log]").forEach(renderPreviousExerciseWeights);
+      document.querySelectorAll("[data-exercise-log]").forEach((log) => renderPreviousExerciseWeights(log));
       const cards = [...document.querySelectorAll("[data-client-workout-history-card]")];
       const cardIndex = cards.findIndex((card) => card.dataset.clientWorkoutHistoryKey === historyKey);
       if (cardIndex >= 0) {

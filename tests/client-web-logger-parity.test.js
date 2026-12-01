@@ -33,7 +33,7 @@ test("recent matched sets supply gray weight and rep hints, with prescription fa
     const personalBestWeightLog = () => logs[0];
     const formatLogDate = (date) => date;
     const syncCustomWorkoutGroupedHistoryPlaceholders = () => {};
-    ${["customWorkoutGroupedCopyValue", "latestPreviousSetLogs", "previousHistorySet", "historyPlaceholder", "updateSetHistoryPlaceholders"].map(functionSource).join("\n")}
+    ${["customWorkoutGroupedCopyValue", "repeatedWorkoutSourceKey", "latestPreviousSetLogs", "previousHistorySet", "historyPlaceholder", "updateSetHistoryPlaceholders"].map(functionSource).join("\n")}
     updateSetHistoryPlaceholders(log, logs);
     return log.querySelectorAll();
   `)(logs, log);
@@ -53,7 +53,7 @@ test("recent matched sets supply gray weight and rep hints, with prescription fa
     const personalBestWeightLog = () => null;
     const formatLogDate = (date) => date;
     const syncCustomWorkoutGroupedHistoryPlaceholders = () => {};
-    ${["customWorkoutGroupedCopyValue", "latestPreviousSetLogs", "previousHistorySet", "historyPlaceholder", "updateSetHistoryPlaceholders"].map(functionSource).join("\n")}
+    ${["customWorkoutGroupedCopyValue", "repeatedWorkoutSourceKey", "latestPreviousSetLogs", "previousHistorySet", "historyPlaceholder", "updateSetHistoryPlaceholders"].map(functionSource).join("\n")}
     updateSetHistoryPlaceholders(log, logs);
   `)(logs, log);
   assert.equal(rows[0].reps.placeholder, "8–12");
