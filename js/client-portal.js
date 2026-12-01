@@ -77,6 +77,7 @@ let clientSessionBalanceController = null;
 let clientWeeklyInboxController = null;
 let clientGoogleHealthController = null;
 let clientProfilePhotoController = null;
+let clientProfileCoachRequest = 0;
 let clientAppleHealthController = null;
 let clientAppleHealthWorkouts = [];
 const dashboardRequestTimeout = 15000;
@@ -4419,7 +4420,7 @@ function configureClientProgressAccess() {
   });
 
   if (coachPreview) {
-    setClientProgressStatus("Client measurements are read-only here. Use GRUNTR Coach to make changes.");
+    setClientProgressStatus("Client measurements are read-only here. Use G Coach web to make changes.");
     setClientProgressPhotoStatus("Client progress photos are read-only in Coach View.");
     setClientDexaStatus("DEXA reports are read-only in Coach View.");
   }
@@ -5253,7 +5254,7 @@ function handleClientProgressPhotoUpload() {
       fileInput.value = "";
       noteInput.value = "";
       await loadClientProgressPhotos();
-      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and GRUNTR Coach.");
+      setClientProgressPhotoStatus("Private photo uploaded. It is now available in the iOS app and G Coach web.");
     } catch (error) {
       setClientProgressPhotoStatus(error?.message || "Photo upload failed.");
     } finally {
@@ -8564,7 +8565,20 @@ function renderRestTimer() {
   });
   renderCustomWorkoutGroupedRestControls();
   renderRestTimerNotificationSetting();
+  renderWorkoutKeyboardRest();
+}
 
+function renderWorkoutKeyboardRest() {
+  const countdown = document.querySelector("[data-workout-keyboard-rest]");
+  if (!countdown) return;
+  const viewport = window.visualViewport;
+  countdown.hidden = !viewport || !restTimerEndsAt || !customWorkoutGroupedRestAction?.isConnected ||
+    !document.body.classList.contains("client-dock-keyboard-open") ||
+    !document.activeElement?.matches("input[data-custom-grouped-field]");
+  if (countdown.hidden) return;
+  const inset = Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop);
+  countdown.style.setProperty("--workout-keyboard-inset", `${inset}px`);
+  countdown.textContent = `Rest ${restTimerTimeLabel(restTimerRemainingSeconds)}`;
 }
 
 function renderCustomWorkoutGroupedRestControls() {
@@ -8713,9 +8727,10 @@ function storeWorkoutExerciseRestChoice(logElement, value) {
   persistWorkoutElapsedTimerState();
 }
 
-function startAutomaticRestTimer(button, seconds = automaticRestSeconds()) {
+function startAutomaticRestTimer(button, seconds = automaticRestSeconds(), inlineAction = null) {
   if (!seconds) return;
-  openRestTimer(button);
+  if (inlineAction) customWorkoutGroupedRestAction = inlineAction;
+  else openRestTimer(button);
   setRestTimerDuration(seconds);
   startOrPauseRestTimer();
 }
@@ -10881,21 +10896,25 @@ function nextCustomWorkoutGroupedExerciseIndex(carousel, currentIndex) {
     customWorkoutGroupedRows(logs[index], workingSetType).some((row) => !row.classList.contains("is-complete"))) ?? -1;
 }
 
-function scrollToNextCustomWorkoutGroupedExercise(carousel, currentIndex) {
-  const nextIndex = nextCustomWorkoutGroupedExerciseIndex(carousel, currentIndex);
+function scrollToNextCustomWorkoutGroupedExercise(carousel, currentIndex, { focusSet = false } = {}) {
+  let nextIndex = nextCustomWorkoutGroupedExerciseIndex(carousel, currentIndex);
+  if (focusSet && nextIndex < 0) nextIndex = currentIndex;
   if (nextIndex < 0) return;
   const logElement = customWorkoutGroupedLogElements(carousel)[nextIndex];
   globalThis.ClientWorkoutDuo?.advance(carousel, logElement);
   delete logElement.dataset.exerciseManuallyCollapsed;
   refreshCustomWorkoutGroupedCompletion(carousel);
-  window.requestAnimationFrame(() => {
+  const scroll = () => {
     if (!carousel.isConnected) return;
     const block = carousel.querySelector(`[data-ios-log-exercise-index="${nextIndex}"]`);
     const row = Array.from(block?.querySelectorAll('.custom-workout-grouped-row[data-custom-grouped-set-type="working"]') || [])
       .find((visible) => !customWorkoutGroupedCanonicalRow(carousel, nextIndex, workingSetType,
         visible.dataset.customGroupedSetNumber)?.classList.contains("is-complete"));
-    (row || block)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-  });
+    if (focusSet) row?.querySelector('[data-custom-grouped-field="weight"]')?.focus({ preventScroll: true });
+    (row || block)?.scrollIntoView?.({ block: "center", behavior: focusSet ? "auto" : "smooth" });
+  };
+  if (focusSet) scroll();
+  else window.requestAnimationFrame(scroll);
 }
 
 async function drainCustomWorkoutGroupedLogQueue(carousel) {
@@ -10903,7 +10922,8 @@ async function drainCustomWorkoutGroupedLogQueue(carousel) {
   carousel.dataset.customGroupedQueueDraining = "true";
   try {
     const queue = customWorkoutGroupedLogQueues.get(carousel) || [];
-    while (queue.length && carousel.isConnected) {
+    while (queue.length && carousel.isConnected &&
+        !carousel.querySelector("[data-completed-exercise-dialog][open]")) {
       const identity = queue.shift();
       refreshCustomWorkoutGroupedCompletion(carousel);
       const row = Array.from(carousel.querySelectorAll(".custom-workout-grouped-row"))
@@ -12381,6 +12401,59 @@ function addCustomWorkoutGroupedRound(button) {
   firstField?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
 }
 
+function openCustomWorkoutCompletedExercise(carousel, row, exerciseIndex, inlineAction, seconds, focusSet) {
+  const log = row.closest("[data-exercise-log]");
+  const block = carousel.querySelector(`[data-ios-log-exercise-index="${exerciseIndex}"]`);
+  const title = block?.querySelector("[data-ios-log-exercise-detail]");
+  const dialog = document.createElement("dialog");
+  const exerciseName = currentExerciseLabel(log) || "Exercise";
+  dialog.className = "custom-workout-exercise-dialog workout-completed-exercise-dialog";
+  dialog.dataset.completedExerciseDialog = "";
+  dialog.setAttribute("aria-label", exerciseName);
+  dialog.innerHTML = `<header><h2>${escapeHtml(exerciseName)}</h2></header>
+    <div class="workout-completed-exercise-actions">
+      <button class="button button-dark" type="button" data-completed-exercise-choice="add">Add another set</button>
+      <button class="button button-ghost" type="button" data-completed-exercise-choice="finish" autofocus>Finish exercise</button>
+    </div>`;
+
+  const resolve = (addSet) => {
+    dialog.close();
+    dialog.remove();
+    if (!row.isConnected || !carousel.isConnected) return;
+    if (addSet) {
+      const newRow = addSetRow(log, { fromRow: row, copyReps: false, skipDraft: true });
+      delete log.dataset.exerciseManuallyCollapsed;
+      persistCustomWorkoutDraftForElement(carousel);
+      renderCustomWorkoutGroupedCard(carousel);
+      const input = newRow && carousel.querySelector(`[data-ios-log-exercise-index="${exerciseIndex}"] ` +
+        `[data-custom-grouped-round="${newRow.dataset.setNumber}"] [data-custom-grouped-field="weight"]`);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView?.({ block: "center" });
+      const newAction = input?.closest("[data-kind]")?.querySelector("[data-custom-grouped-round-action]");
+      if (seconds) startAutomaticRestTimer(input, seconds, newAction);
+    } else {
+      title?.focus({ preventScroll: true });
+      scrollToNextCustomWorkoutGroupedExercise(carousel, exerciseIndex, { focusSet });
+    }
+    void drainCustomWorkoutGroupedLogQueue(carousel);
+  };
+  dialog.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-completed-exercise-choice]");
+    if (choice) resolve(choice.dataset.completedExerciseChoice === "add");
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    resolve(false);
+  });
+  if (inlineAction && inlineAction.closest("[data-ios-log-exercise-index]") ===
+      customWorkoutGroupedRestAction?.closest("[data-ios-log-exercise-index]")) {
+    customWorkoutGroupedRestAction = null;
+    resetRestTimer();
+  }
+  carousel.append(dialog);
+  dialog.showModal();
+}
+
 async function toggleCustomWorkoutGroupedSet(button) {
   const visibleRow = button?.closest(".custom-workout-grouped-row");
   const carousel = button?.closest("[data-custom-workout-grouped='true']");
@@ -12428,6 +12501,9 @@ async function toggleCustomWorkoutGroupedSet(button) {
   if (!validation.valid) return { saved: false, validation: true };
 
   const roundNumber = Number(visibleRow.closest("[data-custom-grouped-round]")?.dataset.customGroupedRound) || 0;
+  const activeField = document.activeElement;
+  const keyboardField = activeField?.matches("input[data-custom-grouped-field]") &&
+    activeField.closest(".custom-workout-grouped-row") === visibleRow ? activeField : null;
   setCustomWorkoutGroupedRowComplete(canonicalRow, true);
   persistCustomWorkoutDraftForElement(carousel);
   carousel.dataset.customGroupedRowSaving = "true";
@@ -12469,16 +12545,24 @@ async function toggleCustomWorkoutGroupedSet(button) {
       startedAfterRound: isWarmUp ? 0 : roundNumber
     });
   }
+  const focusSet = keyboardField !== null && document.activeElement === keyboardField;
   renderCustomWorkoutGroupedCard(carousel);
-  customWorkoutGroupedRestAction = null;
   const exerciseIndex = Number(visibleRow.dataset.customGroupedExerciseIndex) || 0;
-  const seconds = isWarmUp ? 0 : workoutExerciseRestSeconds(canonicalRow.closest("[data-exercise-log]"));
+  const exerciseLog = canonicalRow.closest("[data-exercise-log]");
+  const seconds = isWarmUp ? 0 : workoutExerciseRestSeconds(exerciseLog);
+  const block = carousel.querySelector(`[data-ios-log-exercise-index="${exerciseIndex}"]`);
+  const inlineAction = block?.querySelector(`[data-custom-grouped-round="${roundNumber}"] [data-custom-grouped-round-action]`);
+  if (!isWarmUp && canonicalRow.dataset.timedSet !== "true" && customWorkoutGroupedRows(exerciseLog, workingSetType)
+      .every((row) => row.classList.contains("is-complete"))) {
+    openCustomWorkoutCompletedExercise(carousel, canonicalRow, exerciseIndex, inlineAction, seconds, focusSet);
+    return result;
+  }
   if (seconds) {
-    const reopenFocus = carousel.querySelector(`[data-ios-log-exercise-index="${exerciseIndex}"] [data-ios-log-exercise-detail]`);
-    startAutomaticRestTimer(reopenFocus || button, seconds);
+    const reopenFocus = block?.querySelector("[data-ios-log-exercise-detail]");
+    startAutomaticRestTimer(reopenFocus || button, seconds, inlineAction);
   }
   if (!(customWorkoutGroupedLogQueues.get(carousel) || []).length) {
-    scrollToNextCustomWorkoutGroupedExercise(carousel, exerciseIndex);
+    scrollToNextCustomWorkoutGroupedExercise(carousel, exerciseIndex, { focusSet: focusSet && !isWarmUp });
   }
   void drainCustomWorkoutGroupedLogQueue(carousel);
   return result;
@@ -15270,13 +15354,14 @@ function clientCoachingMembership(program) {
   return ["personal_training", "online_training"].includes(membership) ? "available" : "unverified";
 }
 
-function clientPersonalTrainingAccess(programs, email) {
+function clientPersonalTrainingAccess(programs, email, trainerProgramId = null) {
   const owner = normalizeClientEmail(email);
   const own = owner ? (programs || []).filter(program =>
     program?.active === true && program.client_archived !== true &&
     normalizeClientEmail(program.client_email) === owner
   ) : [];
-  const eligible = own.filter(program => clientCoachingMembership(program) === "available");
+  const eligible = own.filter(program => clientCoachingMembership(program) === "available"
+    || (trainerProgramId && program.id === trainerProgramId));
   return {
     programs: eligible,
     state: eligible.length ? "available" : own.some(program => clientCoachingMembership(program) === "app-only")
@@ -15286,7 +15371,8 @@ function clientPersonalTrainingAccess(programs, email) {
 
 function currentClientPersonalTrainingAccess() {
   const email = isCoachDashboardPreview ? activeClientEmail : activeDashboardUser?.email;
-  return clientPersonalTrainingAccess(clientAvailablePrograms, email);
+  return clientPersonalTrainingAccess(clientAvailablePrograms, email,
+    isCoachDashboardPreview ? null : activeDashboardUser?.trainerProgramId);
 }
 
 function allowedClientWorkoutHubSection(section, state) {
@@ -19442,7 +19528,7 @@ function addSetRow(logElement, options = {}) {
 
   const workingRows = Array.from(rows.querySelectorAll("[data-set-row]"))
     .filter((row) => setTypeForRow(row) !== warmUpSetType);
-  const lastRow = workingRows[workingRows.length - 1] || rows.querySelector("[data-set-row]:last-child");
+  const lastRow = options.fromRow || workingRows.at(-1) || rows.querySelector("[data-set-row]:last-child");
   const nextSet = workingRows.length + 1;
   const previousWeight = lastRow?.querySelector("[data-set-weight]")?.value || "";
   const previousReps = lastRow?.querySelector("[data-set-reps]")?.value || "";
@@ -19458,7 +19544,7 @@ function addSetRow(logElement, options = {}) {
     nextWeightInput.value = previousWeight;
   }
 
-  if (nextRepsInput && previousReps) {
+  if (nextRepsInput && previousReps && options.copyReps !== false) {
     nextRepsInput.value = previousReps;
   }
 
@@ -19469,6 +19555,7 @@ function addSetRow(logElement, options = {}) {
   if (!options.skipDraft) {
     persistCustomWorkoutDraftForElement(logElement);
   }
+  return nextRow;
 }
 
 function updateSetTypeFromLabel(row) {
@@ -19842,6 +19929,7 @@ function handleClientDashboardMobileNavigation() {
       document.documentElement.clientHeight - viewport.height > 120;
     document.body.classList.toggle("client-dock-keyboard-open", Boolean(keyboard));
     if (keyboard) travel = 0;
+    renderWorkoutKeyboardRest();
   }
 
   function handleScroll(event) {
@@ -19887,6 +19975,7 @@ function handleClientDashboardMobileNavigation() {
   document.addEventListener("scroll", handleScroll, { capture: true, passive: true });
   if (viewport) {
     viewport.addEventListener("resize", syncKeyboard);
+    viewport.addEventListener("scroll", syncKeyboard);
     document.addEventListener("focusin", syncKeyboard);
     document.addEventListener("focusout", () => window.requestAnimationFrame(syncKeyboard));
   }
@@ -19927,6 +20016,9 @@ function initializeClientDashboardBrowserHistory(availableTabs) {
     });
     if (nextTab === "home") window.scrollTo({ top: 0, behavior: "auto" });
   });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && activeClientDashboardTab === "profile") void refreshClientProfileCoach();
+  });
 }
 
 function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false) {
@@ -19948,6 +20040,45 @@ function syncClientDashboardBrowserHistory(tabName, fromPreviousWorkout = false)
 function clientDashboardNavigationTab(tabName) {
   return ["logs", "progress", "stats", "nutrition", "sessions", "questionnaire", "notifications"].includes(tabName)
     ? "profile" : tabName;
+}
+
+function clearClientProfileCoach() {
+  clientProfileCoachRequest++;
+  const row = document.querySelector("[data-client-profile-coach]");
+  if (!row) return null;
+  row.hidden = true;
+  row.querySelector("[data-client-profile-coach-name]").textContent = "";
+  const studio = row.querySelector("[data-client-profile-coach-studio]");
+  studio.textContent = "";
+  studio.hidden = true;
+  return row;
+}
+
+async function refreshClientProfileCoach() {
+  const row = clearClientProfileCoach();
+  const user = activeDashboardUser;
+  const email = normalizeClientEmail(user?.email);
+  if (!row || !supabaseClient || !user?.id || !email || isCoachDashboardPreview ||
+      isCoachPortalEmail(email) || normalizeClientEmail(activeClientEmail) !== email) return;
+
+  const request = clientProfileCoachRequest;
+  try {
+    const { data, error } = await withTimeout(supabaseClient.rpc("gruntr_client_profile_coach"), "Coach profile request timed out.");
+    if (error || request !== clientProfileCoachRequest || activeDashboardUser?.id !== user.id ||
+        normalizeClientEmail(activeDashboardUser?.email) !== email || isCoachDashboardPreview ||
+        normalizeClientEmail(activeClientEmail) !== email) return;
+
+    const name = typeof data?.coach_name === "string" ? data.coach_name.trim() : "";
+    if (!name) return;
+    const studio = row.querySelector("[data-client-profile-coach-studio]");
+    const studioName = typeof data?.studio_name === "string" ? data.studio_name.trim() : "";
+    row.querySelector("[data-client-profile-coach-name]").textContent = name;
+    studio.textContent = studioName;
+    studio.hidden = !studioName;
+    row.hidden = false;
+  } catch {
+    // The optional coaching line must not interrupt the rest of Profile.
+  }
 }
 
 function setClientDashboardTab(tabName, options = {}) {
@@ -20016,6 +20147,7 @@ function setClientDashboardTab(tabName, options = {}) {
   if (nextTab === "notifications" || nextTab === "profile") {
     void clientProfilePhotoController?.refresh();
   }
+  if (nextTab === "profile") void refreshClientProfileCoach();
   if (nextTab === "community" || nextTab === "profile") {
     void window.FWB_COMMUNITY_CONNECTIONS?.refresh();
   }
@@ -20799,7 +20931,7 @@ function handleClientProgressSave() {
     }
 
     renderProgress(data || []);
-    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and GRUNTR Coach.");
+    setText("#client-progress-save-status", "Measurements saved. They are now available in the iOS app and G Coach web.");
 
     if (button) {
       button.disabled = false;
@@ -23443,6 +23575,7 @@ async function loadDashboard() {
     return;
   }
 
+  clearClientProfileCoach();
   clientMessagesController?.destroy();
   clientMessagesController = null;
   clientAchievementHistoryStatus = "loading";
@@ -23516,13 +23649,17 @@ async function loadDashboard() {
     if (!targetClientEmail) {
       setDashboardMessage(
         "Choose a client",
-        "Select a client in GRUNTR Coach, then open Client View."
+        "Select a client in G Coach web, then open Client View."
       );
       return;
     }
 
     renderClientQuestionnaire(null, "loading");
 
+    const trainerAssignmentRequest = !isCoachPortalEmail(signedInEmail)
+      ? withTimeout(supabaseClient.rpc("gruntr_trainer_my_assignment"), "Trainer connection request timed out.")
+        .then(({ data, error }) => error ? null : data?.program_id || null).catch(() => null)
+      : Promise.resolve(null);
     const { data: programRows, error } = await withTimeout(
       supabaseClient
         .from("client_programs")
@@ -23559,6 +23696,9 @@ async function loadDashboard() {
     window.FWB_COMMUNITY_CONNECTIONS?.configure(supabaseClient, user.id, isCoachDashboardPreview);
     configureClientAppleWorkouts();
     clientAvailablePrograms = Array.isArray(programRows) ? programRows : [];
+    const trainerProgramId = await trainerAssignmentRequest;
+    if (activeDashboardUser?.id !== user.id) return;
+    activeDashboardUser = { ...user, trainerProgramId };
     // Use the original owner-scoped rows before the existing Sessions controller
     // copies display balance fields across programs for other dashboard views.
     window.FWB_LIFTHARDR_PROFILE?.configurePack?.({
@@ -24510,6 +24650,7 @@ async function handleSignOut() {
   buttons.forEach((button) => {
     button.addEventListener("click", async () => {
       clearClientQuestionnaire();
+      clearClientProfileCoach();
       clientWeeklyInboxController?.destroy();
       clientWeeklyInboxController = null;
       window.FWB_CLIENT_HOME_PARITY?.closeWeeklyCheckIn?.();

@@ -15,14 +15,14 @@ function functionSource(name) {
 
 function groupedToggleFixture({ saveResult = { saved: true }, warmUp = true } = {}) {
   const states = new Set();
-  const canonical = { classList: { contains: (name) => states.has(name) }, dataset: {} };
+  const canonical = { classList: { contains: (name) => states.has(name) }, dataset: {}, closest: () => null };
   const panel = { dataset: { customWorkoutTitle: "Custom Workout" }, querySelector: () => ({ value: "2026-10-29" }) };
   const section = { dataset: { customGroupedRound: warmUp ? "0" : "1" } };
   const visible = {
     dataset: { customGroupedSetType: warmUp ? "warm_up" : "working", customGroupedExerciseIndex: "0", customGroupedSetNumber: "1" },
     closest: () => section
   };
-  const carousel = { dataset: {}, closest: () => panel, querySelector: () => ({}), querySelectorAll: () => [] };
+  const carousel = { dataset: {}, closest: () => panel, querySelector: () => null, querySelectorAll: () => [] };
   const button = { disabled: false, closest: (selector) => selector === ".custom-workout-grouped-row" ? visible : carousel };
   const status = { textContent: "" };
   const calls = { saved: 0, options: null, copied: 0, rest: 0 };
@@ -55,6 +55,10 @@ function groupedToggleFixture({ saveResult = { saved: true }, warmUp = true } = 
     const resetRestTimer = () => {};
     const startOrPauseRestTimer = () => { calls.rest++; };
     const renderCustomWorkoutGroupedRestControls = () => {};
+    const setCustomWorkoutGroupedRowError = () => {};
+    const customWorkoutGroupedLogQueues = new WeakMap();
+    const scrollToNextCustomWorkoutGroupedExercise = () => {};
+    const drainCustomWorkoutGroupedLogQueue = () => {};
     const todayDate = () => "2026-10-29";
     const document = { querySelectorAll: () => [panel] };
     ${functionSource("toggleCustomWorkoutGroupedSet")}

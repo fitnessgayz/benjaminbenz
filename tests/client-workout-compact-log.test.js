@@ -126,7 +126,7 @@ test("logging a working set copies valid weight and reps into empty next-row fie
   assert.equal(drafts, 2);
 });
 
-test("grouped Log saves rows, prefills the next round, and starts rest only for an enabled exercise", async () => {
+test("grouped Log starts inline rest for an enabled exercise and prompts after its final set", async () => {
   const states = [new Set(), new Set()];
   const logs = [{ dataset: { workoutRestSeconds: "45" } }, { dataset: { workoutRestSeconds: "0" } }];
   const canonical = states.map((state, index) => ({ classList: { contains: (name) => name === "is-complete" && state.has(name) },
@@ -134,13 +134,15 @@ test("grouped Log saves rows, prefills the next round, and starts rest only for 
   const panel = { dataset: { customWorkoutTitle: "Custom Workout" }, querySelector: () => ({ value: "2026-10-29" }) };
   const section = { dataset: { customGroupedRound: "1" } };
   const visible = canonical.map((_, index) => ({ dataset: { customGroupedSetType: "working", customGroupedExerciseIndex: String(index), customGroupedSetNumber: "1" }, closest: () => section }));
-  const carousel = { dataset: { customWorkoutFormat: "superset" }, closest: () => panel, querySelector: () => ({}), querySelectorAll: () => [] };
+  const inlineAction = {};
+  const carousel = { dataset: { customWorkoutFormat: "superset" }, closest: () => panel,
+    querySelector: () => ({ querySelector: () => inlineAction }), querySelectorAll: () => [] };
   const button = visible.map((row) => ({ disabled: false, closest: (selector) => selector === ".custom-workout-grouped-row" ? row : carousel }));
   const status = { textContent: "" };
-  const calls = { saved: 0, copied: 0, rest: 0, started: 0 };
+  const calls = { saved: 0, copied: 0, rest: 0, started: 0, prompted: 0 };
   const toggle = Function("deps", `
     const { canonical, carousel, panel, status, calls, logs } = deps;
-    const warmUpSetType = "warm_up", customWorkoutTitle = "Custom Workout";
+    const warmUpSetType = "warm_up", workingSetType = "working", customWorkoutTitle = "Custom Workout";
     const workoutElapsedTimerState = null;
     const customWorkoutGroupedCanonicalRow = (_carousel, index) => canonical[Number(index)];
     const customWorkoutGroupedStatus = () => status;
@@ -157,8 +159,20 @@ test("grouped Log saves rows, prefills the next round, and starts rest only for 
     const startWorkoutElapsedTimer = () => { calls.started++; };
     const renderCustomWorkoutGroupedCard = () => {};
     const automaticRestSeconds = () => 0;
-    let customWorkoutGroupedRestAction = null;
-    const startAutomaticRestTimer = (_button, seconds) => { assert.equal(seconds, 45); calls.rest++; };
+    const customWorkoutGroupedRows = (log) => log === logs[0]
+      ? [canonical[0], { classList: { contains: () => false } }] : [canonical[1]];
+    const startAutomaticRestTimer = (_button, seconds, action) => {
+      assert.equal(seconds, 45);
+      assert.equal(action, deps.inlineAction);
+      calls.rest++;
+    };
+    const openCustomWorkoutCompletedExercise = (_carousel, row, index, action, seconds) => {
+      assert.equal(row, canonical[1]);
+      assert.equal(index, 1);
+      assert.equal(action, deps.inlineAction);
+      assert.equal(seconds, 0);
+      calls.prompted++;
+    };
     const setCustomWorkoutGroupedRowError = () => {};
     const customWorkoutGroupedLogQueues = new WeakMap();
     const scrollToNextCustomWorkoutGroupedExercise = () => {};
@@ -170,13 +184,14 @@ test("grouped Log saves rows, prefills the next round, and starts rest only for 
     ${functionSource("workoutExerciseRestSeconds")}
     ${functionSource("toggleCustomWorkoutGroupedSet")}
     return toggleCustomWorkoutGroupedSet;
-  `)({ canonical, carousel, panel, status, calls, states, logs, assert });
+  `)({ canonical, carousel, panel, status, calls, states, logs, inlineAction, assert });
   const first = await toggle(button[0]);
   assert.equal(first.saved, true);
-  assert.equal(calls.rest, 1, "The timer opens for an enabled exercise even before the group is complete");
+  assert.equal(calls.rest, 1);
+  assert.equal(calls.prompted, 0);
   const last = await toggle(button[1]);
   assert.equal(last.saved, true);
-  assert.deepEqual(calls, { saved: 2, copied: 2, rest: 1, started: 2 });
+  assert.deepEqual(calls, { saved: 2, copied: 2, rest: 1, started: 2, prompted: 1 });
   assert(canonical.every((row) => row.classList.contains("is-complete")));
   assert.equal(carousel.dataset.customGroupedRowSaving, undefined);
 });

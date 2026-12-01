@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" class="client-app-canvas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#18191d">
+  <script src="/js/client-theme.js?v=system-default-1"></script>
+  <title>Your trainer | GRUNTR</title>
+  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=1">
+</head>
+<body class="trainer-connection-page" data-trainer-page="connection">
+  <header class="trainer-connection-header">
+    <a href="/client-dashboard.html" aria-label="Back to GRUNTR dashboard"><img
+      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
+      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+  </header>
+  <main class="trainer-connection-main">
+    <h1>Your trainer</h1>
+    <p data-trainer-status role="status" aria-live="polite">Loading your trainer…</p>
+    <nav class="trainer-connection-actions" aria-label="Trainer forms">
+      <a href="/client-parq.html">Requests</a>
+    </nav>
+    <p data-trainer-none hidden><a href="/trainer-invite.html">Enter a trainer invitation</a></p>
+    <section class="trainer-connection-card" data-trainer-assignment aria-labelledby="trainer-assignment-title" hidden>
+      <h2 id="trainer-assignment-title" data-trainer-name>Trainer</h2>
+      <p data-trainer-studio hidden></p>
+      <div class="trainer-connection-actions">
+        <a href="/client-dashboard.html?tab=workouts">Go to workouts</a>
+        <button type="button" class="trainer-danger" data-trainer-disconnect>Disconnect trainer</button>
+      </div>
+    </section>
+    <section class="trainer-connection-card" data-trainer-conversation aria-labelledby="trainer-messages-title" hidden>
+      <div class="trainer-conversation-heading">
+        <h2 id="trainer-messages-title">Messages</h2>
+        <button type="button" data-trainer-refresh>Refresh</button>
+      </div>
+      <button type="button" data-trainer-load-older hidden>Load older messages</button>
+      <p data-trainer-message-status role="status" aria-live="polite"></p>
+      <ol class="trainer-connection-thread" data-trainer-messages aria-label="Trainer messages"></ol>
+      <form class="trainer-connection-form" data-trainer-message-form>
+        <label for="trainer-message">Message your trainer</label>
+        <textarea id="trainer-message" name="message" rows="3" maxlength="4000" required></textarea>
+        <button type="submit" class="trainer-primary">Send message</button>
+      </form>
+    </section>
+    <dialog data-trainer-disconnect-dialog class="trainer-connection-card" aria-labelledby="trainer-disconnect-title">
+      <h2 id="trainer-disconnect-title">Disconnect trainer?</h2>
+      <p>Your trainer’s access ends immediately. Your own account and workout history stay with you.</p>
+      <form method="dialog" class="trainer-connection-actions">
+        <button type="submit" value="cancel" autofocus>Cancel</button>
+        <button type="submit" value="disconnect" class="trainer-danger">Disconnect</button>
+      </form>
+    </dialog>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
+  <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
+  <script src="/js/auth-session.js?v=remember-login-2"></script>
+  <script src="/js/client-trainer.js?v=1"></script>
+</body>
+</html>

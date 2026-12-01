@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en" class="client-app-canvas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#18191d">
+  <script src="/js/client-theme.js?v=system-default-1"></script>
+  <title>Trainer invitation | GRUNTR</title>
+  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=1">
+</head>
+<body class="trainer-connection-page" data-trainer-page="invite">
+  <header class="trainer-connection-header">
+    <a href="/client-dashboard.html" aria-label="GRUNTR dashboard"><img
+      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
+      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+  </header>
+  <main class="trainer-connection-main">
+    <h1>Trainer invitation</h1>
+    <p data-trainer-status role="status" aria-live="polite">Checking your invitation…</p>
+    <form class="trainer-connection-form trainer-connection-card" data-trainer-token-form hidden>
+      <label for="trainer-invite-token">Invitation link or code</label>
+      <input id="trainer-invite-token" name="invitation" spellcheck="false" autocapitalize="off" autocomplete="off" required>
+      <button type="submit" class="trainer-primary">Continue</button>
+    </form>
+    <section class="trainer-connection-card" data-trainer-auth aria-labelledby="trainer-auth-title" hidden>
+      <h2 id="trainer-auth-title" data-trainer-auth-title>Sign in to GRUNTR</h2>
+      <p>Use the email address your trainer invited.</p>
+      <form class="trainer-connection-form" data-trainer-auth-form>
+        <div class="trainer-connection-form" data-trainer-signup-name hidden>
+          <label for="trainer-invite-name">Full name</label>
+          <input id="trainer-invite-name" name="full_name" autocomplete="name" maxlength="100">
+        </div>
+        <label for="trainer-invite-email">Email address</label>
+        <input id="trainer-invite-email" type="email" name="email" autocomplete="email" maxlength="254" required>
+        <label for="trainer-invite-password">Password</label>
+        <input id="trainer-invite-password" type="password" name="password" autocomplete="current-password" required>
+        <button type="submit" class="trainer-primary" data-trainer-auth-submit>Sign in</button>
+      </form>
+      <div class="trainer-connection-actions">
+        <button type="button" data-trainer-auth-toggle>New to GRUNTR? Create an account</button>
+        <a href="/client-login.html">Forgot your password?</a>
+      </div>
+      <p data-trainer-access-fallback hidden><a href="/client-access-request.html" target="_blank" rel="noopener">Request access to GRUNTR</a>. After your account is approved, reopen the trainer invitation.</p>
+    </section>
+    <section class="trainer-connection-card" data-trainer-review hidden aria-labelledby="trainer-review-title">
+      <h2 id="trainer-review-title">Review connection</h2>
+      <div class="trainer-connection-identity">
+        <strong data-trainer-name></strong>
+        <span data-trainer-studio hidden></span>
+      </div>
+      <p>After you connect, this trainer can view your profile, workout history, progress and coaching check-ins. They can manage your workout program, log workouts for you and send you messages.</p>
+      <p>You can disconnect any time in <strong>Your trainer</strong>.</p>
+      <button type="button" class="trainer-primary" data-trainer-accept>Accept trainer invitation</button>
+    </section>
+    <div class="trainer-connection-actions">
+      <button type="button" data-trainer-switch-account hidden>Use a different account</button>
+      <a href="/client-trainer.html" data-trainer-open-connection hidden>Go to Your trainer</a>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
+  <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
+  <script src="/js/auth-session.js?v=remember-login-2"></script>
+  <script src="/js/client-trainer.js?v=1"></script>
+</body>
+</html>

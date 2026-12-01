@@ -4027,3 +4027,35 @@ body.dashboard-page.custom-workout-grouped-finish-open {
   object-fit: contain;
   object-position: center;
 }
+
+.dashboard-page .workout-completed-exercise-dialog {
+  width: min(26rem, calc(100% - 2rem));
+}
+
+.workout-completed-exercise-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: 1rem;
+}
+
+.workout-completed-exercise-actions .button {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+
+.workout-keyboard-rest {
+  position: fixed;
+  z-index: 100;
+  right: max(.75rem, env(safe-area-inset-right));
+  bottom: calc(var(--workout-keyboard-inset, 0px) + .375rem);
+  padding: .35rem .7rem;
+  border: 1px solid #ffb800;
+  border-radius: 100vmax;
+  background: #17181b;
+  color: #ffcf43;
+  font-size: .875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
