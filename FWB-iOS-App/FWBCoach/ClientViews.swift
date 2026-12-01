@@ -17,6 +17,8 @@ struct ClientDashboardView: View {
     var highlightsNotificationButton = false
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(AppAppearancePreference.modeKey) private var appearanceMode = AppAppearancePreference.defaultMode.rawValue
     @State private var isShowingNotificationInbox = false
 
@@ -75,31 +77,44 @@ struct ClientDashboardView: View {
     private var dashboard: some View {
         let program = store.program
         let assignedWorkouts = store.personalTrainingPrograms(for: account.email).flatMap(\.workouts)
-        return ScrollView {
-            // Keep the week planner mounted while scrolling. Its initial task
-            // loads workout history, which should not restart as it leaves and
-            // re-enters a lazy stack's viewport.
-            VStack(alignment: .leading, spacing: 16) {
-                ClientGreeting(program: program)
-                ClientHomeWeekPlanner(
-                    account: account,
-                    clientEmail: account.email,
-                    assignedWorkouts: assignedWorkouts,
-                    recommendedWorkouts: program == nil ? [] : assignedWorkouts,
-                    suggestedExercises: ExerciseLibrary.items.map(\.exercise) + (program?.workouts.flatMap(\.exercises) ?? []),
-                    previewMode: store.isPreview,
-                    activeSession: activeWorkout.session,
-                    openWorkouts: openWorkouts,
-                    resumeWorkout: resumeWorkout
-                )
-                if showsCommunityPreview {
-                    ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
+        return GeometryReader { viewport in
+            let inset = FWBLayout.pagePadding
+            let contentWidth = max(0, viewport.size.width - 2 * inset)
+            let division = ClientDuoLayout.activeDivision(in: viewport)?.offsetBy(dx: -inset, dy: 0)
+            let columns = ClientHomeColumns.fit(
+                width: contentWidth,
+                division: division,
+                allowsColumns: !dynamicTypeSize.isAccessibilitySize
+                    && (horizontalSizeClass == .regular || UIDevice.current.userInterfaceIdiom == .pad)
+            )
+
+            ScrollView {
+                // Size Home from the scroll viewport, independently of the
+                // previous column layout and its intrinsic width.
+                VStack(alignment: .leading, spacing: 16) {
+                    ClientGreeting(program: program)
+                    ClientHomeWeekPlanner(
+                        account: account,
+                        clientEmail: account.email,
+                        assignedWorkouts: assignedWorkouts,
+                        recommendedWorkouts: program == nil ? [] : assignedWorkouts,
+                        suggestedExercises: ExerciseLibrary.items.map(\.exercise) + (program?.workouts.flatMap(\.exercises) ?? []),
+                        previewMode: store.isPreview,
+                        activeSession: activeWorkout.session,
+                        columns: columns,
+                        openWorkouts: openWorkouts,
+                        resumeWorkout: resumeWorkout
+                    )
+                    if showsCommunityPreview {
+                        ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
+                    }
+                    programStatus
                 }
-                programStatus
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(inset)
             }
-            .padding(16)
+            .observesClientTabDockScroll()
         }
-        .observesClientTabDockScroll()
         .navigationDestination(for: Workout.self) { workout in
             WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
                 .navigationTitle("Workout Log")
@@ -130,6 +145,29 @@ struct ClientDashboardView: View {
             }
             .buttonStyle(FWBSecondaryButtonStyle())
         }
+    }
+}
+
+struct ClientHomeColumns: Equatable {
+    let leadingWidth: CGFloat
+    let gap: CGFloat
+    let trailingWidth: CGFloat
+
+    static func fit(width: CGFloat, division: CGRect?, allowsColumns: Bool) -> Self? {
+        guard allowsColumns, width.isFinite, width >= 600 else { return nil }
+        let spacing: CGFloat = 12
+        var leadingWidth = ((width - spacing) * 0.42).rounded(.down)
+        var trailingStart = leadingWidth + spacing
+
+        if let division {
+            guard division.height > division.width else { return nil }
+            leadingWidth = min(leadingWidth, division.minX)
+            trailingStart = max(leadingWidth + spacing, division.maxX)
+        }
+
+        let trailingWidth = width - trailingStart
+        guard leadingWidth >= 210, trailingWidth >= 260 else { return nil }
+        return Self(leadingWidth: leadingWidth, gap: trailingStart - leadingWidth, trailingWidth: trailingWidth)
     }
 }
 
@@ -247,11 +285,11 @@ private struct ClientHomeWeekPlanner: View {
     @State private var historyChanged = false
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var duoLayout = ClientDuoLayout()
+    let columns: ClientHomeColumns?
 
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
          recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
-         activeSession: ActiveWorkoutSession?,
+         activeSession: ActiveWorkoutSession?, columns: ClientHomeColumns?,
          openWorkouts: @escaping (HomeWorkoutDestination) -> Void,
          resumeWorkout: @escaping (ActiveWorkoutSession) -> Void) {
         self.account = account
@@ -261,6 +299,7 @@ private struct ClientHomeWeekPlanner: View {
         self.suggestedExercises = suggestedExercises
         self.previewMode = previewMode
         self.activeSession = activeSession
+        self.columns = columns
         self.openWorkouts = openWorkouts
         self.resumeWorkout = resumeWorkout
         _gymCheckIns = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: previewMode))
@@ -344,15 +383,12 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        let split = duoLayout.expandedColumns(leadingFraction: 0.42)
-        let showsColumns = duoLayout.showsExpandedColumns
-        let layout = showsColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: split?.spacing ?? duoLayout.columnSpacing))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        return duoLayout.measuring(layout {
+        let layout = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+            ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        return layout {
             weekOverview
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .frame(width: showsColumns ? (split?.leadingWidth ?? duoLayout.leadingColumnWidth) : nil)
+                .frame(width: columns?.leadingWidth, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 16) {
                 workoutCard
                 if let achievementSnapshot {
@@ -360,7 +396,9 @@ private struct ClientHomeWeekPlanner: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-        }.frame(maxWidth: .infinity))
+            .frame(width: columns?.trailingWidth, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear { reloadCalendar() }
         .task {
             Task { await gymCheckIns.refresh() }
