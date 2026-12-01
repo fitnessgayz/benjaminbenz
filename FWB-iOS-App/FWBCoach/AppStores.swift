@@ -1752,7 +1752,8 @@ final class WorkoutLogStore: ObservableObject {
         email: String,
         workoutTitle: String,
         entryDate: String,
-        excludedExerciseCodes: Set<String> = []
+        excludedExerciseCodes: Set<String> = [],
+        includesTimedCardio: Bool = false
     ) async -> [WorkoutLogRecord] {
         state = .loading
         remoteSessionID = nil
@@ -1817,8 +1818,10 @@ final class WorkoutLogStore: ObservableObject {
             remoteSessionID = sessionRecords.compactMap(\.sessionID).first
             baseRemoteUpdatedAt = sessionRecords.compactMap(\.updatedAt).max()
             completedAt = sessionRecords.compactMap(\.completedAt).max()
-            let visibleRecords = sessionRecords.filter {
-                !excludedExerciseCodes.contains($0.exerciseCode.uppercased())
+            let visibleRecords = sessionRecords.filter { record in
+                let code = record.exerciseCode.uppercased()
+                return !excludedExerciseCodes.contains(code)
+                    || (includesTimedCardio && code == "CARDIO" && record.resolvedSetType == .timed)
             }
             loadedKeys = Set(visibleRecords.map(\.key))
             state = .ready

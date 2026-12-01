@@ -57,6 +57,31 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertEqual(calculator.expression, "")
     }
 
+    func testInlineCardioSavesDistanceAndCaloriesUsingTheExistingTimedRecord() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Treadmill walk", minutes: "12", seconds: "30"))
+        let draft = try XCTUnwrap(entry.draft(distance: "1,25", calories: "110"))
+        XCTAssertEqual(draft.exerciseCode, "CARDIO")
+        XCTAssertEqual(draft.exerciseName, "Treadmill walk")
+        XCTAssertEqual(draft.setType, .timed)
+        XCTAssertEqual(draft.durationValue, 750)
+        XCTAssertEqual(draft.repsValue, 1.25)
+        XCTAssertEqual(CardioLogCodec.parseNotes(draft.notes).calories, "110")
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+    }
+
+    func testInlineCardioCanSkipBothDetailsAndRejectInvalidInput() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Bike", minutes: "", seconds: "45"))
+        let skipped = try XCTUnwrap(entry.draft(distance: "", calories: ""))
+        XCTAssertEqual(skipped.durationValue, 45)
+        XCTAssertTrue(skipped.reps.isEmpty)
+        XCTAssertTrue(skipped.notes.isEmpty)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: skipped))
+        XCTAssertNil(entry.draft(distance: "-1", calories: ""))
+        XCTAssertNil(entry.draft(distance: "", calories: "text"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "0", seconds: "0"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "1", seconds: "60"))
+    }
+
     func testOneRepMaxUsesEpleyFormula() throws {
         let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
 

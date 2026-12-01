@@ -1223,6 +1223,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     @State private var drafts: [WorkoutSetDraft]
     @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
+    @State private var cardioEntryRequest: WorkoutInlineCardioEntry?
     @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -1389,6 +1390,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var workoutContent: some View {
         let split = duoLayout.expandedColumns(leadingFraction: 0.32)
+        let cardioGroups = inlineCardioGroups
+        let cardioGroupIDs = Set(cardioGroups.map(\.id))
         return HStack(spacing: 0) {
             if usesDuoWorkoutLayout {
                 let sidebarWidth = split?.leadingWidth ?? min(310, max(250, duoLayout.measuredWidth - 460))
@@ -1465,8 +1468,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             parityFocusedField = nil
                             isPickingWarmUpExercises = true
                         }
+                        if !cardioGroups.isEmpty || !hasCardioExercise {
+                            inlineCardioCard(groups: cardioGroups)
+                        }
                     }
-                    ForEach(displayedParityGroups) { group in
+                    ForEach(displayedParityGroups.filter { !cardioGroupIDs.contains($0.id) }) { group in
                         parityGroupView(group)
                             .padding(.horizontal, coachAccountID == nil ? -FWBLayout.pagePadding : 0)
                             .dropDestination(for: String.self) { groupIDs, _ in
@@ -2355,6 +2361,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
         }
+        .sheet(item: $cardioEntryRequest) { entry in
+            WorkoutInlineCardioDetailsSheet(entry: entry) { draft in
+                guard logInlineCardio(entry, draft: draft) else { return false }
+                cardioEntryRequest = nil
+                return true
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListRequested"))) { _ in
             guard clientNavigationTabIsSelected, !exercises.isEmpty else { return }
             focusedField = nil
@@ -2698,6 +2711,51 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var parityGroups: [WorkoutParityGroup] {
         WorkoutParityModel.groups(exercises: exercises, assignments: groupAssignments)
+    }
+
+    private var inlineCardioGroups: [WorkoutParityGroup] {
+        guard coachAccountID == nil else { return [] }
+        return parityGroups.filter { group in
+            group.exercises.count == 1 && group.exercises.first?.code.uppercased() == "CARDIO"
+        }
+    }
+
+    private func inlineCardioCard(groups: [WorkoutParityGroup]) -> some View {
+        WorkoutInlineCardioSection(
+            hasCardio: !groups.isEmpty,
+            canEdit: canLogInlineCardio,
+            onLog: { entry in
+                guard canLogInlineCardio else { return }
+                focusedField = nil
+                parityFocusedField = nil
+                cardioEntryRequest = entry
+            }
+        ) {
+            ForEach(groups) { group in
+                parityGroupView(group).id("workout.parity.\(group.id)")
+            }
+        }
+        .id("workout.inlineCardio")
+    }
+
+    private var hasCardioExercise: Bool {
+        exercises.contains { $0.code.uppercased() == "CARDIO" }
+    }
+
+    private var canLogInlineCardio: Bool {
+        coachAccountID == nil && !hasCardioExercise && !isWorkoutEntryLocked
+            && !isLeavingWorkout && parityFinishedAt == nil && logStore.completedAt == nil
+    }
+
+    private func logInlineCardio(_ entry: WorkoutInlineCardioEntry, draft: WorkoutSetDraft) -> Bool {
+        guard canLogInlineCardio, WorkoutParityModel.validationMessage(for: draft) == nil else { return false }
+        let exercise = entry.exercise
+        let group = WorkoutParityModel.groups(exercises: [exercise], assignments: [:]).first
+        guard let group, parityStart() else { return false }
+        exercises.append(exercise)
+        drafts.append(draft)
+        parityLogSet(draft.id, in: group)
+        return true
     }
 
     private var usesCompactWorkoutSetup: Bool {
@@ -3545,7 +3603,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return
         }
         let rows = incomingRows.map { row -> WorkoutSetDraft in
-            guard !isHistoryCopy, WorkoutAssistance.kind(row.exerciseName) == nil,
+            guard row.exerciseCode.uppercased() != "CARDIO", !isHistoryCopy, WorkoutAssistance.kind(row.exerciseName) == nil,
                   let exercise = group.exercises.first(where: { WorkoutSequencePlanner.matches(row, $0) })
             else { return row }
             let guidance = WorkoutSetFieldGuidance.make(
@@ -3691,7 +3749,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
                     }
                 }
-                if let row = rows.last(where: { effectiveRestSeconds(for: $0.exerciseCode) != nil }) {
+                if let row = rows.last(where: {
+                    $0.exerciseCode.uppercased() != "CARDIO" && effectiveRestSeconds(for: $0.exerciseCode) != nil
+                }) {
                     startClientRest(after: row)
                 }
                 return
@@ -4336,10 +4396,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let orderedSections = isCustomWorkout && customWorkoutFormat != .single
             ? WorkoutRoundLayout.groupSlots(sections: sequenceSections, format: customWorkoutFormat).compactMap(\.section)
             : sequenceSections
+        let inlineCardioIDs = Set(inlineCardioGroups.flatMap(\.exercises).map(\.id))
         return orderedSections.flatMap { section in
             section.exercises.map { exercise in
                 let sets = drafts.filter { matches($0, exercise) && !$0.isWarmUp }
                 let nextSet = sets.first(where: { !$0.isCompleted }) ?? sets.first
+                let target = inlineCardioIDs.contains(exercise.id) ? "workout.inlineCardio"
+                    : nextSet.map { "workout.parity.draft.\($0.id)" }
+                        ?? "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
                 return WorkoutExerciseNavigationRow(
                     id: exercise.id,
                     label: displayExerciseLabel(exercise),
@@ -4347,8 +4411,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     group: section.assignment.map(displayGroupLabel),
                     completed: sets.filter(\.isCompleted).count,
                     total: sets.count,
-                    target: nextSet.map { "workout.parity.draft.\($0.id)" }
-                        ?? "workout.parity.\(parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) })?.id ?? "")"
+                    target: target
                 )
             }
         }
@@ -6279,7 +6342,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             email: clientEmail,
             workoutTitle: workout.title,
             entryDate: dateString,
-            excludedExerciseCodes: ["WARMUP", "CARDIO"]
+            excludedExerciseCodes: ["WARMUP", "CARDIO"],
+            includesTimedCardio: coachAccountID == nil
         )
         guard !Task.isCancelled else { return }
         sessionID = logStore.remoteSessionID ?? UUID()
