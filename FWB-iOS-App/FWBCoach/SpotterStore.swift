@@ -308,10 +308,13 @@ struct SpotterProfileDetails: Decodable, Equatable {
     var shareGyms = false
     var sharedStats = SpotterSharedStats()
     var photos: [SpotterPhoto] = []
+    var activities: String?
+    var joinedClubs: [String]?
 
     enum CodingKeys: String, CodingKey {
         case bodyType = "body_type"
-        case supplements, photos
+        case supplements, photos, activities
+        case joinedClubs = "joined_clubs"
         case currentProgram = "current_program"
         case heightInches = "height_inches"
         case weightPounds = "weight_lb"
@@ -327,6 +330,7 @@ struct SpotterProfileDetails: Decodable, Equatable {
             || !currentProgram.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || heightInches != nil || weightPounds != nil || !sharedStats.isEmpty
             || !availabilitySchedule.isEmpty || !gymNames.isEmpty
+            || activities?.isEmpty == false || joinedClubs?.isEmpty == false
     }
 
     var legacyAvailability: [String] {
@@ -358,6 +362,7 @@ struct SpotterProfileDetails: Decodable, Equatable {
 
     var isValidTrainingDetails: Bool {
         supplements.unicodeScalars.count <= 240 && currentProgram.unicodeScalars.count <= 120
+            && (activities?.unicodeScalars.count ?? 0) <= 240
             && (heightInches.map { (36...96).contains($0) } ?? true)
             && (weightPounds.map { (40...900).contains($0) } ?? true)
     }
@@ -1399,6 +1404,8 @@ final class SpotterStore: ObservableObject {
                         details.gymNames = ["Northside Strength"]
                         details.bodyType = "Mesomorph"
                         details.supplements = "Creatine"
+                        details.activities = "Volleyball, hiking, and weightlifting"
+                        details.joinedClubs = ["San Francisco Volleyball", "San Francisco Weightlifting"]
                         details.heightInches = 70
                         details.weightPounds = 181
                         details.sharedStats = .init(workouts: 12, workingSets: 72, streakWeeks: 4)
@@ -1440,8 +1447,9 @@ final class SpotterStore: ObservableObject {
             let p_availability_schedule: [SpotterAvailabilitySlot]
             let p_gym_names: [String]
             let p_share_gyms: Bool
+            let p_activities: String?
         }
-        return try await rpc("spotter_save_profile_details", params: Parameters(
+        return try await rpc("spotter_save_profile_details_with_activities", params: Parameters(
             p_body_type: details.bodyType,
             p_supplements: details.supplements.trimmingCharacters(in: .whitespacesAndNewlines),
             p_current_program: details.currentProgram.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1451,7 +1459,8 @@ final class SpotterStore: ObservableObject {
             p_share_measurements: details.shareMeasurements == true,
             p_availability_schedule: details.availabilitySchedule,
             p_gym_names: details.cleanedGymNames,
-            p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty
+            p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty,
+            p_activities: details.activities
         ))
     }
 

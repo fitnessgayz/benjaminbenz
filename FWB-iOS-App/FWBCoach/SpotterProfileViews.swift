@@ -200,6 +200,18 @@ struct SpotterTrainingDetailsFields: View {
             TextField("Current supplements (optional)", text: $details.supplements, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...3)
+            Text("Activities").font(FWBFont.subheadline.weight(.semibold))
+            TextField("e.g. Volleyball, hiking, weightlifting", text: Binding(
+                get: { details.activities ?? "" },
+                set: { details.activities = $0 }
+            ), axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(2...4)
+            .accessibilityLabel("Activities")
+            .accessibilityIdentifier("spotter.profile.activities")
+            Text("Visible to your Spotter matches.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
             Toggle("Share height and weight with accepted connections", isOn: Binding(
                 get: { details.shareMeasurements == true },
                 set: { details.shareMeasurements = $0 }
@@ -772,6 +784,7 @@ struct SpotterOwnProfileView: View {
             trainingDetails
             SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: profile.availability)
             if let details {
+                SpotterProfileCommunityFields(details: details)
                 SpotterProfileStats(stats: details.sharedStats)
             }
             if loadFailed {
@@ -942,9 +955,11 @@ struct SpotterMemberProfileView: View {
     @State private var reportingPhoto: SpotterPhoto?
     @State private var photoNotice: String?
 
-    private var isMatched: Bool {
-        store.connections.contains { $0.member.id == member.id && $0.status == .accepted }
+    private var matchedMember: SpotterMember? {
+        store.connections.first { $0.member.id == member.id && $0.status == .accepted }?.member
     }
+
+    private var isMatched: Bool { matchedMember != nil }
 
     private var visiblePhotos: [SpotterPhoto] {
         (details?.photos ?? [])
@@ -1039,7 +1054,8 @@ struct SpotterMemberProfileView: View {
                 }
             }
             SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
-                                       fallback: member.availability, usesBanner: true)
+                                       fallback: member.availability, usesBanner: true,
+                                       lookingFor: member.preferences.joined(separator: " · "))
             if !visiblePhotos.isEmpty {
                 SpotterPhotoPager(photos: visiblePhotos, selectedSlot: $selectedPhotoSlot, aspectRatio: 0.94) { photo in
                     memberPhoto(photo)
@@ -1051,25 +1067,46 @@ struct SpotterMemberProfileView: View {
                 SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: 0.94)
                     .clipShape(.rect(cornerRadius: 16))
             }
-            SpotterDiscoveryProfileDetails(
-                goal: member.goals.joined(separator: " · "),
-                lookingFor: member.preferences.joined(separator: " · ")
-            )
-            if !member.about.isEmpty { SpotterProfileField("About", member.about) }
-            let training = [member.level, member.gym, member.frequency].filter { !$0.isEmpty }
-            if !training.isEmpty { SpotterProfileField("Training", training.joined(separator: " · ")) }
-            if let details {
-                if !details.currentProgram.isEmpty { SpotterProfileField("Current program", details.currentProgram) }
-                if !details.gymNames.isEmpty { SpotterProfileField("Gyms", details.gymNames.joined(separator: " · ")) }
-                if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
-                if !details.supplements.isEmpty { SpotterProfileField("Current supplements", details.supplements) }
-                if let value = details.heightInches { SpotterProfileField("Height", "\(value / 12) ft \(value % 12) in") }
-                if let value = details.weightPounds {
-                    SpotterProfileField("Weight", "\(value.formatted(.number.precision(.fractionLength(0...1)))) lb")
-                }
-                SpotterProfileStats(stats: details.sharedStats)
+            if let matchedMember {
+                matchedProfileDetails(matchedMember)
+            } else {
+                trainingFields(member)
             }
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
+        }
+    }
+
+    @ViewBuilder
+    private func matchedProfileDetails(_ profile: SpotterMember) -> some View {
+        if let details {
+            if let value = details.heightInches { SpotterProfileField("Height", "\(value / 12) ft \(value % 12) in") }
+            if let value = details.weightPounds {
+                SpotterProfileField("Weight", "\(value.formatted(.number.precision(.fractionLength(0...1)))) lb")
+            }
+            if !details.bodyType.isEmpty { SpotterBodyTypeField(value: details.bodyType) }
+        }
+        if !profile.about.isEmpty { SpotterProfileField("About", profile.about) }
+        trainingFields(profile)
+        if let program = details?.currentProgram, !program.isEmpty {
+            SpotterProfileField("Current program", program)
+        }
+        let trainingSetup = [profile.gym, profile.frequency].filter { !$0.isEmpty }
+        if !trainingSetup.isEmpty { SpotterProfileField("Training setup", trainingSetup.joined(separator: " · ")) }
+        if let details {
+            if !details.gymNames.isEmpty { SpotterProfileField("Gyms", details.gymNames.joined(separator: " · ")) }
+            if !details.supplements.isEmpty { SpotterProfileField("Current supplements", details.supplements) }
+            SpotterProfileCommunityFields(details: details)
+            SpotterProfileStats(stats: details.sharedStats)
+        }
+    }
+
+    @ViewBuilder
+    private func trainingFields(_ profile: SpotterMember) -> some View {
+        if !profile.goals.isEmpty {
+            SpotterProfileField("Training goals", profile.goals.joined(separator: " · "))
+        }
+        if !profile.level.isEmpty {
+            SpotterProfileField("Training level", profile.level)
         }
     }
 
@@ -1183,16 +1220,27 @@ private struct SpotterProfileAvailability: View {
     let schedule: [SpotterAvailabilitySlot]
     let fallback: [String]
     var usesBanner = false
+    var lookingFor = ""
+
+    private var hasAvailability: Bool { !schedule.isEmpty || !fallback.isEmpty }
 
     var body: some View {
-        if !schedule.isEmpty || !fallback.isEmpty {
+        if hasAvailability || !lookingFor.isEmpty {
             if usesBanner {
-                HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: "calendar")
-                        .font(FWBFont.title3)
-                        .foregroundStyle(Color.fwbGoldText)
-                        .accessibilityHidden(true)
-                    content
+                VStack(alignment: .leading, spacing: 10) {
+                    if hasAvailability {
+                        HStack(alignment: .center, spacing: 10) {
+                            Image(systemName: "calendar")
+                                .font(FWBFont.title3)
+                                .foregroundStyle(Color.fwbGoldText)
+                                .accessibilityHidden(true)
+                            content
+                        }
+                    }
+                    if !lookingFor.isEmpty {
+                        if hasAvailability { Divider().accessibilityHidden(true) }
+                        SpotterProfileField("Looking for", lookingFor)
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1301,6 +1349,19 @@ private struct SpotterProfileField: View {
     }
 }
 
+private struct SpotterProfileCommunityFields: View {
+    let details: SpotterProfileDetails
+
+    var body: some View {
+        if let clubs = details.joinedClubs, !clubs.isEmpty {
+            SpotterProfileField("Clubs joined", clubs.joined(separator: " · "))
+        }
+        if let activities = details.activities, !activities.isEmpty {
+            SpotterProfileField("Activities", activities)
+        }
+    }
+}
+
 private struct SpotterProfileStats: View {
     let stats: SpotterSharedStats
 
@@ -1359,39 +1420,7 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
     }
 }
 
-private struct SpotterDiscoveryProfileDetails: View {
-    let goal: String
-    let lookingFor: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            field("Training goal", goal)
-            field("Looking for", lookingFor)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func field(_ title: String, _ value: String) -> some View {
-        if !value.isEmpty {
-            Color.fwbLine.frame(height: 1).accessibilityHidden(true)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(title).fontWeight(.semibold).fixedSize()
-                    Spacer(minLength: 4)
-                    Text(value).foregroundStyle(Color.fwbMuted).fixedSize()
-                }
-                SpotterProfileField(title, value)
-            }
-            .font(FWBFont.subheadline)
-            .padding(.vertical, 10)
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
 struct SpotterDemoProfileView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let example: Example
 
     static let profileIDs = Set(Example.all.map(\.id))
@@ -1407,12 +1436,12 @@ struct SpotterDemoProfileView: View {
                     .font(FWBFont.largeTitle.weight(.bold))
                     .foregroundStyle(Color.fwbInk)
                     .accessibilityAddTraits(.isHeader)
-                SpotterProfileAvailability(schedule: [], fallback: [example.availability])
-                Self.portrait(example, aspectRatio: 4.0 / 3.0)
+                SpotterProfileAvailability(schedule: [], fallback: [example.availability],
+                                           usesBanner: true, lookingFor: example.lookingFor)
+                Self.portrait(example, aspectRatio: 0.94)
                     .clipShape(.rect(cornerRadius: 16))
-                SpotterDiscoveryProfileDetails(goal: example.focus, lookingFor: example.lookingFor)
-                Text(example.about).font(FWBFont.body).foregroundStyle(Color.fwbMuted)
-                sampleStats(example)
+                SpotterProfileField("Training goals", example.focus)
+                SpotterProfileField("Training level", example.level)
             }
             .frame(maxWidth: 520, alignment: .leading)
             .padding(FWBLayout.pagePadding)
@@ -1422,56 +1451,6 @@ struct SpotterDemoProfileView: View {
         .navigationTitle("Demo profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
-    }
-
-    private func sampleStats(_ example: Example) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if dynamicTypeSize.isAccessibilitySize {
-                stackedSampleMeasurements(example)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        sampleStat("Height", value: example.height, keepsValueTogether: true)
-                        sampleStat("Weight", value: example.weight, keepsValueTogether: true)
-                        SpotterBodyTypeField(value: example.bodyType)
-                    }
-                    stackedSampleMeasurements(example)
-                }
-            }
-            Divider()
-            if !example.gyms.isEmpty { sampleStat("Gyms", value: example.gyms) }
-            sampleStat("Current program", value: example.program)
-        }
-        .padding(16)
-        .background(Color.fwbSurfaceRaised, in: .rect(cornerRadius: 16))
-        .padding(.top, 5)
-    }
-
-    private func stackedSampleMeasurements(_ example: Example) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    sampleStat("Height", value: example.height, keepsValueTogether: true)
-                    sampleStat("Weight", value: example.weight, keepsValueTogether: true)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    sampleStat("Height", value: example.height)
-                    sampleStat("Weight", value: example.weight)
-                }
-            }
-            SpotterBodyTypeField(value: example.bodyType)
-        }
-    }
-
-    private func sampleStat(_ label: String, value: String, keepsValueTogether: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
-            Text(value)
-                .font(FWBFont.subheadline.weight(.semibold))
-                .fixedSize(horizontal: keepsValueTogether, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     static func portrait(_ example: Example, aspectRatio: CGFloat? = nil) -> some View {
@@ -1500,14 +1479,9 @@ struct SpotterDemoProfileView: View {
         let id: Int
         let name: String
         let focus: String
-        let about: String
-        let height: String
-        let weight: String
-        let bodyType: String
-        let program: String
+        let level: String
         let lookingFor: String
         let availability: String
-        let gyms: String
 
         var image: UIImage? {
             if let asset = Self.profilePhotoAssets[id], let photo = UIImage(named: asset) {
@@ -1534,30 +1508,18 @@ struct SpotterDemoProfileView: View {
         }()
 
         static let all = [
-            Example(id: 0, name: "Mateo", focus: "Strength · Weekdays",
-                    about: "I’m on a four-day strength split and usually train after work.",
-                    height: "5 ft 10 in", weight: "181 lb", bodyType: "Mesomorph", program: "Four-day upper/lower strength",
-                    lookingFor: "A regular workout buddy", availability: "M · W · F evenings, 6–8 PM", gyms: "Northside Strength · Harbor Barbell"),
-            Example(id: 1, name: "Janelle", focus: "Powerlifting · Mornings",
-                    about: "I’m getting ready for my first meet and looking for an early-morning training partner.",
-                    height: "5 ft 7 in", weight: "150 lb", bodyType: "Mixed", program: "Powerlifting meet prep",
-                    lookingFor: "A training partner for meet prep", availability: "T · Th mornings, 6:30–8 AM", gyms: "Iron Yard"),
-            Example(id: 2, name: "Ari", focus: "Basketball · Evenings",
-                    about: "I mix pickup games with two full-body gym sessions each week.",
-                    height: "5 ft 9 in", weight: "162 lb", bodyType: "Ectomorph", program: "Basketball strength and mobility",
-                    lookingFor: "Pick-up games and gym sessions", availability: "W · F evenings, 6–8 PM", gyms: "Court Lab"),
-            Example(id: 3, name: "Theo", focus: "Running · Weekends",
-                    about: "I’m building up to a half marathon and do a strength session on Saturdays.",
-                    height: "6 ft 1 in", weight: "176 lb", bodyType: "Ectomorph", program: "Half marathon + full-body strength",
-                    lookingFor: "A weekend running partner", availability: "Sa · Su mornings, 8–10 AM", gyms: ""),
-            Example(id: 4, name: "Avery", focus: "Mobility · Weekdays",
-                    about: "I’m working on consistency and prefer a slower-paced session.",
-                    height: "5 ft 6 in", weight: "168 lb", bodyType: "Mixed", program: "Three-day full-body + mobility",
-                    lookingFor: "Accountability", availability: "M · W afternoons", gyms: ""),
-            Example(id: 5, name: "Jordan", focus: "Full body · Evenings",
-                    about: "I’m following a beginner program and looking for someone to train with after work.",
-                    height: "5 ft 11 in", weight: "192 lb", bodyType: "Endomorph", program: "Beginner full-body strength",
-                    lookingFor: "A regular workout buddy", availability: "T · Th evenings, 7–8:30 PM", gyms: "Eastside Gym")
+            Example(id: 0, name: "Mateo", focus: "Build strength", level: "Intermediate",
+                    lookingFor: "A regular workout buddy", availability: "M · W · F evenings, 6–8 PM"),
+            Example(id: 1, name: "Janelle", focus: "Powerlifting", level: "Intermediate",
+                    lookingFor: "A training partner for meet prep", availability: "T · Th mornings, 6:30–8 AM"),
+            Example(id: 2, name: "Ari", focus: "Basketball", level: "Intermediate",
+                    lookingFor: "Pick-up games and gym sessions", availability: "W · F evenings, 6–8 PM"),
+            Example(id: 3, name: "Theo", focus: "Running", level: "Intermediate",
+                    lookingFor: "A weekend running partner", availability: "Sa · Su mornings, 8–10 AM"),
+            Example(id: 4, name: "Avery", focus: "Mobility", level: "Beginner",
+                    lookingFor: "Accountability", availability: "M · W afternoons"),
+            Example(id: 5, name: "Jordan", focus: "Full-body strength", level: "Beginner",
+                    lookingFor: "A regular workout buddy", availability: "T · Th evenings, 7–8:30 PM")
         ]
     }
 }
