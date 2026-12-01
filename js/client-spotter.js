@@ -406,19 +406,21 @@
 
   async function connectMember(member) {
     if (member.demo) {
-      notify("This is a demo profile. Connect sends requests to real Spotter members.");
+      notify("This is a demo profile. Real members only get notified if you both connect.");
       return;
     }
     if (working) return;
     working = true;
     renderDiscover();
     try {
-      if (await rpc("spotter_connect", { p_member_id: member.id }) !== true) throw new Error();
+      const result = await rpc("spotter_connect_intent", { p_member_id: member.id });
+      if (result !== "saved" && result !== "matched") throw new Error();
       members = members.filter(candidate => candidate.id !== member.id);
-      notify("Connection request sent.");
+      notify(result === "matched" ? "It’s a match! Open Matches to chat."
+        : "Interest saved. They’ll only know if you both connect.");
       await loadMembers(true);
     } catch (_) {
-      notify("This connection request couldn’t be sent. Try again.", true);
+      notify("Spotter couldn’t save your interest. Try again.", true);
     } finally {
       working = false;
       if (tab === "discover") renderDiscover();
@@ -593,7 +595,7 @@
       detailsRow(list, "Streak weeks", details.shared_stats?.streak_weeks);
       const gallery = element("div", null, "spotter-gallery");
       for (const photo of details.photos || []) {
-        if (photo.status !== "approved" || !photo.path) continue;
+        if (photo.slot !== 0 || photo.status !== "approved" || !photo.path) continue;
         const card = element("figure", null, "spotter-stack");
         card.append(button("Report photo", () => report(member, photo.path)));
         gallery.append(card);

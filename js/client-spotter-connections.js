@@ -274,13 +274,13 @@
     }
 
     async function openConnections(tab, message) {
-      const title = {matches: "Matches", requests: "Requests", inbox: "Inbox"}[tab];
+      const title = {matches: "Matches", requests: "Saved interests", inbox: "Inbox"}[tab];
       const back = tab === "requests" ? () => showTab("matches") : null;
       const panel = page(title, back);
       const list = element("div", null, tab === "matches" ? "spotter-matches-grid" : "spotter-stack");
       const reload = () => render(tab);
       const tools = element("div", null, "spotter-actions");
-      if (tab === "matches") tools.append(button("Requests", () => showTab("requests")));
+      if (tab === "matches") tools.append(button("Saved interests", () => showTab("requests")));
       tools.append(button("Refresh", reload));
       panel.append(tools, list);
       if (message) announce(panel, message);
@@ -288,10 +288,11 @@
       try {
         const connections = await call("spotter_connections");
         if (!current(panel)) return;
-        const rows = (connections || []).filter(({status}) => status === (tab === "requests" ? "pending" : "accepted"));
+        const rows = (connections || []).filter(({status, direction}) =>
+          tab === "requests" ? status === "pending" && direction === "outgoing" : status === "accepted");
         list.replaceChildren();
         if (!rows.length) {
-          list.append(element("p", {matches: "Your matches will appear here.", requests: "You have no pending requests.", inbox: "Your conversations will appear here."}[tab], "spotter-muted"));
+          list.append(element("p", {matches: "When you both tap Connect, you’ll match and can chat here.", requests: "You have no saved interests.", inbox: "Your conversations will appear here."}[tab], "spotter-muted"));
         }
         rows.forEach((connection) => {
           const {member} = connection;
@@ -317,36 +318,18 @@
             item.append(open);
             list.append(item);
           }
-          if (tab === "requests" && connection.direction === "incoming") {
+          if (tab === "requests") {
             const actions = element("div", null, "spotter-actions");
-            [true, false].forEach((accept) => {
-              actions.append(button(accept ? "Accept" : "Decline", (event) => {
-                const control = event.currentTarget;
-                void mutate(panel, control, "Spotter couldn’t update this request. Try again.", async () => {
-                  for (const other of actions.children) other.disabled = true;
-                  try {
-                    await confirmWrite("spotter_respond", {p_connection_id: connection.id, p_accept: accept});
-                    if (current(panel)) reload();
-                  } finally {
-                    for (const other of actions.children) other.disabled = false;
-                  }
-                });
-              }, accept));
-            });
-            item.append(actions);
-          }
-          if (tab === "requests" && connection.direction === "outgoing") {
-            const actions = element("div", null, "spotter-actions");
-            const cancel = button("Cancel request", (event) => {
-              void mutate(panel, event.currentTarget, "Spotter couldn’t cancel this request. Refresh to check its status.", async () => {
+            const cancel = button("Remove interest", (event) => {
+              void mutate(panel, event.currentTarget, "Spotter couldn’t remove your interest. Refresh to check its status.", async () => {
                 await confirmWrite("spotter_cancel_request", {p_connection_id: connection.id});
                 void refreshDiscovery();
-                if (current(panel)) await openConnections(tab, "Request canceled.");
+                if (current(panel)) await openConnections(tab, "Interest removed.");
               });
             });
-            cancel.setAttribute("aria-label", `Cancel request to ${member.name}`);
+            cancel.setAttribute("aria-label", `Remove interest in ${member.name}`);
             actions.append(cancel);
-            item.append(element("p", "Request sent", "spotter-muted"), actions);
+            item.append(element("p", "Private until you both connect", "spotter-muted"), actions);
           }
         });
       } catch {
@@ -620,7 +603,7 @@
       if (!["groups", "matches", "inbox", "requests"].includes(tab)) return;
       const profile = getProfile();
       if (!profile || (tab !== "groups" && !profile.active)) {
-        const panel = page({groups: "Groups", matches: "Matches", inbox: "Inbox", requests: "Requests"}[tab]);
+        const panel = page({groups: "Groups", matches: "Matches", inbox: "Inbox", requests: "Saved interests"}[tab]);
         panel.append(element("p", "Set up your Spotter profile to use this section.", "spotter-muted"));
         panel.append(button("Go to Spotter profile", () => showTab("profile"), true));
         return;
