@@ -308,10 +308,13 @@ struct SpotterProfileDetails: Decodable, Equatable {
     var shareGyms = false
     var sharedStats = SpotterSharedStats()
     var photos: [SpotterPhoto] = []
+    var activities: String?
+    var joinedClubs: [String]?
 
     enum CodingKeys: String, CodingKey {
         case bodyType = "body_type"
-        case supplements, photos
+        case supplements, photos, activities
+        case joinedClubs = "joined_clubs"
         case currentProgram = "current_program"
         case heightInches = "height_inches"
         case weightPounds = "weight_lb"
@@ -327,6 +330,7 @@ struct SpotterProfileDetails: Decodable, Equatable {
             || !currentProgram.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || heightInches != nil || weightPounds != nil || !sharedStats.isEmpty
             || !availabilitySchedule.isEmpty || !gymNames.isEmpty
+            || activities?.isEmpty == false || joinedClubs?.isEmpty == false
     }
 
     var legacyAvailability: [String] {
@@ -358,6 +362,7 @@ struct SpotterProfileDetails: Decodable, Equatable {
 
     var isValidTrainingDetails: Bool {
         supplements.unicodeScalars.count <= 240 && currentProgram.unicodeScalars.count <= 120
+            && (activities?.unicodeScalars.count ?? 0) <= 240
             && (heightInches.map { (36...96).contains($0) } ?? true)
             && (weightPounds.map { (40...900).contains($0) } ?? true)
     }
@@ -524,6 +529,11 @@ final class SpotterStore: ObservableObject {
         sample.gym = "I have a gym membership"
         sample.zip = "94103"
         sample.frequency = "3 sessions"
+        let previewsNearbyList = ProcessInfo.processInfo.arguments.contains("--spotter-audit-discover-list")
+        if previewsNearbyList {
+            sample.searchArea = "radius"
+            sample.radius = 10
+        }
         applyProfile(sample)
         let member = SpotterMember(
             id: UUID(), name: "Mateo",
@@ -533,8 +543,25 @@ final class SpotterStore: ObservableObject {
             frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
         )
         members = [member]
+        if previewsNearbyList {
+            let others: [(name: String, goal: String, availability: String, portrait: String?)] = [
+                ("Janelle", "Powerlifting", "Weekday mornings", "spotter-glass-audit-janelle"),
+                ("Ari", "Basketball", "Weekday evenings", "spotter-glass-audit-alex"),
+                ("Theo", "Improve endurance", "Weekend mornings", "spotter-glass-audit-gallery"),
+                ("Jamie", "Stay consistent", "Weekday evenings", nil),
+                ("Quinn", "Weightlifting", "Weekends", nil),
+                ("Jordan", "Conditioning", "Weekend mornings", nil)
+            ]
+            members += others.map {
+                SpotterMember(id: UUID(), name: $0.name, about: "", goals: [$0.goal], preferences: [],
+                              availability: [$0.availability], level: "", gym: "", frequency: "",
+                              gender: "undisclosed", portraitPath: $0.portrait)
+            }
+        }
         didLoadLatestMemberPage = true
-        if ProcessInfo.processInfo.arguments.contains("--spotter-audit-matches") {
+        if ProcessInfo.processInfo.arguments.contains("--spotter-audit-photo-gallery") {
+            connections = [.init(auditMember: member, direction: .incoming, status: .accepted)]
+        } else if ProcessInfo.processInfo.arguments.contains("--spotter-audit-matches") {
             let janelle = SpotterMember(id: UUID(), name: "Janelle", about: "",
                                        goals: [" Build Strength ", "Stay consistent"], preferences: [],
                                        availability: ["Weekday mornings"], level: "", gym: "", frequency: "",
@@ -1170,31 +1197,20 @@ final class SpotterStore: ObservableObject {
         }
     }
 
-    func connect(memberID: UUID) async -> Bool {
+    enum ConnectResult: String, Decodable {
+        case saved, matched
+    }
+
+    func connect(memberID: UUID) async -> ConnectResult? {
         struct Parameters: Encodable { let p_member_id: UUID }
-        return await mutation("This connection request couldn’t be sent. Try again.") {
-            let confirmed: Bool = try await rpc("spotter_connect", params: Parameters(p_member_id: memberID))
-            guard confirmed else { throw SpotterError.notConfirmed }
+        var result: ConnectResult?
+        let succeeded = await mutation("Couldn’t save your interest. Try again.") {
+            result = try await rpc("spotter_connect_intent", params: Parameters(p_member_id: memberID))
             removeFromDiscover(memberID: memberID)
             await refreshConnections()
             await refreshMembers(filters: memberFilters)
         }
-    }
-
-    func respond(connectionID: UUID, accept: Bool) async -> Bool {
-        struct Parameters: Encodable {
-            let p_connection_id: UUID
-            let p_accept: Bool
-        }
-        return await mutation("This connection request couldn’t be updated. Try again.") {
-            let confirmed: Bool = try await rpc("spotter_respond", params: Parameters(
-                p_connection_id: connectionID, p_accept: accept
-            ))
-            guard confirmed else { throw SpotterError.notConfirmed }
-            invalidateConnectionsRequest()
-            connections.removeAll { $0.id == connectionID && $0.status == .pending }
-            await refreshConnections()
-        }
+        return succeeded ? result : nil
     }
 
     func cancelRequest(connectionID: UUID) async -> Bool {
@@ -1204,7 +1220,7 @@ final class SpotterStore: ObservableObject {
             $0.id == connectionID && $0.status == .pending && $0.direction == .outgoing
         }) else { return false }
 
-        return await mutation("This connection request couldn’t be canceled. Try again.") {
+        return await mutation("Couldn’t remove your interest. Try again.") {
             let confirmed: Bool = try await rpc("spotter_cancel_request", params: Parameters(
                 p_connection_id: connectionID
             ))
@@ -1374,7 +1390,34 @@ final class SpotterStore: ObservableObject {
 
     func profileDetails(memberID: UUID? = nil) async throws -> SpotterProfileDetails {
         #if DEBUG
-        if isGlassAudit, memberID == nil {
+        if isGlassAudit {
+            if let memberID {
+                var details = SpotterProfileDetails()
+                if let member = members.first(where: { $0.id == memberID }), let path = member.portraitPath {
+                    details.photos = [.init(slot: 0, path: path, status: .approved)]
+                    if path == "spotter-glass-audit-mateo" {
+                        details.joinedClubs = ["San Francisco Volleyball", "San Francisco Weightlifting"]
+                    }
+                    if connections.contains(where: { $0.member.id == memberID && $0.status == .accepted }) {
+                        details.photos += [
+                            .init(slot: 1, path: "spotter-glass-audit-mateo-extra", status: .approved),
+                            .init(slot: 2, path: "spotter-glass-audit-gallery", status: .approved)
+                        ]
+                        details.currentProgram = "Four-day upper/lower strength"
+                        details.gymNames = ["Northside Strength"]
+                        details.bodyType = "Mesomorph"
+                        details.supplements = "Creatine"
+                        details.activities = "Volleyball, hiking, and weightlifting"
+                        details.heightInches = 70
+                        details.weightPounds = 181
+                        details.sharedStats = .init(workouts: 12, workingSets: 72, streakWeeks: 4)
+                    }
+                    details.availabilitySchedule = [.mon, .wed, .fri].map {
+                        .init(day: $0, periods: [.evening], startMinute: 1080, endMinute: 1200)
+                    }
+                }
+                return details
+            }
             var details = SpotterProfileDetails()
             details.heightInches = 70
             details.weightPounds = 181
@@ -1406,8 +1449,9 @@ final class SpotterStore: ObservableObject {
             let p_availability_schedule: [SpotterAvailabilitySlot]
             let p_gym_names: [String]
             let p_share_gyms: Bool
+            let p_activities: String?
         }
-        return try await rpc("spotter_save_profile_details", params: Parameters(
+        return try await rpc("spotter_save_profile_details_with_activities", params: Parameters(
             p_body_type: details.bodyType,
             p_supplements: details.supplements.trimmingCharacters(in: .whitespacesAndNewlines),
             p_current_program: details.currentProgram.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1417,7 +1461,8 @@ final class SpotterStore: ObservableObject {
             p_share_measurements: details.shareMeasurements == true,
             p_availability_schedule: details.availabilitySchedule,
             p_gym_names: details.cleanedGymNames,
-            p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty
+            p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty,
+            p_activities: details.activities
         ))
     }
 
@@ -1452,6 +1497,10 @@ final class SpotterStore: ObservableObject {
 
     func profilePhotoData(path: String) async throws -> Data {
         #if DEBUG
+        if isGlassAudit, path == "spotter-glass-audit-mateo-extra",
+           let image = UIImage(named: "SpotterDemoMateo"), let data = image.jpegData(compressionQuality: 0.8) {
+            return data
+        }
         let fixturePortraits = [
             "spotter-glass-audit-mateo": 0, "spotter-glass-audit-janelle": 1,
             "spotter-glass-audit-alex": 2, "spotter-glass-audit-gallery": 3

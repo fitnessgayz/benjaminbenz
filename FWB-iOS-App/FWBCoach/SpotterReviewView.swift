@@ -12,7 +12,7 @@ struct SpotterView: View {
     private var duoLayout = ClientDuoLayout()
     private let onExit: () -> Void
     private let notificationUnreadCount: Int
-    private let requestsRoute: UUID?
+    private let notificationRoute: SpotterNotificationRoute?
     private let onOpenNotifications: () -> Void
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
@@ -31,20 +31,17 @@ struct SpotterView: View {
     @State private var setupPhotoUploaded = false
     @State private var setupPhotoError: String?
     @State private var section = Section.discover
-    @State private var expandsMatchRequests = false
+    @State private var expandsSavedInterests = false
     @State private var profileDestination: ProfileDestination?
     @State private var pendingProfileChatID: UUID?
     @State private var ownProfileReloadID = UUID()
     @State private var browsesDemoProfiles = false
-    @State private var selectedDemoProfileID: Int?
     @State private var showsDemoConnectionPreview = false
     @State private var showsDiscoveryFilters = false
     @State private var discoveryPreferences: DeviceDiscoveryPreferences
     @State private var draftPartnerGender = PartnerGender.everyone
     @State private var loadedDiscoveryScope: DiscoveryScope?
-    @State private var discoveryPosition = DiscoveryPosition.nearest
     @State private var discoveryPageRequest: UUID?
-    @State private var discoveryDirection = 1
     @State private var showsConversation = false
     @State private var clubBoardID: String?
     @State private var clubToLeave: SpotterLocalClub?
@@ -74,14 +71,14 @@ struct SpotterView: View {
     @MainActor
     init(
         account: SignedInAccount, previewMode: Bool = false, notificationUnreadCount: Int,
-        requestsRoute: UUID? = nil,
+        notificationRoute: SpotterNotificationRoute? = nil,
         onOpenNotifications: @escaping () -> Void, onExit: @escaping () -> Void
     ) {
         _store = StateObject(wrappedValue: SpotterStore(accountID: account.id))
         self.previewMode = previewMode
         self.onExit = onExit
         self.notificationUnreadCount = notificationUnreadCount
-        self.requestsRoute = requestsRoute
+        self.notificationRoute = notificationRoute
         self.onOpenNotifications = onOpenNotifications
         let key = "gruntr.spotter.discovery.\(account.id.uuidString.lowercased())"
         discoveryPreferencesKey = key
@@ -116,7 +113,7 @@ struct SpotterView: View {
             .alert("Connection preview", isPresented: $showsDemoConnectionPreview) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Tap Connect on a member’s profile to send them a request.")
+                Text("On a real profile, Connect saves your interest privately. You’ll both be notified if you both connect.")
             }
             .confirmationDialog("Turn off workout partner matching?", isPresented: $confirmsPause, titleVisibility: .visible) {
                 Button("Turn off matching", role: .destructive) { changeActive(false) }
@@ -162,20 +159,11 @@ struct SpotterView: View {
 
     private var spotterBottomBar: some View {
         groupedGlass {
-            VStack(spacing: 6) {
-                if showsDiscovery {
-                    discoveryActions
-                        .padding(4)
-                        .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 24)))
-                        .frame(maxWidth: 520)
-                        .accessibilityElement(children: .contain)
-                }
-                spotterSections
-                    .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity)
+            spotterSections
+                .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
         }
         .background { Color.fwbCanvas.ignoresSafeArea(edges: .bottom) }
     }
@@ -264,9 +252,11 @@ struct SpotterView: View {
             guard contentLoad.active else { return }
             await loadCurrentSection()
         }
-        .onChange(of: requestsRoute, initial: true) { _, route in
-            guard route != nil else { return }
-            showMatchRequests()
+        .onChange(of: notificationRoute, initial: true) { _, route in
+            guard let route else { return }
+            if showsConversation { closeChat() }
+            expandsSavedInterests = route.opensSavedInterests
+            section = .matches
         }
         .task(id: liveUpdates) {
             if let updates = liveUpdates, !updates.isConversation { await pollIncomingActivity(updates) }
@@ -285,13 +275,7 @@ struct SpotterView: View {
                 openChat(chatID)
             }
         }
-        .onChange(of: discoveryScope) { _, _ in resetDiscoveryPosition() }
-        .onChange(of: discoveryMembers.map(\.id), initial: true) { previous, current in
-            reconcileDiscovery(previous: previous, current: current)
-        }
-        .onChange(of: canRecoverDiscoveryPosition) { _, canRecover in
-            if canRecover { recoverDiscoveryPosition() }
-        }
+        .onChange(of: discoveryScope) { _, _ in resetDiscoveryList() }
         .onChange(of: store.connections) { previous, connections in
             reconcileConnectionAccess(previous, connections)
         }
@@ -310,24 +294,64 @@ struct SpotterView: View {
                 if firstActivation { open(.browse) }
             }
             .toolbar(.visible, for: .navigationBar)
-        case .member(let member):
+        case .demo(let example):
+            SpotterDemoProfileView(example: example)
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Hide from Discover", systemImage: "eye.slash") { hideDemoProfile(example.id) }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("Profile options")
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    discoveryProfileFooter {
+                        connectDiscoveryButton(identifier: "spotter.demos.connect") { showsDemoConnectionPreview = true }
+                            .accessibilityHint("Opens a connection preview for this demo profile")
+                    }
+                }
+        case .member(let member, let fromDiscovery):
             let connection = acceptedConnections.first { $0.member.id == member.id }
             withModeration(on: inConversation ? .conversationProfile : .profile) {
                 SpotterMemberProfileView(
-                    store: store, member: member,
-                    onMessage: previewMode ? nil : connection.map { match in
+                    store: store, member: member, showsDiscoverySummary: fromDiscovery,
+                    onMessage: (previewMode && !isGlassAudit) || fromDiscovery ? nil : connection.map { match in
                         { openChatFromProfile(match.id, inConversation: inConversation) }
                     }
                 )
-                    .toolbar(.visible, for: .navigationBar)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) { moderationMenu(member) }
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        moderationMenu(member, canHideFromDiscovery: fromDiscovery)
                     }
-                    .onChange(of: store.connections) { previous, connections in
-                        reconcileConnectionAccess(previous, connections)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if fromDiscovery {
+                        discoveryProfileFooter {
+                            if let error = store.errorMessage { note(error) }
+                            partnerAction(member)
+                        }
                     }
+                }
+                .onChange(of: store.connections) { previous, connections in
+                    reconcileConnectionAccess(previous, connections)
+                }
             }
         }
+    }
+
+    private func discoveryProfileFooter<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 8, content: content)
+            .frame(maxWidth: 520)
+            .padding(.horizontal, FWBLayout.pagePadding)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background {
+                Color.fwbCanvas.ignoresSafeArea(edges: .bottom)
+            }
     }
 
     private var scrollContent: some View {
@@ -360,7 +384,7 @@ struct SpotterView: View {
             }
             .onChange(of: stage) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: section) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
-            .onChange(of: requestsRoute) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
+            .onChange(of: notificationRoute) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
         }
     }
 
@@ -811,47 +835,36 @@ struct SpotterView: View {
     }
 
     private var discover: some View {
-        GeometryReader { geometry in
-            let minimumHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 390 : 250
-            if geometry.size.height < minimumHeight {
-                ScrollView {
-                    discoveryLayout.frame(height: minimumHeight)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    discoverFilters
+                        .padding(.bottom, 12)
+                        .id("spotter.discover.top")
+                    statusMessages
+                    if isShowingDemoProfiles {
+                        demoDiscoveryRows
+                    } else {
+                        discoverResults
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-            } else {
-                discoveryLayout
+                .frame(maxWidth: duoLayout.showsColumns ? 720 : 520, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: discoveryScope) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
+            .onChange(of: browsesDemoProfiles) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
         }
-        .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var discoveryLayout: some View {
-        let layout = duoLayout.showsColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-        return layout {
-            VStack(alignment: .leading, spacing: 6) {
-                statusMessages
-                discoverFilters
-            }
-            .frame(maxWidth: duoLayout.showsColumns ? 225 : .infinity, alignment: .leading)
-
-            if isShowingDemoProfiles {
-                SpotterDemoProfilesDeck(hiddenIDs: hiddenDemoIDs, selectedID: $selectedDemoProfileID)
-            } else {
-                discoverResults
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("spotter.discover.list")
     }
 
     private var hiddenDemoIDs: Set<Int> { discoveryPreferences.hiddenDemoProfileIDs ?? [] }
 
     private var canShowDemoProfiles: Bool {
-        !discoveryPreferences.demosAreHidden && !SpotterDemoProfilesDeck.profileIDs.isSubset(of: hiddenDemoIDs)
+        !discoveryPreferences.demosAreHidden && !SpotterDemoProfileView.profileIDs.isSubset(of: hiddenDemoIDs)
     }
 
     private var isShowingDemoProfiles: Bool {
@@ -864,55 +877,83 @@ struct SpotterView: View {
     }
 
     private var discoverFilters: some View {
-        let layout = duoLayout.showsColumns || dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
-        return layout {
-            if currentDiscoveryMember != nil || currentDiscoveryDemo != nil {
-                note("Swipe up/down to browse")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    discoveryHeading
+                    Spacer(minLength: 4)
+                    discoveryFiltersButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    discoveryHeading
+                    discoveryFiltersButton
+                }
+            }
+            if isShowingDemoProfiles {
+                if !discoveryMembers.isEmpty {
+                    Button("Back to nearby profiles") { browsesDemoProfiles = false }
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("spotter.demos.backToMatches")
+                } else {
+                    note("No nearby profiles match right now. You can browse these examples.")
+                }
             } else {
-                Text("Discover")
-                    .font(FWBFont.title3.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                let radius = discoverySearchRadius.map { "Within \($0) mi" } ?? "Same ZIP"
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    Button { showsDiscoveryFilters = true } label: {
+                        Label(radius, systemImage: "location")
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(Color.fwbSurfaceRaised, in: Capsule())
+                            .overlay { Capsule().strokeBorder(Color.fwbLine) }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isWorking)
+                    .foregroundStyle(Color.fwbInk)
+                    .accessibilityLabel("Search area, \(radius)")
+                    Label("Closest first", systemImage: "arrow.up.arrow.down")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                }
             }
-            if isShowingDemoProfiles && !discoveryMembers.isEmpty {
-                discoveryTool("Back to matches", identifier: "spotter.demos.backToMatches", action: returnToMatches)
-            } else if canShowDemoProfiles && !isShowingDemoProfiles && !discoveryMembers.isEmpty {
-                discoveryTool("Demo profiles", identifier: "spotter.demos.open") { browsesDemoProfiles = true }
-            }
-            Button { showsDiscoveryFilters = true } label: {
-                Label("Filters", systemImage: "slider.horizontal.3")
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(hasDiscoveryFilters ? Color.fwbFocus : Color.fwbInk)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isWorking)
-            .accessibilityIdentifier("spotter.discover.filters")
         }
+    }
+
+    private var discoveryHeading: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(isShowingDemoProfiles ? "Demo profiles" : "Nearby")
+                .font(FWBFont.largeTitle.weight(.bold))
+                .foregroundStyle(Color.fwbInk)
+                .accessibilityAddTraits(.isHeader)
+            if let profile = store.profile, !isShowingDemoProfiles {
+                note(store.defaultGroupCity?.displayName ?? "Training ZIP \(profile.zip)")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var discoveryFiltersButton: some View {
+        Button { showsDiscoveryFilters = true } label: {
+            Label("Filters", systemImage: "slider.horizontal.3")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(hasDiscoveryFilters ? Color.fwbFocus : Color.fwbInk)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: true))
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isWorking)
+        .accessibilityIdentifier("spotter.discover.filters")
     }
 
     private var hasDiscoveryFilters: Bool {
         discoverySearchRadius != nil || appliedDiscoveryFilters != SpotterDiscoveryFilters()
-    }
-
-    private func discoveryTool(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(Color.fwbFocus)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
     }
 
     private var groups: some View {
@@ -1565,61 +1606,63 @@ struct SpotterView: View {
         .interactiveDismissDisabled(store.isWorking)
     }
 
+    @ViewBuilder
     private var discoverResults: some View {
         let members = discoveryMembers
-        return VStack(alignment: .leading, spacing: 12) {
-            if loadedDiscoveryScope != discoveryScope ||
-                (members.isEmpty && (store.isLoadingMembers || discoveryPageRequest != nil)) {
-                ProgressView("Finding partners…")
-            } else if members.isEmpty {
-                note("No profiles match these filters.")
-                if canLoadNextDiscoveryPage {
-                    Button("Load more matches") { moveDiscovery(by: 1) }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                }
-                if !discoveryPreferences.hiddenMembers.isEmpty {
-                    Button("Show hidden profiles", systemImage: "eye") { showHiddenProfiles() }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("spotter.discover.showHidden")
-                }
-            } else {
-                if let index = discoveryIndex {
-                    let member = members[index]
-                    let nextMember = members.indices.contains(index + 1) ? members[index + 1] : nil
-                    discoveryMemberCard(member, nextMember: nextMember)
-                        .id(member.id)
-                        .transition(reduceMotion ? .identity : .asymmetric(
-                            insertion: .offset(y: CGFloat(discoveryDirection) * 42).combined(with: .opacity),
-                            removal: .offset(y: CGFloat(discoveryDirection) * -42).combined(with: .opacity)
-                        ))
-                } else if store.isLoadingMembers || store.isWorking || discoveryPageRequest != nil {
-                    ProgressView("Finding partners…")
-                } else {
-                    note("You’ve reached the end of these matches.")
-                        .accessibilityActions { discoveryAccessibilityActions }
-                    if canLoadNextDiscoveryPage {
-                        Button("Load more matches") { moveDiscovery(by: 1) }
-                            .buttonStyle(FWBSecondaryButtonStyle())
-                    }
-                }
+        if loadedDiscoveryScope != discoveryScope ||
+            (members.isEmpty && (store.isLoadingMembers || discoveryPageRequest != nil)) {
+            ProgressView("Finding partners…").padding(.vertical, 12)
+        } else {
+            if members.isEmpty && store.didLoadLatestMemberPage && !store.hasMoreMembers {
+                note("No profiles match these filters.").padding(.vertical, 12)
             }
+            ForEach(members) { member in
+                SpotterDiscoveryRow(
+                    name: member.name, goal: member.goals.first, availability: member.availability.first,
+                    action: { profileDestination = .member(member, fromDiscovery: true) },
+                    portrait: { SpotterDiscoveryPortrait(store: store, member: member) }
+                )
+                .accessibilityIdentifier("spotter.discover.profile.\(member.id)")
+            }
+            discoveryListFooter
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
     }
 
-    @ViewBuilder
-    private var discoveryAccessibilityActions: some View {
-        if discoveryIndex(for: -1) != nil {
-            Button("Previous profile") { moveDiscovery(by: -1) }
+    private var demoDiscoveryRows: some View {
+        ForEach(SpotterDemoProfileView.visibleProfiles(excluding: hiddenDemoIDs)) { example in
+            SpotterDiscoveryRow(
+                name: example.name, goal: example.focus, availability: example.availability,
+                action: { profileDestination = .demo(example) },
+                portrait: { SpotterDemoProfileView.portrait(example) }
+            )
+            .accessibilityIdentifier("spotter.demos.profile.\(example.id)")
         }
-        if discoveryIndex(for: 1) != nil {
-            Button("Next profile") { moveDiscovery(by: 1) }
-        } else if canLoadNextDiscoveryPage {
-            Button("Load more matches") { moveDiscovery(by: 1) }
-        } else if canShowDemoProfiles && discoveryMatchesExhausted {
-            Button("Next demo profile") { browsesDemoProfiles = true }
+    }
+
+    private var discoveryListFooter: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if store.isLoadingMembers || discoveryPageRequest != nil {
+                ProgressView("Finding partners…")
+            } else if canLoadNextDiscoveryPage {
+                Button(store.didLoadLatestMemberPage ? "Load more profiles" : "Retry loading profiles") {
+                    Task { await loadNextDiscoveryPage() }
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+            } else if !store.didLoadLatestMemberPage && store.errorMessage != nil {
+                Button("Retry") { Task { await refreshDiscovery() } }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+            }
+            if !discoveryMembers.isEmpty && canShowDemoProfiles {
+                Button("Browse demo profiles") { browsesDemoProfiles = true }
+                    .accessibilityIdentifier("spotter.demos.open")
+            }
+            if !discoveryPreferences.hiddenMembers.isEmpty {
+                Button("Show hidden profiles", systemImage: "eye", action: showHiddenProfiles)
+                    .accessibilityIdentifier("spotter.discover.showHidden")
+            }
         }
+        .font(FWBFont.subheadline.weight(.semibold))
+        .padding(.top, 12)
     }
 
     private func unreadBadge(_ count: Int) -> some View {
@@ -1630,19 +1673,6 @@ struct SpotterView: View {
             .frame(minWidth: 24, minHeight: 24)
             .background(Color.fwbBrandPrimary, in: Capsule())
             .overlay { Capsule().strokeBorder(.black, lineWidth: 1) }
-    }
-
-    private var currentDiscoveryMember: SpotterMember? {
-        guard stage == .browse, section == .discover, !previewMode || isGlassAudit,
-              !isShowingDemoProfiles, let index = discoveryIndex else { return nil }
-        return discoveryMembers[index]
-    }
-
-    private var currentDiscoveryDemo: SpotterDemoProfilesDeck.Example? {
-        guard stage == .browse, section == .discover, !previewMode || isGlassAudit,
-              isShowingDemoProfiles else { return nil }
-        let visible = SpotterDemoProfilesDeck.visibleProfiles(excluding: hiddenDemoIDs)
-        return visible.first { $0.id == selectedDemoProfileID } ?? visible.first
     }
 
     private var showsDiscovery: Bool {
@@ -1657,59 +1687,8 @@ struct SpotterView: View {
         #endif
     }
 
-    private var discoveryActions: some View {
-        let demo = currentDiscoveryDemo
-        let member = currentDiscoveryMember
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            if let demo {
-                hideDiscoveryButton(name: demo.name, identifier: "spotter.demos.hide") { hideDemoProfile(demo.id) }
-            } else if let member {
-                hideDiscoveryButton(name: member.name, identifier: "spotter.discover.hide") { hideFromDiscovery(member) }
-            }
-
-            refreshDiscoveryButton
-
-            if demo != nil {
-                connectDiscoveryButton(identifier: "spotter.demos.connect") { showsDemoConnectionPreview = true }
-                    .accessibilityHint("Opens a connection preview for this demo profile")
-            } else if let member {
-                partnerAction(member)
-            }
-        }
-    }
-
-    private var isDiscoveryRefreshUnavailable: Bool {
-        store.isWorking || store.isLoadingMembers || discoveryPageRequest != nil
-    }
-
-    private var refreshDiscoveryButton: some View {
-        Button {
-            Task { await refreshDiscovery(startsFromClosest: true) }
-        } label: {
-            Image(systemName: "arrow.clockwise")
-                .font(.system(size: 17, weight: .semibold))
-        }
-        .buttonStyle(neutralDiscoveryAction)
-        .frame(width: 50)
-        .disabled(isDiscoveryRefreshUnavailable)
-        .accessibilityLabel("Refresh Discover")
-        .accessibilityIdentifier("spotter.discover.refresh")
-    }
-
     private var neutralDiscoveryAction: SpotterDiscoveryButtonStyle {
         SpotterDiscoveryButtonStyle(prominent: false)
-    }
-
-    private func hideDiscoveryButton(name: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label("Hide", systemImage: "eye.slash")
-        }
-        .buttonStyle(neutralDiscoveryAction)
-        .disabled(store.isWorking)
-        .accessibilityHint("Hides \(name) from Discover on this device")
-        .accessibilityIdentifier(identifier)
     }
 
     private func connectDiscoveryButton(identifier: String, action: @escaping () -> Void) -> some View {
@@ -1723,105 +1702,73 @@ struct SpotterView: View {
 
     @ViewBuilder
     private func partnerAction(_ member: SpotterMember) -> some View {
-        if let connection = store.connections.first(where: { $0.member.id == member.id }) {
-            if connection.status == .accepted {
-                Button("Open chat") { openChat(connection.id) }
-                    .buttonStyle(neutralDiscoveryAction)
-            } else if connection.direction == .incoming {
-                Button("View request", action: showMatchRequests)
-                    .buttonStyle(neutralDiscoveryAction)
-            } else {
-                note("Request sent")
-                    .frame(maxWidth: .infinity, minHeight: 52)
+        if let match = acceptedConnections.first(where: { $0.member.id == member.id }) {
+            Button {
+                openChatFromProfile(match.id, inConversation: false)
+            } label: {
+                Label("Message", systemImage: "bubble.left")
             }
+            .buttonStyle(SpotterDiscoveryButtonStyle(prominent: true))
+        } else if store.connections.contains(where: {
+            $0.member.id == member.id && $0.status == .pending && $0.direction == .outgoing
+        }) {
+            note("Interest saved. You’ll be notified if you both connect.")
+                .frame(maxWidth: .infinity, minHeight: 52)
         } else {
+            note("They’ll only know if they connect with you too.")
+                .multilineTextAlignment(.center)
             connectDiscoveryButton(identifier: "spotter.discover.connect") {
                 Task {
-                    guard !previewMode else { return }
-                    if await store.connect(memberID: member.id) { notice = "Request sent." }
+                    guard !previewMode, let result = await store.connect(memberID: member.id) else { return }
+                    notice = result == .matched ? "It’s a match!" : "Interest saved."
                 }
             }
         }
     }
 
-    private func showMatchRequests() {
-        if showsConversation { closeChat() }
-        expandsMatchRequests = true
-        section = .matches
-    }
-
-    private var matchRequests: some View {
-        let incomingCount = store.connections.filter { $0.status == .pending && $0.direction == .incoming }.count
-        return DisclosureGroup(isExpanded: $expandsMatchRequests) {
-            requests
-                .padding(.top, 8)
-        } label: {
-            HStack(spacing: 6) {
-                Label("Requests", systemImage: "tray")
-                if incomingCount > 0 {
-                    unreadBadge(incomingCount).accessibilityLabel("\(incomingCount) incoming")
+    private var savedInterests: some View {
+        let outgoing = store.connections.filter { $0.status == .pending && $0.direction == .outgoing }
+        return DisclosureGroup(isExpanded: $expandsSavedInterests) {
+            VStack(alignment: .leading, spacing: 12) {
+                if store.isLoadingConnections && outgoing.isEmpty {
+                    ProgressView("Loading saved interests…")
+                } else if outgoing.isEmpty {
+                    note("You have no saved interests.")
                 }
+                ForEach(outgoing) { connection in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label(connection.member.name, systemImage: "bookmark")
+                                .foregroundStyle(Color.fwbInk)
+                            Spacer(minLength: 0)
+                            memberProfileButton(connection.member)
+                        }
+                        Button("Remove interest") {
+                            Task {
+                                notice = nil
+                                if await store.cancelRequest(connectionID: connection.id) {
+                                    notice = "Interest removed."
+                                }
+                            }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(store.isWorking || previewMode)
+                        .accessibilityLabel("Remove interest in \(connection.member.name)")
+                        .accessibilityIdentifier("spotter.requests.cancel")
+                    }
+                }
+                Button("Refresh saved interests") { Task { await store.refreshConnections() } }
+                    .disabled(store.isLoadingConnections)
             }
-            .font(FWBFont.subheadline.weight(.semibold))
-            .foregroundStyle(Color.fwbFocus)
-            .frame(minHeight: 44)
+            .padding(.top, 8)
+        } label: {
+            Label("Saved interests", systemImage: "bookmark")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbFocus)
+                .frame(minHeight: 44)
         }
         .tint(Color.fwbFocus)
         .accessibilityIdentifier("spotter.matches.requests")
-    }
-
-    private var requests: some View {
-        let pending = store.connections.filter { $0.status == .pending }
-        return VStack(alignment: .leading, spacing: 12) {
-            heading("Incoming", icon: "tray")
-            if store.isLoadingConnections && pending.isEmpty {
-                ProgressView("Loading requests…")
-            } else {
-                let incoming = pending.filter { $0.direction == .incoming }
-                if incoming.isEmpty { note("No incoming requests.") }
-                ForEach(incoming) { connection in
-                    memberCard(connection.member)
-                    memberProfileButton(connection.member)
-                    Button("Accept") { respond(to: connection, accept: true) }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(store.isWorking)
-                        .accessibilityIdentifier("spotter.requests.accept")
-                    Button("Decline") { respond(to: connection, accept: false) }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .disabled(store.isWorking)
-                        .accessibilityIdentifier("spotter.requests.decline")
-                }
-            }
-
-            FWBRule()
-            heading("Sent", icon: "paperplane")
-            let outgoing = pending.filter { $0.direction == .outgoing }
-            if outgoing.isEmpty { note("No outgoing requests.") }
-            ForEach(outgoing) { connection in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label(connection.member.name, systemImage: "clock")
-                            .foregroundStyle(Color.fwbWarmWhite)
-                        Spacer(minLength: 0)
-                        memberProfileButton(connection.member)
-                    }
-                    Button("Cancel request") {
-                        Task {
-                            notice = nil
-                            if await store.cancelRequest(connectionID: connection.id) {
-                                notice = "Request canceled."
-                            }
-                        }
-                    }
-                    .buttonStyle(FWBSecondaryButtonStyle())
-                    .disabled(store.isWorking || previewMode)
-                    .accessibilityLabel("Cancel request to \(connection.member.name)")
-                    .accessibilityIdentifier("spotter.requests.cancel")
-                }
-            }
-            Button("Refresh requests") { Task { await store.refreshConnections() } }
-                .disabled(store.isLoadingConnections)
-        }
     }
 
     private var matchesView: some View {
@@ -1837,12 +1784,12 @@ struct SpotterView: View {
                 }
             }
             .padding(.top, 4)
-            matchRequests
+            savedInterests
             if accepted.isEmpty {
                 if store.isLoadingConnections {
                     ProgressView("Loading matches…")
                 } else {
-                    note("Once a request is accepted, you can message each other here.")
+                    note("When you both tap Connect, you’ll match and can message each other here.")
                     if store.errorMessage != nil {
                         Button("Refresh matches") { Task { await store.refreshConnections() } }
                     }
@@ -2194,69 +2141,12 @@ struct SpotterView: View {
             .accessibilityIdentifier("spotter.member.viewProfile")
     }
 
-    private func discoveryMemberCard(_ member: SpotterMember, nextMember: SpotterMember?) -> some View {
-        let focus = [member.goals.first, member.availability.first].compactMap { $0 }.joined(separator: " · ")
-        return SpotterDiscoveryPhotoCard(
-            isDemo: false,
-            canGoBack: discoveryIndex(for: -1) != nil,
-            canGoForward: discoveryIndex(for: 1) != nil || canLoadNextDiscoveryPage
-                || (canShowDemoProfiles && discoveryMatchesExhausted),
-            onPrevious: { moveDiscovery(by: -1) },
-            onNext: { moveDiscovery(by: 1) },
-            portrait: {
-                SpotterDiscoveryPortrait(store: store, member: member, nextMember: nextMember)
-            },
-            summary: {
-                SpotterDiscoveryProfileSummary(
-                    name: member.name, focus: focus, brief: member.preferences.first ?? member.about,
-                    profileLabel: "View \(member.name)’s Spotter profile"
-                ) { profileDestination = .member(member) }
-            },
-            options: {
-                moderationMenu(member)
-                    .foregroundStyle(.white)
-                    .background(.black.opacity(0.45), in: Circle())
-            }
-        )
-    }
-
-    private func memberCard(_ member: SpotterMember) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(member.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                    .map(String.init).joined().uppercased())
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .frame(width: 40, height: 40)
-                    .background(Color.fwbBrandPrimary, in: Circle())
-                    .accessibilityHidden(true)
-                Text(member.name).font(FWBFont.title3.weight(.bold))
-                Spacer()
-                moderationMenu(member)
-            }
-            if !member.about.isEmpty { Text(member.about).foregroundStyle(Color.fwbWarmWhite) }
-            profileLine("Goals", values: member.goals)
-            profileLine("Availability", values: member.availability)
-            profileLine("Looking for", values: member.preferences)
-            profileLine("Training", values: [member.level, member.gym, member.frequency])
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-    }
-
-    @ViewBuilder
-    private func profileLine(_ title: String, values: [String]) -> some View {
-        let parts = values.filter { !$0.isEmpty }
-        if !parts.isEmpty {
-            Text("\(title): \(parts.joined(separator: " · "))")
-                .font(FWBFont.subheadline)
-                .foregroundStyle(Color.fwbMuted)
-        }
-    }
-
-    private func moderationMenu(_ member: SpotterMember, messageID: UUID? = nil) -> some View {
+    private func moderationMenu(_ member: SpotterMember, messageID: UUID? = nil,
+                                canHideFromDiscovery: Bool = false) -> some View {
         Menu {
+            if canHideFromDiscovery {
+                Button("Hide from Discover", systemImage: "eye.slash") { hideFromDiscovery(member) }
+            }
             Button(messageID == nil ? "Report profile" : "Report message", systemImage: "flag") {
                 store.clearError()
                 reportReason = "Harassment"
@@ -2368,7 +2258,7 @@ struct SpotterView: View {
         return ContentLoad(active: (isSpotterActive && !showsConversation) || groupsOnly,
                            section: current, filters: appliedDiscoveryFilters,
                            trainingZIP: current == .groups || current == .profile ? store.profile?.zip : nil,
-                           requestsRoute: current == .matches ? requestsRoute : nil)
+                           notificationRoute: current == .matches ? notificationRoute : nil)
     }
 
     private var isSpotterActive: Bool { isSelectedTab && stage == .browse && !previewMode }
@@ -2436,10 +2326,10 @@ struct SpotterView: View {
         if let selectedChatID, !allowed.contains(where: { $0.id == selectedChatID }) { closeChat() }
         let removedMemberIDs = Set(previous.filter { $0.status == .accepted }.map(\.member.id))
             .subtracting(allowed.map(\.member.id))
-        if case .member(let member) = profileDestination, removedMemberIDs.contains(member.id) {
+        if let memberID = profileDestination?.memberID, removedMemberIDs.contains(memberID) {
             profileDestination = nil
         }
-        if case .member(let member) = conversationProfileDestination, removedMemberIDs.contains(member.id) {
+        if let memberID = conversationProfileDestination?.memberID, removedMemberIDs.contains(memberID) {
             conversationProfileDestination = nil
         }
     }
@@ -2461,150 +2351,40 @@ struct SpotterView: View {
         return store.members.filter { !excluded.contains($0.id) }
     }
 
-    private var discoveryIndex: Int? {
-        switch discoveryPosition {
-        case .nearest: discoveryMembers.indices.first
-        case .member(let id): discoveryMembers.firstIndex { $0.id == id }
-        case .after: nil
-        }
-    }
-
-    private func discoveryIndex(for direction: Int) -> Int? {
-        let members = discoveryMembers
-        let index: Int
-        if case .after(let precedingID) = discoveryPosition {
-            let preceding = members.firstIndex { $0.id == precedingID } ?? members.count - 1
-            index = direction < 0 ? preceding : preceding + 1
-        } else if let current = discoveryIndex {
-            index = current + direction
-        } else {
-            return nil
-        }
-        return members.indices.contains(index) ? index : nil
-    }
-
     private var canLoadNextDiscoveryPage: Bool {
         loadedDiscoveryScope == discoveryScope && store.hasMoreMembers && !store.isLoadingMembers
             && discoveryPageRequest == nil && !store.isWorking
     }
 
-    private var canRecoverDiscoveryPosition: Bool {
-        guard section == .discover, case .after = discoveryPosition, loadedDiscoveryScope == discoveryScope,
-              !store.isLoadingMembers, !store.isWorking, discoveryPageRequest == nil else { return false }
-        return discoveryIndex(for: 1) != nil || (!store.hasMoreMembers && discoveryIndex(for: -1) != nil)
-    }
-
-    private func recoverDiscoveryPosition() {
-        if discoveryIndex(for: 1) != nil {
-            moveDiscovery(by: 1)
-        } else {
-            showPreviousMatchAfterRemoval()
-        }
-    }
-
-    private func resetDiscoveryPosition() {
-        discoveryPosition = .nearest
+    private func resetDiscoveryList() {
         discoveryPageRequest = nil
         browsesDemoProfiles = false
-        selectedDemoProfileID = nil
     }
 
-    private func reconcileDiscovery(previous: [UUID], current: [UUID]) {
-        guard loadedDiscoveryScope == discoveryScope else { return }
-        switch discoveryPosition {
-        case .nearest:
-            if let nearest = current.first { discoveryPosition = .member(nearest) }
-        case .member(let id):
-            guard !current.contains(id), let oldIndex = previous.firstIndex(of: id) else { return }
-            let remainingIDs = Set(current)
-            if let next = previous.dropFirst(oldIndex + 1).first(where: remainingIDs.contains) {
-                discoveryPosition = .member(next)
-            } else {
-                let previousMatch = previous.prefix(oldIndex).last(where: remainingIDs.contains)
-                discoveryPosition = .after(previousMatch)
-            }
-        case .after(let id):
-            guard let id, !current.contains(id), let oldIndex = previous.firstIndex(of: id) else { return }
-            let remainingIDs = Set(current)
-            discoveryPosition = .after(previous.prefix(oldIndex).last(where: remainingIDs.contains))
-        }
-    }
-
-    private func refreshDiscovery(startsFromClosest: Bool = false) async {
-        if startsFromClosest && isDiscoveryRefreshUnavailable { return }
+    private func refreshDiscovery() async {
         let scope = discoveryScope
         discoveryPageRequest = nil
-        if !isGlassAudit {
-            if startsFromClosest { store.clearError() }
-            await store.refreshMembers(filters: scope.filters)
-        }
+        if !isGlassAudit { await store.refreshMembers(filters: scope.filters) }
         guard !Task.isCancelled, discoveryScope == scope else { return }
         loadedDiscoveryScope = scope
-        if startsFromClosest, section == .discover, store.didLoadLatestMemberPage {
-            resetDiscoveryPosition()
-            if discoveryMembers.isEmpty {
-                selectedDemoProfileID = currentDiscoveryDemo?.id
-            }
-        }
-        if discoveryMembers.isEmpty, section == .discover, canLoadNextDiscoveryPage {
-            resetDiscoveryPosition()
-            moveDiscovery(by: 1)
-        }
+        if discoveryMembers.isEmpty && canLoadNextDiscoveryPage { await loadNextDiscoveryPage() }
     }
 
-    private func moveDiscovery(by direction: Int) {
-        if let index = discoveryIndex(for: direction) {
-            showDiscoveryMember(discoveryMembers[index].id, direction: direction)
-        } else if direction > 0, canLoadNextDiscoveryPage {
-            let requestID = UUID()
-            let originalPosition = discoveryPosition
-            let scope = discoveryScope
-            let loadedIDs = Set(discoveryMembers.map(\.id))
-            discoveryPageRequest = requestID
-            Task {
-                defer {
-                    if discoveryPageRequest == requestID {
-                        discoveryPageRequest = nil
-                        if !Task.isCancelled, section == .discover, discoveryScope == scope,
-                           discoveryPosition == originalPosition, !store.isLoadingMembers, !store.hasMoreMembers {
-                            if canShowDemoProfiles && discoveryMatchesExhausted {
-                                browsesDemoProfiles = true
-                            } else {
-                                showPreviousMatchAfterRemoval()
-                            }
-                        }
-                    }
-                }
-                while !Task.isCancelled, discoveryPageRequest == requestID, section == .discover,
-                      discoveryScope == scope, discoveryPosition == originalPosition, store.hasMoreMembers,
-                      !store.isLoadingMembers, !store.isWorking {
-                    let fetchedCount = store.members.count
-                    await store.loadMoreMembers()
-                    guard !Task.isCancelled, discoveryPageRequest == requestID, section == .discover,
-                          discoveryScope == scope, discoveryPosition == originalPosition else { return }
-                    if let next = discoveryMembers.first(where: { !loadedIDs.contains($0.id) }) {
-                        showDiscoveryMember(next.id, direction: direction)
-                        return
-                    }
-                    // A failed or stalled page must allow the member to retry.
-                    if store.members.count == fetchedCount { return }
-                }
-            }
-        } else if direction > 0, canShowDemoProfiles, discoveryMatchesExhausted {
-            browsesDemoProfiles = true
+    private func loadNextDiscoveryPage() async {
+        guard canLoadNextDiscoveryPage else { return }
+        let requestID = UUID()
+        let scope = discoveryScope
+        let visibleCount = discoveryMembers.count
+        discoveryPageRequest = requestID
+        defer {
+            if discoveryPageRequest == requestID { discoveryPageRequest = nil }
         }
-    }
-
-    private func returnToMatches() {
-        if discoveryIndex == nil { showPreviousMatchAfterRemoval() }
-        browsesDemoProfiles = false
-        selectedDemoProfileID = nil
-    }
-
-    private func showDiscoveryMember(_ id: UUID, direction: Int) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
-            discoveryDirection = direction
-            discoveryPosition = .member(id)
+        while !Task.isCancelled, discoveryPageRequest == requestID, section == .discover,
+              discoveryScope == scope, store.hasMoreMembers, !store.isWorking,
+              discoveryMembers.count == visibleCount {
+            let fetchedCount = store.members.count
+            await store.loadMoreMembers()
+            if store.members.count == fetchedCount { return }
         }
     }
 
@@ -2624,7 +2404,7 @@ struct SpotterView: View {
             guard await saveSearchCoverage(searchRadius) else {
                 return store.errorMessage ?? "Couldn’t save your search area. Try again."
             }
-            resetDiscoveryPosition()
+            resetDiscoveryList()
         }
         let filtersChanged = filters != appliedDiscoveryFilters
         var updated = discoveryPreferences
@@ -2638,47 +2418,34 @@ struct SpotterView: View {
         updated.hidesDemoProfiles = showsDemos ? nil : true
         if restoresHiddenDemos { updated.hiddenDemoProfileIDs = nil }
         saveDiscoveryPreferences(updated)
-        if !showsDemos { returnToMatches() }
+        if !showsDemos { browsesDemoProfiles = false }
         if filtersChanged && isGlassAudit { loadedDiscoveryScope = discoveryScope }
         if coverageChanged && !filtersChanged { await refreshDiscovery() }
         return nil
     }
 
     private func hideDemoProfile(_ id: Int) {
-        let visible = SpotterDemoProfilesDeck.visibleProfiles(excluding: hiddenDemoIDs)
-        guard let index = visible.firstIndex(where: { $0.id == id }) else { return }
-        let next = visible.indices.contains(index + 1) ? visible[index + 1].id : visible.prefix(index).last?.id
         var updated = discoveryPreferences
         updated.hiddenDemoProfileIDs = hiddenDemoIDs.union([id])
         saveDiscoveryPreferences(updated)
-        selectedDemoProfileID = next
-        if !canShowDemoProfiles { returnToMatches() }
+        profileDestination = nil
+        if !canShowDemoProfiles { browsesDemoProfiles = false }
     }
 
     private func hideFromDiscovery(_ member: SpotterMember) {
-        let previous = discoveryMembers.map(\.id)
         var updated = discoveryPreferences
         updated.hiddenMembers.insert(member.id)
         saveDiscoveryPreferences(updated)
-        reconcileDiscovery(previous: previous, current: discoveryMembers.map(\.id))
-        if discoveryIndex == nil {
-            if canLoadNextDiscoveryPage {
-                moveDiscovery(by: 1)
-            } else if !store.isLoadingMembers, !store.hasMoreMembers {
-                showPreviousMatchAfterRemoval()
-            }
+        profileDestination = nil
+        if discoveryMembers.isEmpty && canLoadNextDiscoveryPage {
+            Task { await loadNextDiscoveryPage() }
         }
-    }
-
-    private func showPreviousMatchAfterRemoval() {
-        guard case .after = discoveryPosition, let previous = discoveryIndex(for: -1) else { return }
-        showDiscoveryMember(discoveryMembers[previous].id, direction: -1)
     }
 
     private func showHiddenProfiles() {
         var updated = discoveryPreferences
         updated.hiddenMembers.removeAll()
-        resetDiscoveryPosition()
+        resetDiscoveryList()
         saveDiscoveryPreferences(updated)
         if discoveryMembers.isEmpty { Task { await refreshDiscovery() } }
     }
@@ -2811,7 +2578,7 @@ struct SpotterView: View {
         Task {
             guard await store.setActive(active) else { return }
             closeChat()
-            resetDiscoveryPosition()
+            resetDiscoveryList()
             section = .profile
             open(profileStage)
         }
@@ -2822,13 +2589,6 @@ struct SpotterView: View {
         profile.searchArea = radius == nil ? "same_zip" : "radius"
         if let radius { profile.radius = radius }
         return await store.saveProfile(profile)
-    }
-
-    private func respond(to connection: SpotterConnection, accept: Bool) {
-        Task {
-            guard await store.respond(connectionID: connection.id, accept: accept) else { return }
-            notice = accept ? "Connection accepted." : "Request declined."
-        }
     }
 
     private func openChatFromProfile(_ id: UUID, inConversation: Bool) {
@@ -2879,10 +2639,10 @@ struct SpotterView: View {
         Task {
             guard await store.block(memberID: member.id) else { return }
             if let chatID, selectedChatID == chatID { closeChat() }
-            if case .member(let displayedMember) = profileDestination, displayedMember.id == member.id {
+            if profileDestination?.memberID == member.id {
                 profileDestination = nil
             }
-            if case .member(let displayedMember) = conversationProfileDestination, displayedMember.id == member.id {
+            if conversationProfileDestination?.memberID == member.id {
                 conversationProfileDestination = nil
             }
             notice = "Member blocked."
@@ -3027,7 +2787,7 @@ private struct SpotterGlassSurface<Surface: InsettableShape>: ViewModifier {
     }
 }
 
-private struct SpotterDiscoveryButtonStyle: ButtonStyle {
+struct SpotterDiscoveryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -3405,12 +3165,6 @@ private extension SpotterView {
         var id: Self { self }
     }
 
-    enum DiscoveryPosition: Equatable {
-        case nearest
-        case member(UUID)
-        case after(UUID?)
-    }
-
     struct DiscoveryScope: Equatable {
         let filters: SpotterDiscoveryFilters
         let zip: String?
@@ -3420,12 +3174,20 @@ private extension SpotterView {
 
     enum ProfileDestination: Hashable {
         case own(firstActivation: Bool)
-        case member(SpotterMember)
+        case member(SpotterMember, fromDiscovery: Bool = false)
+        case demo(SpotterDemoProfileView.Example)
+
+        var memberID: UUID? {
+            if case .member(let member, _) = self { return member.id }
+            return nil
+        }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             switch (lhs, rhs) {
             case (.own(let left), .own(let right)): left == right
-            case (.member(let left), .member(let right)): left.id == right.id
+            case (.member(let left, let leftDiscovery), .member(let right, let rightDiscovery)):
+                left.id == right.id && leftDiscovery == rightDiscovery
+            case (.demo(let left), .demo(let right)): left.id == right.id
             default: false
             }
         }
@@ -3435,9 +3197,13 @@ private extension SpotterView {
             case .own(let firstActivation):
                 hasher.combine(0)
                 hasher.combine(firstActivation)
-            case .member(let member):
+            case .member(let member, let fromDiscovery):
                 hasher.combine(1)
                 hasher.combine(member.id)
+                hasher.combine(fromDiscovery)
+            case .demo(let example):
+                hasher.combine(2)
+                hasher.combine(example.id)
             }
         }
     }
@@ -3492,7 +3258,7 @@ private extension SpotterView {
         let section: Section
         let filters: SpotterDiscoveryFilters
         let trainingZIP: String?
-        let requestsRoute: UUID?
+        let notificationRoute: SpotterNotificationRoute?
     }
 
     enum Step: Int, CaseIterable {
