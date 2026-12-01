@@ -18,7 +18,7 @@
     document.documentElement.dataset.clientTheme = resolved;
     document.documentElement.style.colorScheme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = resolved === "light" ? "#f4f5ef" : "#18191d";
+    if (meta) meta.content = resolved === "light" ? "#f4f5ef" : "#19191b";
     for (const logo of document.querySelectorAll("img[data-light-icon][data-dark-icon]")) {
       const source = resolved === "light" ? logo.dataset.lightIcon : logo.dataset.darkIcon;
       if (logo.getAttribute("src") !== source) logo.src = source;

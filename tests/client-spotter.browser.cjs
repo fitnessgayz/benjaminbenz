@@ -118,7 +118,7 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
         getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor
       ]), [expectedCanvas, expectedCanvas]);
       assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"),
-        theme === "light" ? "#f4f5ef" : "#18191d");
+        theme === "light" ? "#f4f5ef" : "#19191b");
       assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"),
         "/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1");
       assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"),

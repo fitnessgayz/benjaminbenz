@@ -1,5 +1,5 @@
 :root {
-  --spotter-canvas: #18191d;
+  --spotter-canvas: #19191b;
   background-color: var(--spotter-canvas);
 }
 :root[data-client-theme="light"] {

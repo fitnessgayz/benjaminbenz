@@ -7,7 +7,7 @@
   function applyTheme(value) {
     const dark = value === "dark";
     root.dataset.coachTheme = dark ? "dark" : "light";
-    themeColor?.setAttribute("content", dark ? "#101113" : "#f4f8ff");
+    themeColor?.setAttribute("content", dark ? "#19191b" : "#f4f8ff");
     for (const logo of document.querySelectorAll("img[data-light-icon][data-dark-icon]")) {
       const source = dark ? logo.dataset.darkIcon : logo.dataset.lightIcon;
       if (logo.getAttribute("src") !== source) logo.src = source;

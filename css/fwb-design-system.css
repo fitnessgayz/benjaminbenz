@@ -48,7 +48,7 @@
 
 /* Client app canvas, including the browser's overscroll area. */
 :root.client-app-canvas:not([data-client-theme="light"]) {
-  --client-dark-canvas: #18191d;
+  --client-dark-canvas: #19191b;
   --canvas: var(--client-dark-canvas);
 }
 :root.client-app-canvas[data-client-theme="light"] { --canvas: #f4f5ef; }
