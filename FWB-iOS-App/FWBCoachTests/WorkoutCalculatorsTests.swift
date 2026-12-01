@@ -82,6 +82,65 @@ final class WorkoutCalculatorsTests: XCTestCase {
         XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "1", seconds: "60"))
     }
 
+    func testInlineCardioOffersIndoorAndOutdoorRunAndPreservesCustomNames() throws {
+        for name in ["Indoor run", "Outdoor run"] {
+            XCTAssertTrue(WorkoutInlineCardioEntry.activities.contains(name))
+            let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: name, minutes: "1", seconds: ""))
+            XCTAssertEqual(entry.exercise.name, name)
+        }
+        XCTAssertFalse(WorkoutInlineCardioEntry.activities.contains("Run"))
+        XCTAssertEqual(WorkoutInlineCardioEntry(activity: "Run", minutes: "1", seconds: "")?.exercise.name, "Run")
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Other", minutes: "1", seconds: "", customName: " \n"))
+        let custom = try XCTUnwrap(
+            WorkoutInlineCardioEntry(activity: "Other", minutes: "1", seconds: "", customName: " HIIT ")
+        )
+        XCTAssertEqual(custom.exercise.name, "HIIT")
+        XCTAssertTrue(custom.supportsDistance)
+    }
+
+    func testInlineHIITCompletesWithoutAFinalRestAndLogsIntervalDetails() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let plan = FWBHIITPlan(workSeconds: 40, restSeconds: 20, rounds: 8)
+        let session = FWBHIITSession(plan: plan, startedAt: start)
+        XCTAssertEqual(session.progress(at: start).phase, .work)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(40)).phase, .rest)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(459)).round, 8)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(459)).phase, .work)
+
+        let summary = try XCTUnwrap(session.summary(at: start.addingTimeInterval(460)))
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(completedHIIT: summary))
+        let draft = try XCTUnwrap(entry.draft(distance: "2.0", calories: "140"))
+        XCTAssertFalse(entry.supportsDistance)
+        XCTAssertEqual(draft.exerciseName, "HIIT")
+        XCTAssertEqual(draft.setType, .timed)
+        XCTAssertEqual(draft.durationValue, 460)
+        XCTAssertTrue(draft.reps.isEmpty)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+        let details = CardioLogCodec.parseDetails(draft.notes)
+        XCTAssertEqual(details.mode, "intervals")
+        XCTAssertEqual(details.workSeconds, "40")
+        XCTAssertEqual(details.restSeconds, "20")
+        XCTAssertEqual(details.rounds, "8")
+        XCTAssertEqual(details.calories, "140")
+        XCTAssertNotNil(entry.draft(distance: "", calories: ""))
+    }
+
+    func testInlineHIITWithZeroRestCuesSeparateSetsAndSkipsIncompleteSessions() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let plan = FWBHIITPlan(workSeconds: 3, restSeconds: 0, rounds: 2)
+        var session = FWBHIITSession(plan: plan, startedAt: start)
+        let first = session.progress(at: start)
+        let second = session.progress(at: start.addingTimeInterval(3))
+        XCTAssertEqual(second.phase, .work)
+        XCTAssertEqual(second.round, 2)
+        XCTAssertNotEqual(first.intervalIndex, second.intervalIndex)
+        XCTAssertNotNil(session.summary(at: start.addingTimeInterval(6)).flatMap(WorkoutInlineCardioEntry.init(completedHIIT:)))
+
+        session.end(at: start.addingTimeInterval(3))
+        let partial = try XCTUnwrap(session.summary(at: start.addingTimeInterval(6)))
+        XCTAssertNil(WorkoutInlineCardioEntry(completedHIIT: partial))
+    }
+
     func testOneRepMaxUsesEpleyFormula() throws {
         let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
 

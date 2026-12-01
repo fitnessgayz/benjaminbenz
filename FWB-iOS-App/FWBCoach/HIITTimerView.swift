@@ -718,7 +718,7 @@ private extension FWBHIITProgress.Phase {
 }
 
 @MainActor
-private final class HIITCuePlayer: NSObject, AVSpeechSynthesizerDelegate {
+final class HIITCuePlayer: NSObject, AVSpeechSynthesizerDelegate {
     private let audioSession = AVAudioSession.sharedInstance()
     private lazy var speaker: AVSpeechSynthesizer = {
         let speaker = AVSpeechSynthesizer()
@@ -730,7 +730,11 @@ private final class HIITCuePlayer: NSObject, AVSpeechSynthesizerDelegate {
     private var cleanup: Task<Void, Never>?
     private var previousSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
-    func play(_ sound: HIITTimerCue, volume: Double) {
+    func playSoftGong(volume: Double) {
+        play(.softGong, volume: volume)
+    }
+
+    fileprivate func play(_ sound: HIITTimerCue, volume: Double) {
         stop()
         guard sound != .muted, volume.isFinite, volume > 0,
               let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav", subdirectory: "HIITCues"),

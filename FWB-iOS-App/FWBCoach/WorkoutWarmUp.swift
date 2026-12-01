@@ -275,19 +275,34 @@ private struct WorkoutWarmUpEntryEditor: View {
 }
 
 struct WorkoutInlineCardioEntry: Identifiable {
-    static let activities = ["Walk", "Treadmill walk", "Run", "Bike", "Elliptical", "Rowing", "Cardio"]
+    static let hiitActivity = "HIIT"
+    static let customActivity = "Other"
+    static let activities = ["Walk", "Treadmill walk", "Indoor run", "Outdoor run", "Bike",
+                             "Elliptical", "Rowing", "Cardio", hiitActivity, customActivity]
 
     let id = UUID()
     let activity: String
     let seconds: Int
+    let hiitPlan: FWBHIITPlan?
 
-    init?(activity: String, minutes: String, seconds: String) {
-        guard Self.activities.contains(activity),
+    init?(activity: String, minutes: String, seconds: String, customName: String = "") {
+        guard activity != Self.hiitActivity, Self.activities.contains(activity) || activity == "Run",
               let minutes = Int(minutes.isEmpty ? "0" : minutes), (0...1440).contains(minutes),
               let seconds = Int(seconds.isEmpty ? "0" : seconds), (0...59).contains(seconds),
               minutes > 0 || seconds > 0 else { return nil }
-        self.activity = activity
+        let name = activity == Self.customActivity
+            ? customName.trimmingCharacters(in: .whitespacesAndNewlines) : activity
+        guard !name.isEmpty else { return nil }
+        self.activity = name
         self.seconds = minutes * 60 + seconds
+        hiitPlan = nil
+    }
+
+    init?(completedHIIT summary: FWBHIITSummary) {
+        guard summary.isValid, summary.elapsedSeconds == summary.plan.totalSeconds else { return nil }
+        activity = Self.hiitActivity
+        seconds = summary.elapsedSeconds
+        hiitPlan = summary.plan
     }
 
     var durationLabel: String {
@@ -296,13 +311,22 @@ struct WorkoutInlineCardioEntry: Identifiable {
     }
 
     var exercise: Exercise { Exercise(code: "CARDIO", name: activity) }
+    var supportsDistance: Bool { hiitPlan == nil }
 
     func draft(distance: String, calories: String) -> WorkoutSetDraft? {
-        guard let distance = Self.optionalNumber(distance), let calories = Self.optionalNumber(calories)
+        guard let distance = supportsDistance ? Self.optionalNumber(distance) : "",
+              let calories = Self.optionalNumber(calories)
         else { return nil }
+        let notes = if let hiitPlan {
+            CardioLogCodec.buildNotes(calories: calories, notes: "", mode: "intervals",
+                workSeconds: String(hiitPlan.workSeconds), restSeconds: String(hiitPlan.restSeconds),
+                rounds: String(hiitPlan.rounds))
+        } else {
+            CardioLogCodec.buildNotes(calories: calories, notes: "")
+        }
         return WorkoutSetDraft(
             id: id, exercise: exercise, setNumber: 1, reps: distance, duration: String(seconds),
-            notes: CardioLogCodec.buildNotes(calories: calories, notes: ""), setType: .timed
+            notes: notes, setType: .timed
         )
     }
 
@@ -319,14 +343,28 @@ struct WorkoutInlineCardioEntry: Identifiable {
 }
 
 struct WorkoutInlineCardioSection<LoggedContent: View>: View {
+    private enum HIITField: String {
+        case work, rest, sets
+    }
+
     let hasCardio: Bool
     let canEdit: Bool
     let onLog: (WorkoutInlineCardioEntry) -> Void
     @ViewBuilder let loggedContent: () -> LoggedContent
     @State private var expanded = true
     @State private var activity = "Walk"
+    @State private var customName = ""
     @State private var minutes = ""
     @State private var seconds = ""
+    @State private var work = "40"
+    @State private var rest = "20"
+    @State private var sets = "8"
+    @State private var hiitSession: FWBHIITSession?
+    @State private var hiitProgress: FWBHIITProgress?
+    @State private var cuePlayer = HIITCuePlayer()
+    @AppStorage("hiitTimerCueVolume") private var cueVolume = 1.0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @FocusState private var focusedHIITField: HIITField?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -372,8 +410,17 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
                 .strokeBorder(Color.fwbLine)
                 .allowsHitTesting(false)
         }
+        .task(id: hiitSession) {
+            guard let hiitSession else { return }
+            await updateHIIT(hiitSession)
+        }
+        .onDisappear { cuePlayer.stop() }
+        .onChange(of: canEdit) { _, editable in
+            if !editable, hiitSession != nil { stopHIIT() }
+        }
         .onChange(of: hasCardio) { _, logged in
             if logged {
+                customName = ""
                 minutes = ""
                 seconds = ""
                 expanded = true
@@ -394,28 +441,169 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .tint(Color.fwbWorkoutAccent)
+                .disabled(hiitSession != nil)
                 .accessibilityIdentifier("workout.inlineCardio.activity")
+            }
+            if let hiitProgress, let hiitSession {
+                activeHIITProgress(hiitProgress, sets: hiitSession.plan.rounds)
+            } else if activity == WorkoutInlineCardioEntry.hiitActivity {
+                hiitSetup
+            } else {
+                manualEntry
+            }
+        }
+    }
+
+    private var manualEntry: some View {
+        VStack(spacing: 8) {
+            if activity == WorkoutInlineCardioEntry.customActivity {
+                TextField("Activity name", text: $customName)
+                    .textInputAutocapitalization(.sentences)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .background(Color.fwbBackground, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.fwbLine).allowsHitTesting(false) }
+                    .accessibilityIdentifier("workout.inlineCardio.customName")
             }
             HStack(spacing: 8) {
                 durationField("min", label: "Minutes", value: $minutes, placeholder: "0")
                 durationField("sec", label: "Seconds", value: $seconds, placeholder: "00")
-                let entry = WorkoutInlineCardioEntry(activity: activity, minutes: minutes, seconds: seconds)
-                Button {
+                let entry = WorkoutInlineCardioEntry(activity: activity, minutes: minutes, seconds: seconds,
+                                                    customName: customName)
+                primaryAction("Log", id: "log", enabled: entry != nil) {
                     if let entry { onLog(entry) }
-                } label: {
-                    Text("Log")
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbWorkoutAccentInk)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Color.fwbWorkoutAccent, in: RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
-                .disabled(entry == nil)
-                .opacity(entry == nil ? 0.55 : 1)
-                .accessibilityIdentifier("workout.inlineCardio.log")
             }
         }
+    }
+
+    private var hiitPlan: FWBHIITPlan? {
+        guard let work = Int(work), let rest = Int(rest), let sets = Int(sets) else { return nil }
+        let plan = FWBHIITPlan(workSeconds: work, restSeconds: rest, rounds: sets)
+        return plan.isValid ? plan : nil
+    }
+
+    private var hiitSetup: some View {
+        let plan = hiitPlan
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+        return VStack(alignment: .leading, spacing: 8) {
+            layout {
+                intervalField("Work (s)", accessibilityLabel: "Work in seconds", value: $work, field: .work)
+                intervalField("Rest (s)", accessibilityLabel: "Rest in seconds", value: $rest, field: .rest)
+                intervalField("Sets", accessibilityLabel: "Sets", value: $sets, field: .sets)
+                primaryAction("Start", id: "start", enabled: plan != nil) {
+                    guard let plan, hiitSession == nil else { return }
+                    focusedHIITField = nil
+                    let session = FWBHIITSession(plan: plan)
+                    hiitProgress = session.progress(at: session.startedAt)
+                    hiitSession = session
+                    cuePlayer.playSoftGong(volume: cueVolume)
+                }
+            }
+            if let plan {
+                let total = Duration.seconds(plan.totalSeconds).formatted(.time(pattern: .minuteSecond))
+                Text("Total \(total)").font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+            }
+        }
+    }
+
+    private func intervalField(_ title: String, accessibilityLabel: String, value: Binding<String>, field: HIITField) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(FWBFont.caption).foregroundStyle(Color.fwbMuted).accessibilityHidden(true)
+            TextField("0", text: value)
+                .keyboardType(.numberPad)
+                .focused($focusedHIITField, equals: field)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .background(Color.fwbBackground, in: RoundedRectangle(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.fwbLine).allowsHitTesting(false) }
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityIdentifier("workout.inlineCardio.\(field.rawValue)")
+        }
+    }
+
+    private func activeHIITProgress(_ progress: FWBHIITProgress, sets: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(progress.phase == .rest ? "Rest" : "Work")
+                    .font(FWBFont.headline)
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                Spacer()
+                Text("Set \(progress.round) of \(sets)")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            Text(Duration.seconds(progress.remainingSeconds).formatted(.time(pattern: .minuteSecond)))
+                .font(FWBFont.largeTitle.weight(.bold))
+                .monospacedDigit()
+                .accessibilityLabel("Time remaining")
+                .accessibilityValue("\(progress.remainingSeconds) seconds")
+            HStack(spacing: 16) {
+                primaryAction(progress.isPaused ? "Resume" : "Pause", id: "pause") {
+                    guard var session = hiitSession else { return }
+                    let now = Date()
+                    if progress.isPaused { session.resume(at: now) } else { session.pause(at: now) }
+                    hiitSession = session
+                }
+                Button("Stop", action: stopHIIT)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbRed)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.inlineCardio.stop")
+            }
+        }
+    }
+
+    private func primaryAction(_ title: String, id: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbWorkoutAccentInk)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.fwbWorkoutAccent, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.55)
+        .accessibilityIdentifier("workout.inlineCardio.\(id)")
+    }
+
+    private func updateHIIT(_ session: FWBHIITSession) async {
+        while !Task.isCancelled, hiitSession == session {
+            let now = Date()
+            let progress = session.progress(at: now)
+            if progress.phase == .finished {
+                hiitSession = nil
+                hiitProgress = nil
+                if let summary = session.summary(at: now), let entry = WorkoutInlineCardioEntry(completedHIIT: summary) {
+                    cuePlayer.playSoftGong(volume: cueVolume)
+                    onLog(entry)
+                }
+                return
+            }
+            if let last = hiitProgress, progress.intervalIndex != last.intervalIndex {
+                cuePlayer.playSoftGong(volume: cueVolume)
+            }
+            hiitProgress = progress
+            guard let next = session.nextSecond(after: now) else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+            } catch {
+                return
+            }
+        }
+    }
+
+    private func stopHIIT() {
+        hiitSession = nil
+        hiitProgress = nil
+        cuePlayer.stop()
     }
 
     private func durationField(_ unit: String, label: String, value: Binding<String>, placeholder: String) -> some View {
@@ -460,10 +648,12 @@ struct WorkoutInlineCardioDetailsSheet: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout {
-                    field("Distance (mi)", placeholder: "0.0", value: $distance, id: "distance")
+                    if entry.supportsDistance {
+                        field("Distance (mi)", placeholder: "0.0", value: $distance, id: "distance")
+                    }
                     field("Calories burned", placeholder: "0", value: $calories, id: "calories")
                 }
-                Text("Both fields are optional.")
+                Text(entry.supportsDistance ? "Both fields are optional." : "Calories are optional.")
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
