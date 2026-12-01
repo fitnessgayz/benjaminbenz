@@ -968,12 +968,7 @@ struct SpotterMemberProfileView: View {
     }
 
     var body: some View {
-        ScrollView {
-            profileContent
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(FWBLayout.pagePadding)
-                .frame(maxWidth: .infinity)
-        }
+        profileLayout
         .background(Color.fwbCanvas.ignoresSafeArea())
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
@@ -1041,8 +1036,21 @@ struct SpotterMemberProfileView: View {
         }
     }
 
-    private var profileContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    @ViewBuilder
+    private var profileLayout: some View {
+        if isMatched {
+            ScrollView { profileContent() }
+        } else {
+            GeometryReader { geometry in
+                let photoHeight = min(280, max(175, geometry.size.height * 0.43))
+                ScrollView { profileContent(photoHeight: photoHeight) }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+    }
+
+    private func profileContent(photoHeight: CGFloat? = nil) -> some View {
+        VStack(alignment: .leading, spacing: photoHeight == nil ? 16 : 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     nameHeading.fixedSize()
@@ -1056,17 +1064,7 @@ struct SpotterMemberProfileView: View {
             SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
                                        fallback: member.availability, usesBanner: true,
                                        lookingFor: member.preferences.joined(separator: " · "))
-            if !visiblePhotos.isEmpty {
-                SpotterPhotoPager(photos: visiblePhotos, selectedSlot: $selectedPhotoSlot, aspectRatio: 0.94) { photo in
-                    memberPhoto(photo)
-                }
-            } else if showsDiscoverySummary {
-                SpotterDiscoveryPortrait(store: store, member: member, aspectRatio: 0.94)
-                    .clipShape(.rect(cornerRadius: 16))
-            } else {
-                SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: 0.94)
-                    .clipShape(.rect(cornerRadius: 16))
-            }
+            profilePhoto(height: photoHeight)
             if let matchedMember {
                 matchedProfileDetails(matchedMember)
             } else {
@@ -1074,6 +1072,28 @@ struct SpotterMemberProfileView: View {
             }
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
         }
+        .frame(maxWidth: 520, alignment: .leading)
+        .padding(FWBLayout.pagePadding)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func profilePhoto(height: CGFloat?) -> some View {
+        let aspectRatio: CGFloat? = height == nil ? 0.94 : nil
+        return Group {
+            if height == nil && !visiblePhotos.isEmpty {
+                SpotterPhotoPager(photos: visiblePhotos, selectedSlot: $selectedPhotoSlot, aspectRatio: 0.94) { photo in
+                    memberPhoto(photo)
+                }
+            } else if let photo = visiblePhotos.first {
+                memberPhoto(photo)
+            } else if showsDiscoverySummary {
+                SpotterDiscoveryPortrait(store: store, member: member, aspectRatio: aspectRatio)
+            } else {
+                SpotterPhotoImage(store: store, path: member.portraitPath, name: member.name, aspectRatio: aspectRatio)
+            }
+        }
+        .frame(height: height)
+        .clipShape(.rect(cornerRadius: 16))
     }
 
     @ViewBuilder
