@@ -1712,8 +1712,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .accessibilityIdentifier("workout.duo.sidebar")
     }
 
+    private var waitsForSyncBeforeFinishing: Bool { coachAccountID != nil && isSyncing }
+
     private var isFinishWorkoutDisabled: Bool {
-        exercises.isEmpty || isSyncing || paritySavingGroup != nil || logStore.state == .loading
+        exercises.isEmpty || isWorkoutEntryLocked || waitsForSyncBeforeFinishing || logStore.state == .loading
     }
 
     private var finishWorkoutButton: some View {
@@ -1721,12 +1723,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             parityRequestFinish()
         } label: {
             HStack(spacing: 10) {
-                if isSyncing && activeSaveIntent == .finish {
+                if activeSaveIntent == .finish {
                     ProgressView().tint(.black)
                 } else {
                     Image(systemName: "checkmark")
                 }
-                Text(isSyncing && activeSaveIntent == .finish ? "Finishing…" : "Finish")
+                Text(activeSaveIntent == .finish ? "Finishing…" : "Finish")
             }
         }
         .buttonStyle(FWBPrimaryButtonStyle())
@@ -1736,13 +1738,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var floatingWorkoutActionBar: some View {
         CompactWorkoutFooter(
-            isFinishing: isSyncing && activeSaveIntent == .finish,
+            isFinishing: activeSaveIntent == .finish,
             isFinishDisabled: isFinishWorkoutDisabled,
+            isDiscardDisabled: isSyncing,
             showsDiscardPrompt: $parityDiscardPrompt,
             onDiscard: { discardWorkout() },
             onFinish: { parityRequestFinish() }
         )
-        .disabled(isLeavingWorkout || isWorkoutEntryLocked || isSyncing || logStore.state == .loading)
+        .disabled(isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading)
         .padding(.horizontal, FWBLayout.pagePadding)
         .padding(.top, 10)
         .padding(.bottom, 8)
@@ -2420,14 +2423,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(item: $completionCelebration) { celebration in
-            WorkoutCelebrationView(celebration: celebration, showsAnalysis: coachAccountID == nil) {
-                if !embedded {
-                    dismiss()
+        .sheet(isPresented: Binding(
+            get: { completionCelebration != nil },
+            set: { if !$0 { completionCelebration = nil } }
+        )) {
+            if let celebration = completionCelebration {
+                WorkoutCelebrationView(celebration: celebration, showsAnalysis: coachAccountID == nil) {
+                    if !embedded {
+                        dismiss()
+                    }
                 }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
             }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
         }
         .sheet(item: $historyCopyPrompt) { request in
             WorkoutHistoryCopyPromptView(request: request) { source in
@@ -2944,7 +2952,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .minimumScaleFactor(0.8)
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading)
+                .disabled(isWorkoutEntryLocked || logStore.state == .loading
+                          || (paritySessionStarted ? waitsForSyncBeforeFinishing : isSyncing))
                 .accessibilityIdentifier("workout.start")
             }
         }
@@ -3966,7 +3975,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityRequestFinish(confirmed: Bool = false, keepPrivate: Bool = false) {
-        guard !isWorkoutEntryLocked && !isSyncing && logStore.state != .loading else { return }
+        guard !isWorkoutEntryLocked, !waitsForSyncBeforeFinishing, logStore.state != .loading else { return }
         normalizeOptionalGymName()
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
             parityMessage = message
@@ -4507,7 +4516,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             return .deferred("Open this workout in GRUNTR on your iPhone to finish syncing.")
         }
         if parityFinishedAt != nil { return .accepted }
-        guard !isWorkoutEntryLocked, !isSyncing, !isAutosaving, logStore.state != .loading else {
+        guard !isWorkoutEntryLocked, logStore.state != .loading else {
             return .deferred("Finishing an earlier save. Keep this workout open on iPhone.")
         }
         if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
@@ -5382,12 +5391,48 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedStartedAt = startedAt
         let finishingAt = Date()
         let savedDuration = intent == .finish ? max(1, Int(finishingAt.timeIntervalSince(savedStartedAt))) : nil
-        let analysisHistory = intent == .finish && coachAccountID == nil ? achievementHistoryStore.sessions : []
-        let analysisHistoryComplete = achievementHistoryStore.hasCompleteHistory
+        let finishHistory = intent == .finish ? achievementHistoryStore.sessions : []
+        let finishHistoryComplete = achievementHistoryStore.hasCompleteHistory
         let analysisIdentity = entryReferenceData.exerciseIdentity
+        let finishesInBackground = intent == .finish && coachAccountID == nil
+        let finishOwner = finishesInBackground ? AppConfiguration.supabase.auth.currentSession?.user.id : nil
+        var uploadedFinish = false
+        var analysis: WorkoutAnalysis?
         activeSaveIntent = exerciseID == nil ? intent : nil
         activeExerciseSaveID = exerciseID
         Task {
+            @MainActor func makeCelebration(syncPending: Bool) -> WorkoutCelebration {
+                WorkoutPraiseEvaluator.strength(
+                    clientEmail: clientEmail, workoutTitle: savedTitle, entryDate: savedDate,
+                    startedAt: savedStartedAt, drafts: savedDrafts, history: finishHistory,
+                    weeklyGoal: weeklyWorkoutGoal, sessionID: finishingSessionID,
+                    historyIsComplete: finishHistoryComplete
+                        && (uploadedFinish || offlineSyncStore.state == .synced),
+                    syncPending: syncPending, analysis: analysis
+                )
+            }
+
+            let onBackgroundSync: (@MainActor () -> Void)?
+            if finishesInBackground {
+                onBackgroundSync = {
+                    guard let finishOwner, AppConfiguration.supabase.auth.currentSession?.user.id == finishOwner else { return }
+                    uploadedFinish = true
+                    if sessionID == finishingSessionID, completionCelebration != nil {
+                        completionCelebration = makeCelebration(syncPending: false)
+                    }
+                    if let sharing {
+                        Task {
+                            try? await SupabaseAutoWorkoutSharing().recordCompletion(
+                                sessionID: finishingSessionID, keepPrivate: keepPrivate,
+                                owner: sharing.owner, expectedDecisionAt: sharing.timestamp
+                            )
+                        }
+                    }
+                }
+            } else {
+                onBackgroundSync = nil
+            }
+
             let result = await offlineSyncStore.save(
                 email: clientEmail,
                 sessionID: finishingSessionID,
@@ -5405,7 +5450,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 difficultyRating: difficultyRating,
                 energyBefore: parityEnergyBefore,
                 energyAfter: parityEnergyAfter,
-                loggedSetsOnly: true
+                loggedSetsOnly: true,
+                deferNetworkSync: finishesInBackground,
+                onBackgroundSync: onBackgroundSync
             )
             activeSaveIntent = nil
             activeExerciseSaveID = nil
@@ -5435,39 +5482,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 activeWorkoutStore?.clear(sessionID: finishingSessionID, finished: true)
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
-                let analysis = coachAccountID == nil ? WorkoutAnalysis.fromSavedDrafts(
+                analysis = coachAccountID == nil ? WorkoutAnalysis.fromSavedDrafts(
                     workoutTitle: savedTitle, entryDate: savedDate, sessionID: finishingSessionID, drafts: savedDrafts,
                     durationSeconds: savedDuration, gymName: savedGym, completedAt: finishingAt,
-                    history: analysisHistory, historyComplete: analysisHistoryComplete, exerciseIdentity: analysisIdentity
+                    history: finishHistory, historyComplete: finishHistoryComplete, exerciseIdentity: analysisIdentity
                 ) : nil
-                let celebration = WorkoutPraiseEvaluator.strength(
-                    clientEmail: clientEmail,
-                    workoutTitle: savedTitle,
-                    entryDate: savedDate,
-                    startedAt: savedStartedAt,
-                    drafts: savedDrafts,
-                    history: achievementHistoryStore.sessions,
-                    weeklyGoal: weeklyWorkoutGoal,
-                    sessionID: finishingSessionID,
-                    historyIsComplete: achievementHistoryStore.hasCompleteHistory && offlineSyncStore.state == .synced,
-                    syncPending: result == .queued,
-                    analysis: analysis
-                )
-                completionCelebration = celebration
+                completionCelebration = makeCelebration(syncPending: result == .queued && !uploadedFinish)
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
-
-                if result == .synced, let sharing {
-                    // Only an explicit, newly completed, online-synced client workout reaches this.
-                    // Never replay offline finishes, drafts, imports or edits for sharing.
-                    Task {
-                        try? await SupabaseAutoWorkoutSharing().recordCompletion(
-                            sessionID: finishingSessionID,
-                            keepPrivate: keepPrivate,
-                            owner: sharing.owner,
-                            expectedDecisionAt: sharing.timestamp
-                        )
-                    }
-                }
             }
             onSaveResult?(result)
             if intent == .finish, coachAccountID == nil {
@@ -11081,6 +11102,7 @@ private struct CompactWorkoutFooter: View {
 
     let isFinishing: Bool
     let isFinishDisabled: Bool
+    let isDiscardDisabled: Bool
     @Binding var showsDiscardPrompt: Bool
     let onDiscard: () -> Void
     let onFinish: () -> Void
@@ -11120,7 +11142,7 @@ private struct CompactWorkoutFooter: View {
         .accessibilityLabel("Discard Workout")
         .accessibilityIdentifier("workout.discard")
         .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
-        .disabled(firstWorkoutTourTarget != nil)
+        .disabled(isDiscardDisabled || firstWorkoutTourTarget != nil)
         .accessibilityHidden(firstWorkoutTourTarget != nil)
     }
 

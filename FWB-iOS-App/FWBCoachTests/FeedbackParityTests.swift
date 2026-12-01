@@ -384,6 +384,44 @@ final class FeedbackParityTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 1)
     }
 
+    @MainActor
+    func testOfflineFinishReturnsBeforeSyncAndRestoresAsCompleted() async {
+        let store = WorkoutOfflineSyncStore.previewStore()
+        let sessionID = UUID()
+        let draft = WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: "55", reps: "8", isCompleted: true)
+        var didSync = false
+        let result = await store.save(
+            email: "preview.client@example.com", sessionID: sessionID, workoutTemplateID: nil,
+            workoutTitle: "Preview", entryDate: "2026-10-06", exercises: [exercise], drafts: [draft],
+            baseRemoteUpdatedAt: nil, isFinished: true, loggedSetsOnly: true, deferNetworkSync: true,
+            onBackgroundSync: { didSync = true }
+        )
+        XCTAssertEqual(result, .queued)
+        XCTAssertFalse(didSync)
+        XCTAssertEqual(store.pendingCount, 1)
+        let restored = await store.restoreDraft(
+            email: "preview.client@example.com", workoutTitle: "Preview", entryDate: "2026-10-06"
+        )
+        XCTAssertEqual(restored?.stableSessionID, sessionID)
+        XCTAssertEqual(restored?.isFinished, true)
+    }
+
+    func testLateDraftCannotReopenQueuedFinish() async throws {
+        let repository = OfflineWorkoutRepository(inMemory: true)
+        let finished = makeSession()
+        let lateDraft = makeSession(
+            sessionID: finished.stableSessionID, updatedAt: finished.updatedAt.addingTimeInterval(1), isFinished: false
+        )
+        try await repository.enqueue(finished)
+        try await repository.saveDraft(lateDraft)
+        try await repository.enqueue(lateDraft)
+
+        let queued = await repository.queuedSessions()
+        let recovery = await repository.draft(id: finished.id)
+        XCTAssertEqual(queued, [finished])
+        XCTAssertEqual(recovery, finished)
+    }
+
     func testTwoSameDaySessionsRemainQueuedAndFinishingOlderPreservesNewDraft() async throws {
         let repository = OfflineWorkoutRepository(inMemory: true)
         let first = makeSession(updatedAt: Date(timeIntervalSince1970: 1_800_000_000))
@@ -499,7 +537,8 @@ final class FeedbackParityTests: XCTestCase {
         difficulty: Int? = nil,
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
-        loggedSetsOnly: Bool = false
+        loggedSetsOnly: Bool = false,
+        isFinished: Bool = true
     ) -> OfflineWorkoutSession {
         OfflineWorkoutSession(
             clientEmail: "client@example.com",
@@ -509,7 +548,7 @@ final class FeedbackParityTests: XCTestCase {
             exercises: [exercise],
             drafts: drafts ?? [WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: "50", reps: "8", isCompleted: true)],
             updatedAt: updatedAt,
-            isFinished: true,
+            isFinished: isFinished,
             difficultyRating: difficulty,
             energyBefore: energyBefore,
             energyAfter: energyAfter,
