@@ -5386,8 +5386,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedStartedAt = startedAt
         let finishingAt = Date()
         let savedDuration = intent == .finish ? max(1, Int(finishingAt.timeIntervalSince(savedStartedAt))) : nil
-        let analysisHistory = intent == .finish && coachAccountID == nil ? achievementHistoryStore.sessions : []
-        let analysisHistoryComplete = achievementHistoryStore.hasCompleteHistory
+        let finishHistory = intent == .finish ? achievementHistoryStore.sessions : []
+        let finishHistoryComplete = achievementHistoryStore.hasCompleteHistory
         let analysisIdentity = entryReferenceData.exerciseIdentity
         let finishesInBackground = intent == .finish && coachAccountID == nil
         let finishOwner = finishesInBackground ? AppConfiguration.supabase.auth.currentSession?.user.id : nil
@@ -5399,9 +5399,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             @MainActor func makeCelebration(syncPending: Bool) -> WorkoutCelebration {
                 WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail, workoutTitle: savedTitle, entryDate: savedDate,
-                    startedAt: savedStartedAt, drafts: savedDrafts, history: achievementHistoryStore.sessions,
+                    startedAt: savedStartedAt, drafts: savedDrafts, history: finishHistory,
                     weeklyGoal: weeklyWorkoutGoal, sessionID: finishingSessionID,
-                    historyIsComplete: achievementHistoryStore.hasCompleteHistory
+                    historyIsComplete: finishHistoryComplete
                         && (uploadedFinish || offlineSyncStore.state == .synced),
                     syncPending: syncPending, analysis: analysis
                 )
@@ -5480,7 +5480,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 analysis = coachAccountID == nil ? WorkoutAnalysis.fromSavedDrafts(
                     workoutTitle: savedTitle, entryDate: savedDate, sessionID: finishingSessionID, drafts: savedDrafts,
                     durationSeconds: savedDuration, gymName: savedGym, completedAt: finishingAt,
-                    history: analysisHistory, historyComplete: analysisHistoryComplete, exerciseIdentity: analysisIdentity
+                    history: finishHistory, historyComplete: finishHistoryComplete, exerciseIdentity: analysisIdentity
                 ) : nil
                 completionCelebration = makeCelebration(syncPending: result == .queued && !uploadedFinish)
                 WorkoutPraiseHaptics.workoutComplete(isEnabled: workoutPraiseHapticsEnabled)
