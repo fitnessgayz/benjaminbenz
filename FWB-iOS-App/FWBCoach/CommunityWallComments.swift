@@ -46,7 +46,7 @@ private struct CommunityWallReactionLabel: View {
             .padding(.vertical, 6)
             .frame(minHeight: 44)
             .background(
-                isSelected ? Color.fwbLime.opacity(0.12) : Color.fwbSurfaceSoft,
+                isSelected ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbSurfaceSoft,
                 in: Capsule()
             )
             .overlay {

@@ -1376,7 +1376,7 @@ struct SpotterView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Color.fwbActionTint)
                     .frame(width: 44, height: 44)
-                    .background(Color.fwbActionTint.opacity(0.12), in: Circle())
+                    .background(Color.fwbActionSurface, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(clubBoardTitle(club))
@@ -2139,7 +2139,7 @@ struct SpotterView: View {
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Color.fwbActionTint)
                 .frame(width: 46, height: 46)
-                .background(Color.fwbActionTint.opacity(0.12), in: .rect(cornerRadius: 14))
+                .background(Color.fwbActionSurface, in: .rect(cornerRadius: 14))
                 .accessibilityHidden(true)
             Text(title).font(FWBFont.headline)
             Text(detail)

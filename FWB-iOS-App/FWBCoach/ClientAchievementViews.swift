@@ -290,7 +290,7 @@ struct ClientProfileTrainingSnapshot: View {
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(metric == option ? Color.fwbLime : Color.fwbWarmWhite)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(metric == option ? Color.fwbLime.opacity(0.15) : Color.fwbSurfaceSoft, in: Capsule())
+                    .background(metric == option ? Color.fwbFocusSurface(opacity: 0.15) : Color.fwbSurfaceSoft, in: Capsule())
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(metric == option ? .isSelected : [])
                     .accessibilityIdentifier("profile.trainingSnapshot.metric.\(option.rawValue.lowercased())")
