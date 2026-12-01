@@ -448,7 +448,7 @@ final class FWBWatchStore: NSObject, ObservableObject {
             if enabled {
                 let allowed = try await center.requestAuthorization(options: [.alert, .sound])
                 alertsEnabled = allowed
-                if !allowed { message = "Allow FWB notifications in Watch Settings for background rest alerts." }
+                if !allowed { message = "Allow GRUNTR notifications in Watch Settings for background rest alerts." }
             } else { alertsEnabled = false }
         } catch { alertsEnabled = false; message = "Couldn’t enable timer alerts. Try again in Watch Settings." }
         defaults.set(alertsEnabled, forKey: "fwb.watch.alerts")

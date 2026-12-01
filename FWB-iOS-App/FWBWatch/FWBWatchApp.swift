@@ -1020,7 +1020,7 @@ private struct WatchTimerSettings: View {
                 Toggle("Rest alerts", isOn: Binding(get: { store.alertsEnabled }, set: { enabled in Task { await store.setAlertsEnabled(enabled) } }))
                 Toggle("Wrist taps", isOn: $store.hapticsEnabled)
                     .accessibilityLabel("In-app wrist taps")
-                Text("Rest alerts run on your Watch, including while you use FWB on iPhone. Sound and background haptics follow your Watch notification settings.")
+                Text("Rest alerts run on your Watch, including while you use GRUNTR on iPhone. Sound and background haptics follow your Watch notification settings.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Done") { dismiss() }

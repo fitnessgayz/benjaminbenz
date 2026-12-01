@@ -122,7 +122,7 @@ enum ClientAchievementEngine {
     private static let levels: [(xp: Int, name: String)] = [
         (0, "Getting Started"), (300, "Finding Your Groove"), (750, "Momentum Maker"),
         (1_500, "Consistency Crew"), (3_000, "Dedicated"), (5_000, "Trailblazer"),
-        (8_000, "All-Star"), (12_000, "FWB Legend")
+        (8_000, "All-Star"), (12_000, "GRUNTR Legend")
     ]
 
     static func evaluate(records: [WorkoutHistoryRecord], today: String) -> AchievementSnapshot {

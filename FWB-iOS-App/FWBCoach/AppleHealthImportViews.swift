@@ -55,7 +55,7 @@ struct AppleHealthImportSettingsView: View {
                         set: { enabled in Task { await store.setAutomaticWorkoutSync(enabled) } }))
                         .disabled(store.isWorking || store.isUpdatingSharing || !store.isAvailable || !store.selectedCategories.contains(.workouts))
                         .accessibilityIdentifier("appleHealth.automaticWorkoutSync")
-                    Text("Import completed workouts recorded by Apple Watch or other Apple Health apps. iOS controls when background updates arrive; FWB also checks when you open the app.")
+                    Text("Import completed workouts recorded by Apple Watch or other Apple Health apps. iOS controls when background updates arrive; GRUNTR also checks when you open the app.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     if !store.selectedCategories.contains(.workouts) {
                         Text("Select Workouts & workout heart rate above to enable automatic import.")
@@ -64,7 +64,7 @@ struct AppleHealthImportSettingsView: View {
                     Text(store.backgroundSyncMessage)
                         .font(FWBFont.footnote)
                         .accessibilityAddTraits(.updatesFrequently)
-                    Text("Sharing with your FWB account and coach is a separate choice below.")
+                    Text("Sharing with your GRUNTR account and coach is a separate choice below.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,9 +74,9 @@ struct AppleHealthImportSettingsView: View {
 
                 Divider()
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Share with FWB & your coach", systemImage: "person.2")
+                    Label("Share with GRUNTR & your coach", systemImage: "person.2")
                         .font(FWBFont.headline)
-                    Text("Device access does not turn on sharing. Choose categories below to sync the last 30 days to your FWB account service and display them on the web and to your coach. Turning a category off deletes its imported FWB records. Manual logs and Apple Health records are unchanged.")
+                    Text("Device access does not turn on sharing. Choose categories below to sync the last 30 days to your GRUNTR account service and display them on the web and to your coach. Turning a category off deletes its imported GRUNTR records. Manual logs and Apple Health records are unchanged.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     ForEach(AppleHealthImportCategory.allCases) { category in
                         Toggle(category.title, isOn: Binding(
@@ -141,16 +141,16 @@ struct AppleHealthImportSettingsView: View {
         }
         .confirmationDialog("Turn off Apple Health viewing?", isPresented: $showClearConfirmation) {
             Button("Turn off & clear preview", role: .destructive) { store.clearLocalData() }
-        } message: { Text("This clears the device preview and stops local reading. To delete previously shared FWB imports, use Stop all sharing. Apple Health is unchanged.") }
-        .confirmationDialog("Share with FWB and your coach?", isPresented: $showShareConfirmation) {
+        } message: { Text("This clears the device preview and stops local reading. To delete previously shared GRUNTR imports, use Stop all sharing. Apple Health is unchanged.") }
+        .confirmationDialog("Share with GRUNTR and your coach?", isPresented: $showShareConfirmation) {
             Button("Share selected category") {
                 guard let category = pendingSharing else { return }
                 Task { await store.setSharing(store.sharedCategories.union([category])) }
             }
         } message: {
-            Text("\(pendingSharing?.sharingFields ?? "") These records and dates will be sent to your FWB account service and visible on the web and to your coach. You can stop sharing and delete imported records here.")
+            Text("\(pendingSharing?.sharingFields ?? "") These records and dates will be sent to your GRUNTR account service and visible on the web and to your coach. You can stop sharing and delete imported records here.")
         }
-        .confirmationDialog("Stop sharing and delete all imported FWB records?", isPresented: $showStopSharing) {
+        .confirmationDialog("Stop sharing and delete all imported GRUNTR records?", isPresented: $showStopSharing) {
             Button("Stop sharing & delete imports", role: .destructive) { Task { await store.setSharing([]) } }
         } message: { Text("Your Apple Health records, manual training logs, and measurements remain unchanged.") }
     }
@@ -207,7 +207,7 @@ struct AppleHealthSummaryView: View {
                     .chartYScale(domain: .automatic(includesZero: false))
                     .chartXAxis(.hidden)
                     .frame(height: 150)
-                    Text("Latest available weigh-in each day from Apple Health. Manual FWB measurements are kept separately.")
+                    Text("Latest available weigh-in each day from Apple Health. Manual GRUNTR measurements are kept separately.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,7 +227,7 @@ struct AppleHealthSummaryView: View {
                 if latest != nil { Divider() }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Apple Health workouts · \(snapshot.workouts.count)").font(FWBFont.headline)
-                    Text("Imported for viewing. Workouts already saved by FWB are excluded to prevent duplicates.")
+                    Text("Imported for viewing. Workouts already saved by GRUNTR are excluded to prevent duplicates.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                     LazyVStack(spacing: 12) {
                         ForEach(snapshot.workouts) { workout in
@@ -344,12 +344,12 @@ private struct WorkoutDetectionNotificationSettingsView: View {
                 .disabled(notifications.isUpdatingAuthorization || health.isWorking
                     || !health.selectedCategories.contains(.workouts))
                 .accessibilityIdentifier("appleHealth.detectionNotifications")
-            Text("Get an alert when FWB finds a newly completed Apple Health workout. Tap it to view the activity in Logs. Older workouts won't trigger alerts when you enable this.")
+            Text("Get an alert when GRUNTR finds a newly completed Apple Health workout. Tap it to view the activity in Logs. Older workouts won't trigger alerts when you enable this.")
                 .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             Text(notifications.message).font(FWBFont.footnote)
                 .accessibilityAddTraits(.updatesFrequently)
             if !health.automaticWorkoutSyncEnabled {
-                Text("Enable automatic workout sync above to receive alerts when iOS delivers updates in the background. Otherwise, FWB checks when you open the app.")
+                Text("Enable automatic workout sync above to receive alerts when iOS delivers updates in the background. Otherwise, GRUNTR checks when you open the app.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
         }

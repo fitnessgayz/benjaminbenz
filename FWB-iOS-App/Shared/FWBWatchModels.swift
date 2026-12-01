@@ -164,7 +164,7 @@ struct FWBWatchCommandOutcome: Codable, Equatable {
     var message: String?
     static let accepted = FWBWatchCommandOutcome(status: .accepted)
     static func rejected(_ message: String) -> Self { Self(status: .rejected, message: message) }
-    static func deferred(_ message: String = "Open FWB on iPhone to sync this set.") -> Self { Self(status: .deferred, message: message) }
+    static func deferred(_ message: String = "Open GRUNTR on iPhone to sync this set.") -> Self { Self(status: .deferred, message: message) }
 }
 
 struct FWBWatchReceipt: Codable, Equatable {
