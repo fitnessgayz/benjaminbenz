@@ -102,6 +102,61 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertEqual(recovered.drafts.map(\.isCompleted), [true, false, false])
     }
 
+    func testSessionWarmUpSurvivesDraftRecoveryAndLogsEvenNameOnlyExercisesOnFinish() throws {
+        let lift = Exercise(code: "CW01", name: "Lat Pulldown")
+        let workingSet = WorkoutSetDraft(exercise: lift, setNumber: 1, weight: "80", reps: "10", isCompleted: true)
+        let bike = WorkoutWarmUpExercise(name: "Stationary Bike", minutes: 1, seconds: 30)
+        let mobility = WorkoutWarmUpExercise(name: "Open Book", sets: 2, reps: 8)
+        let unused = WorkoutWarmUpExercise(name: "Bird Dog")
+        let session = OfflineWorkoutSession(
+            clientEmail: "client@example.com", entryDate: "2026-11-30", workoutTitle: "Pull Day",
+            exercises: [lift], drafts: [workingSet],
+            warmUpExercises: [bike, mobility, unused], loggedSetsOnly: true
+        )
+        var restored = try JSONDecoder().decode(OfflineWorkoutSession.self, from: JSONEncoder().encode(session))
+        XCTAssertEqual(restored.warmUpExercises, [bike, mobility, unused])
+        XCTAssertEqual(restored.restoredExercisesIncludingLoggedSets, [lift])
+        XCTAssertEqual(restored.loggableSets.map(\.stableID), [workingSet.id])
+
+        restored.isFinished = true
+        let savedWarmUps = Array(restored.loggableSets.dropFirst())
+        XCTAssertEqual(savedWarmUps.map(\.stableID), [bike.id, mobility.id, unused.id])
+        XCTAssertEqual(savedWarmUps.map(\.setType), [.warmUp, .warmUp, .warmUp])
+        XCTAssertTrue(savedWarmUps.allSatisfy(\.containsEntry))
+        XCTAssertEqual(savedWarmUps.map(\.notes), ["1 min 30 sec", "2 sets · 8 reps", ""])
+        XCTAssertEqual(savedWarmUps.map(\.reps), ["", "8", ""])
+        XCTAssertEqual(savedWarmUps.map { Double($0.duration) }, [90, nil, nil])
+        XCTAssertTrue(restored.remoteDeletionCandidateIDs(from: [bike.id, mobility.id]).isEmpty)
+    }
+
+    func testWarmUpOnlyDoesNotChangeWorkoutSaveEligibilityOrWorkingMetrics() throws {
+        let warmUp = WorkoutWarmUpExercise(name: "Lat Pulldown", sets: 1, reps: 8, seconds: 20)
+        let draft = OfflineWorkoutSession(
+            clientEmail: "client@example.com", entryDate: "2026-11-30", workoutTitle: "Pull Day",
+            exercises: [], drafts: [], warmUpExercises: [warmUp], isFinished: true, loggedSetsOnly: true
+        )
+        XCTAssertTrue(draft.containsEntry)
+        XCTAssertNotNil(draft.saveValidationMessage)
+
+        let warmUpLog = try XCTUnwrap(draft.loggableSets.first)
+        let warmUpRecord = WorkoutHistoryRecord(
+            entryDate: draft.entryDate, workoutTitle: draft.workoutTitle, exerciseCode: warmUpLog.exerciseCode,
+            exerciseName: warmUpLog.exerciseName, setNumber: warmUpLog.setNumber, weightUsed: 0,
+            reps: 8, notes: warmUpLog.notes, setType: .warmUp, durationSeconds: 20
+        )
+        let workRecord = WorkoutHistoryRecord(
+            entryDate: draft.entryDate, workoutTitle: draft.workoutTitle, exerciseCode: "A1",
+            exerciseName: warmUpLog.exerciseName, setNumber: 1, weightUsed: 80, reps: 10, notes: nil, setType: .working
+        )
+        let history = WorkoutHistorySession(entryDate: draft.entryDate, workoutTitle: draft.workoutTitle,
+                                            records: [warmUpRecord, workRecord])
+        XCTAssertEqual(history.strengthSetCount, 1)
+        XCTAssertEqual(history.totalVolume, 800)
+        XCTAssertEqual(history.exercises.first?.records, [workRecord])
+        XCTAssertEqual(history.sessionWarmUpExercises, [warmUpRecord])
+        XCTAssertNil(try JSONDecoder().decode(OfflineWorkoutSession.self, from: JSONEncoder().encode(fixture().snapshot)).warmUpExercises)
+    }
+
     func testCurrentSettingAppliesToFreshAndResumedExercisesWithoutOverridingTheirChoices() throws {
         let suiteName = "workout-rest-preference-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

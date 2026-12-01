@@ -1222,6 +1222,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var entryReferenceData = WorkoutEntryReferenceData.empty
     @State private var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
     @State private var drafts: [WorkoutSetDraft]
+    @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
+    @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
     @State private var customWorkoutTitle: String?
@@ -1455,6 +1457,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .buttonStyle(LoggerCompactButtonStyle(electricBlue: true, allowWrap: true))
                         .accessibilityIdentifier("workout.editSequence")
                         .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    if coachAccountID == nil {
+                        WorkoutWarmUpSection(exercises: $sessionWarmUpExercises,
+                            canEdit: !isWorkoutSetEntryLocked && !isLeavingWorkout && parityFinishedAt == nil) {
+                            focusedField = nil
+                            parityFocusedField = nil
+                            isPickingWarmUpExercises = true
+                        }
                     }
                     ForEach(displayedParityGroups) { group in
                         parityGroupView(group)
@@ -2009,6 +2019,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
             restSecondsOverridesByExerciseCode = [:]
+            sessionWarmUpExercises = []
             let restoredActiveWorkout = restoreActiveWorkout()
             if !restoredActiveWorkout {
                 if previewMode { canPrefillCheckInGym = true }
@@ -2061,6 +2072,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     drafts: drafts,
                     groupAssignments: groupAssignments,
                     restTimerOverrides: restSecondsOverridesByExerciseCode,
+                    warmUpExercises: sessionWarmUpExercises,
                     baseRemoteUpdatedAt: baseRemoteUpdatedAt
                 )
             } else {
@@ -2323,6 +2335,21 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             ) { exerciseNames in
                 applyExerciseEdits(request, exerciseNames: exerciseNames)
+            }
+        }
+        .sheet(isPresented: $isPickingWarmUpExercises) {
+            ExercisePickerSheet(
+                request: ExerciseEditorRequest(mode: .add(.currentGroup)),
+                suggestions: suggestionNames, suggestionMuscleLabels: entryReferenceData.suggestionMuscleLabels,
+                approvedExercises: pickerApprovedExercises, recentNames: [],
+                groupFormat: .single, existingGroupExercises: [], minimumCount: 1,
+                allowsFormatChange: false, isForWarmUp: true,
+                onFormatChange: { _ in ExercisePickerGroupContext(existingGroupExercises: [], minimumCount: 1) }
+            ) { names in
+                var existing = Set(sessionWarmUpExercises.map { ExerciseNameIdentity.key(for: $0.name) })
+                for name in names where existing.insert(ExerciseNameIdentity.key(for: name)).inserted {
+                    sessionWarmUpExercises.append(WorkoutWarmUpExercise(name: name))
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListRequested"))) { _ in
@@ -3587,7 +3614,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 result = await offlineSyncStore.save(
                     email: clientEmail, sessionID: savedSessionID, workoutTemplateID: workout.id,
                     workoutTitle: workoutLogTitle, gymName: savedGymName, entryDate: savedDate, exercises: savedExercises,
-                    drafts: savedDrafts, groupAssignments: savedAssignments,
+                    drafts: savedDrafts, groupAssignments: savedAssignments, warmUpExercises: sessionWarmUpExercises,
                     baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false,
                     loggedSetsOnly: true, deferNetworkSync: true
                 )
@@ -3741,6 +3768,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 exercises: exercises, drafts: drafts,
                 groupAssignments: groupAssignments,
                 restTimerOverrides: restSecondsOverridesByExerciseCode,
+                warmUpExercises: sessionWarmUpExercises,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt
             ),
             startedAt: startedAt, entryDate: entryDate, workoutID: workout.id,
@@ -3792,6 +3820,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func restoreWorkoutExercisesAndDrafts(from snapshot: OfflineWorkoutSession) {
+        sessionWarmUpExercises = snapshot.warmUpExercises ?? []
         let restoredExercises = snapshot.restoredExercisesIncludingLoggedSets
         let restoredDrafts = snapshot.restoredDrafts
         if isQuickWorkout {
@@ -3848,7 +3877,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func finishWorkoutLater() {
-        if exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        if sessionWarmUpExercises.isEmpty,
+           exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             closeWorkout(returnToWorkouts: true)
             return
         }
@@ -3923,6 +3953,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 drafts: drafts,
                 groupAssignments: groupAssignments,
                 restTimerOverrides: restSecondsOverridesByExerciseCode,
+                warmUpExercises: sessionWarmUpExercises,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt
             )
             isLeavingWorkout = false
@@ -4001,6 +4032,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         queuedParityKeyboardFocus.removeAll()
         restTimerStore.dismiss()
         restSecondsOverridesByExerciseCode.removeAll()
+        sessionWarmUpExercises.removeAll()
         sessionID = UUID()
         baseRemoteUpdatedAt = nil
         paritySessionStarted = false
@@ -4453,6 +4485,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let result = await offlineSyncStore.save(email: clientEmail, sessionID: savedSessionID,
             workoutTemplateID: workout.id, workoutTitle: workoutLogTitle, gymName: gymName, entryDate: dateString,
             exercises: exercises, drafts: drafts, groupAssignments: groupAssignments,
+            warmUpExercises: sessionWarmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt, isFinished: false, loggedSetsOnly: true)
         paritySavingGroup = nil
         guard result == .synced || result == .queued else {
@@ -5262,12 +5295,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             .sorted { $0.key < $1.key }
             .map { "\($0.key)=\($0.value)" }
             .joined(separator: "\u{1E}")
-        return draftPersistenceToken + "\u{1D}" + timerPart
+        let warmUpPart = sessionWarmUpExercises.map {
+            [$0.id.uuidString, $0.name, $0.summary].joined(separator: "\u{1F}")
+        }.joined(separator: "\u{1E}")
+        return draftPersistenceToken + "\u{1D}" + timerPart + "\u{1D}" + warmUpPart
     }
 
     private var shouldPersistDraft: Bool {
         let defaultDrafts = initialDrafts(for: exercises)
-        return !restSecondsOverridesByExerciseCode.isEmpty || WorkoutGym.cleaned(gymName) != nil ||
+        return !sessionWarmUpExercises.isEmpty || !restSecondsOverridesByExerciseCode.isEmpty || WorkoutGym.cleaned(gymName) != nil ||
             drafts.contains { $0.containsEntry || $0.isCompleted } ||
             exercises != workout.exercises ||
             groupAssignments != WorkoutSequencePlanner.inferredAssignments(for: workout) ||
@@ -5309,6 +5345,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
+            warmUpExercises: sessionWarmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt,
             isFinished: false,
             loggedSetsOnly: true
@@ -5361,6 +5398,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 exercises: exercises,
                 drafts: savedDrafts,
                 groupAssignments: groupAssignments,
+                warmUpExercises: sessionWarmUpExercises,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: intent == .finish,
                 workoutDurationSeconds: savedDuration,
@@ -9846,6 +9884,7 @@ private struct ExercisePickerSheet: View {
     let recentNames: [String]
     let allowsFormatChange: Bool
     let isPlanningRoutine: Bool
+    let isForWarmUp: Bool
     let onAddCardio: ((String) -> Void)?
     let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
@@ -9868,7 +9907,8 @@ private struct ExercisePickerSheet: View {
     init(request: ExerciseEditorRequest, suggestions: [String],
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
-         allowsFormatChange: Bool, isPlanningRoutine: Bool = false, onAddCardio: ((String) -> Void)? = nil,
+         allowsFormatChange: Bool, isPlanningRoutine: Bool = false, isForWarmUp: Bool = false,
+         onAddCardio: ((String) -> Void)? = nil,
          onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
@@ -9878,6 +9918,7 @@ private struct ExercisePickerSheet: View {
         self.recentNames = recentNames
         self.allowsFormatChange = allowsFormatChange
         self.isPlanningRoutine = isPlanningRoutine
+        self.isForWarmUp = isForWarmUp
         self.onAddCardio = onAddCardio
         self.onFormatChange = onFormatChange
         self.onSave = onSave
@@ -10146,7 +10187,7 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if !trimmedExerciseName.isEmpty && exactSuggestion == nil && (isGroupedAdd || canSave) {
+                        if !isForWarmUp && !trimmedExerciseName.isEmpty && exactSuggestion == nil && (isGroupedAdd || canSave) {
                             manualExerciseRow
                                 .padding(.top, 8)
                         }
@@ -10275,7 +10316,7 @@ private struct ExercisePickerSheet: View {
                 .accessibilityHint("Choose Straight Sets, Superset, or Circuit")
                 .accessibilityIdentifier("workout.exercisePicker.formatMenu")
             } else {
-                Text(isPlanningRoutine ? "Exercise Library" : request.title)
+                Text(isPlanningRoutine || isForWarmUp ? "Exercise Library" : request.title)
                     .font(FWBFont.headline.weight(.semibold))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .accessibilityAddTraits(.isHeader)
@@ -10563,6 +10604,7 @@ private struct ExercisePickerSheet: View {
     }
 
     private var instructionText: String {
+        if isForWarmUp { return "Select exercises for your warm-up." }
         if isPlanningRoutine { return "Browse or search the exercise library to add exercises to your routine." }
         switch request.mode {
         case .add:
