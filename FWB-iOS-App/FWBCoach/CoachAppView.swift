@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CoachAppView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -60,6 +61,10 @@ struct CoachAppView: View {
             }
             Task { await activateAccountServices() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            guard case .signedIn(let account) = sessionStore.state, !account.isCoach else { return }
+            Task(priority: .utility) { await workoutSyncStore.retryPending() }
+        }
         .onChange(of: scenePhase) { phase in
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
@@ -84,7 +89,7 @@ struct CoachAppView: View {
             AppleCompanionCoordinator.shared.clearAccount()
             await WorkoutOfflineSyncStore.coachStore(accountID: account.id).retryPending()
         } else {
-            await workoutSyncStore.retryPending()
+            Task(priority: .utility) { await workoutSyncStore.retryPending() }
             await readinessSyncStore.activate(clientEmail: account.email)
             try? await WorkoutCloudSync.shared.syncPlans(email: account.email)
             try? await WorkoutCloudSync.shared.syncSchedule(email: account.email)

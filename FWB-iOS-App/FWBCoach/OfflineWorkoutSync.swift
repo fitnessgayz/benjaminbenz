@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Supabase
+import UIKit
 
 enum OfflineWorkoutSaveResult: Equatable {
     case synced
@@ -394,13 +395,13 @@ actor OfflineWorkoutRepository {
     }
 
     func saveDraft(_ session: OfflineWorkoutSession) throws {
-        var container = read()
+        var container = try readExistingContainer()
         guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
             throw DeletedWorkoutSessionError.deleted
         }
         if let existing = container.drafts[session.id],
            existing.stableSessionID == session.stableSessionID,
-           existing.updatedAt == session.updatedAt { return }
+           existing.updatedAt == session.updatedAt || (existing.isFinished && !session.isFinished) { return }
         container.drafts[session.id] = session
         try write(container)
     }
@@ -412,9 +413,9 @@ actor OfflineWorkoutRepository {
     }
 
     func enqueue(_ session: OfflineWorkoutSession) throws {
-        // A background Watch transfer can arrive while protected data is locked.
-        // Wait for access instead of treating an unreadable queue as an empty one.
-        var container = session.isWatchImport == true ? try readExistingContainer() : read()
+        // A background save can overlap with device lock. Keep the queue intact
+        // whenever the protected file cannot be read.
+        var container = try readExistingContainer()
         let ownerSessionKey = deletionKey(session.stableSessionID, email: session.clientEmail)
         if session.isWatchImport == true, container.importedWatchSessions?.contains(ownerSessionKey) == true { return }
         guard container.deletedSessions?.contains(ownerSessionKey) != true else {
@@ -423,7 +424,8 @@ actor OfflineWorkoutRepository {
         // Coalesce changes to one workout session while preserving a separate
         // same-day session created by Reset, even when the title is unchanged.
         let queueKey = session.stableSessionID.uuidString.lowercased()
-        if let existing = container.queue[queueKey], existing.updatedAt > session.updatedAt { return }
+        if let existing = container.queue[queueKey],
+           existing.updatedAt > session.updatedAt || (existing.isFinished && !session.isFinished) { return }
         container.queue[queueKey] = session
         if container.drafts[session.id].map({ $0.updatedAt <= session.updatedAt }) ?? true {
             container.drafts[session.id] = session
@@ -445,7 +447,7 @@ actor OfflineWorkoutRepository {
         syncedSnapshot: OfflineWorkoutSession? = nil,
         clearDraft: Bool
     ) throws {
-        var container = read()
+        var container = try readExistingContainer()
         // Match the snapshot identity, including files written with legacy keys.
         // Do not acknowledge a newer edit that arrived during an in-flight sync.
         let matchingEntries = container.queue.filter { _, session in
@@ -706,6 +708,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     private var isNetworkAvailable = true
     private var isSynchronizing = false
     private var needsFollowUpSync = false
+    private var backgroundSyncAssertion: UIBackgroundTaskIdentifier = .invalid
+    // Only a newly queued online finish may update its celebration or share.
+    // The on-disk queue encodes timestamps at second precision.
+    private var finishSyncCallbacks: [UUID: (savedSecond: Int, action: @MainActor () -> Void)] = [:]
 
     private init(
         client: SupabaseClient = AppConfiguration.supabase,
@@ -871,7 +877,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
         loggedSetsOnly: Bool = false,
-        deferNetworkSync: Bool = false
+        deferNetworkSync: Bool = false,
+        onBackgroundSync: (@MainActor () -> Void)? = nil
     ) async -> OfflineWorkoutSaveResult {
         let session = OfflineWorkoutSession(
             clientEmail: email,
@@ -892,14 +899,18 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             energyAfter: energyAfter,
             loggedSetsOnly: loggedSetsOnly
         )
-        return await enqueueAndSync(session, deferNetworkSync: deferNetworkSync)
+        return await enqueueAndSync(session, deferNetworkSync: deferNetworkSync, onBackgroundSync: onBackgroundSync)
     }
 
     func importFinishedWatchWorkout(_ session: OfflineWorkoutSession) async -> OfflineWorkoutSaveResult {
         await enqueueAndSync(session, deferNetworkSync: true)
     }
 
-    private func enqueueAndSync(_ session: OfflineWorkoutSession, deferNetworkSync: Bool) async -> OfflineWorkoutSaveResult {
+    private func enqueueAndSync(
+        _ session: OfflineWorkoutSession,
+        deferNetworkSync: Bool,
+        onBackgroundSync: (@MainActor () -> Void)? = nil
+    ) async -> OfflineWorkoutSaveResult {
         if let message = session.saveValidationMessage {
             state = .failed(message)
             return .invalid(message)
@@ -927,7 +938,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
         if deferNetworkSync {
             state = .queued(pendingCount)
-            Task { [weak self] in
+            if session.isFinished, let onBackgroundSync {
+                finishSyncCallbacks[session.stableSessionID] = (Int(session.updatedAt.timeIntervalSince1970), onBackgroundSync)
+            }
+            Task(priority: .utility) { [weak self] in
                 guard let self else { return }
                 _ = await self.synchronize(preferredSessionID: session.stableSessionID)
             }
@@ -949,6 +963,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     func retryPending() async {
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         guard isNetworkAvailable else {
             pendingCount = await repository.pendingCount()
             if pendingCount > 0 {
@@ -966,7 +981,15 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         }
         isSynchronizing = true
         state = .syncing
+        let worker = Task { await drainQueue(preferredSessionID: preferredSessionID) }
+        if coachAccountID == nil {
+            backgroundSyncAssertion = UIApplication.shared.beginBackgroundTask(withName: "GRUNTR workout sync") { [weak self] in
+                worker.cancel()
+                self?.endBackgroundSyncAssertion()
+            }
+        }
         defer {
+            endBackgroundSyncAssertion()
             isSynchronizing = false
             if needsFollowUpSync {
                 needsFollowUpSync = false
@@ -974,7 +997,24 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             }
         }
 
+        return await worker.value
+    }
+
+    private func endBackgroundSyncAssertion() {
+        guard backgroundSyncAssertion != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundSyncAssertion)
+        backgroundSyncAssertion = .invalid
+    }
+
+    private func drainQueue(preferredSessionID: UUID?) async -> Bool {
         var queued = await repository.queuedSessions()
+        defer {
+            // A later retry must not replay a sharing decision from a failed pass.
+            for session in queued where finishSyncCallbacks[session.stableSessionID]?.savedSecond
+                == Int(session.updatedAt.timeIntervalSince1970) {
+                finishSyncCallbacks.removeValue(forKey: session.stableSessionID)
+            }
+        }
         if let preferredSessionID,
            let index = queued.firstIndex(where: { $0.stableSessionID == preferredSessionID }) {
             let preferred = queued.remove(at: index)
@@ -983,8 +1023,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
         var preferredDidSync = preferredSessionID == nil
         var remoteWins = 0
+        var uploadedClientFinish = false
 
         for session in queued {
+            guard !Task.isCancelled else { break }
             if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) { continue }
             do {
                 let identity = try await client.auth.session.user
@@ -995,7 +1037,9 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 } else {
                     guard identity.email?.lowercased() == session.clientEmail.lowercased() else { continue }
                 }
+                try Task.checkCancellation()
                 remoteWins += try await reconcile(session)
+                try Task.checkCancellation()
                 try await repository.removeQueuedSession(
                     sessionID: session.stableSessionID,
                     syncedUpdatedAt: session.updatedAt,
@@ -1004,8 +1048,11 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 )
                 if session.isFinished {
                     await removeRemoteDraft(sessionID: session.stableSessionID)
-                    if session.isWatchImport == true {
-                        NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
+                    uploadedClientFinish = uploadedClientFinish || coachAccountID == nil
+                    if let callback = finishSyncCallbacks[session.stableSessionID],
+                       callback.savedSecond == Int(session.updatedAt.timeIntervalSince1970), !Task.isCancelled {
+                        finishSyncCallbacks.removeValue(forKey: session.stableSessionID)
+                        callback.action()
                     }
                 } else {
                     await uploadRemoteDraft(session)
@@ -1027,11 +1074,16 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             }
         }
 
-        pendingCount = await repository.pendingCount()
+        if UIApplication.shared.isProtectedDataAvailable {
+            pendingCount = await repository.pendingCount()
+        }
         if pendingCount == 0 {
             state = remoteWins > 0 ? .conflictResolved(remoteWins) : .synced
         } else {
             state = .queued(pendingCount)
+        }
+        if uploadedClientFinish {
+            NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
         }
         return preferredDidSync
     }
@@ -1264,7 +1316,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         guard coachAccountID == nil else { return }
         guard !session.isFinished,
               let currentDraft = await repository.draft(id: session.id),
-              currentDraft.stableSessionID == session.stableSessionID,
+              currentDraft.stableSessionID == session.stableSessionID, !currentDraft.isFinished,
               currentDraft.updatedAt <= session.updatedAt else { return }
         _ = try? await client
             .from("client_workout_drafts")
