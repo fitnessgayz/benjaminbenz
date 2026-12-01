@@ -235,24 +235,40 @@ enum FWBLayout {
 struct ClientDuoLayout: DynamicProperty {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var hasRoom = false
-    @State private var fold: CGRect?
-    @State private var measuredWidth: CGFloat = 0
+    @State private var measurement = DuoMeasurement(width: 0, fold: nil)
 
-    // The inner display's safe area is asymmetric because system controls live
-    // on one side. Split content at the actual fold, not at half the safe width.
-    var columnSpacing: CGFloat { fold.map { max(44, $0.width + 32) } ?? 24 }
+    var measuredWidth: CGFloat { measurement.width }
+    private var fold: DuoMeasurement.Fold? { measurement.fold }
+
+    // Keep the existing fixed-to-fold columns for browsing surfaces.
+    var columnSpacing: CGFloat { fold.map { max(44, $0.frame.width + 32) } ?? 24 }
 
     var leadingColumnWidth: CGFloat? {
         guard let fold, measuredWidth >= 700 else { return nil }
-        let width = fold.midX - columnSpacing / 2
+        let width = fold.frame.midX - columnSpacing / 2
         guard width >= 260, measuredWidth - width - columnSpacing >= 260 else { return nil }
         return width
     }
 
+    // Give the trailing pane more room when the display is open. In a book
+    // pose, place the editor outside the system's reserved area.
+    func expandedColumns(leadingFraction: CGFloat) -> (leadingWidth: CGFloat, spacing: CGFloat)? {
+        guard let fold, measuredWidth >= 700 else { return nil }
+        let preferredWidth = (measuredWidth * leadingFraction).rounded(.down)
+        let spacing: CGFloat = 12
+        guard fold.isActive else { return (preferredWidth, spacing) }
+        let leadingWidth = min(preferredWidth, fold.frame.minX)
+        return (leadingWidth, max(spacing, fold.frame.maxX - leadingWidth))
+    }
+
     static func fold(in geometry: GeometryProxy) -> CGRect? {
-        if #available(iOS 27.1, *) {
-            return geometry.reservedRegions(kind: .division, options: .includeInactive).first?.frame
+        Self.division(in: geometry)?.frame
+    }
+
+    private static func division(in geometry: GeometryProxy) -> DuoMeasurement.Fold? {
+        if #available(iOS 27.1, *),
+           let region = geometry.reservedRegions(kind: .division, options: .includeInactive).first {
+            return .init(frame: region.frame, isActive: region.isActive)
         }
         return nil
     }
@@ -263,26 +279,37 @@ struct ClientDuoLayout: DynamicProperty {
 
     var showsLoggerColumns: Bool {
         if UIDevice.current.userInterfaceIdiom == .pad {
-            return hasRoom && !dynamicTypeSize.isAccessibilitySize
+            return measuredWidth >= 700 && !dynamicTypeSize.isAccessibilitySize
         }
         return horizontalSizeClass == .regular
     }
 
+    var showsExpandedColumns: Bool {
+        guard showsColumns else { return false }
+        guard let fold else { return true }
+        guard measuredWidth >= 700 else { return false }
+        guard fold.isActive else { return true }
+        return fold.frame.height > fold.frame.width
+            && fold.frame.minX >= 210 && measuredWidth - fold.frame.maxX >= 260
+    }
+
     func measuring<Content: View>(_ content: Content) -> some View {
         content.onGeometryChange(for: DuoMeasurement.self) { geometry in
-            DuoMeasurement(width: geometry.size.width, fold: Self.fold(in: geometry))
-        } action: { measurement in
-            measuredWidth = measurement.width
-            fold = measurement.fold
-            // Leave room for either two reading columns or the logger sidebar and set table.
-            hasRoom = measurement.width >= 700
+            DuoMeasurement(width: geometry.size.width, fold: Self.division(in: geometry))
+        } action: { updated in
+            measurement = updated
         }
     }
 }
 
 private struct DuoMeasurement: Equatable {
+    struct Fold: Equatable {
+        let frame: CGRect
+        let isActive: Bool
+    }
+
     let width: CGFloat
-    let fold: CGRect?
+    let fold: Fold?
 }
 
 struct FWBCardModifier: ViewModifier {
