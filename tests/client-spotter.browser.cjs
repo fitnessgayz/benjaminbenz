@@ -169,9 +169,11 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
       await heading("Nearby").waitFor();
       assert.deepEqual(await page.locator("#spotter-discover li strong").allTextContents(), [partner.name, "Jordan"]);
       await page.getByText("Closest first", { exact: true }).waitFor();
+      await page.locator("#spotter-discover .spotter-row-portrait img").first().evaluate(image => image.decode());
       await button("View profile for " + partner.name).click();
       const preview = page.getByRole("dialog");
       await preview.getByText("San Francisco Run Club", { exact: true }).waitFor();
+      await preview.locator(".spotter-preview-photo img").evaluate(image => image.decode());
       assert.equal(await preview.getByText("Strength 3× a week", { exact: true }).count(), 0);
       assert.equal(await preview.getByText("Safety-first gym sessions.", { exact: true }).count(), 0);
       assert.equal(await preview.getByText("Availability", { exact: true }).count(), 1);

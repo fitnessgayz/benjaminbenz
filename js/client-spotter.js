@@ -293,7 +293,9 @@
         figure.dataset.photoPath = member.portrait_path;
         nearbyPhotos.observe(figure);
       } else {
-        void showStoredPhoto(figure, member.portrait_path);
+        queueMicrotask(() => {
+          if (figure.isConnected) void showStoredPhoto(figure, member.portrait_path);
+        });
       }
     }
     return figure;
