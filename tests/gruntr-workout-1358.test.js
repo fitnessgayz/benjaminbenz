@@ -50,7 +50,8 @@ test('grouped gym history labels only selected-site PR even if not among recent 
     normalizedSetType:t=> t, exerciseHistoryLookup:()=>new Map([['bench',[aPR,aRecent,bRecent,unknown,warm]]]),
     document:{body:{append(){}},createElement:()=>dialog},
   };
-  const names = ['normalizeWorkoutGymName','sameWorkoutGym','logsForExerciseDisplay','recentExerciseHistoryByGym',
+  const names = ['normalizeWorkoutGymName','sameWorkoutGym','logsForExerciseDisplay','repeatedWorkoutSourceKey',
+    'clientWorkoutHistorySessionKey','recentExerciseHistoryByGym',
     'personalBestWeightLog','openCustomWorkoutGroupedHistory'];
   const run = vm.runInNewContext(names.map(production).join('\n')+'\nopenCustomWorkoutGroupedHistory',globals);
   const button = {dataset:{customGroupedHistory:'1'},closest:()=>({})};

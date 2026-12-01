@@ -40,7 +40,7 @@ test("copies exercise and set structure without marking the new workout complete
     "warmUpSetNumberBase",
     "customExerciseCode",
     "customWorkoutTitle",
-    `${copyableSource}\n${cardioSource}\n${draftSource}; return customWorkoutDraftFromLogs;`
+    `${copyableSource}\n${cardioSource}\n${sourceForFunction("normalizeWorkoutGymName")}\n${sourceForFunction("sameWorkoutGym")}\n${draftSource}; return customWorkoutDraftFromLogs;`
   )(
     "WARMUP",
     "CARDIO",
@@ -69,6 +69,13 @@ test("copies exercise and set structure without marking the new workout complete
   assert.equal(draft.format, "superset");
   assert.equal(draft.workoutTitle, "Custom workout · Lower Body · 10:11:12");
   assert.equal(draft.copiedFrom.sessionKey, "session:lower-1");
+  assert.equal(draft.gymName, "");
+  assert.equal(buildDraft(logs.map((log, index) => ({
+    ...log, gym_name: index % 2 ? "Gym A" : " gym  a "
+  }))).gymName.toLowerCase(), "gym a");
+  assert.equal(buildDraft(logs.map((log, index) => ({
+    ...log, gym_name: index % 2 ? "Gym A" : "Gym B"
+  }))).gymName, "");
   assert.deepEqual(draft.exercises.map((exercise) => exercise.code), ["CW01", "CW02"]);
   assert.deepEqual(draft.exercises.map((exercise) => exercise.name), ["Goblet Squat", "Split Squat"]);
   assert.equal(draft.cardioPlacement, "before");
@@ -104,7 +111,7 @@ test("keeps incomplete superset groups separate and keeps one circuit together",
     "warmUpSetNumberBase",
     "customExerciseCode",
     "customWorkoutTitle",
-    `${copyableSource}\n${draftSource}; return customWorkoutDraftFromLogs;`
+    `${copyableSource}\n${sourceForFunction("normalizeWorkoutGymName")}\n${sourceForFunction("sameWorkoutGym")}\n${draftSource}; return customWorkoutDraftFromLogs;`
   )(
     "WARMUP",
     "CARDIO",

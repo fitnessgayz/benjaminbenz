@@ -69,7 +69,8 @@ function fixture(format = "single", assigned = false) {
     "logKey", "logsForExercise", "updateExerciseLogField", "renderPreviousExerciseWeights",
     "normalizedSetType", "setTypeForRow", "customWorkoutGroupedRows", "customWorkoutGroupedCanonicalRow",
     "customWorkoutCarouselCards", "customWorkoutGroupedLogElements",
-    "latestPreviousSetLogs", "personalBestWeightLog", "historyPlaceholder", "previousHistorySet", "updateSetHistoryPlaceholders",
+    "repeatedWorkoutSourceKey", "clientWorkoutHistorySessionKey", "latestPreviousSetLogs",
+    "personalBestWeightLog", "historyPlaceholder", "previousHistorySet", "updateSetHistoryPlaceholders",
     "syncCustomWorkoutGroupedHistoryPlaceholders", "setRowInputValues",
     "customWorkoutGroupedFieldMarkup", "customWorkoutGroupedSetRowMarkup", "renderCustomWorkoutGroupedCard"
   ];
@@ -160,6 +161,28 @@ test("personal-best note is independent of selected date while placeholders use 
   assert.equal(f.carousel.visibleRows[0].fields.weight.placeholder, "0");
   assert.match(f.carousel.visibleRows[0].fields.weight.attributes["aria-description"], /Personal best: 225 lb/);
   assert.equal(f.carousel.visibleRows[0].fields.reps.placeholder, "0");
+});
+
+test("repeating a workout today shows the exact source sets and keeps the PR separate", () => {
+  const f = fixture("superset");
+  const log = f.carousel.logs[0];
+  const [row] = log.rows;
+  f.history[1].session_id = "repeat-source";
+  f.history.push({ ...f.history[1], session_id: "another-session", weight_used: 220, reps: 1 });
+  const sourcePanel = { dataset: { repeatWorkoutSource: "session:repeat-source" } };
+  const previousClosest = log.closest.bind(log);
+  log.closest = (selector) => selector === "[data-repeat-workout-source]" ? sourcePanel : previousClosest(selector);
+  f.updateSetHistoryPlaceholders(log);
+  assert.equal(row.fields.weight.placeholder, "200");
+  assert.equal(row.fields.reps.placeholder, "3");
+  assert.equal(row.dataset.personalRecordLabel, "225 lb × 2");
+  assert.equal(row.fields.weight.value, "");
+  assert.equal(row.fields.reps.value, "");
+
+  log.dateInput.value = "2026-09-17";
+  f.updateSetHistoryPlaceholders(log);
+  assert.equal(row.fields.weight.placeholder, "135");
+  assert.equal(row.fields.reps.placeholder, "8");
 });
 
 test("generated and today's workouts show previous weight plus the exercise PR note", () => {

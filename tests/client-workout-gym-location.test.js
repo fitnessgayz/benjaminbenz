@@ -48,7 +48,8 @@ test("recent exercise recommendations keep each gym's own sets and skip unrelate
     { exercise_name: "Archer Push-Up", gym_name: "Gym A", entry_date: "2026-10-05", session_id: "other", set_type: "working", set_number: 1, weight_used: 205, reps: 15 }
   ];
   const names = ["normalizeWorkoutGymName", "workoutGymLocationForElement", "normalizeExerciseHistoryName",
-    "currentExerciseHistoryName", "exerciseHistoryLookup", "recentExerciseHistoryByGym"];
+    "currentExerciseHistoryName", "exerciseHistoryLookup", "repeatedWorkoutSourceKey",
+    "clientWorkoutHistorySessionKey", "recentExerciseHistoryByGym"];
   const api = Function("trainingLogs", "exerciseNameInputForLog", "warmupExerciseCode", "cardioExerciseCode",
     "normalizedSetType", "workingSetType", "todayDate",
     `${names.map(sourceForFunction).join("\n")}; return { recentExerciseHistoryByGym };`)(
@@ -61,6 +62,11 @@ test("recent exercise recommendations keep each gym's own sets and skip unrelate
   assert.deepEqual(results.map((item) => item.gym), ["Gym A", "Gym B", ""]);
   assert.deepEqual(results[0].rows.map((row) => row.weight_used), [100, 105]);
   assert.deepEqual(results[1].rows.map((row) => row.weight_used), [150]);
+  log.querySelector = () => ({ value: "2026-10-03" });
+  panel.dataset = { repeatWorkoutSource: "session:b" };
+  assert.deepEqual(api.recentExerciseHistoryByGym(log, 1)[0].rows.map((row) => row.weight_used), [150]);
+  panel.dataset.repeatWorkoutSource = "";
+  assert.deepEqual(api.recentExerciseHistoryByGym(log).map((item) => item.gym), ["Gym A", ""]);
   log.nameInput.value = "Never Done";
   assert.deepEqual(api.recentExerciseHistoryByGym(log), []);
 });
