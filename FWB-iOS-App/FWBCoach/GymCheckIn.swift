@@ -500,10 +500,11 @@ struct GymCheckInPromptHistory {
 }
 
 struct GymCheckInPromptView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
     @FocusState private var gymNameFocused: Bool
     @ObservedObject var store: GymCheckInStore
-    let close: () -> Void
+    let openWorkouts: () -> Void
     @State private var gymName = ""
     @State private var isConfirming = false
 
@@ -537,7 +538,7 @@ struct GymCheckInPromptView: View {
             Text("Gym check-in")
                 .font(FWBFont.title2.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
-            Text("At the gym today? Check in to count your visit and share your progress.")
+            Text("Log today’s gym visit and open Workouts.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -558,12 +559,12 @@ struct GymCheckInPromptView: View {
                 Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             }
             Button { Task { await confirm() } } label: {
-                Label(isConfirming ? "Saving check-in…" : "Check in at the gym", systemImage: "location.circle")
+                Label(isConfirming ? "Saving check-in…" : "Start Workout", systemImage: "play.fill")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .disabled(isConfirming || store.isSaving || store.isLoading || store.isCheckedInToday)
             .accessibilityIdentifier("gym.prompt.checkIn")
-            Button("Not now", action: close)
+            Button("Skip") { dismiss() }
                 .font(FWBFont.subheadline.weight(.semibold))
                 .foregroundStyle(Color.fwbLime)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -619,7 +620,8 @@ struct GymCheckInPromptView: View {
         gymNameFocused = false
         guard await store.checkIn(gymName: gymName) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        close()
+        dismiss()
+        openWorkouts()
     }
 }
 

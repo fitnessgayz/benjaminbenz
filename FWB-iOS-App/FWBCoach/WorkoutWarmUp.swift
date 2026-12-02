@@ -36,7 +36,7 @@ struct WorkoutWarmUpSection: View {
     @Binding var exercises: [WorkoutWarmUpExercise]
     let canEdit: Bool
     let addExercises: () -> Void
-    @State private var isExpanded = true
+    @State private var isExpanded = false
     @State private var editingID: UUID?
 
     var body: some View {
@@ -351,7 +351,7 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
     let canEdit: Bool
     let onLog: (WorkoutInlineCardioEntry) -> Void
     @ViewBuilder let loggedContent: () -> LoggedContent
-    @State private var expanded = true
+    @State private var expanded = false
     @State private var activity = "Walk"
     @State private var customName = ""
     @State private var minutes = ""
@@ -423,7 +423,6 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
                 customName = ""
                 minutes = ""
                 seconds = ""
-                expanded = true
             }
         }
     }

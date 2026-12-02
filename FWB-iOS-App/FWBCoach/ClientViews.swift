@@ -10,6 +10,8 @@ struct ClientDashboardView: View {
     @ObservedObject var messagingStore: MessagingInboxStore
     @ObservedObject var dailyReadiness: DailyReadinessStore
     let openDailyCheckIn: (DailyCheckInEntry) -> Void
+    let gymCheckIns: GymCheckInStore
+    let openGymCheckIn: () -> Void
     @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
     let openWorkouts: (HomeWorkoutDestination) -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
@@ -102,6 +104,8 @@ struct ClientDashboardView: View {
                         previewMode: store.isPreview,
                         activeSession: activeWorkout.session,
                         columns: columns,
+                        gymCheckIns: gymCheckIns,
+                        openGymCheckIn: openGymCheckIn,
                         openWorkouts: openWorkouts,
                         resumeWorkout: resumeWorkout
                     )
@@ -267,14 +271,14 @@ private struct ClientHomeWeekPlanner: View {
     let suggestedExercises: [Exercise]
     let previewMode: Bool
     let activeSession: ActiveWorkoutSession?
+    let openGymCheckIn: () -> Void
     let openWorkouts: (HomeWorkoutDestination) -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
 
     @StateObject private var history = WorkoutHistoryStore()
-    @StateObject private var gymCheckIns: GymCheckInStore
+    @ObservedObject var gymCheckIns: GymCheckInStore
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopy = false
-    @State private var isShowingGymCheckIn = false
     @State private var entries: [CalendarWorkoutEntry] = []
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var calendarMessage: String?
@@ -290,6 +294,7 @@ private struct ClientHomeWeekPlanner: View {
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
          recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
          activeSession: ActiveWorkoutSession?, columns: ClientHomeColumns?,
+         gymCheckIns: GymCheckInStore, openGymCheckIn: @escaping () -> Void,
          openWorkouts: @escaping (HomeWorkoutDestination) -> Void,
          resumeWorkout: @escaping (ActiveWorkoutSession) -> Void) {
         self.account = account
@@ -300,9 +305,10 @@ private struct ClientHomeWeekPlanner: View {
         self.previewMode = previewMode
         self.activeSession = activeSession
         self.columns = columns
+        self.gymCheckIns = gymCheckIns
+        self.openGymCheckIn = openGymCheckIn
         self.openWorkouts = openWorkouts
         self.resumeWorkout = resumeWorkout
-        _gymCheckIns = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: previewMode))
     }
 
     private var weekDates: [Date] {
@@ -401,7 +407,6 @@ private struct ClientHomeWeekPlanner: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear { reloadCalendar() }
         .task {
-            Task { await gymCheckIns.refresh() }
             await refresh(force: true)
         }
         .navigationDestination(isPresented: $isShowingCopy) {
@@ -411,12 +416,8 @@ private struct ClientHomeWeekPlanner: View {
                     .id(copyPlan.workout.id)
             }
         }
-        .sheet(isPresented: $isShowingGymCheckIn) {
-            GymCheckInPromptView(store: gymCheckIns) { isShowingGymCheckIn = false }
-        }
         .onChange(of: isSelected) { _, selected in
             if selected {
-                Task { await gymCheckIns.refresh() }
                 Task { await refresh() }
             }
         }
@@ -424,7 +425,6 @@ private struct ClientHomeWeekPlanner: View {
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             historyChanged = true
             if isSelected {
-                Task { await gymCheckIns.refresh() }
                 Task { await refresh(force: true) }
             }
         }
@@ -434,7 +434,6 @@ private struct ClientHomeWeekPlanner: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .fwbGymCheckInDidChange)) { _ in
             if isSelected {
-                Task { await gymCheckIns.refresh() }
                 Task { await loadActivityTotals() }
             }
         }
@@ -710,9 +709,7 @@ private struct ClientHomeWeekPlanner: View {
             if gymCheckIns.isCheckedInToday {
                 gymCheckInLabel
             } else {
-                Button {
-                    isShowingGymCheckIn = true
-                } label: {
+                Button(action: openGymCheckIn) {
                     gymCheckInLabel
                 }
                 .buttonStyle(.plain)

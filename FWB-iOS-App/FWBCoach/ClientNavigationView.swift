@@ -631,7 +631,7 @@ struct ClientRootView: View {
                     selectedTab = .workouts
                 }
             case .gym:
-                GymCheckInPromptView(store: gymCheckIn) { modal = nil }
+                GymCheckInPromptView(store: gymCheckIn, openWorkouts: openWorkoutsAfterGymCheckIn)
             }
         }
         .onChange(of: selectedTab) { previous, tab in
@@ -744,6 +744,8 @@ struct ClientRootView: View {
                     guard dailyReadiness.state == .loaded, modal == nil else { return }
                     modal = .daily(entry)
                 },
+                gymCheckIns: gymCheckIn,
+                openGymCheckIn: presentGymCheckIn,
                 activeWorkout: activeWorkout,
                 openWorkouts: openHomeNextWorkout,
                 resumeWorkout: { session in openWorkout(.resume(session)) },
@@ -856,8 +858,22 @@ struct ClientRootView: View {
               gymCheckIn.hasLoaded,
               case .signedIn(let active) = sessionStore.state, active.id == account.id,
               gymPromptHistory.shouldPresent(account: account, isCheckedInToday: gymCheckIn.isCheckedInToday) else { return }
-        gymPromptHistory.recordPresentation(account: account)
+        presentGymCheckIn()
+    }
+
+    private func presentGymCheckIn() {
+        guard modal == nil, sessionStore.state == .signedIn(account), !gymCheckIn.isCheckedInToday else { return }
+        if !programStore.isPreview { gymPromptHistory.recordPresentation(account: account) }
         modal = .gym
+    }
+
+    private func openWorkoutsAfterGymCheckIn() {
+        guard sessionStore.state == .signedIn(account) else { return }
+        if activeWorkout.session != nil || workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true {
+            selectTab(.workouts)
+        } else {
+            openHomeNextWorkout(.routines)
+        }
     }
 
     private func handleSystemRoute() {

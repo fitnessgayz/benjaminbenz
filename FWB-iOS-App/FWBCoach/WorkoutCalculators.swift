@@ -242,20 +242,17 @@ struct WarmUpSetPlan: Identifiable, Equatable {
     let id: UUID
     var weight: Double
     var reps: Int
-    let percentage: Double
     let isBarOnly: Bool
 
     init(
         id: UUID = UUID(),
         weight: Double,
         reps: Int,
-        percentage: Double,
         isBarOnly: Bool
     ) {
         self.id = id
         self.weight = weight
         self.reps = reps
-        self.percentage = percentage
         self.isBarOnly = isBarOnly
     }
 }
@@ -268,6 +265,12 @@ enum WarmUpCalculator {
         (0.80, 3),
         (0.90, 1)
     ]
+
+    static func loadFraction(weight: Double, workingWeight: Double) -> Double? {
+        guard weight.isFinite, weight > 0, workingWeight.isFinite, workingWeight > 0 else { return nil }
+        let fraction = weight / workingWeight
+        return fraction.isFinite ? fraction : nil
+    }
 
     static func generate(
         workingWeight: Double,
@@ -295,7 +298,6 @@ enum WarmUpCalculator {
                 WarmUpSetPlan(
                     weight: load,
                     reps: step.reps,
-                    percentage: load / workingWeight,
                     isBarOnly: abs(load - barWeight) < 0.001
                 )
             )
@@ -1071,7 +1073,7 @@ private struct WarmUpCalculatorView: View {
                 Text("WARM-UP SETS")
                     .calculatorSectionHeading()
                 Spacer()
-                Text("EDIT BEFORE INSERTING")
+                Text("% OF WORKING WEIGHT")
                     .font(FWBFont.caption2.bold())
                     .tracking(0.6)
                     .foregroundStyle(Color.fwbMuted)
@@ -1085,7 +1087,7 @@ private struct WarmUpCalculatorView: View {
             }
 
             ForEach($sets) { $set in
-                WarmUpEditorRow(set: $set) {
+                WarmUpEditorRow(set: $set, workingWeight: Double(workingWeight), barWeight: Double(barWeight)) {
                     sets.removeAll { $0.id == set.id }
                 }
             }
@@ -1195,12 +1197,20 @@ private struct EditableWarmUpNumber: View {
     let title: String
     let suffix: String
     @Binding var value: Double
+    var workingWeightFraction: Double?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(title)
-                .font(FWBFont.caption2.bold())
-                .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 4) {
+                Text(title)
+                if let workingWeightFraction {
+                    Text(workingWeightFraction, format: .percent.precision(.fractionLength(0)))
+                        .foregroundStyle(Color.fwbWorkoutAccent)
+                        .accessibilityLabel(Text("\(workingWeightFraction, format: .percent.precision(.fractionLength(0))) of working weight"))
+                }
+            }
+            .font(FWBFont.caption2.bold())
+            .foregroundStyle(Color.fwbMuted)
             HStack(spacing: 3) {
                 TextField("0", value: $value, format: .number.precision(.fractionLength(0...2)))
                     .keyboardType(.decimalPad)
@@ -1243,6 +1253,8 @@ private struct EditableWarmUpReps: View {
 private struct WarmUpEditorRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var set: WarmUpSetPlan
+    let workingWeight: Double?
+    let barWeight: Double?
     let onDelete: () -> Void
 
     var body: some View {
@@ -1251,7 +1263,7 @@ private struct WarmUpEditorRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     header
                     HStack(spacing: 8) {
-                        EditableWarmUpNumber(title: "WEIGHT", suffix: "lb", value: $set.weight)
+                        weightField
                         EditableWarmUpReps(value: $set.reps)
                         deleteButton
                     }
@@ -1259,7 +1271,7 @@ private struct WarmUpEditorRow: View {
             } else {
                 HStack(spacing: 10) {
                     header.frame(width: 54, alignment: .leading)
-                    EditableWarmUpNumber(title: "WEIGHT", suffix: "lb", value: $set.weight)
+                    weightField
                     Text("×")
                         .font(FWBFont.headline.bold())
                         .foregroundStyle(Color.fwbMuted)
@@ -1271,15 +1283,22 @@ private struct WarmUpEditorRow: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(set.isBarOnly ? "BAR" : "\(Int((set.percentage * 100).rounded()))%")
-                .font(FWBFont.caption.bold())
-                .tracking(0.5)
-                .foregroundStyle(Color.fwbLime)
-            Text("WARM-UP")
-                .font(FWBFont.caption2.bold())
-                .foregroundStyle(Color.fwbMuted)
+        let barOnly = barWeight.map { abs(set.weight - $0) < 0.001 } ?? set.isBarOnly
+        return Text(barOnly ? "BAR" : "WARM-UP")
+            .font(FWBFont.caption2.bold())
+            .foregroundStyle(Color.fwbMuted)
+    }
+
+    private var weightField: some View {
+        let fraction = workingWeight.flatMap {
+            WarmUpCalculator.loadFraction(weight: set.weight, workingWeight: $0)
         }
+        return EditableWarmUpNumber(
+            title: "WEIGHT",
+            suffix: "lb",
+            value: $set.weight,
+            workingWeightFraction: fraction
+        )
     }
 
     private var deleteButton: some View {

@@ -359,7 +359,9 @@ struct WorkoutParityGroupView: View {
                             .foregroundStyle(WorkoutParityStyle.muted)
                             .lineLimit(1)
                     }
-                    if group.exercises.count == 1 {
+                    if let range = goalRepRanges[exercise.code] {
+                        completionCaption(for: workingRows, goal: range)
+                    } else if group.exercises.count == 1 {
                         groupCompletion
                     } else {
                         Text("\(workingRows.filter(\.isCompleted).count) / \(workingRows.count) complete")
@@ -470,6 +472,9 @@ struct WorkoutParityGroupView: View {
             if showsSets {
                 let showsRIRColumn = selectedWideIPadExerciseID != nil && exerciseRows.contains(where: \.supportsRepsInReserve)
                 let showsRepSuggestions = showsSetSuggestions && WorkoutAssistance.kind(exercise.name) == nil
+                let workingWeight = workingRows.first(where: {
+                    $0.setType == .working && $0.weightValue.isFinite && $0.weightValue > 0
+                })?.weightValue ?? progressionRecommendations[exercise.code]?.targets.first?.weight
                 let history = previousRecords[exercise.code] ?? [:]
                 let rows = exerciseRows.map { draft in
                     (draft: draft, guidance: WorkoutSetFieldGuidance.make(
@@ -503,6 +508,9 @@ struct WorkoutParityGroupView: View {
                         code: draft.isWarmUp ? "W\(warmUpNumber)" : "\(draft.setNumber)",
                         previous: draft.isWarmUp ? nil : guidance.previous,
                         weightPlaceholder: showsSetSuggestions ? guidance.weight : "",
+                        warmUpLoadFraction: isClientLogger && draft.isWarmUp && WorkoutAssistance.kind(exercise.name) == nil
+                            ? workingWeight.flatMap { WarmUpCalculator.loadFraction(weight: draft.weightValue, workingWeight: $0) }
+                            : nil,
                         repsPlaceholder: showsRepSuggestions ? guidance.reps : "",
                         planRepTarget: showsRepSuggestions ? guidance.planRepTarget : nil,
                         showsSetPlanTarget: sharedPlanRepTarget == nil,
@@ -540,9 +548,6 @@ struct WorkoutParityGroupView: View {
                     if draft.id != exerciseRows.last?.id { separator }
                 }
 
-                if let range = goalRepRanges[exercise.code] {
-                    fitnessGoalRepLabel(range).padding(.horizontal, 10)
-                }
                 if let recommendation = progressionRecommendations[exercise.code],
                    !recommendation.targets.isEmpty,
                    expandedProgression.contains(exercise.code) {
@@ -726,7 +731,10 @@ struct WorkoutParityGroupView: View {
                         .font(WorkoutParityStyle.heading(17))
                         .lineLimit(2)
                 }
-                groupCompletion
+                completionCaption(
+                    for: workingDrafts,
+                    goal: group.exercises.first.flatMap { goalRepRanges[$0.code] }
+                )
             }
             Spacer(minLength: 4)
             if canReorder { reorderHandle }
@@ -777,7 +785,17 @@ struct WorkoutParityGroupView: View {
     }
 
     private var groupCompletion: some View {
-        Text("\(workingDrafts.filter(\.isCompleted).count) / \(workingDrafts.count) COMPLETE")
+        completionCaption(for: workingDrafts)
+    }
+
+    private func completionCaption(for sets: [WorkoutSetDraft], goal: ClosedRange<Int>? = nil) -> some View {
+        let completed = sets.filter(\.isCompleted).count
+        let caption = if let goal {
+            Text("\(completed)/\(sets.count) COMPLETE · GOAL TARGET \(goal.lowerBound)–\(goal.upperBound) REPS")
+        } else {
+            Text("\(completed) / \(sets.count) COMPLETE")
+        }
+        return caption
             .font(WorkoutParityStyle.heading(11))
             .tracking(0.3)
             .foregroundStyle(WorkoutParityStyle.emphasis)
@@ -1106,7 +1124,6 @@ struct WorkoutParityGroupView: View {
                     }
                 }
                 .padding(.vertical, 7)
-                if let range = goalRepRanges[exercise.code] { fitnessGoalRepLabel(range) }
                 if let recommendation = progressionRecommendations[exercise.code],
                    !recommendation.targets.isEmpty {
                     progressionCard(recommendation, exercise: exercise)
@@ -1122,13 +1139,6 @@ struct WorkoutParityGroupView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-    }
-
-    private func fitnessGoalRepLabel(_ range: ClosedRange<Int>) -> some View {
-        Text("Goal target · \(range.lowerBound)–\(range.upperBound) reps")
-            .font(FWBFont.caption.weight(.semibold))
-            .foregroundStyle(WorkoutParityStyle.emphasis)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func progressionCard(_ recommendation: WorkoutProgressionRecommendation, exercise: Exercise) -> some View {
@@ -1437,6 +1447,7 @@ private struct WorkoutParitySetRow: View {
     let code: String
     let previous: WorkoutHistoryRecord?
     let weightPlaceholder: String
+    let warmUpLoadFraction: Double?
     let repsPlaceholder: String
     let planRepTarget: String?
     let showsSetPlanTarget: Bool
@@ -1470,14 +1481,22 @@ private struct WorkoutParitySetRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if showsColumnHeadings { columnHeadings }
-            HStack(spacing: 7) {
+            HStack(alignment: warmUpLoadFraction == nil ? .center : .top, spacing: 7) {
                 exerciseMarker
                 referenceCell
                 if isTimedCardio {
                     numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
                 } else {
-                    numericField(isAssisted ? "Assistance (lb)" : "Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
-                        placeholder: isAssisted ? "" : weightPlaceholder)
+                    VStack(spacing: 2) {
+                        numericField(isAssisted ? "Assistance (lb)" : "Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
+                            placeholder: isAssisted ? "" : weightPlaceholder)
+                        if let warmUpLoadFraction {
+                            Text(warmUpLoadFraction, format: .percent.precision(.fractionLength(0)))
+                                .font(FWBFont.sized(11).weight(.semibold))
+                                .foregroundStyle(WorkoutParityStyle.emphasis)
+                                .accessibilityLabel(Text("\(warmUpLoadFraction, format: .percent.precision(.fractionLength(0))) of working weight"))
+                        }
+                    }
                 }
                 if draft.setType == .timed {
                     numericField("Seconds", text: $draft.duration, field: .duration(draft.id), decimal: false,
