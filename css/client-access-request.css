@@ -17,6 +17,7 @@
 .client-access-request-page .client-access-request-panel textarea:focus-visible,
 .client-access-request-page :is(button, a):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .client-access-request-page .client-access-request-optional { color: var(--muted); font-size: .8rem; font-weight: 500; }
+.client-access-request-page [hidden] { display: none; }
 .client-access-request-page .client-access-request-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .client-access-request-page .client-access-request-signin { min-height: 44px; padding: 10px 14px; color: var(--ink); font-weight: 800; }
 .client-access-request-page .client-access-request-return { margin: 15px 0 0; color: var(--muted); }

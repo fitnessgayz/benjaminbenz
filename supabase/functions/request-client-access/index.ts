@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.116.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
 
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
@@ -26,6 +26,70 @@ function value(input: unknown, limit: number) {
   return typeof input === "string" ? input.trim().slice(0, limit + 1) : "";
 }
 
+const inviteKeyPattern = /^[0-9a-f]{64}$/;
+
+function inviteKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function digest(key: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function issueMemberInvite(request: Request, admin: SupabaseClient) {
+  const match = request.headers.get("Authorization")?.match(/^Bearer ([^\s]+)$/i);
+  if (!match) return reply(request, { error: "Sign in to invite a friend." }, 401);
+  const { data: tokenClaims, error: tokenError } = await admin.auth.getClaims(match[1]);
+  if (tokenError || tokenClaims?.claims.role !== "authenticated" || tokenClaims.claims.client_id != null) {
+    return reply(request, { error: "Sign in to invite a friend." }, 401);
+  }
+  const { data, error: authError } = await admin.auth.getUser(match[1]);
+  if (authError || !data.user?.email_confirmed_at) {
+    return reply(request, { error: "Sign in to invite a friend." }, 401);
+  }
+
+  const token = inviteKey();
+  const { data: result, error } = await admin.rpc("issue_gruntr_member_invite", {
+    p_id: data.user.id, p_hash: await digest(token)
+  });
+  if (result === "ineligible") return reply(request, { error: "An active GRUNTR account is needed to invite a friend." }, 403);
+  if (result === "limit") return reply(request, { error: "You’ve made five invite links in the last 24 hours. Try again later." }, 429);
+  if (result === "member_limit") return reply(request, { error: "All five of your invite spots are claimed." }, 409);
+  if (error || result !== "issued") return reply(request, { error: "Couldn’t create an invite. Try again." }, 503);
+
+  return reply(request, { inviteUrl: `https://benjaminbenz.com/client-access-request.html#invite=${token}` });
+}
+
+async function redeemMemberInvite(
+  request: Request, admin: SupabaseClient, token: string, email: string, name: string
+) {
+  const invalid = () => reply(request, { error: "This invite has expired or has already been used. Ask your friend for a new link." }, 410);
+  if (!inviteKeyPattern.test(token)) return invalid();
+  const claim = inviteKey();
+  const args = { p_hash: await digest(token), p_email: email, p_claim: await digest(claim) };
+  const { data: state, error } = await admin.rpc("reserve_gruntr_member_invite", args);
+  const unavailable = () => reply(request, { error: "Couldn’t complete the invite. Try again in a few minutes." }, 503);
+  const sent = () => reply(request, { inviteAccepted: true });
+  if (error) return unavailable();
+  if (state === "invalid") return invalid();
+  if (state === "sent") return sent();
+  if (state === "member_limit") {
+    return reply(request, { error: "This member’s five invite spots are currently claimed.", code: "invite_limit_reached" }, 409);
+  }
+  if (state === "existing") return reply(request, { error: "This email already has an account or setup link. Sign in or request a fresh setup link." }, 409);
+  if (state === "pending") return reply(request, { error: "This invite is being processed. Check your email or try again in a few minutes." }, 409);
+  if (state !== "reserved") return unavailable();
+
+  const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: "https://benjaminbenz.com/client-invite.html",
+    data: { client_name: name, client_email: email, gruntr_member_claim: claim }
+  });
+  if (inviteError) return unavailable();
+  const { data: completed } = await admin.rpc("reserve_gruntr_member_invite", args);
+  return completed === "sent" ? sent() : unavailable();
+}
+
 serve(async (request) => {
   const origin = request.headers.get("Origin");
   if (origin && !allowedOrigins.has(origin)) return reply(request, { error: "Origin is not allowed." }, 403);
@@ -43,6 +107,13 @@ serve(async (request) => {
     return reply(request, { error: "Invalid request." }, 400);
   }
 
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceKey) return reply(request, { error: "Sign-up is temporarily unavailable." }, 503);
+
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  if (body.action === "issue_member_invite") return await issueMemberInvite(request, admin);
+
   // A hidden field lets the form quietly discard simple bot submissions.
   if (value(body.website, 100)) return reply(request, { message: "Request received." });
 
@@ -55,11 +126,9 @@ serve(async (request) => {
     return reply(request, { error: "Add your name and a valid email." }, 400);
   }
 
-  const url = Deno.env.get("SUPABASE_URL");
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!url || !serviceKey) return reply(request, { error: "Sign-up is temporarily unavailable." }, 503);
-
-  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  if (Object.hasOwn(body, "inviteToken")) {
+    return await redeemMemberInvite(request, admin, value(body.inviteToken, 64), email, name);
+  }
   const { error } = await admin.from("client_access_requests").insert({ name, email, phone, goals });
   if (error && error.code !== "23505") {
     return reply(request, { error: "Could not submit your request. Please try again." }, 503);
