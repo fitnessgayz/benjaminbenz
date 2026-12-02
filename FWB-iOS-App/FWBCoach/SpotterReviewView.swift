@@ -515,6 +515,7 @@ struct SpotterView: View {
                 }
             }
         }
+        .font(FWBFont.body)
     }
 
     private func clubSetup(outsideMatchingArea: Bool) -> some View {
@@ -596,6 +597,7 @@ struct SpotterView: View {
                     SpotterGymsFields(names: $trainingDetailsDraft.gymNames, share: $trainingDetailsDraft.shareGyms)
                 }
                 Toggle("Open to a different gym", isOn: $draft.otherGym)
+                    .font(FWBFont.subheadline)
             }
         case .location:
             TextField("Training ZIP code", text: $draft.zip)
