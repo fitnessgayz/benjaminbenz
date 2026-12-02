@@ -3021,7 +3021,14 @@ private struct InviteFriendView: View {
                         .font(FWBFont.subheadline)
                         .foregroundStyle(Color.fwbMuted)
                     if let inviteURL {
-                        ShareLink(item: inviteURL, message: Text("Join me on GRUNTR.")) {
+                        ShareLink(
+                            item: inviteURL,
+                            message: Text("""
+                            Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.
+
+                            Tap my invite link to get started 👇
+                            """)
+                        ) {
                             Label("Share invite", systemImage: "square.and.arrow.up")
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
