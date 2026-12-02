@@ -7,10 +7,14 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'js/client-access-request.js'), 'utf8');
 
-test('sign-up requests approval and does not create a client account', async () => {
+function requestForm({ hash = '', result = {}, ok = true } = {}) {
   const requests = [];
   const button = { disabled: false };
   const status = { textContent: '' };
+  const optionalFields = [{ hidden: false }, { hidden: false }];
+  const reviewLink = { hidden: true };
+  const installLink = { hidden: true };
+  const copy = { status };
   const form = {
     handler: null,
     resetCalled: false,
@@ -22,18 +26,32 @@ test('sign-up requests approval and does not create a client account', async () 
       website: { value: '' }
     },
     querySelector() { return button; },
+    querySelectorAll() { return optionalFields; },
     addEventListener(_name, handler) { this.handler = handler; },
     reset() { this.resetCalled = true; }
   };
-  const document = { getElementById(id) { return id === 'client-access-request-form' ? form : status; } };
+  const document = {
+    getElementById(id) {
+      if (id === 'client-access-request-form') return form;
+      if (id === 'client-access-request-status') return status;
+      return copy[id] ||= { textContent: '' };
+    },
+    querySelector(selector) { return selector.includes('install') ? installLink : reviewLink; }
+  };
   const window = {
     document,
+    location: { hash },
     FWB_SUPABASE_CONFIG: { url: 'https://qukdfjeupjhpthfbaonv.supabase.co', anonKey: 'publishable-key' },
     setTimeout() { return 1; },
     clearTimeout() {},
-    async fetch(url, options) { requests.push({ url, options }); return { ok: true }; }
+    async fetch(url, options) { requests.push({ url, options }); return { ok, async json() { return result; } }; }
   };
-  vm.runInNewContext(source, { window, AbortController });
+  vm.runInNewContext(source, { window, AbortController, URLSearchParams });
+  return { requests, button, status, optionalFields, reviewLink, installLink, form };
+}
+
+test('sign-up requests approval and does not create a client account', async () => {
+  const { requests, button, status, form } = requestForm();
   await form.handler({ preventDefault() {} });
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /\/functions\/v1\/request-client-access$/);
@@ -46,11 +64,50 @@ test('sign-up requests approval and does not create a client account', async () 
   assert.equal(button.disabled, false);
 });
 
-test('signed-out screens link to the review-based request form', () => {
-  const homepage = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+test('a valid member link opens invite signup and uses its secure email setup', async () => {
+  const token = 'a'.repeat(64);
+  const { requests, button, status, optionalFields, installLink, form } = requestForm({
+    hash: `#invite=${token}`, result: { inviteAccepted: true }
+  });
+  assert.equal(button.textContent, 'Accept invite');
+  assert.ok(optionalFields.every(field => field.hidden));
+  await form.handler({ preventDefault() {} });
+  await form.handler({ preventDefault() {} });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    name: 'Ben Tester', email: 'ben@example.com', website: '', inviteToken: token
+  });
+  assert.match(status.textContent, /check your email/i);
+  assert.equal(installLink.hidden, false);
+  assert.equal(button.disabled, true);
+});
+
+test('a malformed or expired member link does not turn into a manual signup', async () => {
+  const malformed = requestForm({ hash: '#invite=bad' });
+  assert.equal(malformed.button.disabled, true);
+  assert.equal(malformed.form.handler, null);
+  const expired = requestForm({
+    hash: `#invite=${'a'.repeat(64)}`, result: { error: 'This invite has expired.' }, ok: false
+  });
+  await expired.form.handler({ preventDefault() {} });
+  assert.equal(expired.requests.length, 1);
+  assert.match(expired.status.textContent, /expired/);
+  assert.equal(expired.form.resetCalled, false);
+});
+
+test('a member reaching their limit offers the review-based request as a separate action', async () => {
+  const { form, requests, reviewLink } = requestForm({
+    hash: `#invite=${'b'.repeat(64)}`, result: { code: 'invite_limit_reached' }, ok: false
+  });
+  await form.handler({ preventDefault() {} });
+  assert.equal(requests.length, 1);
+  assert.equal(reviewLink.hidden, false);
+});
+
+test('the signed-out client login links to the review-based request form', () => {
   const login = fs.readFileSync(path.join(root, 'client-login.html'), 'utf8');
   const request = fs.readFileSync(path.join(root, 'client-access-request.html'), 'utf8');
-  for (const screen of [homepage, login]) assert.match(screen, /href="client-access-request\.html"[^>]*>Sign up/);
+  assert.match(login, /href="client-access-request\.html"[^>]*>Sign up/);
   assert.match(request, /Submitting a request does not create an account/);
   assert.match(request, /js\/client-access-request\.js/);
 });

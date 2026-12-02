@@ -149,7 +149,8 @@
     "20261130183537_gruntr_trainer_client_messages.sql",
     "20261130183602_gruntr_trainer_client_data.sql",
     "20261130191748_gruntr_trainer_parq_requests.sql",
-    "20261130193655_gruntr_client_profile_coach.sql"
+    "20261130193655_gruntr_client_profile_coach.sql",
+    "20261201205953_gruntr_member_invites.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,
