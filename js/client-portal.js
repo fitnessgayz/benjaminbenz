@@ -21237,7 +21237,10 @@ function handleClientDashboardTabs() {
     shareInvite.addEventListener("click", async () => {
       try {
         if (navigator.share) {
-          await navigator.share({ text: "Join me on GRUNTR.", url: inviteUrl.value });
+          await navigator.share({
+            text: "Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.\n\nTap my invite link to get started 👇",
+            url: inviteUrl.value
+          });
         } else {
           await navigator.clipboard.writeText(inviteUrl.value);
           inviteStatus.textContent = "Invite link copied.";
