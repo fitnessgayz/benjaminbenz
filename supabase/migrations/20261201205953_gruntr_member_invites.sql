@@ -51,6 +51,10 @@ as $$
   );
 $$;
 
+create function gruntr_invite_private.member_referral_limit()
+returns integer language sql immutable set search_path = ''
+as $$ select 10 $$;
+
 create function gruntr_invite_private.issue(p_id uuid, p_hash text)
 returns text
 language plpgsql security definer
@@ -61,11 +65,11 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('gruntr-member-inviter:' || p_id::text, 0));
   if not gruntr_invite_private.has_unlimited_invites(p_id) then
     if (select count(*) from gruntr_invite_private.member_invites
-        where inviter_id = p_id and redeemed_at is not null) >= 5 then
+        where inviter_id = p_id and redeemed_at is not null) >= gruntr_invite_private.member_referral_limit() then
       return 'member_limit';
     end if;
     if (select count(*) from gruntr_invite_private.member_invites
-        where inviter_id = p_id and created_at > now() - interval '24 hours') >= 5 then
+        where inviter_id = p_id and created_at > now() - interval '24 hours') >= gruntr_invite_private.member_referral_limit() then
       return 'limit';
     end if;
   end if;
@@ -108,7 +112,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('gruntr-member-inviter:' || invite.inviter_id::text, 0));
   if not gruntr_invite_private.has_unlimited_invites(invite.inviter_id)
     and (select count(*) from gruntr_invite_private.member_invites
-      where inviter_id = invite.inviter_id and (redeemed_at is not null or claim_expires_at > now())) >= 5 then
+      where inviter_id = invite.inviter_id and (redeemed_at is not null or claim_expires_at > now())) >= gruntr_invite_private.member_referral_limit() then
     return 'member_limit';
   end if;
   update gruntr_invite_private.member_invites
@@ -161,7 +165,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('gruntr-member-inviter:' || invite.inviter_id::text, 0));
   if not gruntr_invite_private.has_unlimited_invites(invite.inviter_id)
     and (select count(*) from gruntr_invite_private.member_invites
-      where inviter_id = invite.inviter_id and redeemed_at is not null) >= 5 then
+      where inviter_id = invite.inviter_id and redeemed_at is not null) >= gruntr_invite_private.member_referral_limit() then
     raise exception 'The member has reached their invite limit.';
   end if;
   if display_name is null or char_length(display_name) not between 2 and 120

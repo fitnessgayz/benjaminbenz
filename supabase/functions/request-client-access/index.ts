@@ -54,8 +54,8 @@ async function issueMemberInvite(request: Request, admin: SupabaseClient) {
     p_id: data.user.id, p_hash: await digest(token)
   });
   if (result === "ineligible") return reply(request, { error: "An active GRUNTR account is needed to invite a friend." }, 403);
-  if (result === "limit") return reply(request, { error: "You’ve made five invite links in the last 24 hours. Try again later." }, 429);
-  if (result === "member_limit") return reply(request, { error: "All five of your invite spots are claimed." }, 409);
+  if (result === "limit") return reply(request, { error: "You’ve made 10 invite links in the last 24 hours. Try again later." }, 429);
+  if (result === "member_limit") return reply(request, { error: "All 10 of your referral spots are claimed." }, 409);
   if (error || result !== "issued") return reply(request, { error: "Couldn’t create an invite. Try again." }, 503);
 
   return reply(request, { inviteUrl: `https://benjaminbenz.com/client-access-request.html#invite=${token}` });
@@ -75,7 +75,7 @@ async function redeemMemberInvite(
   if (state === "invalid") return invalid();
   if (state === "sent") return sent();
   if (state === "member_limit") {
-    return reply(request, { error: "This member’s five invite spots are currently claimed.", code: "invite_limit_reached" }, 409);
+    return reply(request, { error: "This member’s 10 referral spots are currently claimed.", code: "invite_limit_reached" }, 409);
   }
   if (state === "existing") return reply(request, { error: "This email already has an account or setup link. Sign in or request a fresh setup link." }, 409);
   if (state === "pending") return reply(request, { error: "This invite is being processed. Check your email or try again in a few minutes." }, 409);

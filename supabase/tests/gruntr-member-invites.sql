@@ -32,6 +32,10 @@ begin
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001', repeat('c', 64)) = 'issued';
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001', repeat('d', 64)) = 'issued';
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001', repeat('e', 64)) = 'issued';
+  for i in 1..5 loop
+    assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001',
+      lpad(to_hex(i), 64, '0')) = 'issued';
+  end loop;
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001', repeat('f', 64)) = 'limit';
 end;
 $$;
@@ -127,30 +131,30 @@ reset role;
 -- One remaining spot for this inviter must be held during delivery.
 insert into gruntr_invite_private.member_invites (link_hash, inviter_id, created_at, redeemed_at)
 select 'pilot-fixture-' || i, '72750000-0000-4000-8000-000000000001', now() - interval '2 days', now()
-from generate_series(1, 3) as series(i);
+from generate_series(1, 8) as series(i);
 
 set local role service_role;
 do $$
 declare last_claim text := encode(sha256(convert_to(repeat('4', 64), 'UTF8')), 'hex');
 begin
-  assert public.reserve_gruntr_member_invite(repeat('b', 64), 'invite-fifth@example.invalid', last_claim) = 'reserved';
-  assert public.reserve_gruntr_member_invite(repeat('d', 64), 'invite-sixth@example.invalid', repeat('5', 64)) = 'member_limit';
+  assert public.reserve_gruntr_member_invite(repeat('b', 64), 'invite-tenth@example.invalid', last_claim) = 'reserved';
+  assert public.reserve_gruntr_member_invite(repeat('d', 64), 'invite-eleventh@example.invalid', repeat('5', 64)) = 'member_limit';
 end;
 $$;
 reset role;
 
 insert into auth.users (id, email, raw_user_meta_data)
-values ('72750000-0000-4000-8000-000000000010', 'invite-fifth@example.invalid',
-  jsonb_build_object('client_name', 'Fifth invite', 'gruntr_member_claim', repeat('4', 64)));
+values ('72750000-0000-4000-8000-000000000010', 'invite-tenth@example.invalid',
+  jsonb_build_object('client_name', 'Tenth invite', 'gruntr_member_claim', repeat('4', 64)));
 
 set local role service_role;
 do $$
 begin
-  assert public.reserve_gruntr_member_invite(repeat('b', 64), 'invite-fifth@example.invalid', repeat('3', 64)) = 'sent';
-  assert public.reserve_gruntr_member_invite(repeat('d', 64), 'invite-sixth@example.invalid', repeat('5', 64)) = 'member_limit';
+  assert public.reserve_gruntr_member_invite(repeat('b', 64), 'invite-tenth@example.invalid', repeat('3', 64)) = 'sent';
+  assert public.reserve_gruntr_member_invite(repeat('d', 64), 'invite-eleventh@example.invalid', repeat('5', 64)) = 'member_limit';
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000001', repeat('f', 64)) = 'member_limit';
   assert public.issue_gruntr_member_invite('72750000-0000-4000-8000-000000000004', repeat('f', 64)) = 'issued';
-  assert public.reserve_gruntr_member_invite(repeat('f', 64), 'invite-sixth@example.invalid', repeat('5', 64)) = 'reserved';
+  assert public.reserve_gruntr_member_invite(repeat('f', 64), 'invite-eleventh@example.invalid', repeat('5', 64)) = 'reserved';
 end;
 $$;
 reset role;
@@ -158,10 +162,10 @@ reset role;
 -- A notification outage must never prevent an invited member from verifying their account.
 alter table public.client_notifications add constraint member_invite_fixture_delivery_failure
   check (title <> 'New GRUNTR member') not valid;
-update auth.users set email_confirmed_at = now() where email = 'invite-fifth@example.invalid';
+update auth.users set email_confirmed_at = now() where email = 'invite-tenth@example.invalid';
 do $$
 begin
-  assert (select email_confirmed_at from auth.users where email = 'invite-fifth@example.invalid') is not null;
+  assert (select email_confirmed_at from auth.users where email = 'invite-tenth@example.invalid') is not null;
   assert (select count(*) from public.client_notifications where title = 'New GRUNTR member') = 1;
 end;
 $$;
@@ -182,7 +186,7 @@ declare
   invite_nonce text;
   friend_email text;
 begin
-  for i in 1..6 loop
+  for i in 1..11 loop
     invite_link := lpad(to_hex(100 + i), 64, '0');
     invite_nonce := lpad(to_hex(200 + i), 64, '0');
     friend_email := 'unlimited-invite-fixture-' || i || '@example.invalid';
@@ -194,7 +198,7 @@ begin
       jsonb_build_object('client_name', 'Unlimited invite fixture', 'gruntr_member_claim', invite_nonce));
   end loop;
   assert (select count(*) from gruntr_invite_private.member_invites
-    where inviter_id = unlimited_id and redeemed_at is not null) = 6;
+    where inviter_id = unlimited_id and redeemed_at is not null) = 11;
   assert public.reserve_gruntr_member_invite(invite_link, 'another-friend@example.invalid',
     repeat('9', 64)) = 'invalid';
 end;
