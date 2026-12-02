@@ -5,6 +5,7 @@
   const modernFunctionName = "send-web-push";
   const deployedFunctionName = "fwb-web-push";
   const maximumInboxItems = 12;
+  const fitnessGoalsPath = "/client-dashboard.html?tab=profile&fitness_goals=1";
   const clientPreferenceKeys = new Set([
     "coach_replies",
     "program_updates",
@@ -654,6 +655,7 @@
       const notificationKind = String(row.kind || "general").toLowerCase();
       const opensWeekly = notificationKind === "weekly_check_in" && typeof openWeeklyCheckIn === "function";
       const actionUrl = isLocal || opensWeekly ? "#client-weekly-dialog" : safeActionUrl(row.action_url, role);
+      const opensFitnessGoals = role === "client" && notificationKind === "general" && actionUrl === fitnessGoalsPath;
       const activityType = String(row?.metadata?.activity_type || "").toLowerCase();
       const activityDescriptor = `${notificationKind} ${activityType} ${String(row.title || "")} ${String(row.body || "")}`.toLowerCase();
       const iconKind = activityDescriptor.includes("challenge")
@@ -694,14 +696,22 @@
         renderCoachActivityContent(global.document, link, row, title, body, date, typeIcon, notificationKind);
       } else {
         link.append(title, body, date);
-        if (isLocal || opensWeekly) {
+        if (isLocal || opensWeekly || opensFitnessGoals) {
           const action = global.document.createElement("strong");
-          action.className = "web-notification-weekly-action";
-          action.textContent = "Open weekly check-in";
+          action.className = opensFitnessGoals ? "web-notification-fitness-action" : "web-notification-weekly-action";
+          action.textContent = opensFitnessGoals ? "Update fitness goals" : "Open weekly check-in";
           link.append(action);
         }
       }
       item.append(link);
+      if (opensFitnessGoals && row.id && !row.read_at) {
+        const skip = global.document.createElement("button");
+        skip.type = "button";
+        skip.className = "button button-ghost web-notification-fitness-skip";
+        skip.dataset.webFitnessGoalsSkip = row.id;
+        skip.textContent = "Skip";
+        item.append(skip);
+      }
       const actions = global.document.createElement("div");
       actions.className = "coach-activity-actions";
       if (likeableCoachActivity(row)) {
@@ -1020,7 +1030,7 @@
     }
 
     async function markRead(notificationId, { updateInbox = false } = {}) {
-      if (!notificationId) return;
+      if (!notificationId) return false;
       const readAt = new Date().toISOString();
       const { error } = await supabaseClient
         .from("client_notifications")
@@ -1034,6 +1044,7 @@
           renderInbox(inboxRows);
         }
       }
+      return !error;
     }
 
     async function markAllRead() {
@@ -1064,6 +1075,7 @@
       const markAllButton = event.target.closest("[data-web-notification-mark-all]");
       const notificationLink = event.target.closest("[data-web-notification-open]");
       const likeButton = event.target.closest("[data-web-notification-like]");
+      const fitnessGoalsSkip = event.target.closest("[data-web-fitness-goals-skip]");
       const workoutLink = event.target.closest("[data-web-coach-workout-email]");
       const modifiedClick = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
       const opensWorkout = workoutLink && !modifiedClick && (event.button === 0 || event.button === undefined);
@@ -1079,6 +1091,21 @@
         if (!destroyed) openWeeklyCheckIn(() => Array.from(root.querySelectorAll("[data-web-weekly-check-in]"))
           .find(link => link.dataset.webNotificationOpen === id));
         await markRead(id, { updateInbox: true });
+      } else if (fitnessGoalsSkip && !fitnessGoalsSkip.disabled) {
+        event.preventDefault();
+        fitnessGoalsSkip.disabled = true;
+        try {
+          if (await markRead(fitnessGoalsSkip.dataset.webFitnessGoalsSkip, { updateInbox: true })) {
+            Array.from(root.querySelectorAll("[data-web-notification-open]"))
+              .find(link => link.dataset.webNotificationOpen === fitnessGoalsSkip.dataset.webFitnessGoalsSkip)?.focus();
+          } else {
+            setStatus("Could not skip this reminder. Try again.", "error");
+          }
+        } catch (_) {
+          setStatus("Could not skip this reminder. Try again.", "error");
+        } finally {
+          fitnessGoalsSkip.disabled = false;
+        }
       } else if (likeButton) {
         event.preventDefault();
         await toggleActivityLike(likeButton);

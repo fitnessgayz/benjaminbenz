@@ -97,7 +97,7 @@
   <link rel="stylesheet" href="css/client-logs-compact.css?v=12&amp;routine-actions=1&amp;next-workout=1" />
   <link rel="stylesheet" href="css/client-blue-gold-restored.css?v=1" />
   <link rel="stylesheet" href="css/client-progress-redesign.css?v=2&amp;canvas=1" />
-  <link rel="stylesheet" href="css/client-settings-redesign.css?v=5&amp;canvas=1" />
+  <link rel="stylesheet" href="css/client-settings-redesign.css?v=6&amp;canvas=1" />
   <link rel="stylesheet" href="css/client-add-card-contrast.css?v=3" />
   <link rel="stylesheet" href="css/client-workout-hub-parity.css?v=8&amp;workout-logger-1358=1&amp;centered-workout-tiles=1" />
   <link rel="stylesheet" href="css/client-explore-routines.css?v=5" />
@@ -1148,6 +1148,7 @@
               <p class="lifthardr-profile-session-pack" data-client-profile-session-pack hidden aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v13H4zM8 4v5m8-5v5M4 11h16m-11 5 2 2 4-4"/></svg><span data-client-profile-session-pack-label></span></p>
             </div>
           </div>
+          <button class="button button-dark" type="button" data-fitness-goals-open aria-haspopup="dialog" hidden>Fitness goals</button>
           <div class="lifthardr-profile-insight-stack">
             <details class="lifthardr-profile-card lifthardr-profile-insight lifthardr-profile-measurements" id="client-profile-measurements" aria-labelledby="client-profile-measurements-title">
               <summary class="lifthardr-profile-disclosure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 15 12-12 6 6L9 21l-6-6Zm5-5 2 2m1-5 2 2m1-5 2 2"/></svg>
@@ -1230,6 +1231,11 @@
             </div>
           </fieldset>
           <nav class="client-settings-shortcuts" aria-label="Settings categories">
+            <button class="client-settings-shortcut" type="button" data-client-settings-open="invite-friend" aria-controls="client-settings-invite-friend">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M19 8v6m-3-3h6"/></svg>
+              <span class="client-settings-shortcut-copy"><strong>Invite a friend</strong></span>
+              <span class="client-settings-shortcut-arrow" aria-hidden="true">›</span>
+            </button>
             <button class="client-settings-shortcut" type="button" data-client-settings-open="bottom-tabs" aria-controls="client-settings-bottom-tabs">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1" fill="currentColor"/><circle cx="16" cy="12" r="1" fill="currentColor"/></svg>
               <span class="client-settings-shortcut-copy"><strong>Customize bottom tabs</strong><small>Reorder or hide tabs on your phone</small></span>
@@ -1244,6 +1250,10 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
               <span class="client-settings-shortcut-copy"><strong>Messages</strong><small>Message your coach privately</small></span>
               <span class="client-dashboard-nav-unread" data-client-message-unread hidden aria-label="0 unread messages">0</span>
+              <span class="client-settings-shortcut-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="client-settings-shortcut" type="button" data-fitness-goals-open aria-haspopup="dialog" hidden>
+              <span class="client-settings-shortcut-copy"><strong>Fitness goals</strong></span>
               <span class="client-settings-shortcut-arrow" aria-hidden="true">›</span>
             </button>
             <button class="client-settings-shortcut" type="button" data-client-settings-destination="questionnaire">
@@ -1367,6 +1377,19 @@
               <img src="/images/gruntr/wave-barbell-dark/icon-192.png?v=wave-barbell-1" width="48" height="48" alt="GRUNTR" data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png?v=wave-barbell-1" data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png?v=wave-barbell-1" />
             </div>
           </div>
+          <section class="client-settings-view client-settings-detail" id="client-settings-invite-friend" data-client-settings-view="invite-friend" hidden aria-labelledby="client-invite-friend-title">
+            <header class="client-settings-detail-header">
+              <button type="button" data-client-settings-back aria-label="Back to Settings">‹</button>
+              <div><h3 id="client-invite-friend-title">Invite a friend</h3></div>
+            </header>
+            <p>Each invite link can be used once and expires in 7 days. Your friend verifies their email to set up their account.</p>
+            <button class="button button-dark" type="button" data-client-create-friend-invite>Create invite link</button>
+            <div class="login-form" data-client-friend-invite-result hidden>
+              <label>Invite link <input type="url" readonly data-client-friend-invite-url /></label>
+              <button class="button button-dark" type="button" data-client-share-friend-invite>Share invite</button>
+            </div>
+            <p class="login-status" role="status" data-client-friend-invite-status></p>
+          </section>
           <section class="client-settings-view client-settings-detail client-app-guide" id="client-settings-app-guide" data-client-settings-view="app-guide" hidden aria-labelledby="client-app-guide-title">
             <header class="client-settings-detail-header">
               <button type="button" data-client-settings-back aria-label="Back to Settings">‹</button>
@@ -1606,7 +1629,7 @@
   <script src="js/auth-session.js?v=remember-login-2"></script>
   <script src="js/exercise-name-matcher.js?v=exercise-prefix-2"></script>
   <script src="js/coach-messages.js?v=2"></script>
-  <script src="js/web-notifications.js?v=coach-activity-likes-5&amp;client-login-alert=1&amp;compact-activity-inbox=4&amp;weekly-local-inbox=1&amp;weekly-actions=1&amp;notification-artwork=3&amp;notification-brand=1"></script>
+  <script src="js/web-notifications.js?v=coach-activity-likes-5&amp;client-login-alert=1&amp;compact-activity-inbox=4&amp;weekly-local-inbox=1&amp;weekly-actions=1&amp;fitness-goals-actions=1&amp;notification-artwork=3&amp;notification-brand=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js" integrity="sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf" crossorigin="anonymous"></script>
   <script src="js/workout-layout.js?v=exercise-preview-3"></script>
   <script src="js/client-weekly-activity.js?v=home-community-2&amp;gym-name=1&amp;home-checkin=2"></script>
@@ -1624,11 +1647,11 @@
   <script src="js/client-session-alerts.js?v=3"></script>
   <script src="js/daily-workout-recommendation.js?v=1"></script>
   <script src="js/daily-checkin-dialog.js?v=2"></script>
-  <script src="js/workout-generator.js?v=6"></script>
+  <script src="js/workout-generator.js?v=7"></script>
   <script src="js/fitness-plan-builder.js?v=2"></script>
-  <script src="js/workout-generator-dialog.js?v=7"></script>
+  <script src="js/workout-generator-dialog.js?v=8"></script>
   <script src="js/client-routine-approval.js?v=1"></script>
-  <script src="js/client-workout-plans.js?v=gruntr-trainer&amp;release=8"></script>
+  <script src="js/client-workout-plans.js?v=gruntr-trainer&amp;release=9"></script>
   <script src="js/client-planned-routines.js?v=2"></script>
   <script src="js/client-workout-duo.js?v=1"></script>
   <script src="js/client-explore-programs.js?v=2"></script>
@@ -1649,17 +1672,55 @@
   <script src="js/client-quarterly-goals.js?v=1"></script>
   <script src="js/client-achievements.js?v=quarter-goals-1&amp;notification-brand=1"></script>
   <script src="js/client-achievements-ui.js?v=3"></script>
-  <script src="js/workout-progression.js?v=2"></script>
+  <dialog id="client-fitness-goals" class="workout-plan-dialog" aria-labelledby="client-fitness-goals-title">
+    <div data-fitness-goals-questions>
+      <form class="workout-plan-form">
+        <h2 id="client-fitness-goals-title">Your fitness goals</h2>
+        <p>Use your goal and workout history to get rep and weight suggestions.</p>
+        <label for="client-fitness-primary-goal">What do you want to focus on?</label>
+        <select id="client-fitness-primary-goal" name="goal" required>
+          <option value="">Choose a goal</option>
+          <option value="strength">Build strength</option>
+          <option value="muscle">Build muscle</option>
+          <option value="endurance">Improve muscular endurance</option>
+          <option value="general">General fitness</option>
+        </select>
+        <label for="client-fitness-experience">How much lifting experience do you have?</label>
+        <select id="client-fitness-experience" name="experience" required>
+          <option value="">Choose your experience</option>
+          <option value="new">New or returning to lifting</option>
+          <option value="regular">I lift regularly</option>
+        </select>
+        <p role="status"></p>
+        <div class="workout-plan-form-actions">
+          <button class="button button-dark" type="button" data-fitness-goals-dismiss>Cancel</button>
+          <button class="button button-primary" type="submit">Save fitness goals</button>
+        </div>
+      </form>
+    </div>
+    <section data-fitness-goals-next hidden>
+      <div class="workout-plan-form">
+        <h2 id="client-fitness-goals-next-title" tabindex="-1">Fitness goals saved</h2>
+        <p>Build a weekly workout program around your goals and lifting experience with GRUNTR Trainer.</p>
+        <div class="workout-plan-form-actions">
+          <button class="button button-dark" type="button" data-fitness-goals-later>Build it later</button>
+          <button class="button button-primary" type="button" data-fitness-goals-create>Create my program</button>
+        </div>
+      </div>
+    </section>
+  </dialog>
+  <script src="js/client-fitness-goals.js?v=3"></script>
+  <script src="js/workout-progression.js?v=3"></script>
   <script src="js/client-workout-analysis-progression.js?v=2"></script>
-  <script src="js/workout-progression-ui.js?v=2"></script>
+  <script src="js/workout-progression-ui.js?v=3"></script>
   <script src="js/client-exercise-library.js?v=13&amp;likeness-motion=1&amp;anatomy-images=1&amp;catalog-consolidation=1"></script>
   <script src="js/workout-csv-import.js?v=1"></script>
   <script src="js/client-personal-bests-list.js?v=1"></script>
   <script src="js/client-workout-calendar.js?v=3"></script>
 <script src="js/client-session-warmup.js?v=1"></script>
-<script src="js/client-portal.js?v=web-release-1373&amp;own-profile-parity=1&amp;own-profile-actions=1&amp;pt-entitlement=1&amp;weekly-settings=1&amp;workout-preview-1&amp;custom-workout-history-1&amp;cancel-workout=1&amp;energy-feedback=1&amp;mood-redesign=1&amp;visible-group-controls=1&amp;exercise-videos=1&amp;remember-login=1&amp;visible-demos=1&amp;personal-bests=1&amp;copy-last-weights=1&amp;demo-icons=1&amp;keyboard-entry=1&amp;copy-set-pr=3&amp;return-coach=1&amp;apple-workout=2&amp;apple-share=1&amp;rir-help=1&amp;viewport-dock=6&amp;home-actions=1&amp;compact-copy=1&amp;exercise-pr-notes=1&amp;pr-info=1&amp;finish-workout=2&amp;prescribed-targets=1&amp;exercise-controls=1&amp;session-alerts=1&amp;exercise-labels=1&amp;exercise-list=3&amp;grouped-add=2&amp;google-health=1&amp;exercise-defaults=3&amp;workout-generator=4&amp;profile-photo=1&amp;account-settings=1&amp;workout-delete=1&amp;apple-health=1&amp;daily-checkin=1&amp;recovery-catalog=1&amp;messages=2&amp;cardio-shortcut=1&amp;achievements=1&amp;progression=1&amp;exercise-images=5&amp;exercise-motion=3&amp;exercise-guide=3&amp;settings-tabs=2&amp;workout-feedback-actions=4&amp;set-motion=1&amp;next-exercise=1&amp;warmup-actions=1&amp;photo-crop=2&amp;navigation=2&amp;demo-svg=1&amp;timer-alert-recovery=2&amp;finish-later=1&amp;suggestions-prefix=1&amp;quarter-goals=1&amp;progress-cards=1&amp;program-windows=1&amp;activity-likes=1&amp;workout-hub=3&amp;home-community=1&amp;remove-home-more=1&amp;client-light=1&amp;training-preferences=1&amp;exercise-name-performance=1&amp;rep-weight-hints=2&amp;gym-location=2&amp;round-focus=1&amp;exercise-picker-list=2&amp;web-parity=11&amp;atari-mascot=1&amp;atari-words=1&amp;back-control=2&amp;compact-set-menus=1&amp;grouped-set-counts=2&amp;generated-counts=1&amp;progress-snapshot=2&amp;first-login-intake=2&amp;client-login-alert=1&amp;bottom-tabs=1&amp;exercise-history-detail=1&amp;muscle-highlights=2&amp;workout-calendar=1&amp;copy-past-workout=1&amp;custom-polish=1&amp;grouped-controls=1&amp;grouped-rest=1&amp;exercise-library-merge=1&amp;gym-picker=1&amp;muscle-fallback=1&amp;cardio-intervals=1&amp;compact-setup=4&amp;home-next-workout=1&amp;logs-readable=2&amp;android-search=1&amp;android-selection=1&amp;grouped-picker=3&amp;quick-workout=1&amp;home-wall-atari=1&amp;centered-exercise=1&amp;quick-workout-controls=1&amp;floating-finish=1&amp;straight-picker=2&amp;setup-popups=1&amp;setup-icons=1&amp;timer-auto-hide=1&amp;setup-row=1&amp;gym-scroll-cue=1&amp;floating-actions=1&amp;grey-set-defaults=1&amp;finish-confirm=1&amp;picker-focus-crop=1&amp;android-workout-photo-crop=2&amp;compact-mobile-picker=5&amp;logs-title=2&amp;trainer-program=1&amp;dashboard-back=1&amp;format-switch=1&amp;source-hide=1&amp;workout-card-order=1&amp;exercise-collapse=1&amp;android-zoom=1&amp;card-controls=2&amp;add-card-prompt=3&amp;gym-finder=0&amp;log-workout-label=1&amp;auto-workout-title=1&amp;grouped-log-parity=1&amp;lifthardr=1&amp;workout-mobility=2&amp;logger-parity=1&amp;exercise-search-simple=1&amp;exercise-guide-motion=1&amp;explore-programs=1&amp;anatomy-images=1&amp;inline-exercise-motion=1&amp;gruntr-brand=2&amp;rest-preference-resume=1&amp;picker-logger-controls=1&amp;profile-measurements=1&amp;mobile-workout-polish=1&amp;workout-logger-1358=1&amp;full-view=1&amp;routine-approval=1&amp;web-release-1362=1&amp;notification-artwork=3&amp;fullscreen-picker=1&amp;workout-parity-1378-1379=1&amp;workout-analysis=3&amp;logger-1391=1&amp;planned-routines-1396=1&amp;next-workout-1396=1&amp;client-logger-1401=1&amp;trainer-profile=1&amp;repeat-workout-history=1&amp;gruntr-copy=1&amp;ios-web-parity=1"></script>
+<script src="js/client-portal.js?v=web-release-1373&amp;fitness-goals=3&amp;own-profile-parity=1&amp;own-profile-actions=1&amp;pt-entitlement=1&amp;weekly-settings=1&amp;workout-preview-1&amp;custom-workout-history-1&amp;cancel-workout=1&amp;energy-feedback=1&amp;mood-redesign=1&amp;visible-group-controls=1&amp;exercise-videos=1&amp;remember-login=1&amp;visible-demos=1&amp;personal-bests=1&amp;copy-last-weights=1&amp;demo-icons=1&amp;keyboard-entry=1&amp;copy-set-pr=3&amp;return-coach=1&amp;apple-workout=2&amp;apple-share=1&amp;rir-help=1&amp;viewport-dock=6&amp;home-actions=1&amp;compact-copy=1&amp;exercise-pr-notes=1&amp;pr-info=1&amp;finish-workout=2&amp;prescribed-targets=1&amp;exercise-controls=1&amp;session-alerts=1&amp;exercise-labels=1&amp;exercise-list=3&amp;grouped-add=2&amp;google-health=1&amp;exercise-defaults=3&amp;workout-generator=4&amp;profile-photo=1&amp;account-settings=1&amp;workout-delete=1&amp;apple-health=1&amp;daily-checkin=1&amp;recovery-catalog=1&amp;messages=2&amp;cardio-shortcut=1&amp;achievements=1&amp;progression=1&amp;exercise-images=5&amp;exercise-motion=3&amp;exercise-guide=3&amp;settings-tabs=2&amp;workout-feedback-actions=4&amp;set-motion=1&amp;next-exercise=1&amp;warmup-actions=1&amp;photo-crop=2&amp;navigation=2&amp;demo-svg=1&amp;timer-alert-recovery=2&amp;finish-later=1&amp;suggestions-prefix=1&amp;quarter-goals=1&amp;progress-cards=1&amp;program-windows=1&amp;activity-likes=1&amp;workout-hub=3&amp;home-community=1&amp;remove-home-more=1&amp;client-light=1&amp;training-preferences=1&amp;exercise-name-performance=1&amp;rep-weight-hints=2&amp;gym-location=2&amp;round-focus=1&amp;exercise-picker-list=2&amp;web-parity=11&amp;atari-mascot=1&amp;atari-words=1&amp;back-control=2&amp;compact-set-menus=1&amp;grouped-set-counts=2&amp;generated-counts=1&amp;progress-snapshot=2&amp;first-login-intake=2&amp;client-login-alert=1&amp;bottom-tabs=1&amp;exercise-history-detail=1&amp;muscle-highlights=2&amp;workout-calendar=1&amp;copy-past-workout=1&amp;custom-polish=1&amp;grouped-controls=1&amp;grouped-rest=1&amp;exercise-library-merge=1&amp;gym-picker=1&amp;muscle-fallback=1&amp;cardio-intervals=1&amp;compact-setup=4&amp;home-next-workout=1&amp;logs-readable=2&amp;android-search=1&amp;android-selection=1&amp;grouped-picker=3&amp;quick-workout=1&amp;home-wall-atari=1&amp;centered-exercise=1&amp;quick-workout-controls=1&amp;floating-finish=1&amp;straight-picker=2&amp;setup-popups=1&amp;setup-icons=1&amp;timer-auto-hide=1&amp;setup-row=1&amp;gym-scroll-cue=1&amp;floating-actions=1&amp;grey-set-defaults=1&amp;finish-confirm=1&amp;picker-focus-crop=1&amp;android-workout-photo-crop=2&amp;compact-mobile-picker=5&amp;logs-title=2&amp;trainer-program=1&amp;dashboard-back=1&amp;format-switch=1&amp;source-hide=1&amp;workout-card-order=1&amp;exercise-collapse=1&amp;android-zoom=1&amp;card-controls=2&amp;add-card-prompt=3&amp;gym-finder=0&amp;log-workout-label=1&amp;auto-workout-title=1&amp;grouped-log-parity=1&amp;lifthardr=1&amp;workout-mobility=2&amp;logger-parity=1&amp;exercise-search-simple=1&amp;exercise-guide-motion=1&amp;explore-programs=1&amp;anatomy-images=1&amp;inline-exercise-motion=1&amp;gruntr-brand=2&amp;rest-preference-resume=1&amp;picker-logger-controls=1&amp;profile-measurements=1&amp;mobile-workout-polish=1&amp;workout-logger-1358=1&amp;full-view=1&amp;routine-approval=1&amp;web-release-1362=1&amp;notification-artwork=3&amp;fullscreen-picker=1&amp;workout-parity-1378-1379=1&amp;workout-analysis=3&amp;logger-1391=1&amp;planned-routines-1396=1&amp;next-workout-1396=1&amp;client-logger-1401=1&amp;trainer-profile=1&amp;repeat-workout-history=1&amp;gruntr-copy=1&amp;ios-web-parity=1&amp;member-invite=1"></script>
 <script src="js/client-progress-redesign.js?v=1&amp;gruntr-copy=1"></script>
-<script src="js/client-settings-redesign.js?v=trainer-1"></script>
+<script src="js/client-settings-redesign.js?v=trainer-1&amp;member-invite=1"></script>
   <script src="js/client-next-workout.js?v=1"></script>
   <script src="js/client-home-parity.js?v=12"></script>
   <script src="js/client-weekly-inbox.js?v=1"></script>

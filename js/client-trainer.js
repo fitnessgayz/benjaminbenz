@@ -50,6 +50,8 @@
     const review = select("review");
     const openConnection = select("open-connection");
     const accept = select("accept");
+    const acceptForm = select("accept-form");
+    const newPassword = acceptForm.elements.password;
     let token = null;
     let createAccount = false;
 
@@ -93,19 +95,22 @@
     }
 
     async function loadInvite() {
-      tokenForm.hidden = !!token;
+      tokenForm.hidden = true;
       authPanel.hidden = true;
       review.hidden = true;
       switchAccount.hidden = true;
       openConnection.hidden = true;
       accept.disabled = false;
-      if (!token) {
-        showMessage(status, "Open your invitation link or paste it here.");
-        return;
-      }
       showMessage(status, "Checking your invitation…");
       try {
         const user = await currentUser();
+        const resumedToken = validatedToken(user?.user_metadata?.gruntr_trainer_invite);
+        if (!token && resumedToken) rememberToken(resumedToken);
+        if (!token) {
+          tokenForm.hidden = false;
+          showMessage(status, "Open your invitation link or paste it here.");
+          return;
+        }
         if (!user) {
           authPanel.hidden = false;
           showMessage(status, "Sign in or create an account to review this invitation.");
@@ -119,6 +124,8 @@
           return;
         }
         showTrainer(invitation);
+        newPassword.required = resumedToken === token;
+        select("new-password").hidden = !newPassword.required;
         review.hidden = false;
         showMessage(status, "");
       } catch (error) {
@@ -141,17 +148,19 @@
       void loadInvite();
     });
 
-    authToggle.addEventListener("click", () => {
-      createAccount = !createAccount;
-      select("auth-title").textContent = createAccount ? "Create your GRUNTR account" : "Sign in to GRUNTR";
-      authSubmit.textContent = createAccount ? "Create account" : "Sign in";
-      authToggle.textContent = createAccount ? "Already have an account? Sign in" : "New to GRUNTR? Create an account";
-      select("signup-name").hidden = !createAccount;
-      authForm.elements.full_name.required = createAccount;
-      authForm.elements.password.autocomplete = createAccount ? "new-password" : "current-password";
-      authForm.elements.password.minLength = createAccount ? 8 : 0;
+    function setCreateAccount(value) {
+      createAccount = value;
+      select("auth-title").textContent = value ? "Create your GRUNTR account" : "Sign in to GRUNTR";
+      authSubmit.textContent = value ? "Email me a signup link" : "Sign in";
+      authToggle.textContent = value ? "Already have an account? Sign in" : "New to GRUNTR? Create an account";
+      select("signup-name").hidden = !value;
+      select("signin-password").hidden = value;
+      authForm.elements.full_name.required = value;
+      authForm.elements.password.required = !value;
       authForm.elements.password.value = "";
-    });
+    }
+
+    authToggle.addEventListener("click", () => setCreateAccount(!createAccount));
 
     authForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -169,27 +178,30 @@
             authForm.elements.full_name.focus();
             return;
           }
-          const { data, error } = await supabase.auth.signUp({
-            email,
-            password,
-            options: { data: { full_name: fullName }, emailRedirectTo: `${location.origin}/trainer-invite.html` }
+          const response = await fetch(`${config.url}/functions/v1/request-client-access`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: config.anonKey },
+            body: JSON.stringify({ action: "send_trainer_signup", inviteToken: token, email, name: fullName })
           });
-          if (error) throw error;
-          if (!data?.session) {
-            showMessage(status, "Check your email to confirm your account. Then reopen the original trainer invitation if needed.");
-            authForm.elements.password.value = "";
-            return;
+          const result = await response.json();
+          if (!response.ok) {
+            showMessage(status, result.error || "We couldn’t send a signup link. Try again.", true);
+          } else if (result.status === "sign_in") {
+            setCreateAccount(false);
+            showMessage(status, "You already have a GRUNTR account. Sign in to accept your trainer’s invitation.");
+            authForm.elements.password.focus();
+          } else {
+            showMessage(status, "Check your email for a link to set your password and accept your trainer’s invitation.");
           }
-        } else {
-          const { error } = await supabase.auth.signInWithPassword({ email, password });
-          if (error) throw error;
+          return;
         }
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
         authForm.elements.password.value = "";
         await loadInvite();
       } catch (_) {
-        if (createAccount) select("access-fallback").hidden = false;
         showMessage(status, createAccount
-          ? "We couldn’t create your account. If you’re already registered, sign in instead."
+          ? "We couldn’t send your signup link. Check your connection and try again."
           : "We couldn’t sign in. Check your email and password and try again.", true);
       } finally {
         authSubmit.disabled = false;
@@ -210,12 +222,23 @@
       }
     });
 
-    accept.addEventListener("click", async () => {
+    acceptForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
       if (accept.disabled || !token) return;
       accept.disabled = true;
       switchAccount.disabled = true;
       showMessage(status, "Connecting to your trainer…");
       try {
+        if (newPassword.required) {
+          const { error } = await supabase.auth.updateUser({ password: newPassword.value });
+          if (error) {
+            showMessage(status, "We couldn’t set your password. Choose a strong password or try again.", true);
+            return;
+          }
+          newPassword.value = "";
+          newPassword.required = false;
+          select("new-password").hidden = true;
+        }
         await rpc("accept_invite", { p_token: token });
         rememberToken(null);
         review.hidden = true;
@@ -237,6 +260,7 @@
     });
 
     initializeToken();
+    setCreateAccount(true);
     void loadInvite();
   }
 

@@ -61,11 +61,16 @@
     return { label, select };
   }
 
+  function updateGoalAvailability() {
+    ui.trainingGoal.disabled = busy || ui.recoveryMode || ui.style.value !== "strength";
+  }
+
   function setBusy(value) {
     busy = value;
     dialog.setAttribute("aria-busy", String(value));
     ui.formFields.disabled = value;
     ui.intensity.disabled = value || ui.recoveryMode;
+    updateGoalAvailability();
     ui.close.disabled = value;
     ui.generate.disabled = value || !context?.library?.length;
     ui.use.disabled = value || !preview;
@@ -86,6 +91,7 @@
     }
     ui.intensity.disabled = busy || recovery;
     ui.style.disabled = busy || recovery;
+    updateGoalAvailability();
     ui.recoveryHint.hidden = !recovery;
   }
 
@@ -100,6 +106,8 @@
       workingSetCount: Number(ui.workingSetCount.value),
       minutes: Number(ui.minutes.value),
       intensity: ui.intensity.value,
+      trainingGoal: ui.trainingGoal.value,
+      trainingExperience: context.fitnessGoals?.experience,
       equipment: Array.from(ui.equipment.querySelectorAll("input:checked"), (input) => input.value)
     };
   }
@@ -326,8 +334,13 @@
         workingSetCount.select.value = "3";
       }
       format.select.disabled = style.select.value !== "strength";
+      updateGoalAvailability();
       invalidatePreview();
     });
+    const trainingGoal = field("Fitness goal", "trainingGoal", [
+      { value: "", label: "Use exercise defaults" },
+      ...(window.FWB_CLIENT_FITNESS_GOALS?.goalOptions || [])
+    ]);
     const focus = field("Quick focus", "focus", []);
     const recoveryHint = element("p", "workout-generator-muted", "Gentle mobility and stretching for your selected area. Recovery sessions use easy intensity.");
     recoveryHint.id = "workout-generator-recovery-hint";
@@ -378,7 +391,7 @@
     const gymOptions = element("datalist");
     gymOptions.id = "workout-generator-gym-options";
     gymField.append(gymInput, element("small", "workout-generator-muted", "Choose here or before starting. Previous weights match this location."), gymOptions);
-    fields.append(style.label, focus.label, recoveryHint, muscles, format.label, countRow, split, equipment, gymField);
+    fields.append(style.label, trainingGoal.label, focus.label, recoveryHint, muscles, format.label, countRow, split, equipment, gymField);
     const generateButton = element("button", "workout-generator-button workout-generator-generate", "Generate workout");
     generateButton.type = "submit";
     form.append(fields, generateButton);
@@ -416,7 +429,7 @@
       if (restoreFocus && target?.isConnected && !target.disabled) target.focus?.({ preventScroll: true });
     });
     ui = {
-      close: closeButton, form, formFields: fields, style: style.select, focus: focus.select,
+      close: closeButton, form, formFields: fields, style: style.select, focus: focus.select, trainingGoal: trainingGoal.select,
       muscleChoices,
       format: format.select, warmUpCount: warmUpCount.select, workingSetCount: workingSetCount.select,
       minutes: minutes.select, intensity: intensity.select, equipment,
@@ -436,6 +449,7 @@
     context = {
       library: Array.isArray(options.library) ? options.library : [],
       history: Array.isArray(options.history) ? options.history : [],
+      fitnessGoals: options.fitnessGoals,
       onUse: options.onUse,
       returnFocus: options.returnFocus || document.activeElement
     };
@@ -476,6 +490,9 @@
     ui.recoveryMode = false;
     ui.strengthIntensity = "moderate";
     const initial = options.initialPreferences && typeof options.initialPreferences === "object" ? options.initialPreferences : {};
+    ui.trainingGoal.value = Array.from(ui.trainingGoal.options).some(option => option.value === context.fitnessGoals?.goal)
+      ? context.fitnessGoals.goal : "";
+    if (context.fitnessGoals?.experience === "new") ui.intensity.value = "easy";
     if (Array.from(ui.focus.options).some((item) => item.value === initial.focus)) ui.focus.value = initial.focus;
     if ([20, 30, 45, 60].includes(initial.minutes)) ui.minutes.value = String(initial.minutes);
     if (["easy", "moderate", "challenging"].includes(initial.intensity)) ui.intensity.value = initial.intensity;

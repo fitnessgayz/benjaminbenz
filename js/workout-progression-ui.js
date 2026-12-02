@@ -38,8 +38,13 @@
         planned_sets: context.custom ? Math.max(1, workingRows(log).length) : configured.planned_sets });
     }
     if (log.dataset.progressionConfig && log.dataset.progressionConfig !== "null") return null;
-    return engine.deriveConfig({ name: context.name, prescription: log.dataset.exercisePrescription || "" },
-      Math.max(1, workingRows(log).length || Number(log.dataset.prescribedSets) || 1));
+    const workingSets = Math.max(1, workingRows(log).length || Number(log.dataset.prescribedSets) || 1);
+    const prescription = log.dataset.exercisePrescription || "";
+    if (context.custom && !prescription.trim()) {
+      const goalTarget = globalThis.FWB_CLIENT_FITNESS_GOALS?.config(context.fitnessGoals, context.name, workingSets, engine);
+      if (goalTarget) return goalTarget;
+    }
+    return engine.deriveConfig({ name: context.name, prescription }, workingSets);
   }
   function freeze(log, context) {
     const config = configFor(log, context);
@@ -54,8 +59,9 @@
     const config = configFor(log, context);
     if (config?.unit === "kg") return { config, result: { kind: "unavailable",
       reason: "This plan uses kilograms. This logger records pounds; ask your coach for a plan in pounds before applying targets.", targets: [] } };
+    const goalBased = Boolean(config && context.fitnessGoals?.goal && context.custom && !log.dataset.exercisePrescription?.trim());
     return { config, result: engine.recommend({ config, history: context.history || [],
-      excludedSessionId: context.sessionId, historyComplete: context.historyComplete === true, now: context.now || new Date() }) };
+      excludedSessionId: context.sessionId, historyComplete: context.historyComplete === true, now: context.now || new Date(), goalBased }) };
   }
   function markup(log, context) {
     const { config, result } = recommendation(log, context);

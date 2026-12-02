@@ -36,15 +36,16 @@
         </div>
         <label for="trainer-invite-email">Email address</label>
         <input id="trainer-invite-email" type="email" name="email" autocomplete="email" maxlength="254" required>
-        <label for="trainer-invite-password">Password</label>
-        <input id="trainer-invite-password" type="password" name="password" autocomplete="current-password" required>
+        <div class="trainer-connection-form" data-trainer-signin-password>
+          <label for="trainer-invite-password">Password</label>
+          <input id="trainer-invite-password" type="password" name="password" autocomplete="current-password" required>
+        </div>
         <button type="submit" class="trainer-primary" data-trainer-auth-submit>Sign in</button>
       </form>
       <div class="trainer-connection-actions">
         <button type="button" data-trainer-auth-toggle>New to GRUNTR? Create an account</button>
         <a href="/client-login.html">Forgot your password?</a>
       </div>
-      <p data-trainer-access-fallback hidden><a href="/client-access-request.html" target="_blank" rel="noopener">Request access to GRUNTR</a>. After your account is approved, reopen the trainer invitation.</p>
     </section>
     <section class="trainer-connection-card" data-trainer-review hidden aria-labelledby="trainer-review-title">
       <h2 id="trainer-review-title">Review connection</h2>
@@ -54,7 +55,13 @@
       </div>
       <p>After you connect, this trainer can view your profile, workout history, progress and coaching check-ins. They can manage your workout program, log workouts for you and send you messages.</p>
       <p>You can disconnect any time in <strong>Your trainer</strong>.</p>
-      <button type="button" class="trainer-primary" data-trainer-accept>Accept trainer invitation</button>
+      <form class="trainer-connection-form" data-trainer-accept-form>
+        <div class="trainer-connection-form" data-trainer-new-password hidden>
+          <label for="trainer-invite-new-password">Create a password</label>
+          <input id="trainer-invite-new-password" name="password" type="password" autocomplete="new-password" minlength="8">
+        </div>
+        <button type="submit" class="trainer-primary" data-trainer-accept>Accept trainer invitation</button>
+      </form>
     </section>
     <div class="trainer-connection-actions">
       <button type="button" data-trainer-switch-account hidden>Use a different account</button>
@@ -64,6 +71,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/client-trainer.js?v=1"></script>
+  <script src="/js/client-trainer.js?v=invite-signup-1"></script>
 </body>
 </html>

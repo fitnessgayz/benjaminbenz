@@ -81,3 +81,13 @@ test('weekly formats and selected set counts reach every generated day', () => {
   assert.ok(calls.every((input) => input.warmUpCount === 3 && input.workingSetCount === 10));
   assert.deepEqual(calls.map((input) => input.format), ['superset', 'superset', 'circuit', 'circuit']);
 });
+
+test('a weekly plan keeps the chosen fitness goal and uses it for each day', () => {
+  const plan = plans.build({ days: 3, split: 'balanced', minutes: 45, experience: 'intermediate',
+    trainingGoal: 'endurance', equipment: ['full_gym'], library, history: [], seed: 'weekly-goal-test' }, generator);
+  assert.equal(plan.trainingGoal, 'endurance');
+  assert.equal(plan.experience, 'intermediate');
+  assert.ok(plan.workouts.every((workout) => workout.trainingGoal === 'endurance'));
+  assert.ok(plan.workouts.every((workout) => workout.exercises.some((exercise) => /^12–18/.test(exercise.reps))));
+  assert.equal(JSON.parse(JSON.stringify(plan)).trainingGoal, 'endurance');
+});

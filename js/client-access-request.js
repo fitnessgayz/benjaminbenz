@@ -5,13 +5,32 @@
   const status = root.document.getElementById("client-access-request-status");
   const button = form.querySelector('button[type="submit"]');
   const config = root.FWB_SUPABASE_CONFIG || {};
+  const inviteToken = new URLSearchParams(root.location.hash.slice(1)).get("invite");
+  const invited = inviteToken !== null;
+  const reviewLink = root.document.querySelector("[data-client-invite-full]");
+  const installLink = root.document.querySelector("[data-client-invite-install]");
   let submitting = false;
+  let completed = false;
 
   function message(text) { if (status) status.textContent = text; }
 
+  if (invited) {
+    root.document.getElementById("client-access-request-title").textContent = "Accept your GRUNTR invite";
+    root.document.getElementById("client-access-request-intro").textContent =
+      "A GRUNTR member invited you. Enter your name and email to set up your app account.";
+    button.textContent = "Accept invite";
+    form.querySelectorAll("[data-client-manual-approval]").forEach((field) => { field.hidden = true; });
+    message("We’ll email you a secure setup link.");
+    if (!/^[0-9a-f]{64}$/.test(inviteToken)) {
+      button.disabled = true;
+      message("This invite link is invalid. Ask your friend for a new one.");
+      return;
+    }
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || completed) return;
     const name = String(form.elements.name.value || "").trim();
     const email = String(form.elements.email.value || "").trim().toLowerCase();
     const phone = String(form.elements.phone.value || "").trim();
@@ -28,7 +47,7 @@
 
     submitting = true;
     button.disabled = true;
-    message("Sending your request…");
+    message(invited ? "Accepting your invite…" : "Sending your request…");
     const controller = new AbortController();
     const timeout = root.setTimeout(() => controller.abort(), 12000);
     try {
@@ -39,17 +58,32 @@
           apikey: config.anonKey,
           Authorization: `Bearer ${config.anonKey}`
         },
-        body: JSON.stringify({ name, email, phone, goals, website }),
+        body: JSON.stringify(invited ? { name, email, website, inviteToken } : { name, email, phone, goals, website }),
         signal: controller.signal
       });
+      const result = await response.json();
+      if (invited) {
+        if (!response.ok || result.inviteAccepted !== true) {
+          message(result.error || "We couldn’t complete this invite. Try again in a few minutes.");
+          if (reviewLink) reviewLink.hidden = result.code !== "invite_limit_reached";
+          return;
+        }
+        completed = true;
+        if (reviewLink) reviewLink.hidden = true;
+        if (installLink) installLink.hidden = false;
+        form.reset();
+        message("Check your email for the secure link to set up your GRUNTR account.");
+        return;
+      }
       if (!response.ok) throw new Error("Request failed");
       form.reset();
       message("Your request was received. Benjamin will review it and send an account invitation if approved.");
     } catch (_error) {
-      message("We couldn’t send your request. Check your connection and try again.");
+      message(invited ? "We couldn’t complete this invite. Check your connection and try again."
+        : "We couldn’t send your request. Check your connection and try again.");
     } finally {
       root.clearTimeout(timeout);
-      button.disabled = false;
+      button.disabled = completed;
       submitting = false;
     }
   });

@@ -22,6 +22,7 @@ test("keeps the client selector separate from the new-client invite form", () =>
   const clientPanel = adminHtml.slice(clientPanelStart, clientPanelEnd);
 
   assert.match(clientPanel, /<h2>Clients<\/h2>/);
+  assert.match(clientPanel, /data-open-invite-client>Add or invite client</);
   assert.match(clientPanel, /client-search-input/);
   assert.match(clientPanel, /role="combobox"/);
   assert.match(clientPanel, /id="client-suggestions"[^>]*role="listbox"/);

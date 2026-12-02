@@ -5547,6 +5547,7 @@ function workoutProgressionContext(logElement) {
     history: trainingLogs.filter((row) => sameWorkoutGym(row.gym_name, workoutGymLocationForElement(logElement))),
     historyComplete: clientAchievementHistoryStatus === "ready",
     custom: Boolean(logElement?.closest(".client-workout-panel-custom")),
+    fitnessGoals: clientFitnessGoals,
     storage: window.localStorage,
     afterApply: () => {
       persistCustomWorkoutDraftForElement(logElement);
@@ -6843,6 +6844,7 @@ function openClientWorkoutGenerator(button, initialPreferences, initialGymLocati
   const opened = dialog.open({
     library: exerciseLibraryEntries,
     initialPreferences,
+    fitnessGoals: clientFitnessGoals,
     gymLocation: normalizeWorkoutGymName(initialGymLocation),
     gymLocations: recentWorkoutGymLocations(),
     history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
@@ -6858,6 +6860,8 @@ function openClientWorkoutGenerator(button, initialPreferences, initialGymLocati
 }
 
 let clientFitnessPlan = null;
+let clientFitnessGoals = null;
+let clientFitnessGoalsController = null;
 
 function firstLoginFitnessQuestionnaireRequired(program = currentProgram) {
   return !isCoachDashboardPreview && Boolean(program?.id && program?.active && !program?.first_login_questionnaire_completed_at);
@@ -15521,6 +15525,7 @@ function clientWorkoutChoiceDialogMarkup() {
     <div class="client-workout-choice-dialog-heading"><h3 id="client-workout-choice-title" data-client-workout-choice-title>Choose a workout</h3>
       <button type="button" class="button button-ghost" data-client-workout-choice-close="generate" aria-label="Close workout choices" hidden>✕</button></div>
     <div class="workout-choice-list" data-client-workout-choice-options="generate" hidden>
+      <button type="button" class="button button-dark" data-fitness-goals-open hidden>Fitness goals</button>
       <button type="button" class="workout-choice-card" data-client-generate-workout-plan>${clientWorkoutChoiceContent({ icon: "plan", title: "Weekly plan", description: "Build a plan for 2–5 days and save it for later.", titleId: "workout-weekly-title", descriptionId: "workout-weekly-description" })}</button>
       <button type="button" class="workout-choice-card" data-generate-workout data-generator-preset="today">${clientWorkoutChoiceContent({ icon: "sparkles", title: "Today’s workout", description: "Build one session for your time, focus, and equipment.", titleId: "workout-today-title", descriptionId: "workout-today-description" })}</button>
     </div>
@@ -18922,6 +18927,7 @@ function openClientWeeklyWorkoutPlans(button, view, onStarted) {
   const programId = currentProgram?.id;
   void plans.open(view, {
     supabase: supabaseClient, userId, returnFocus: button,
+    fitnessGoals: clientFitnessGoals,
     library: exerciseLibraryEntries,
     history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
     onStart(workout) {
@@ -21194,6 +21200,56 @@ function resetClientDashboardTab(tabName) {
 }
 
 function handleClientDashboardTabs() {
+  const createInvite = document.querySelector("[data-client-create-friend-invite]");
+  const shareInvite = document.querySelector("[data-client-share-friend-invite]");
+  const inviteUrl = document.querySelector("[data-client-friend-invite-url]");
+  const inviteStatus = document.querySelector("[data-client-friend-invite-status]");
+  const inviteResult = document.querySelector("[data-client-friend-invite-result]");
+  if (createInvite && shareInvite && inviteUrl && inviteStatus && inviteResult) {
+    shareInvite.textContent = navigator.share ? "Share invite" : "Copy link";
+    createInvite.addEventListener("click", async () => {
+      createInvite.disabled = true;
+      inviteStatus.textContent = "Creating invite…";
+      inviteResult.hidden = true;
+      inviteUrl.value = "";
+      try {
+        const response = await supabaseClient?.functions.invoke("request-client-access", {
+          body: { action: "issue_member_invite" }
+        });
+        if (response?.error) {
+          const detail = await response.error.context?.json?.().catch(() => null);
+          throw new Error(detail?.error || "Couldn’t create an invite. Try again.");
+        }
+        const link = response?.data?.inviteUrl;
+        if (typeof link !== "string" || !/^https:\/\/benjaminbenz\.com\/client-access-request\.html#invite=[0-9a-f]{64}$/.test(link)) {
+          throw new Error("Couldn’t create an invite. Try again.");
+        }
+        inviteUrl.value = link;
+        inviteResult.hidden = false;
+        createInvite.textContent = "Create another link";
+        inviteStatus.textContent = "Invite link ready.";
+      } catch (error) {
+        inviteStatus.textContent = error.message || "Couldn’t create an invite. Try again.";
+      } finally {
+        createInvite.disabled = false;
+      }
+    });
+    shareInvite.addEventListener("click", async () => {
+      try {
+        if (navigator.share) {
+          await navigator.share({ text: "Join me on GRUNTR.", url: inviteUrl.value });
+        } else {
+          await navigator.clipboard.writeText(inviteUrl.value);
+          inviteStatus.textContent = "Invite link copied.";
+        }
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        inviteUrl.select();
+        inviteStatus.textContent = "Select and copy the invite link.";
+      }
+    });
+  }
+
   document.addEventListener("click", (event) => {
     const profileBack = event.target.closest("[data-client-profile-back]");
     if (profileBack) {
@@ -21793,6 +21849,7 @@ function handleWorkoutInteractions() {
         dialog.querySelectorAll("[data-client-workout-choice-close]").forEach(button => { button.hidden = button.dataset.clientWorkoutChoiceClose !== choice; });
         dialog.toggleAttribute("autofocus", choice === "explore");
         if (choice === "explore") window.FWB_CLIENT_WORKOUT_ROUTINES?.bind?.(dialog);
+        else clientFitnessGoalsController?.showShortcuts();
         dialog.showModal();
       }
       return;
@@ -23646,6 +23703,9 @@ async function loadDashboard() {
   }
 
   clearClientProfileCoach();
+  clientFitnessGoalsController?.destroy();
+  clientFitnessGoals = null;
+  clientFitnessGoalsController = null;
   clientMessagesController?.destroy();
   clientMessagesController = null;
   clientAchievementHistoryStatus = "loading";
@@ -23786,6 +23846,14 @@ async function loadDashboard() {
     renderProgram(data);
     if (homePlanLoading) homePlanLoading.hidden = true;
     void loadClientFitnessPlan(user.id);
+    if (assignedProgram && !isCoachDashboardPreview && !isCoachPortalEmail(signedInEmail)) {
+      clientFitnessGoalsController = window.FWB_CLIENT_FITNESS_GOALS?.attach(supabaseClient, user, goals => {
+        clientFitnessGoals = goals;
+        document.querySelectorAll("[data-exercise-log]").forEach(renderWorkoutProgression);
+      }, () => {
+        openClientWeeklyWorkoutPlans(document.querySelector("[data-client-dashboard-tab][aria-current=page]"), "generate");
+      });
+    }
     configureClientSessionBalance();
     configureClientGoogleHealth();
     configureClientAppleHealth();
