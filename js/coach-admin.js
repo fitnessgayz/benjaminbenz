@@ -22,10 +22,8 @@ const warmupExerciseCode = "WARMUP";
 const cardioExerciseCode = "CARDIO";
 const warmUpSetNumberBase = 1000;
 const coachAdminSidebarStorageKey = "fwb_coach_admin_sidebar_collapsed";
-const alexFitnessMasterSessions = Object.freeze({
-  used: 82,
-  total: 100
-});
+// Pack capacity is not part of the history snapshot. Only show a remaining balance for a verified pack.
+const coachAlexVerifiedPackSizes = new Map([[5, 100]]);
 const coachAdminTabNames = new Set([
   "home",
   "inbox",
@@ -90,6 +88,8 @@ let coachAlexPacks = new Map();
 let coachAlexPack = null;
 let coachAlexPage = 0;
 let coachAlexHistoryRequest = 0;
+let coachAlexSnapshotAt = null;
+let coachAlexHistoryState = "loading";
 const coachAlexHistoryPageSize = 25;
 let clientSearchTerm = "";
 let clientSuggestionsOpen = false;
@@ -240,6 +240,10 @@ async function insertCopiedProgram(payload) {
 function sendToCoachLogin({ preserveDestination = false } = {}) {
   const workspace = document.getElementById("coach-admin-workspace");
   if (workspace) workspace.hidden = true;
+  ++coachAlexHistoryRequest;
+  coachAlexPacks = new Map();
+  coachAlexSnapshotAt = null;
+  coachAlexHistoryState = "loading";
   syncCoachAdminMobileNavigationMount();
   const tab = preserveDestination ? requestedCoachAdminTab() : "";
   let returnTo = "";
@@ -1027,6 +1031,7 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
 
   if (nextTab === "home") {
     renderCoachHome();
+    void refreshCoachAlexHistory();
     void loadCoachSpotterSummary();
     if (workspace && !workspace.hidden) void loadClientAccessRequests();
   }
@@ -4004,9 +4009,6 @@ function renderCoachHome() {
   const latestByEmail = latestWorkoutByClient();
   const sessionAlerts = coachHomeSessionAlerts();
   const inactiveClients = coachHomeInactiveClients(latestByEmail);
-  const alexFitnessUsedSessions = normalizeSessionCount(alexFitnessMasterSessions.used);
-  const alexFitnessTotalSessions = normalizeSessionCount(alexFitnessMasterSessions.total);
-  const alexFitnessRemainingSessions = Math.max(0, alexFitnessTotalSessions - alexFitnessUsedSessions);
   const recentSevenDayCount = summarizeTrainingLogs(recentTrainingLogs)
     .filter((workout) => workout.completed_at)
     .filter((workout) => {
@@ -4025,11 +4027,7 @@ function renderCoachHome() {
 
   setText("coach-home-active-clients", activeClients.length);
   setText("coach-home-recent-workouts", recentSevenDayCount);
-  setText("coach-home-sessions-left", alexFitnessRemainingSessions);
-  setText(
-    "coach-home-session-total",
-    `${alexFitnessUsedSessions} used of ${alexFitnessTotalSessions} · Alex Fitness Master`
-  );
+  renderCoachAlexSummary();
   setText("coach-home-needs-attention", attentionEmails.size);
 
   const membershipList = document.getElementById("coach-home-membership-requests");
@@ -4567,31 +4565,59 @@ function renderCoachAlexHistory(panel) {
   panel.querySelector('[data-coach-alex-page="1"]').setAttribute("aria-disabled", String(coachAlexPage === lastPage));
 }
 
+function renderCoachAlexSummary(now = Date.now()) {
+  // Always summarize the active pack, not the historical pack selected in Sessions.
+  const packNumber = Math.max(0, ...coachAlexPacks.keys());
+  const used = coachAlexPacks.get(packNumber)?.length;
+  const syncedAt = Date.parse(coachAlexSnapshotAt);
+  const hasSnapshot = Number.isFinite(syncedAt) && used !== undefined;
+  const isOlder = hasSnapshot && now - syncedAt >= 24 * 60 * 60 * 1000;
+  const failed = coachAlexHistoryState === "error";
+  const capacity = coachAlexVerifiedPackSizes.get(packNumber);
+  const left = hasSnapshot && capacity !== undefined ? String(Math.max(0, capacity - used)) : "—";
+  const snapshotDate = hasSnapshot ? formatSessionDate(coachSessionToday(new Date(syncedAt))) : "";
+  const summary = hasSnapshot ? (capacity !== undefined
+    ? `Pack ${packNumber} · ${used}/${capacity} used · ${left} left`
+    : `Pack ${packNumber} · ${used} recorded · capacity unverified`) : "";
+  const status = hasSnapshot
+    ? `${failed ? "Refresh failed · " : ""}${isOlder ? "Older snapshot" : "As of"} ${snapshotDate}`
+    : coachAlexHistoryState === "loading" ? "Loading Alex Fitness history…" : failed
+      ? "Alex Fitness history unavailable" : "Alex Fitness history has not been imported yet";
+  const homeValue = document.getElementById("coach-home-sessions-left");
+  const homeDetail = document.getElementById("coach-home-session-total");
+  const panel = document.getElementById("coach-sessions-alex");
+  const sessionBalance = panel?.querySelector("[data-coach-alex-balance]");
+  const sessionStatus = panel?.querySelector("[data-coach-alex-status]");
+  if (homeValue) homeValue.textContent = left;
+  if (homeDetail) homeDetail.textContent = summary ? `${summary} · ${status}` : status;
+  if (sessionBalance) sessionBalance.textContent = summary;
+  if (sessionStatus) sessionStatus.textContent = status;
+}
+
 async function refreshCoachAlexHistory() {
   const panel = document.getElementById("coach-sessions-alex");
-  if (!coachSupabase || !panel || panel.hidden || document.getElementById("coach-client-session-counts")?.hidden
-      || document.getElementById("coach-admin-workspace")?.hidden) return;
+  const workspace = document.getElementById("coach-admin-workspace");
+  if (!coachSupabase || !panel || !workspace || workspace.hidden) return;
 
   const request = ++coachAlexHistoryRequest;
-  const status = panel.querySelector("[data-coach-alex-status]");
-  if (!coachAlexPacks.size) status.textContent = "Loading Alex Fitness history…";
-
-  const { data, error } = await coachSupabase.from("coach_alex_fitness_history")
-    .select("source_read_at,sessions").eq("singleton", true).maybeSingle();
-  if (request !== coachAlexHistoryRequest) return;
-  if (error) {
-    status.textContent = coachAlexPacks.size ? "Could not refresh. Showing last loaded history." : "Could not load Alex Fitness history";
-    return;
+  if (!coachAlexPacks.size) coachAlexHistoryState = "loading";
+  renderCoachAlexSummary();
+  try {
+    const { data, error } = await coachSupabase.from("coach_alex_fitness_history")
+      .select("source_read_at,sessions").eq("singleton", true).maybeSingle();
+    if (request !== coachAlexHistoryRequest || workspace.hidden) return;
+    if (error || (data && (!Array.isArray(data.sessions) || !Number.isFinite(Date.parse(data.source_read_at))))) {
+      throw new Error("Alex Fitness history unavailable");
+    }
+    const sessions = data?.sessions ?? [];
+    coachAlexSnapshotAt = sessions.length ? data.source_read_at : null;
+    coachAlexHistoryState = sessions.length ? "ready" : "empty";
+    renderCoachAlexPacks(panel, sessions);
+  } catch {
+    if (request !== coachAlexHistoryRequest || workspace.hidden) return;
+    coachAlexHistoryState = "error";
   }
-
-  const sessions = Array.isArray(data?.sessions) ? data.sessions : [];
-  if (sessions.length) {
-    const syncedOn = coachSessionToday(new Date(data.source_read_at));
-    status.textContent = `Last synced ${formatSessionDate(syncedOn)}`;
-  } else {
-    status.textContent = "Alex Fitness history has not been imported yet";
-  }
-  renderCoachAlexPacks(panel, sessions);
+  renderCoachAlexSummary();
 }
 
 function renderCoachClientWorkspace() {
@@ -6497,7 +6523,10 @@ async function showAdminWorkspace(user) {
   }
 
   initializeCoachMessages(user);
-  if (activeAdminTab === "home") void loadCoachSpotterSummary();
+  if (activeAdminTab === "home") {
+    void refreshCoachAlexHistory();
+    void loadCoachSpotterSummary();
+  }
   if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
 
   await Promise.all([
