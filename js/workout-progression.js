@@ -79,7 +79,7 @@
   }
   const result = (kind, reason, targets = []) => ({ kind, reason, targets });
 
-  function recommend({ config: input, history = [], now = new Date(), excludedSessionId = null, historyComplete = true } = {}) {
+  function recommend({ config: input, history = [], now = new Date(), excludedSessionId = null, historyComplete = true, goalBased = false } = {}) {
     const config = normalizeConfig(input);
     if (!config) return result("unavailable", "Set a valid rep range, working-set count, effort target, and weight increment first.");
     if (!config.enabled) return result("disabled", "Suggested targets are turned off for this exercise.");
@@ -128,6 +128,9 @@
     }
     const latest = assess(sessions[0]);
     if (!latest.comparable && !latest.legacy) return result("baseline", "Your latest session is incomplete or uses different targets. Log a complete session with this plan first.");
+    if (goalBased && (!latest.fresh || latest.rows.some((row) => row.reps < config.rep_min))) {
+      return result("baseline", "Choose a comfortable weight for this rep range and log a complete set first.");
+    }
     if (latest.legacy) return result("hold", "Repeat your last working weights. Earlier logs did not save the planned targets, so they cannot justify an increase.", latest.targets);
     if (!latest.fresh) return result("hold", "Your last comparable workout was over 42 days ago. Re-establish these targets before progressing.", latest.targets);
     const recent = sessions.filter((session) => session.time > latestAmbiguousTime).slice(0, config.required_sessions).map(assess);

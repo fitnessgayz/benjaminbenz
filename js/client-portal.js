@@ -5547,6 +5547,7 @@ function workoutProgressionContext(logElement) {
     history: trainingLogs.filter((row) => sameWorkoutGym(row.gym_name, workoutGymLocationForElement(logElement))),
     historyComplete: clientAchievementHistoryStatus === "ready",
     custom: Boolean(logElement?.closest(".client-workout-panel-custom")),
+    fitnessGoals: clientFitnessGoals,
     storage: window.localStorage,
     afterApply: () => {
       persistCustomWorkoutDraftForElement(logElement);
@@ -6858,6 +6859,8 @@ function openClientWorkoutGenerator(button, initialPreferences, initialGymLocati
 }
 
 let clientFitnessPlan = null;
+let clientFitnessGoals = null;
+let clientFitnessGoalsController = null;
 
 function firstLoginFitnessQuestionnaireRequired(program = currentProgram) {
   return !isCoachDashboardPreview && Boolean(program?.id && program?.active && !program?.first_login_questionnaire_completed_at);
@@ -23696,6 +23699,9 @@ async function loadDashboard() {
   }
 
   clearClientProfileCoach();
+  clientFitnessGoalsController?.destroy();
+  clientFitnessGoals = null;
+  clientFitnessGoalsController = null;
   clientMessagesController?.destroy();
   clientMessagesController = null;
   clientAchievementHistoryStatus = "loading";
@@ -23836,6 +23842,12 @@ async function loadDashboard() {
     renderProgram(data);
     if (homePlanLoading) homePlanLoading.hidden = true;
     void loadClientFitnessPlan(user.id);
+    if (assignedProgram && !isCoachDashboardPreview && !isCoachPortalEmail(signedInEmail)) {
+      clientFitnessGoalsController = window.FWB_CLIENT_FITNESS_GOALS?.attach(supabaseClient, user, goals => {
+        clientFitnessGoals = goals;
+        document.querySelectorAll("[data-exercise-log]").forEach(renderWorkoutProgression);
+      });
+    }
     configureClientSessionBalance();
     configureClientGoogleHealth();
     configureClientAppleHealth();
