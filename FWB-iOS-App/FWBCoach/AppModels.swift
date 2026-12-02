@@ -1983,35 +1983,20 @@ enum WorkoutCopyHistory {
         let orderedSessions = sessions
             .filter { $0.entryDate < entryDate }
             .sorted { $0.entryDate > $1.entryDate }
+        let selectedGymKey = WorkoutGym.cleaned(currentGym).map(gymKey)
         var seenGyms = Set<String>()
         var sources: [WorkoutExerciseCopySource] = []
 
         for session in orderedSessions {
-            guard let source = firstSource(for: exercise, in: [session], exerciseIdentity: exerciseIdentity) else { continue }
-            let sessionGyms = Set(session.records.compactMap { WorkoutGym.cleaned($0.gymName) }.map { gymKey($0) })
-            let inheritedGym = sessionGyms.count == 1 ? session.gymName : nil
-            func gym(for record: WorkoutHistoryRecord) -> String? {
-                WorkoutGym.cleaned(record.gymName) ?? WorkoutGym.cleaned(inheritedGym)
-            }
-            for record in source.records {
-                let key = gymKey(gym(for: record))
-                guard seenGyms.insert(key).inserted else { continue }
-                sources.append(WorkoutExerciseCopySource(
-                    entryDate: source.entryDate,
-                    workoutTitle: source.workoutTitle,
-                    gymName: gym(for: record),
-                    records: source.records.filter { gymKey(gym(for: $0)) == key }
-                ))
+            for source in sourcesByGym(for: exercise, in: session, exerciseIdentity: exerciseIdentity) {
+                let key = gymKey(source.gymName)
+                guard selectedGymKey == nil || selectedGymKey == key,
+                      seenGyms.insert(key).inserted else { continue }
+                sources.append(source)
+                if sources.count == limit || selectedGymKey != nil { return sources }
             }
         }
-
-        // Keep the selected gym visible even when another gym has a newer entry.
-        if let currentGym = WorkoutGym.cleaned(currentGym),
-           let index = sources.firstIndex(where: { WorkoutGym.matches($0.gymName, selectedGym: currentGym) }) {
-            let currentSource = sources.remove(at: index)
-            sources.insert(currentSource, at: 0)
-        }
-        return Array(sources.prefix(limit))
+        return sources
     }
 
     static func previousExercise(
@@ -2023,7 +2008,7 @@ enum WorkoutCopyHistory {
         exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> WorkoutExerciseCopySource? {
         let eligibleSessions = sessions
-            .filter { $0.entryDate < entryDate && WorkoutGym.matches($0.gymName, selectedGym: gymName) }
+            .filter { $0.entryDate < entryDate }
             .sorted {
                 if $0.entryDate == $1.entryDate {
                     return $0.workoutTitle.localizedCaseInsensitiveCompare($1.workoutTitle) == .orderedAscending
@@ -2034,8 +2019,38 @@ enum WorkoutCopyHistory {
             normalized($0.workoutTitle) == normalized(workoutTitle)
         }
 
-        return firstSource(for: exercise, in: matchingWorkoutSessions, exerciseIdentity: exerciseIdentity)
-            ?? firstSource(for: exercise, in: eligibleSessions, exerciseIdentity: exerciseIdentity)
+        func preferredSource(in sessions: [WorkoutHistorySession]) -> WorkoutExerciseCopySource? {
+            guard let gymName = WorkoutGym.cleaned(gymName) else {
+                return firstSource(for: exercise, in: sessions, exerciseIdentity: exerciseIdentity)
+            }
+            for session in sessions {
+                if let source = sourcesByGym(for: exercise, in: session, exerciseIdentity: exerciseIdentity)
+                    .first(where: { WorkoutGym.matches($0.gymName, selectedGym: gymName) }) {
+                    return source
+                }
+            }
+            return nil
+        }
+        return preferredSource(in: matchingWorkoutSessions) ?? preferredSource(in: eligibleSessions)
+    }
+
+    private static func sourcesByGym(for exercise: Exercise, in session: WorkoutHistorySession,
+                                     exerciseIdentity: ExerciseHistoryIdentity) -> [WorkoutExerciseCopySource] {
+        guard let source = firstSource(for: exercise, in: [session], exerciseIdentity: exerciseIdentity) else { return [] }
+        let knownGyms = WorkoutGym.history(recent: [], sessionGyms: session.records.map(\.gymName))
+        let inheritedGym = knownGyms.count == 1 ? knownGyms.first : nil
+        func gym(for record: WorkoutHistoryRecord) -> String? {
+            WorkoutGym.cleaned(record.gymName) ?? inheritedGym
+        }
+        let groups = Dictionary(grouping: source.records) { gymKey(gym(for: $0)) }
+        var seen = Set<String>()
+        return source.records.compactMap { record in
+            let name = gym(for: record)
+            let key = gymKey(name)
+            guard seen.insert(key).inserted, let records = groups[key] else { return nil }
+            return WorkoutExerciseCopySource(entryDate: source.entryDate, workoutTitle: source.workoutTitle,
+                                             gymName: name, records: records)
+        }
     }
 
     private static func firstSource(

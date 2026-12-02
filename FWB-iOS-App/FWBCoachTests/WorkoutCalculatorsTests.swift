@@ -821,22 +821,43 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         let initialGym = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home")
         let history = WorkoutHistoryCopyPlan.referenceHistory([], including: source)
         let reference = WorkoutEntryReferenceData.make(exercises: [exercise], suggestedExercises: [],
-            approvedExercises: [], historyNames: [], history: history, gymName: initialGym,
+            approvedExercises: [], historyNames: [], history: history, gymName: initialGym.name,
             before: source.entryDate, excluding: UUID())
 
-        XCTAssertEqual(initialGym, "Downtown Gym")
+        XCTAssertEqual(initialGym.name, "Downtown Gym")
+        XCTAssertTrue(initialGym.wasChosen)
         XCTAssertNotEqual(exercise.code, priorSet.exerciseCode)
-        XCTAssertEqual(reference.historyForDisplay(selectedGym: initialGym), [source])
+        XCTAssertEqual(reference.historyForDisplay(selectedGym: initialGym.name), [source])
         XCTAssertEqual(reference.previousRecord(for: exercise, setNumber: 1), priorSet)
-        XCTAssertEqual(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: initialGym), priorSet)
+        XCTAssertEqual(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: initialGym.name), priorSet)
         XCTAssertNil(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: "Home"))
         XCTAssertEqual(WorkoutHistoryCopyPlan.referenceHistory([source], including: source), [source])
     }
 
     func testRepeatWithoutASavedGymDoesNotApplyAnUnrelatedDefault() {
         let source = sourceSession(records: [record()])
-        XCTAssertEqual(WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home"), "")
-        XCTAssertEqual(WorkoutHistoryCopyPlan.initialGym(for: nil, defaultGym: "Home"), "Home")
+        let repeated = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home")
+        let fresh = WorkoutHistoryCopyPlan.initialGym(for: nil, defaultGym: "Home")
+        XCTAssertEqual(repeated.name, "")
+        XCTAssertFalse(repeated.wasChosen)
+        XCTAssertEqual(fresh.name, "Home")
+        XCTAssertFalse(fresh.wasChosen)
+    }
+
+    func testRepeatPreservesUnambiguousGymWithUntaggedLegacySets() {
+        let source = sourceSession(records: [
+            record(gym: " "),
+            record(setNumber: 2, gym: " Downtown  Gym "),
+            record(setNumber: 3, gym: "downtown gym")
+        ])
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Uptown Gym")
+        XCTAssertEqual(initialGym.name, "Downtown Gym")
+        XCTAssertTrue(initialGym.wasChosen)
+
+        let mixed = sourceSession(records: source.records + [record(setNumber: 4, gym: "Uptown Gym")])
+        let mixedGym = WorkoutHistoryCopyPlan.initialGym(for: mixed, defaultGym: "Uptown Gym")
+        XCTAssertEqual(mixedGym.name, "")
+        XCTAssertFalse(mixedGym.wasChosen)
     }
 
     func testSeedPreservesSetTypeWithBlankValuesAndFreshIdentity() throws {

@@ -920,10 +920,14 @@ final class WorkoutParityTests: XCTestCase {
             before: "2026-09-27", sessions: [downtownOld, downtownNew, uptown, legacy, today],
             currentGym: "Downtown Gym")
 
-        XCTAssertEqual(sources.count, 3)
-        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 150, 120])
-        XCTAssertEqual(sources.map(\.gymName), ["downtown gym", nil, "Uptown Gym"])
-        XCTAssertEqual(sources[0].records.count, 1)
+        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80])
+        XCTAssertEqual(sources.map(\.gymName), ["downtown gym"])
+        XCTAssertEqual(sources.first?.records.count, 1)
+        XCTAssertTrue(WorkoutCopyHistory.recentExercises(for: press, before: "2026-09-27",
+            sessions: [downtownOld, downtownNew, uptown, legacy, today], currentGym: "Home").isEmpty)
+        XCTAssertEqual(WorkoutCopyHistory.recentExercises(for: press, before: "2026-09-27",
+            sessions: [downtownOld, downtownNew, uptown, legacy, today], currentGym: nil)
+            .map { $0.records.first?.weightUsed }, [150, 120, 80])
     }
 
     func testCopyRecommendationsDoNotMixGymWeightsWithinOneSession() {
@@ -938,6 +942,12 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 120])
         XCTAssertEqual(sources.map { $0.records.count }, [1, 1])
         XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym", "Uptown Gym"])
+
+        let previous = WorkoutCopyHistory.previousExercise(for: press, workoutTitle: session.workoutTitle,
+            before: "2026-09-25", sessions: [session], gymName: " uptown gym ")
+        XCTAssertEqual(previous?.records.map(\.weightUsed), [120])
+        XCTAssertNil(WorkoutCopyHistory.previousExercise(for: press, workoutTitle: session.workoutTitle,
+            before: "2026-09-25", sessions: [session], gymName: "Home"))
     }
 
     func testCopyRecommendationsInheritUnambiguousSessionGym() {

@@ -1342,8 +1342,10 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         let savedDefaultGym = previewMode ? nil : WorkoutGym.defaultName(for: clientEmail)
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: seedSession, defaultGym: savedDefaultGym)
         _gymName = State(initialValue: resumeSession?.snapshot.gymName
-            ?? WorkoutHistoryCopyPlan.initialGym(for: seedSession, defaultGym: savedDefaultGym))
+            ?? initialGym.name)
+        _didChooseWorkoutGym = State(initialValue: resumeSession?.snapshot.gymWasChosen ?? initialGym.wasChosen)
         _recentGymNames = State(initialValue: previewMode ? [] : WorkoutGym.recent(for: clientEmail))
         _defaultGymName = State(initialValue: savedDefaultGym)
         _hiddenGymNames = State(initialValue: previewMode ? [] : WorkoutGym.hidden(for: clientEmail))
@@ -2026,7 +2028,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .task(id: dateString) {
             didLoadSession = false
             canPrefillCheckInGym = false
-            didChooseWorkoutGym = false
+            if seedSession == nil { didChooseWorkoutGym = false }
             collapsedCompletedGroups.removeAll()
             restoredPersistenceToken = nil
             restSecondsOverridesByExerciseCode = [:]
@@ -5233,12 +5235,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             workoutTitle: workoutLogTitle,
             before: dateString,
             sessions: entryHistory,
-            gymName: coachAccountID == nil ? gymName : nil,
+            gymName: selectedRecordGym,
             exerciseIdentity: entryReferenceData.exerciseIdentity
         )
     }
 
     private func copyLastWorkout(_ source: WorkoutExerciseCopySource, to exercise: Exercise) {
+        guard WorkoutGym.matches(source.gymName, selectedGym: selectedRecordGym) else { return }
         focusedField = nil
         let result = WorkoutDraftCopy.lastWorkout(source, to: exercise, in: drafts)
         withAnimation(.easeOut(duration: 0.18)) {
@@ -6079,7 +6082,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func presentHistoryCopyPrompt(for exercise: Exercise) {
         pendingHistoryCopyExerciseID = nil
-        let currentGym = coachAccountID == nil ? WorkoutGym.cleaned(gymName) : nil
+        let currentGym = selectedRecordGym
         let sources = WorkoutCopyHistory.recentExercises(
             for: exercise,
             before: dateString,
@@ -7675,7 +7678,9 @@ private struct WorkoutHistoryCopyPromptView: View {
                     .accessibilityLabel("Start fresh")
                 }
 
-                Text("You logged \(request.exercise.name.fwbTitleCased) before. Choose the gym and set values to copy into today’s workout.")
+                Text(request.currentGym.map {
+                    "Copy your previous \(request.exercise.name.fwbTitleCased) sets at \($0) into today’s workout."
+                } ?? "You logged \(request.exercise.name.fwbTitleCased) before. Choose the gym and set values to copy into today’s workout.")
                     .font(FWBFont.subheadline.weight(.semibold))
                     .foregroundStyle(Color.fwbMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -11479,11 +11484,13 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         )
     }
 
-    static func initialGym(for source: WorkoutHistorySession?, defaultGym: String?) -> String {
-        guard let source else { return defaultGym ?? "" }
-        guard let gym = WorkoutGym.cleaned(source.gymName),
-              source.records.allSatisfy({ WorkoutGym.matches($0.gymName, selectedGym: gym) }) else { return "" }
-        return gym
+    static func initialGym(for source: WorkoutHistorySession?, defaultGym: String?) -> (name: String, wasChosen: Bool) {
+        guard let source else { return (defaultGym ?? "", false) }
+        let knownGyms = WorkoutGym.history(recent: [], sessionGyms: source.records.map(\.gymName))
+        guard knownGyms.count == 1, let gym = knownGyms.first else { return ("", false) }
+        // Treat the gym of the workout the client chose to repeat as explicit.
+        // Check-in can still prefill a copy whose source gym is unknown.
+        return (gym, true)
     }
 
     static func referenceHistory(_ history: [WorkoutHistorySession], including source: WorkoutHistorySession?) -> [WorkoutHistorySession] {
