@@ -3,7 +3,7 @@ import UIKit
 
 enum FWBBrand {
     static let productName = "GRUNTR"
-    static let promise = "Train with intention. Feel your progress."
+    static let promise = "Lift hard. Grunt harder."
 }
 
 extension String {

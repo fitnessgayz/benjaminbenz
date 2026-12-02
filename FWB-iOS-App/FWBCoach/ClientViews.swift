@@ -3017,6 +3017,8 @@ private struct InviteFriendView: View {
                             message: Text("""
                             Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.
 
+                            \(FWBBrand.promise)
+
                             Tap my invite link to get started 👇
                             """)
                         ) {

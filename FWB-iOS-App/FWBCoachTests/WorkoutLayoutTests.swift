@@ -185,7 +185,7 @@ final class WorkoutLayoutTests: XCTestCase {
 
     func testCanonicalClientBrandCopy() {
         XCTAssertEqual(FWBBrand.productName, "GRUNTR")
-        XCTAssertEqual(FWBBrand.promise, "Train with intention. Feel your progress.")
+        XCTAssertEqual(FWBBrand.promise, "Lift hard. Grunt harder.")
     }
 
     func testWorkoutWeekStreakAllowsCurrentWeekToBeInProgressAndStopsAtMissingWeek() {
