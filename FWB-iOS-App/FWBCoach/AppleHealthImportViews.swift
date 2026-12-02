@@ -156,6 +156,110 @@ struct AppleHealthImportSettingsView: View {
     }
 }
 
+struct AppleHealthHomeCard: View {
+    @ObservedObject var store: AppleHealthHomeStore
+    @Binding var isEnabled: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if isEnabled {
+                HStack {
+                    Text("Sleep & steps")
+                        .font(FWBFont.headline.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Menu {
+                        Button("Refresh Apple Health") { Task { await store.refresh() } }
+                        Button("Apple Health permissions", action: connect)
+                        Button("Turn off recommendations", role: .destructive) { isEnabled = false }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(FWBFont.headline)
+                            .foregroundStyle(Color.fwbActionTint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Apple Health options")
+                }
+                recommendations
+            } else {
+                Button(action: connect) {
+                    Label("Connect Apple Health", systemImage: "heart")
+                        .font(FWBFont.headline)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.fwbActionTint)
+                .disabled(store.isAuthorizing)
+                Text("Use sleep and steps from your iPhone or Apple Watch for Home recommendations.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            if store.authorizationError {
+                Text("Apple Health couldn’t open. Try again or check GRUNTR’s access in the Health app.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .accessibilityIdentifier("home.appleHealthRecommendations")
+    }
+
+    private var recommendations: some View {
+        let snapshot = store.todaySnapshot
+        return VStack(alignment: .leading, spacing: 10) {
+            if let minutes = snapshot?.recentSleepMinutes, let intensity = snapshot?.suggestedIntensity {
+                metric("moon.stars", title: "\(intensity.title) effort suggested",
+                       detail: "\(minutes / 60) h \(minutes % 60) min of recent sleep")
+            } else {
+                metric("moon.stars", title: "Workout intensity",
+                       detail: snapshot == nil ? "Checking Apple Health…" : "No recent sleep data available")
+            }
+            FWBRule()
+            if let today = snapshot?.todaySteps, let yesterday = snapshot?.yesterdaySteps,
+               let remaining = snapshot?.stepsRemaining {
+                let title = remaining > 0 ? "\(remaining.formatted()) steps left" : "Yesterday’s steps matched"
+                metric("figure.walk", title: title, detail: "\(today.formatted()) today · \(yesterday.formatted()) yesterday")
+            } else if let today = snapshot?.todaySteps {
+                metric("figure.walk", title: "\(today.formatted()) steps today",
+                       detail: "A target appears when yesterday’s steps are available.")
+            } else {
+                metric("figure.walk", title: "Steps today",
+                       detail: snapshot == nil ? "Checking Apple Health…" : "No step data available today")
+            }
+            if let snapshot, snapshot.todaySteps == nil || snapshot.recentSleepMinutes == nil {
+                Text("You can check GRUNTR’s access in the Health app.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+    }
+
+    private func metric(_ icon: String, title: String, detail: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(FWBFont.subheadline.weight(.semibold))
+                Text(detail).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(Color.fwbActionTint)
+                .frame(width: 24)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func connect() {
+        Task {
+            guard await store.authorize() else { return }
+            if isEnabled { await store.refresh() }
+            else { isEnabled = true }
+        }
+    }
+}
+
 struct AppleHealthSummaryView: View {
     let snapshot: AppleHealthImportSnapshot
     @State private var showKilograms = false

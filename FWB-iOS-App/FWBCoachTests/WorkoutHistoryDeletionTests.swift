@@ -898,6 +898,80 @@ final class HomeWorkoutDestinationTests: XCTestCase {
     }
 }
 
+final class HomeWorkoutRecommendationTests: XCTestCase {
+    func testLatestStrengthWorkoutSelectsTheLeastOverlappingAssignedWorkout() {
+        let first = workout("First", exercises: ["Bench", "Row"])
+        let overlapping = workout("Some overlap", exercises: ["Bench", "Squat"])
+        let lower = workout("Legs", exercises: ["Squat", "Hip Thrust"])
+        let history = [
+            session("2026-12-03", rows: [row("Run", day: "2026-12-03", code: "CARDIO")]),
+            session("2026-12-02", rows: [row("Bench"), row("Row"),
+                 row("Squat", type: .warmUp), row("Hip Thrust", finished: nil)]),
+            session("2026-12-01", rows: [row("Squat", day: "2026-12-01")])
+        ]
+        let recommendation = HomeWorkoutRecommendation.make(history: history, workouts: [first, overlapping, lower],
+            catalog: [:], inferPrimaryMuscle: infer)
+        XCTAssertEqual(recommendation?.trainedMuscles, [.chest, .back])
+        XCTAssertEqual(recommendation?.assignedWorkout?.id, lower.id)
+    }
+
+    func testLaterCompletionOnSameDateSelectsTheMostRecentSession() {
+        let morning = session("2026-12-02", rows: [row("Bench", finished: Date(timeIntervalSince1970: 1))])
+        let evening = session("2026-12-02", rows: [row("Squat", finished: Date(timeIntervalSince1970: 2))])
+        let result = HomeWorkoutRecommendation.make(history: [evening, morning], workouts: [],
+                                                     catalog: [:], inferPrimaryMuscle: infer)
+        XCTAssertEqual(result?.trainedMuscles, [.quads])
+    }
+
+    func testCompleteLegacyWorkoutStillProvidesARecommendation() {
+        let record = WorkoutHistoryRecord(entryDate: "2026-12-02", workoutTitle: "Legacy", exerciseCode: "B",
+            exerciseName: "Bench", setNumber: 1, weightUsed: 80, reps: 8, notes: nil)
+        let result = HomeWorkoutRecommendation.make(history: [session("2026-12-02", rows: [record])],
+                                                     workouts: [], catalog: [:], inferPrimaryMuscle: infer)
+        XCTAssertEqual(result?.trainedMuscles, [.chest])
+    }
+
+    func testNoMatchingAssignedWorkoutUsesComplementaryFocusAndPreservesSettings() {
+        let history = [session("2026-12-02", rows: [row("Bench"), row("Row")])]
+        let overlapping = workout("Chest & back", exercises: ["Bench", "Row"])
+        let result = HomeWorkoutRecommendation.make(history: history, workouts: [overlapping],
+                                                     catalog: [:], inferPrimaryMuscle: infer)
+        XCTAssertNil(result?.assignedWorkout)
+        let focus = HomeWorkoutRecommendation.nextFocus(after: result?.trainedMuscles ?? [])
+        let preferences = focus.preferences(from: .init(equipment: [.bodyweight], minutes: 20),
+                                            suggestedIntensity: .easy)
+        XCTAssertEqual(preferences.focus, .lowerBody)
+        XCTAssertEqual(preferences.equipment, [.bodyweight])
+        XCTAssertEqual(preferences.minutes, 20)
+        XCTAssertEqual(preferences.intensity, .easy)
+    }
+
+    func testMissingMuscleInformationDoesNotInventARecommendation() {
+        let unknown = session("2026-12-02", rows: [row("Custom lift")])
+        XCTAssertNil(HomeWorkoutRecommendation.make(history: [unknown], workouts: [],
+                                                    catalog: [:], inferPrimaryMuscle: infer))
+    }
+
+    private func workout(_ title: String, exercises: [String]) -> Workout {
+        Workout(id: UUID(), title: title, exercises: exercises.map { Exercise(code: $0, name: $0) })
+    }
+
+    private func session(_ day: String, rows: [WorkoutHistoryRecord]) -> WorkoutHistorySession {
+        WorkoutHistorySession(entryDate: day, workoutTitle: "Completed workout", records: rows)
+    }
+
+    private func row(_ name: String, day: String = "2026-12-02", code: String = "A",
+                     type: WorkoutSetType = .working, finished: Date? = Date(timeIntervalSince1970: 10)) -> WorkoutHistoryRecord {
+        WorkoutHistoryRecord(sessionID: UUID(), setID: UUID(), entryDate: day, workoutTitle: "Workout",
+            exerciseCode: code, exerciseName: name, setNumber: 1, weightUsed: 20, reps: 8, notes: nil,
+            completedAt: finished, setType: type)
+    }
+
+    private func infer(_ name: String) -> String? {
+        ["Bench": "chest", "Row": "lats", "Squat": "quads", "Hip Thrust": "glutes"][name]
+    }
+}
+
 final class WorkoutLoggingGuideStepTests: XCTestCase {
     func testLoggingGuideUsesOrderedUniqueStepsAndCorrectCompletionChoices() {
         let steps = WorkoutLoggingGuideStep.all

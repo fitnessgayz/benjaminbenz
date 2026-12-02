@@ -205,6 +205,8 @@ enum ClientWorkoutRoute {
     case resume(ActiveWorkoutSession)
     case copy(WorkoutHistoryCopyPlan)
     case squadTemplate(Workout, owner: UUID)
+    case recommendedAssigned(Workout)
+    case recommendedFocus(HomeWorkoutRecommendation.Focus, intensity: WorkoutGenerationIntensity?)
 }
 
 private struct ClientWorkoutRouteKey: EnvironmentKey {
@@ -431,6 +433,19 @@ struct ClientRootView: View {
                                         .id(plan.id)
                                         .navigationTitle("Log Workout")
                                         .navigationBarTitleDisplayMode(.inline)
+                                    case .recommendedAssigned(let workout):
+                                        WorkoutLoggingView(
+                                            workout: workout,
+                                            clientEmail: account.email,
+                                            suggestedExercises: ExerciseLibrary.items.map(\.exercise)
+                                                + (programStore.program?.workouts.flatMap(\.exercises) ?? []),
+                                            previewMode: programStore.isPreview
+                                        ) { EmptyView() }
+                                        .id(workout.id)
+                                        .navigationTitle("Log Workout")
+                                        .navigationBarTitleDisplayMode(.inline)
+                                    case .recommendedFocus(let focus, let intensity):
+                                        recommendedWorkoutGenerator(focus, intensity: intensity)
                                     case .squadTemplate(let workout, let owner):
                                         WorkoutLoggingView(
                                             workout: workout,
@@ -747,6 +762,7 @@ struct ClientRootView: View {
                 gymCheckIns: gymCheckIn,
                 openGymCheckIn: presentGymCheckIn,
                 activeWorkout: activeWorkout,
+                approvedExercises: exerciseLibraryStore.exercises,
                 openWorkouts: openHomeNextWorkout,
                 resumeWorkout: { session in openWorkout(.resume(session)) },
                 showsCommunityPreview: false,
@@ -1014,6 +1030,24 @@ struct ClientRootView: View {
             openWorkout(.resume(session))
             return
         }
+        switch requested {
+        case .recommendedFocus(let focus, let intensity):
+            openWorkout(.recommendedFocus(focus, intensity: intensity))
+            return
+        case .recommendedAssigned(let workoutID):
+            if let program = programStore.personalTrainingPrograms(for: account.email).first(where: {
+                $0.workouts.contains { $0.id == workoutID }
+            }), let workout = program.workouts.first(where: { $0.id == workoutID && !$0.exercises.isEmpty }),
+               programStore.workoutLayoutSaveState != .saving {
+                programStore.selectProgram(program.id)
+                openWorkout(.recommendedAssigned(workout))
+            } else {
+                openHomeNextWorkout(.routines)
+            }
+            return
+        default:
+            break
+        }
         let destination: HomeWorkoutDestination
         if case .personalTraining(let workoutID) = requested {
             if let program = programStore.personalTrainingPrograms(for: account.email).first(where: {
@@ -1032,6 +1066,23 @@ struct ClientRootView: View {
         workoutChoicesRequest = UUID()
         routedWorkout = nil
         selectTab(.workouts)
+    }
+
+    @ViewBuilder
+    private func recommendedWorkoutGenerator(_ focus: HomeWorkoutRecommendation.Focus,
+                                              intensity: WorkoutGenerationIntensity?) -> some View {
+        let defaults = fitnessGoals.goals?.generatorPreferences ?? .init()
+        let preferences = focus.preferences(from: defaults, suggestedIntensity: intensity)
+        #if DEBUG
+        if programStore.isPreview {
+            WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library,
+                                 initialPreferences: preferences, clientEmail: account.email)
+        } else {
+            WorkoutGeneratorView(clientEmail: account.email, initialPreferences: preferences)
+        }
+        #else
+        WorkoutGeneratorView(clientEmail: account.email, initialPreferences: preferences)
+        #endif
     }
 
     private func openWorkout(_ route: ClientWorkoutRoute) {

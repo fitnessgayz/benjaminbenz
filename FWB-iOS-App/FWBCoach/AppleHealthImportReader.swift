@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import Combine
 
 @MainActor
 protocol AppleHealthImportReading {
@@ -77,6 +78,31 @@ final class AppleHealthImportReader: AppleHealthImportReading {
         try await healthStore.requestAuthorization(toShare: [], read: Set(types(for: categories)))
     }
 
+    private var homeTypes: [HKSampleType] { [HKCategoryType(.sleepAnalysis), HKQuantityType(.stepCount)] }
+
+    func requestHomeAccess() async throws {
+        guard isAvailable else { throw AppleHealthImportError.unavailable }
+        try await healthStore.requestAuthorization(toShare: [], read: Set(homeTypes))
+    }
+
+    func readHome(now: Date) async -> AppleHealthHomeSnapshot {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        async let steps = try? dailyStatistics(.stepCount, unit: .count(), options: .cumulativeSum,
+                                               since: yesterday, until: now)
+        async let sleep = try? sleepIntervals(since: now.addingTimeInterval(-24 * 60 * 60), until: now)
+        let (counts, sleepSamples) = await (steps, sleep)
+        func count(for day: Date) -> Int? {
+            AppleHealthImportRules.valid(counts?[AppleHealthImportRules.day(day)], in: 0...200_000)
+                .map { Int($0.rounded(.down)) }
+        }
+        return AppleHealthHomeSnapshot(
+            date: now, recentSleepMinutes: AppleHealthHomeSnapshot.recentSleep(in: sleepSamples ?? [], asOf: now),
+            todaySteps: count(for: today), yesterdaySteps: count(for: yesterday)
+        )
+    }
+
     func read(categories: Set<AppleHealthImportCategory>, now: Date) async throws -> AppleHealthImportSnapshot {
         guard isAvailable else { throw AppleHealthImportError.unavailable }
         let calendar = Calendar.current
@@ -118,13 +144,7 @@ final class AppleHealthImportReader: AppleHealthImportReading {
             for (day, value) in heart { days[day]?.restingHeartRate = AppleHealthImportRules.valid(value, in: 20...300) }
             let hrv = try await dailyStatistics(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), options: .discreteAverage, since: since, until: now)
             for (day, value) in hrv { days[day]?.hrvMS = AppleHealthImportRules.valid(value, in: 0...2_000) }
-            let sleep = try await samples(type: HKCategoryType(.sleepAnalysis), since: since, until: now, limit: 20_001, strictStart: false)
-                .compactMap { $0 as? HKCategorySample }
-                .filter { [HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
-                           HKCategoryValueSleepAnalysis.asleepCore.rawValue,
-                           HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
-                           HKCategoryValueSleepAnalysis.asleepREM.rawValue].contains($0.value) }
-                .map { DateInterval(start: $0.startDate, end: $0.endDate) }
+            let sleep = try await sleepIntervals(since: since, until: now)
             for offset in 0..<30 {
                 let start = calendar.date(byAdding: .day, value: offset, to: since)!
                 let end = min(calendar.date(byAdding: .day, value: 1, to: start)!, now)
@@ -175,10 +195,18 @@ final class AppleHealthImportReader: AppleHealthImportReading {
     }
 
     func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void) {
+        observe(types: types(for: categories), changed: changed)
+    }
+
+    func observeHome(changed: @escaping @MainActor () async -> Void) {
+        observe(types: homeTypes, changed: changed)
+    }
+
+    private func observe(types: [HKSampleType], changed: @escaping @MainActor () async -> Void) {
         stopObserving()
         guard isAvailable else { return }
         let generation = observationGeneration
-        for type in types(for: categories) {
+        for type in types {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
                 guard error == nil else { completion(); return }
                 Task { @MainActor [weak self] in
@@ -217,6 +245,17 @@ final class AppleHealthImportReader: AppleHealthImportReading {
         return result
     }
 
+    private func sleepIntervals(since: Date, until: Date) async throws -> [DateInterval] {
+        let asleep = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
+        return try await samples(type: HKCategoryType(.sleepAnalysis), since: since, until: until,
+                                 limit: 20_001, strictStart: false)
+            .compactMap { sample in
+                guard let stage = sample as? HKCategorySample, asleep.contains(stage.value),
+                      stage.startDate < stage.endDate else { return nil }
+                return DateInterval(start: stage.startDate, end: stage.endDate)
+            }
+    }
+
     private func samples(type: HKSampleType, since: Date, until: Date, limit: Int, strictStart: Bool = true) async throws -> [HKSample] {
         try await withCheckedThrowingContinuation { continuation in
             let query = HKSampleQuery(sampleType: type,
@@ -235,7 +274,8 @@ final class AppleHealthImportReader: AppleHealthImportReading {
             let query = HKStatisticsCollectionQuery(quantityType: HKQuantityType(identifier), quantitySamplePredicate:
                 HKQuery.predicateForSamples(withStart: since, end: until), options: options,
                 anchorDate: Calendar.current.startOfDay(for: since), intervalComponents: DateComponents(day: 1))
-            query.initialResultsHandler = { _, collection, error in
+            query.initialResultsHandler = { [healthStore] query, collection, error in
+                healthStore.stop(query)
                 if let error { continuation.resume(throwing: error); return }
                 var result: [Date: Double] = [:]
                 collection?.enumerateStatistics(from: since, to: until) { item, _ in
@@ -267,5 +307,68 @@ final class AppleHealthImportReader: AppleHealthImportReading {
         case .dance, .cardioDance: "Dance"
         default: "Apple Health workout"
         }
+    }
+}
+
+/// Home has its own opt-in and never hands these readings to account sharing.
+@MainActor
+final class AppleHealthHomeStore: ObservableObject {
+    @Published private(set) var snapshot: AppleHealthHomeSnapshot?
+    @Published private(set) var isAuthorizing = false
+    @Published private(set) var authorizationError = false
+    private let reader = AppleHealthImportReader()
+    private var observationID: UUID?
+    private var isRefreshing = false
+    private var refreshRequested = false
+
+    var isAvailable: Bool { reader.isAvailable }
+    var todaySnapshot: AppleHealthHomeSnapshot? {
+        guard let snapshot, Calendar.current.isDateInToday(snapshot.date) else { return nil }
+        return snapshot
+    }
+
+    func authorize() async -> Bool {
+        guard !isAuthorizing else { return false }
+        isAuthorizing = true
+        authorizationError = false
+        defer { isAuthorizing = false }
+        do {
+            try await reader.requestHomeAccess()
+            return !Task.isCancelled
+        } catch {
+            authorizationError = !Task.isCancelled
+            return false
+        }
+    }
+
+    func start() async {
+        guard isAvailable, observationID == nil else { return }
+        observationID = UUID()
+        reader.observeHome { [weak self] in await self?.refresh() }
+        await refresh()
+    }
+
+    func stop() {
+        observationID = nil
+        isRefreshing = false
+        refreshRequested = false
+        reader.stopObserving()
+        snapshot = nil
+    }
+
+    func refresh() async {
+        guard let observationID else { return }
+        if isRefreshing {
+            refreshRequested = true
+            return
+        }
+        isRefreshing = true
+        repeat {
+            refreshRequested = false
+            let next = await reader.readHome(now: Date())
+            guard observationID == self.observationID else { return }
+            if !Task.isCancelled { snapshot = next }
+        } while refreshRequested && !Task.isCancelled
+        isRefreshing = false
     }
 }

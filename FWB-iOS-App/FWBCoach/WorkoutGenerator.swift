@@ -160,6 +160,115 @@ struct WorkoutGenerationPreferences: Equatable {
     }
 }
 
+enum HomeWorkoutRecommendation {
+    struct Focus: Equatable {
+        let preset: WorkoutGenerationFocus
+        var muscles: Set<WorkoutGenerationFocus> = []
+
+        var title: String { preferences(from: .init()).focusTitle }
+
+        func preferences(from defaults: WorkoutGenerationPreferences,
+                         suggestedIntensity: WorkoutGenerationIntensity? = nil) -> WorkoutGenerationPreferences {
+            var preferences = defaults
+            preferences.focus = preset
+            preferences.selectedMuscles = muscles
+            preferences.style = .strength
+            if let suggestedIntensity { preferences.intensity = suggestedIntensity }
+            return preferences.normalized
+        }
+    }
+
+    struct Basis {
+        let trainedMuscles: Set<WorkoutGenerationFocus>
+        let assignedWorkout: Workout?
+    }
+
+    private static let upper: [WorkoutGenerationFocus] = [.chest, .back, .shoulders, .biceps, .triceps]
+    private static let lower: [WorkoutGenerationFocus] = [.quads, .glutes, .hamstrings, .calves, .adductors]
+
+    static func make(
+        history: [WorkoutHistorySession], workouts: [Workout], catalog: [String: ApprovedExercise],
+        inferPrimaryMuscle: (String) -> String?
+    ) -> Basis? {
+        func muscle(for name: String) -> WorkoutGenerationFocus? {
+            let exercise = catalog[ExerciseNameIdentity.key(for: name)]
+            if let exercise, WorkoutGenerator.isRecoveryMovement(exercise) { return nil }
+            return focus(for: exercise?.primaryMuscle) ?? focus(for: inferPrimaryMuscle(name))
+        }
+
+        // The history table can include autosaved rows. Legacy completed logs
+        // predate completion timestamps and have no session or set identity.
+        func completedStrengthRows(_ session: WorkoutHistorySession) -> [WorkoutHistoryRecord] {
+            session.records.filter { row in
+                guard !row.isCardio && !row.isWarmUp else { return false }
+                let approved = catalog[ExerciseNameIdentity.key(for: row.exerciseName)]
+                if let approved, WorkoutGenerator.isRecoveryMovement(approved) { return false }
+                let legacy = row.source == "legacy" && row.sessionID == nil && row.setID == nil && (row.reps ?? 0) > 0
+                return (row.completedAt != nil || legacy)
+                    && (row.countsTowardWorkingMetrics || (row.resolvedSetType == .timed && muscle(for: row.exerciseName) != nil))
+            }
+        }
+
+        var latest: (day: String, finished: Date, rows: [WorkoutHistoryRecord])?
+        for session in history {
+            if let latest, session.entryDate < latest.day { continue }
+            let rows = completedStrengthRows(session)
+            guard !rows.isEmpty else { continue }
+            let finished = rows.compactMap(\.completedAt).max() ?? .distantPast
+            if let latest, session.entryDate == latest.day, finished <= latest.finished { continue }
+            latest = (session.entryDate, finished, rows)
+        }
+        guard let latest else { return nil }
+
+        let trainedMuscles = Set(Set(latest.rows.map(\.exerciseName)).compactMap { muscle(for: $0) })
+        guard !trainedMuscles.isEmpty else { return nil }
+
+        let ranked = workouts.compactMap { workout -> (workout: Workout, overlap: Int, total: Int)? in
+            let targets = Set(workout.exercises.compactMap { muscle(for: $0.name) })
+            let overlap = targets.intersection(trainedMuscles).count
+            guard overlap < targets.count else { return nil }
+            return (workout, overlap, targets.count)
+        }
+        let assigned = ranked.min { left, right in
+            let leftRatio = left.overlap * right.total
+            let rightRatio = right.overlap * left.total
+            if leftRatio != rightRatio { return leftRatio < rightRatio }
+            return left.total - left.overlap > right.total - right.overlap
+        }?.workout
+        return Basis(trainedMuscles: trainedMuscles, assignedWorkout: assigned)
+    }
+
+    static func nextFocus(after trained: Set<WorkoutGenerationFocus>) -> Focus {
+        let freshUpper = upper.filter { !trained.contains($0) }
+        let freshLower = lower.filter { !trained.contains($0) }
+        if freshUpper.count == upper.count && freshLower.count == lower.count { return Focus(preset: .fullBody) }
+        if freshLower.count == lower.count { return Focus(preset: .lowerBody) }
+        if freshUpper.count == upper.count { return Focus(preset: .upperBody) }
+        let fresh = freshLower.count >= freshUpper.count ? freshLower : freshUpper
+        if !fresh.isEmpty { return Focus(preset: .fullBody, muscles: Set(fresh.prefix(2))) }
+        if !trained.contains(.core) { return Focus(preset: .core) }
+        return Focus(preset: .recoveryFull)
+    }
+
+    private static func focus(for muscle: String?) -> WorkoutGenerationFocus? {
+        guard let muscle else { return nil }
+        switch ExerciseNameIdentity.displayKey(for: muscle) {
+        case "chest", "pecs", "pectorals": return .chest
+        case "back", "lats", "latissimus dorsi", "traps", "upper back", "lower back": return .back
+        case "shoulders", "delts", "deltoids", "front delts", "side delts", "rear delts": return .shoulders
+        case "quads", "quadriceps": return .quads
+        case "glute", "glutes", "gluteus maximus", "gluteus medius": return .glutes
+        case "hamstring", "hamstrings": return .hamstrings
+        case "calf", "calves": return .calves
+        case "bicep", "biceps": return .biceps
+        case "tricep", "triceps": return .triceps
+        case "core", "abs", "abdominals", "obliques": return .core
+        case "adductor", "adductors", "inner thighs": return .adductors
+        default: return nil
+        }
+    }
+}
+
 struct GeneratedWorkoutExercise: Identifiable, Equatable {
     let source: ApprovedExercise
     let sets: Int
@@ -437,7 +546,7 @@ enum WorkoutGenerator {
         }
     }
 
-    private static func isRecoveryMovement(_ entry: ApprovedExercise) -> Bool {
+    static func isRecoveryMovement(_ entry: ApprovedExercise) -> Bool {
         ["mobility", "stretch", "stretching", "flexibility", "recovery"].contains(nameKey(entry.movementPattern))
     }
 

@@ -13,6 +13,7 @@ struct ClientDashboardView: View {
     let gymCheckIns: GymCheckInStore
     let openGymCheckIn: () -> Void
     @ObservedObject var activeWorkout: ActiveWorkoutSessionStore
+    let approvedExercises: [ApprovedExercise]
     let openWorkouts: (HomeWorkoutDestination) -> Void
     let resumeWorkout: (ActiveWorkoutSession) -> Void
     var showsCommunityPreview = true
@@ -99,7 +100,7 @@ struct ClientDashboardView: View {
                         account: account,
                         clientEmail: account.email,
                         assignedWorkouts: assignedWorkouts,
-                        recommendedWorkouts: program == nil ? [] : assignedWorkouts,
+                        approvedExercises: approvedExercises,
                         suggestedExercises: ExerciseLibrary.items.map(\.exercise) + (program?.workouts.flatMap(\.exercises) ?? []),
                         previewMode: store.isPreview,
                         activeSession: activeWorkout.session,
@@ -252,6 +253,8 @@ struct AtariMascotView: View {
 
 enum HomeWorkoutDestination: Equatable {
     case routines, personalTraining(UUID), trainer
+    case recommendedAssigned(UUID)
+    case recommendedFocus(HomeWorkoutRecommendation.Focus, intensity: WorkoutGenerationIntensity?)
 
     static func forScheduledPlan(source: CalendarWorkoutPlan.Source, workoutID: UUID,
                                  eligibleAssignedIDs: Set<UUID>) -> Self? {
@@ -267,7 +270,7 @@ private struct ClientHomeWeekPlanner: View {
     let account: SignedInAccount
     let clientEmail: String
     let assignedWorkouts: [Workout]
-    let recommendedWorkouts: [Workout]
+    let approvedExercises: [ApprovedExercise]
     let suggestedExercises: [Exercise]
     let previewMode: Bool
     let activeSession: ActiveWorkoutSession?
@@ -287,12 +290,16 @@ private struct ClientHomeWeekPlanner: View {
     @State private var selectedMetric = 0
     @State private var lastRefreshAt: Date?
     @State private var historyChanged = false
+    @State private var recommendationCatalog: [String: ApprovedExercise] = [:]
+    @StateObject private var homeHealth = AppleHealthHomeStore()
+    @AppStorage private var usesHealthRecommendations: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let columns: ClientHomeColumns?
 
     init(account: SignedInAccount, clientEmail: String, assignedWorkouts: [Workout],
-         recommendedWorkouts: [Workout], suggestedExercises: [Exercise], previewMode: Bool,
+         approvedExercises: [ApprovedExercise], suggestedExercises: [Exercise], previewMode: Bool,
          activeSession: ActiveWorkoutSession?, columns: ClientHomeColumns?,
          gymCheckIns: GymCheckInStore, openGymCheckIn: @escaping () -> Void,
          openWorkouts: @escaping (HomeWorkoutDestination) -> Void,
@@ -300,7 +307,7 @@ private struct ClientHomeWeekPlanner: View {
         self.account = account
         self.clientEmail = clientEmail
         self.assignedWorkouts = assignedWorkouts
-        self.recommendedWorkouts = recommendedWorkouts
+        self.approvedExercises = approvedExercises
         self.suggestedExercises = suggestedExercises
         self.previewMode = previewMode
         self.activeSession = activeSession
@@ -309,6 +316,9 @@ private struct ClientHomeWeekPlanner: View {
         self.openGymCheckIn = openGymCheckIn
         self.openWorkouts = openWorkouts
         self.resumeWorkout = resumeWorkout
+        _usesHealthRecommendations = AppStorage(
+            wrappedValue: false, "homeHealthRecommendations.\(account.id.uuidString.lowercased())"
+        )
     }
 
     private var weekDates: [Date] {
@@ -346,7 +356,7 @@ private struct ClientHomeWeekPlanner: View {
                     < (right.records.compactMap(\.completedAt).max() ?? .distantPast)
             }
     }
-    private var nextWorkout: (title: String, day: String, destination: HomeWorkoutDestination)? {
+    private var nextWorkout: (title: String, detail: String, destination: HomeWorkoutDestination)? {
         let assignedIDs = Set(assignedWorkouts.map(\.id))
         let upcoming = entries.filter { $0.date >= key(today) && $0.completedAt == nil }.sorted {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
@@ -361,18 +371,22 @@ private struct ClientHomeWeekPlanner: View {
             return (title, day, destination)
         }
 
-        let available = recommendedWorkouts.filter { assignedIDs.contains($0.id) && !$0.exercises.isEmpty }
-        guard let first = available.first else { return nil }
-        let suggested: Workout
-        if let lastWorkout,
-           let index = available.firstIndex(where: {
-               $0.title.fwbWorkoutDisplayTitle.caseInsensitiveCompare(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle) == .orderedSame
-           }) {
-            suggested = available[(index + 1) % available.count]
-        } else {
-            suggested = first
+        let available = assignedWorkouts.filter { !$0.exercises.isEmpty }
+        if let recommendation = HomeWorkoutRecommendation.make(
+            history: loggedWorkouts, workouts: available, catalog: recommendationCatalog,
+            inferPrimaryMuscle: ExerciseMuscleHighlight.inferredPrimaryMuscle(for:)
+        ) {
+            if let workout = recommendation.assignedWorkout {
+                return (workout.title, "Based on your last strength workout", .recommendedAssigned(workout.id))
+            }
+            let focus = HomeWorkoutRecommendation.nextFocus(after: recommendation.trainedMuscles)
+            let intensity = usesHealthRecommendations ? homeHealth.todaySnapshot?.suggestedIntensity : nil
+            return (focus.title, "Based on your last strength workout",
+                    .recommendedFocus(focus, intensity: intensity))
         }
-        return (suggested.title, "Ready when you are", .personalTraining(suggested.id))
+
+        guard let first = available.first else { return nil }
+        return (first.title, "Ready when you are", .personalTraining(first.id))
     }
 
     private func dateFromKey(_ value: String) -> Date? {
@@ -397,6 +411,9 @@ private struct ClientHomeWeekPlanner: View {
                 .frame(width: columns?.leadingWidth, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 16) {
                 workoutCard
+                if !previewMode && homeHealth.isAvailable {
+                    AppleHealthHomeCard(store: homeHealth, isEnabled: $usesHealthRecommendations)
+                }
                 if let achievementSnapshot {
                     homeWins(achievementSnapshot)
                 }
@@ -408,6 +425,25 @@ private struct ClientHomeWeekPlanner: View {
         .onAppear { reloadCalendar() }
         .task {
             await refresh(force: true)
+        }
+        .task(id: approvedExercises) {
+            let exercises = approvedExercises
+            let index = await Task.detached(priority: .utility) {
+                ExerciseNameIdentity.catalogEntriesByName(exercises)
+            }.value
+            guard !Task.isCancelled else { return }
+            recommendationCatalog = index
+        }
+        .task(id: usesHealthRecommendations) {
+            if usesHealthRecommendations && !previewMode { await homeHealth.start() }
+            else { homeHealth.stop() }
+        }
+        .onDisappear { homeHealth.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await homeHealth.refresh() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            Task { await homeHealth.refresh() }
         }
         .navigationDestination(isPresented: $isShowingCopy) {
             if let copyPlan {
@@ -610,6 +646,11 @@ private struct ClientHomeWeekPlanner: View {
 
     private var nextWorkoutSection: some View {
         let recommendation = nextWorkout
+        let (isSuggestedFocus, detailIcon) = switch recommendation?.destination {
+        case .recommendedFocus: (true, "sparkles")
+        case .recommendedAssigned: (false, "sparkles")
+        default: (false, "calendar")
+        }
         return VStack(alignment: .leading, spacing: 8) {
             Text(recommendation?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Choose your next workout")
                 .font(FWBFont.title2.weight(.bold))
@@ -617,14 +658,15 @@ private struct ClientHomeWeekPlanner: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let recommendation {
-                Label(recommendation.day, systemImage: "calendar")
+                Label(recommendation.detail, systemImage: detailIcon)
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
             Button {
                 openWorkouts(recommendation?.destination ?? .routines)
             } label: {
-                Label("Start workout", systemImage: "play")
+                Label(isSuggestedFocus ? "Build workout" : "Start workout",
+                      systemImage: isSuggestedFocus ? "sparkles" : "play")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .accessibilityIdentifier("home.startNextWorkout")
@@ -1135,7 +1177,7 @@ struct WorkoutLibraryView: View {
         let requestsTrainerProgram = switch homeDestination {
         case .personalTraining: true
         case nil: initiallySelected
-        case .trainer, .routines: false
+        case .trainer, .routines, .recommendedAssigned, .recommendedFocus: false
         }
         _section = State(initialValue: homeDestination == .trainer ? .trainer : .routines)
         _opensRequestedTrainerProgram = State(initialValue: requestsTrainerProgram)
