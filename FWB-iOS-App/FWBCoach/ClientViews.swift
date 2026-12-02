@@ -2713,6 +2713,7 @@ struct ExerciseDemoLink: View {
 }
 
 struct AccountView: View {
+    @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
     let account: SignedInAccount
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
@@ -2837,7 +2838,7 @@ struct AccountView: View {
                         }
                     }
                     SettingsGroup(title: "TRAINING") {
-                        if !account.isCoach, !programStore.isPreview, matches("Fitness goals questionnaire") {
+                        if fitnessGoalsStore != nil, !account.isCoach, !programStore.isPreview, matches("Fitness goals questionnaire") {
                             NavigationLink {
                                 ClientFitnessGoalsDestination()
                             } label: {

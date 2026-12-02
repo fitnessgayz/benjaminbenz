@@ -662,7 +662,7 @@ struct ClientRootView: View {
                    perform: updateWorkoutLoggerVisibility)
         .environment(\.workoutGymCheckIn, workoutGymCheckInContext)
         .environment(\.openClientSpotterNotification, openSpotterNotification)
-        .environment(\.clientFitnessGoalsStore, fitnessGoals)
+        .environment(\.clientFitnessGoalsStore, fitnessGoals.hasLoaded ? fitnessGoals : nil)
         .environment(\.clientFitnessGoalsPreference, fitnessGoals.goals)
         .environment(\.clientMotionDisabled, true)
     }
@@ -1047,6 +1047,7 @@ struct ClientRootView: View {
 }
 
 private struct ClientTrainingProfileView<Settings: View>: View {
+    @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
     let account: SignedInAccount
     @ObservedObject var programs: ClientProgramStore
     @ObservedObject var profilePhoto: ProfilePhotoStore
@@ -1141,7 +1142,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .buttonStyle(.plain)
-                if !account.isCoach && !programs.isPreview {
+                if fitnessGoalsStore != nil && !account.isCoach && !programs.isPreview {
                     NavigationLink {
                         ClientFitnessGoalsDestination()
                     } label: {
