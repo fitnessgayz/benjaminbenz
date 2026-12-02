@@ -472,7 +472,7 @@ enum WorkoutGenerator {
         let target = repInfo(source.defaultReps)
         let goal = preferences.isRecovery ? nil : preferences.trainingGoal
         let reps = goal.flatMap { goal in
-            target?.timed == false ? goal.reps + ((target?.target.contains("/side") == true) ? " each" : "") : nil
+            target?.timed == false ? goal.reps(for: intensity) + ((target?.target.contains("/side") == true) ? " each" : "") : nil
         } ?? source.defaultReps.trimmingCharacters(in: .whitespacesAndNewlines)
         return GeneratedWorkoutExercise(source: source,
                                         sets: preferences.isRecovery ? min(2, source.defaultSets) : min(cap, max(1, source.defaultSets + delta)),

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkoutProgramGeneratorView: View {
     let clientEmail: String
+    var initialFitnessGoals: ClientFitnessGoals? = nil
     var suggestedExercises: [Exercise] = []
     var previewMode = false
     var onSaved: ((GeneratedWorkoutProgram) -> Void)? = nil
@@ -9,6 +10,7 @@ struct WorkoutProgramGeneratorView: View {
     @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @StateObject private var libraryStore = ExerciseLibraryStore()
     @State private var answers = WorkoutProgramAnswers()
+    @State private var didApplyFitnessGoals = false
     @State private var step = 0
     @State private var bodyWeight = ""
     @State private var acceptedHealthTerms = false
@@ -83,7 +85,14 @@ struct WorkoutProgramGeneratorView: View {
             }
             .withoutClientTabDock()
         }
-        .task { await loadLibrary() }
+        .task {
+            if !didApplyFitnessGoals {
+                didApplyFitnessGoals = true
+                if let goal = initialFitnessGoals?.programGoal { answers.goal = goal }
+                if let experience = initialFitnessGoals?.programExperience { answers.experience = experience }
+            }
+            await loadLibrary()
+        }
     }
 
     private var introduction: some View {

@@ -1093,6 +1093,8 @@ extension ClientProgramStore {
 }
 
 struct WorkoutLibraryView: View {
+    @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
+    @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
     private enum Section: String, CaseIterable, Identifiable {
         case routines = "Routines"
         case trainer = "GRUNTR Trainer"
@@ -1231,6 +1233,7 @@ struct WorkoutLibraryView: View {
         .navigationDestination(isPresented: $isGeneratingProgram) {
             WorkoutProgramGeneratorView(
                 clientEmail: clientEmail,
+                initialFitnessGoals: fitnessGoals,
                 suggestedExercises: suggestedExercises,
                 previewMode: store.isPreview,
                 onSaved: { program in
@@ -1647,10 +1650,12 @@ struct WorkoutLibraryView: View {
                     if store.isPreview {
                         WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library, clientEmail: clientEmail)
                     } else {
-                        WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                        WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                             initialPreferences: fitnessGoals?.generatorPreferences ?? .init())
                     }
                     #else
-                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                             initialPreferences: fitnessGoals?.generatorPreferences ?? .init())
                     #endif
                 } label: {
                     WorkoutTrainingChoiceRow(
@@ -1661,6 +1666,15 @@ struct WorkoutLibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.quickStart.generate")
+
+                if fitnessGoalsStore != nil && !store.isPreview {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                    } label: {
+                        Label("Fitness goals", systemImage: "target")
+                            .frame(minHeight: 44)
+                    }
+                }
             }
             .padding(FWBLayout.pagePadding)
         }
@@ -2732,6 +2746,7 @@ struct AccountView: View {
     @State private var settingsSearch = ""
     @State private var notificationPermissionLabel: String?
     @State private var isImportingWorkoutCSV = false
+    @State private var isInvitingFriend = false
 
     private var membershipLabel: String? {
         guard let program = programStore.program else { return nil }
@@ -2822,6 +2837,14 @@ struct AccountView: View {
                         }
                     }
                     SettingsGroup(title: "TRAINING") {
+                        if !account.isCoach, !programStore.isPreview, matches("Fitness goals questionnaire") {
+                            NavigationLink {
+                                ClientFitnessGoalsDestination()
+                            } label: {
+                                SettingsRow(title: "Fitness goals", icon: "target", trailingIcon: "chevron.right")
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if matches("Workout settings") {
                             settingsLink(.workoutSettings, title: "Workout settings", icon: "dumbbell") {
                                 WorkoutSettingsView()
@@ -2894,9 +2917,9 @@ struct AccountView: View {
                                 ClientTutorialVideoView()
                             }.accessibilityIdentifier("settings.appTutorial")
                         }
-                        if matches("Invite a friend share GRUNTR") {
-                            ShareLink(item: AppConfiguration.publicWebsiteURL, message: Text("Join me on GRUNTR.")) {
-                                SettingsRow(title: "Invite a friend", icon: "person.badge.plus", trailingIcon: "square.and.arrow.up")
+                        if !account.isCoach, !programStore.isPreview, matches("Invite a friend share GRUNTR") {
+                            Button { isInvitingFriend = true } label: {
+                                SettingsRow(title: "Invite a friend", icon: "person.badge.plus", trailingIcon: "chevron.right")
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("settings.inviteFriend")
@@ -2950,6 +2973,9 @@ struct AccountView: View {
         .sheet(isPresented: $isImportingWorkoutCSV) {
             WorkoutCSVImportView(clientEmail: account.email)
         }
+        .sheet(isPresented: $isInvitingFriend) {
+            InviteFriendView(accountID: account.id)
+        }
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             notificationPermissionLabel = switch settings.authorizationStatus {
@@ -2958,6 +2984,94 @@ struct AccountView: View {
             case .notDetermined: "Not set"
             @unknown default: nil
             }
+        }
+    }
+}
+
+struct MemberInviteResponse: Decodable {
+    let inviteUrl: URL?
+    let error: String?
+
+    var verifiedInviteURL: URL? {
+        guard let inviteUrl, let parts = URLComponents(url: inviteUrl, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.host == "benjaminbenz.com",
+              parts.user == nil, parts.password == nil, parts.port == nil, parts.query == nil,
+              parts.percentEncodedPath == "/client-access-request.html",
+              let fragment = parts.percentEncodedFragment,
+              fragment.range(of: #"^invite=[0-9a-f]{64}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return inviteUrl
+    }
+}
+
+private struct InviteFriendView: View {
+    let accountID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var inviteURL: URL?
+    @State private var creating = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Each invite link can be used once and expires in 7 days. Your friend verifies their email to set up their account.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                    if let inviteURL {
+                        ShareLink(item: inviteURL, message: Text("Join me on GRUNTR.")) {
+                            Label("Share invite", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("settings.shareFriendInvite")
+                    } else {
+                        Button(creating ? "Creating invite…" : "Create invite link") {
+                            Task { await createLink() }
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(creating)
+                        .accessibilityIdentifier("settings.createFriendInvite")
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
+                    }
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.fwbBackground.ignoresSafeArea())
+            .navigationTitle("Invite a friend")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+
+    private func createLink() async {
+        guard !creating else { return }
+        creating = true
+        errorMessage = nil
+        defer { creating = false }
+        let fallback = "Couldn’t create an invite. Try again."
+        do {
+            let client = AppConfiguration.supabase
+            let session = try await client.auth.session
+            guard session.user.id == accountID else {
+                errorMessage = "Sign in to invite a friend."
+                return
+            }
+            let response: MemberInviteResponse = try await client.functions.invoke(
+                "request-client-access", options: FunctionInvokeOptions(body: ["action": "issue_member_invite"])
+            )
+            if let link = response.verifiedInviteURL { inviteURL = link }
+            else { errorMessage = response.error ?? fallback }
+        } catch FunctionsError.httpError(_, let data) {
+            errorMessage = (try? JSONDecoder().decode(MemberInviteResponse.self, from: data))?.error ?? fallback
+        } catch {
+            errorMessage = fallback
         }
     }
 }

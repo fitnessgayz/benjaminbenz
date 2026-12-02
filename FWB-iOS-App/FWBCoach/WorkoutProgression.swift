@@ -181,13 +181,14 @@ enum WorkoutProgression {
         WorkoutProgressionRecommendation(kind: kind, reason: reason, targets: targets)
     }
     static func recommend(config: WorkoutProgressionConfig, history: [WorkoutHistoryRecord], now: Date = Date(),
-                          excludedSessionID: UUID? = nil, historyComplete: Bool = true) -> WorkoutProgressionRecommendation {
+                          excludedSessionID: UUID? = nil, historyComplete: Bool = true, goalBased: Bool = false) -> WorkoutProgressionRecommendation {
         recommend(config: config, inputs: history.filter { exerciseKey($0.exerciseName) == config.exerciseKey }.map { WorkoutProgressionHistoryInput($0) }, now: now,
-            excludedSessionID: excludedSessionID?.uuidString.lowercased(), historyComplete: historyComplete)
+            excludedSessionID: excludedSessionID?.uuidString.lowercased(), historyComplete: historyComplete,
+            requiresRecordedEffort: goalBased, goalBased: goalBased)
     }
     static func recommend(config: WorkoutProgressionConfig, inputs: [WorkoutProgressionHistoryInput], now: Date,
                           excludedSessionID: String? = nil, historyComplete: Bool = true,
-                          requiresRecordedEffort: Bool = false) -> WorkoutProgressionRecommendation {
+                          requiresRecordedEffort: Bool = false, goalBased: Bool = false) -> WorkoutProgressionRecommendation {
         guard normalizedConfig(config) != nil else {
             return result("unavailable", "Set a valid rep range, working-set count, effort target, and weight increment first.")
         }
@@ -264,6 +265,9 @@ enum WorkoutProgression {
         }
         let latest = assess(first)
         guard latest.comparable || latest.legacy else { return result("baseline", "Your latest session is incomplete or uses different targets. Log a complete session with this plan first.") }
+        if goalBased && (!latest.fresh || latest.rows.contains { ($0.reps ?? 0) < Double(config.repMin) }) {
+            return result("baseline", "Choose a comfortable weight for this rep range and log a complete set first.")
+        }
         if latest.legacy { return result("hold", "Repeat your last working weights. Earlier logs did not save the planned targets, so they cannot justify an increase.", latest.targets) }
         guard latest.fresh else { return result("hold", "Your last comparable workout was over 42 days ago. Re-establish these targets before progressing.", latest.targets) }
         let recent = sessions.filter { $0.time > latestAmbiguousTime }.prefix(config.requiredSessions).map(assess)

@@ -613,6 +613,18 @@ final class WorkoutGeneratorTests: XCTestCase {
         XCTAssertNotEqual(GeneratedWorkoutLaunch(plan: plan).workout.title, launch.workout.title)
     }
 
+    func testFitnessQuestionnairePrefillsTrainerAndUsesBeginnerStrengthRange() throws {
+        let goals = ClientFitnessGoals(goal: "strength", experience: "new", firstLoginRequired: false)
+        XCTAssertEqual(goals.programGoal, .strength)
+        XCTAssertEqual(goals.programExperience, .beginner)
+        XCTAssertEqual(goals.generatorPreferences.intensity, .easy)
+
+        let plan = try WorkoutGenerator.generate(library: library(), history: [],
+            preferences: goals.generatorPreferences, seed: 42, now: now)
+        XCTAssertTrue(plan.exercises.contains { $0.prescription.contains("8-12") })
+        XCTAssertFalse(plan.exercises.contains { $0.prescription.contains("5-8") })
+    }
+
     func testWeeklyProgramsRespectFrequencyGoalEquipmentAndTime() throws {
         for days in 1...6 {
             for goal in WorkoutProgramGoal.allCases {
@@ -631,7 +643,7 @@ final class WorkoutGeneratorTests: XCTestCase {
                                 XCTAssertFalse(session.launch.exercises.isEmpty)
                                 for exercise in session.launch.workout.exercises {
                                     let target = exercise.prescription
-                                    XCTAssertTrue(target.contains(goal.reps) || target.contains("sec"), target)
+                                    XCTAssertTrue(target.contains(goal.reps(for: experience.intensity)) || target.contains("sec"), target)
                                     let draft = WorkoutSetDraft(exercise: exercise, setNumber: 1)
                                     XCTAssertFalse(draft.containsEntry)
                                 }
