@@ -21194,6 +21194,59 @@ function resetClientDashboardTab(tabName) {
 }
 
 function handleClientDashboardTabs() {
+  const createInvite = document.querySelector("[data-client-create-friend-invite]");
+  const shareInvite = document.querySelector("[data-client-share-friend-invite]");
+  const inviteUrl = document.querySelector("[data-client-friend-invite-url]");
+  const inviteStatus = document.querySelector("[data-client-friend-invite-status]");
+  const inviteResult = document.querySelector("[data-client-friend-invite-result]");
+  if (createInvite && shareInvite && inviteUrl && inviteStatus && inviteResult) {
+    shareInvite.textContent = navigator.share ? "Share invite" : "Copy link";
+    createInvite.addEventListener("click", async () => {
+      createInvite.disabled = true;
+      inviteStatus.textContent = "Creating invite…";
+      inviteResult.hidden = true;
+      inviteUrl.value = "";
+      try {
+        const response = await supabaseClient?.functions.invoke("request-client-access", {
+          body: { action: "issue_member_invite" }
+        });
+        if (response?.error) {
+          const detail = await response.error.context?.json?.().catch(() => null);
+          throw new Error(detail?.error || "Couldn’t create an invite. Try again.");
+        }
+        const link = response?.data?.inviteUrl;
+        if (typeof link !== "string" || !/^https:\/\/benjaminbenz\.com\/client-access-request\.html#invite=[0-9a-f]{64}$/.test(link)) {
+          throw new Error("Couldn’t create an invite. Try again.");
+        }
+        inviteUrl.value = link;
+        inviteResult.hidden = false;
+        createInvite.textContent = "Create another link";
+        inviteStatus.textContent = "Invite link ready.";
+      } catch (error) {
+        inviteStatus.textContent = error.message || "Couldn’t create an invite. Try again.";
+      } finally {
+        createInvite.disabled = false;
+      }
+    });
+    shareInvite.addEventListener("click", async () => {
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            text: "Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.\n\nTap my invite link to get started 👇",
+            url: inviteUrl.value
+          });
+        } else {
+          await navigator.clipboard.writeText(inviteUrl.value);
+          inviteStatus.textContent = "Invite link copied.";
+        }
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        inviteUrl.select();
+        inviteStatus.textContent = "Select and copy the invite link.";
+      }
+    });
+  }
+
   document.addEventListener("click", (event) => {
     const profileBack = event.target.closest("[data-client-profile-back]");
     if (profileBack) {
@@ -23611,35 +23664,6 @@ async function loadClientWorkoutLogHistory(clientEmail = activeClientEmail) {
   }
 }
 
-function configureClientInviteFriend() {
-  const link = document.querySelector("[data-client-invite-friend]");
-  if (!link) return;
-  const status = document.querySelector("[data-client-invite-status]");
-  link.addEventListener("click", async (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (!navigator.share && !navigator.clipboard?.writeText) return;
-    event.preventDefault();
-    status.hidden = true;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "GRUNTR", text: "Join me on GRUNTR.", url: link.href });
-        return;
-      } catch (error) {
-        if (error.name === "AbortError") return;
-      }
-    }
-
-    status.hidden = false;
-    try {
-      await navigator.clipboard.writeText(link.href);
-      status.textContent = "Invite link copied.";
-    } catch {
-      status.textContent = `Share this link: ${link.href}`;
-    }
-  });
-}
-
 async function loadDashboard() {
   if (!document.querySelector(".dashboard-page")) {
     return;
@@ -24788,7 +24812,6 @@ handleLogin();
 handleCoachPortalLogin();
 void restorePortalLogin();
 handlePasswordResetRequests();
-configureClientInviteFriend();
 globalThis.GRUNTR_WORKOUT_WARMUP?.install({
   keyForPanel: sessionWorkoutWarmUpKey,
   openLibrary: openClientExerciseLibrary
