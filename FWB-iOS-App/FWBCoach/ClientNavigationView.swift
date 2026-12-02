@@ -428,6 +428,7 @@ struct ClientRootView: View {
                                             workout: plan.workout,
                                             clientEmail: account.email,
                                             seedSession: plan.session,
+                                            confirmedRepeatGym: plan.confirmedGym,
                                             previewMode: programStore.isPreview
                                         ) { EmptyView() }
                                         .id(plan.id)

@@ -56,6 +56,156 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    func confirmingRepeatWorkoutGym(session: Binding<WorkoutHistorySession?>, clientEmail: String,
+                                    onConfirm: @escaping (WorkoutHistoryCopyPlan) -> Void) -> some View {
+        modifier(RepeatWorkoutGymConfirmation(session: session, clientEmail: clientEmail, onConfirm: onConfirm))
+    }
+}
+
+private struct RepeatWorkoutGymConfirmation: ViewModifier {
+    @Binding var session: WorkoutHistorySession?
+    let clientEmail: String
+    let onConfirm: (WorkoutHistoryCopyPlan) -> Void
+    @Environment(\.workoutGymCheckIn) private var gymCheckIn
+    @State private var confirmedPlan: WorkoutHistoryCopyPlan?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $session, onDismiss: startConfirmedWorkout) { session in
+            let previousGym = WorkoutGym.cleaned(WorkoutHistoryCopyPlan.initialGym(for: session, defaultGym: nil).name)
+            let checkedInGym = WorkoutGymCheckInContext.gymName(for: gymCheckIn.todayVisit,
+                                                               email: clientEmail, workoutDate: .now)
+            RepeatWorkoutGymSheet(previousGym: previousGym, checkedInGym: checkedInGym) { gym in
+                confirmedPlan = WorkoutHistoryCopyPlan(session: session, confirmedGym: gym)
+            }
+        }
+    }
+
+    private func startConfirmedWorkout() {
+        guard let plan = confirmedPlan else { return }
+        confirmedPlan = nil
+        onConfirm(plan)
+    }
+}
+
+private struct RepeatWorkoutGymSheet: View {
+    let previousGym: String?
+    let checkedInGym: String?
+    let onConfirm: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var gym: String
+    @FocusState private var isEditingGym: Bool
+
+    init(previousGym: String?, checkedInGym: String?, onConfirm: @escaping (String) -> Void) {
+        self.previousGym = previousGym
+        self.checkedInGym = checkedInGym
+        self.onConfirm = onConfirm
+        _gym = State(initialValue: previousGym ?? checkedInGym ?? "")
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Where are you training?")
+                    .font(FWBFont.title2.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Confirm the gym for this workout. Your exercise history will follow that selection.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+                gymField
+                if let previousGym {
+                    gymChoice(previousGym, label: "Previous gym", identifier: "workout.repeatGym.previous")
+                }
+                if let checkedInGym, !WorkoutGym.matches(previousGym, selectedGym: checkedInGym) {
+                    gymChoice(checkedInGym, label: "Today’s check-in", identifier: "workout.repeatGym.checkIn")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(24)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 4) {
+                Button {
+                    onConfirm(WorkoutGym.cleaned(gym) ?? "")
+                    dismiss()
+                } label: {
+                    Label("Start Workout", systemImage: "play.fill")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.repeatGym.start")
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("workout.repeatGym.cancel")
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .background(Color.fwbBackground)
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var gymField: some View {
+        HStack(spacing: 0) {
+            TextField("Gym, Home, or Outdoors", text: $gym)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($isEditingGym)
+                .submitLabel(.done)
+                .onSubmit { isEditingGym = false }
+                .padding(.leading, 12)
+                .accessibilityLabel("Workout gym")
+                .accessibilityIdentifier("workout.repeatGym.name")
+            Button {
+                isEditingGym = true
+            } label: {
+                Image(systemName: "pencil")
+                    .foregroundStyle(Color.fwbLime)
+                    .frame(width: 44, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit gym")
+            .accessibilityIdentifier("workout.repeatGym.edit")
+        }
+        .font(FWBFont.body)
+        .foregroundStyle(Color.fwbWarmWhite)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius))
+    }
+
+    private func gymChoice(_ name: String, label: String, identifier: String) -> some View {
+        let selected = WorkoutGym.matches(gym, selectedGym: name)
+        return Button {
+            gym = name
+            isEditingGym = false
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label)
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                    Text(name)
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").foregroundStyle(Color.fwbLime).accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 struct GymVisit: Codable, Equatable {
     let clientEmail: String
     let entryDate: String

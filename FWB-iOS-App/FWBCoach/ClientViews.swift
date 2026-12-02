@@ -280,6 +280,7 @@ private struct ClientHomeWeekPlanner: View {
 
     @StateObject private var history = WorkoutHistoryStore()
     @ObservedObject var gymCheckIns: GymCheckInStore
+    @State private var pendingRepeatSession: WorkoutHistorySession?
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopy = false
     @State private var entries: [CalendarWorkoutEntry] = []
@@ -445,10 +446,12 @@ private struct ClientHomeWeekPlanner: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             Task { await homeHealth.refresh() }
         }
+        .confirmingRepeatWorkoutGym(session: $pendingRepeatSession, clientEmail: clientEmail, onConfirm: startRepeat)
         .navigationDestination(isPresented: $isShowingCopy) {
             if let copyPlan {
                 WorkoutLoggingView(workout: copyPlan.workout, clientEmail: clientEmail,
-                                   seedSession: copyPlan.session, previewMode: previewMode)
+                                   seedSession: copyPlan.session, confirmedRepeatGym: copyPlan.confirmedGym,
+                                   previewMode: previewMode)
                     .id(copyPlan.workout.id)
             }
         }
@@ -742,7 +745,15 @@ private struct ClientHomeWeekPlanner: View {
             resumeWorkout(activeSession)
             return
         }
-        copyPlan = WorkoutHistoryCopyPlan(session: session)
+        pendingRepeatSession = session
+    }
+
+    private func startRepeat(_ plan: WorkoutHistoryCopyPlan) {
+        if let activeSession {
+            resumeWorkout(activeSession)
+            return
+        }
+        copyPlan = plan
         isShowingCopy = true
     }
 

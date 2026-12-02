@@ -860,6 +860,21 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         XCTAssertFalse(mixedGym.wasChosen)
     }
 
+    func testRepeatGymConfirmationOverridesTheSourceWithoutChangingItsHistory() {
+        let source = sourceSession(records: [record(gym: "Downtown Gym")])
+        let plan = WorkoutHistoryCopyPlan(session: source, confirmedGym: " Uptown  Gym ")
+        let chosenGym = WorkoutHistoryCopyPlan.initialGym(
+            for: plan.session, defaultGym: "Home", confirmedGym: plan.confirmedGym
+        )
+        XCTAssertEqual(chosenGym.name, "Uptown Gym")
+        XCTAssertTrue(chosenGym.wasChosen)
+        XCTAssertEqual(plan.session.gymName, "Downtown Gym")
+
+        let skipped = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home", confirmedGym: "")
+        XCTAssertEqual(skipped.name, "")
+        XCTAssertTrue(skipped.wasChosen)
+    }
+
     func testSeedPreservesSetTypeWithBlankValuesAndFreshIdentity() throws {
         let sourceID = UUID()
         let source = record(setID: sourceID, setType: .timed, duration: 45)

@@ -1313,6 +1313,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         embedded: Bool = false,
         suggestedExercises: [Exercise] = [],
         seedSession: WorkoutHistorySession? = nil,
+        confirmedRepeatGym: String? = nil,
         previewMode: Bool = false,
         previewFormat: CustomWorkoutFormat? = nil,
         initialDate: Date? = nil,
@@ -1342,7 +1343,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         self.coachAccountID = coachAccountID
         _entryDate = State(initialValue: resumeSession?.entryDate ?? initialDate ?? Date())
         let savedDefaultGym = previewMode ? nil : WorkoutGym.defaultName(for: clientEmail)
-        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: seedSession, defaultGym: savedDefaultGym)
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(
+            for: seedSession, defaultGym: savedDefaultGym, confirmedGym: confirmedRepeatGym
+        )
         _gymName = State(initialValue: resumeSession?.snapshot.gymName
             ?? initialGym.name)
         _didChooseWorkoutGym = State(initialValue: resumeSession?.snapshot.gymWasChosen ?? initialGym.wasChosen)
@@ -6609,6 +6612,7 @@ extension WorkoutLoggingView where WorkoutSelector == EmptyView {
         embedded: Bool = false,
         suggestedExercises: [Exercise] = [],
         seedSession: WorkoutHistorySession? = nil,
+        confirmedRepeatGym: String? = nil,
         previewMode: Bool = false
     ) {
         self.init(
@@ -6617,6 +6621,7 @@ extension WorkoutLoggingView where WorkoutSelector == EmptyView {
             embedded: embedded,
             suggestedExercises: suggestedExercises,
             seedSession: seedSession,
+            confirmedRepeatGym: confirmedRepeatGym,
             previewMode: previewMode
         ) {
             EmptyView()
@@ -11461,11 +11466,13 @@ struct WorkoutHistoryCopyPlan: Identifiable {
     let id: UUID
     let workout: Workout
     let session: WorkoutHistorySession
+    let confirmedGym: String?
 
-    init(session: WorkoutHistorySession) {
+    init(session: WorkoutHistorySession, confirmedGym: String? = nil) {
         let id = UUID()
         self.id = id
         self.session = session
+        self.confirmedGym = confirmedGym
         let sourceExercises = Self.copyableExercises(session)
         let exercises = sourceExercises.enumerated().map { index, source in
             Exercise(
@@ -11484,7 +11491,9 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         )
     }
 
-    static func initialGym(for source: WorkoutHistorySession?, defaultGym: String?) -> (name: String, wasChosen: Bool) {
+    static func initialGym(for source: WorkoutHistorySession?, defaultGym: String?,
+                           confirmedGym: String? = nil) -> (name: String, wasChosen: Bool) {
+        if let confirmedGym { return (WorkoutGym.cleaned(confirmedGym) ?? "", true) }
         guard let source else { return (defaultGym ?? "", false) }
         let knownGyms = WorkoutGym.history(recent: [], sessionGyms: source.records.map(\.gymName))
         guard knownGyms.count == 1, let gym = knownGyms.first else { return ("", false) }

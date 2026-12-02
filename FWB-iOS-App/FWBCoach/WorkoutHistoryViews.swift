@@ -67,6 +67,7 @@ struct WorkoutHistoryView: View {
     @State private var isExportingCSV = false
     @State private var isImportingCSV = false
     @State private var exportStatus = ""
+    @State private var pendingRepeatSession: WorkoutHistorySession?
     @State private var copyPlan: WorkoutHistoryCopyPlan?
     @State private var isShowingCopiedWorkout = false
     @State private var isRepeatBlocked = false
@@ -200,12 +201,14 @@ struct WorkoutHistoryView: View {
         } message: {
             Text(activeWorkoutStore?.storageError ?? "Finish your current workout before repeating this one.")
         }
+        .confirmingRepeatWorkoutGym(session: $pendingRepeatSession, clientEmail: clientEmail, onConfirm: startRepeat)
         .navigationDestination(isPresented: $isShowingCopiedWorkout) {
             if let copyPlan {
                 WorkoutLoggingView(
                     workout: copyPlan.workout,
                     clientEmail: clientEmail,
                     seedSession: copyPlan.session,
+                    confirmedRepeatGym: copyPlan.confirmedGym,
                     previewMode: isAudit
                 )
                 .id(copyPlan.workout.id)
@@ -499,7 +502,14 @@ struct WorkoutHistoryView: View {
             isRepeatBlocked = true
             return
         }
-        let plan = WorkoutHistoryCopyPlan(session: session)
+        pendingRepeatSession = session
+    }
+
+    private func startRepeat(_ plan: WorkoutHistoryCopyPlan) {
+        guard activeWorkoutStore?.session == nil, activeWorkoutStore?.storageError == nil else {
+            isRepeatBlocked = true
+            return
+        }
         if let openClientWorkout { openClientWorkout(.copy(plan)) }
         else { copyPlan = plan; isShowingCopiedWorkout = true }
     }
@@ -2067,7 +2077,7 @@ private struct WorkoutHistorySessionCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Repeat \(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)")
-        .accessibilityHint("Starts a fresh workout with these exercises.")
+        .accessibilityHint("Confirm your gym and start a fresh workout with these exercises.")
         .accessibilityIdentifier("workoutHistory.copyWorkout")
     }
 }
@@ -2400,7 +2410,7 @@ struct WorkoutHistoryDetailView: View {
                     Button(action: repeatWorkout) {
                         VStack(spacing: 2) {
                             Text("Repeat Workout").font(FWBFont.subheadline.weight(.bold))
-                            Text("Start a fresh session now.").font(FWBFont.footnote)
+                            Text("Confirm your gym to start.").font(FWBFont.footnote)
                         }
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 3)
