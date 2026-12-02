@@ -15,58 +15,6 @@ final class AppleHealthImportTests: XCTestCase {
         }
     }
 
-    func testNutritionTotalsKeepSourceIdentityLocalDaysAndMissingValues() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: -8 * 3_600))
-        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 26)))
-        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
-        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
-        let emptyDay = try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: today))
-        let firstDay = try XCTUnwrap(calendar.date(byAdding: .day, value: -3, to: today))
-
-        // Apps with identical display names are still distinct HealthKit sources.
-        let firstSource = AppleHealthNutritionSource(id: "com.example.food.first", name: "Food Tracker")
-        let secondSource = AppleHealthNutritionSource(id: "com.example.food.second", name: "Food Tracker")
-        let outOfRange = AppleHealthNutritionSource(id: "com.example.food.outside", name: "Other App")
-        let samples: [AppleHealthNutritionSample] = [
-            .init(source: firstSource, date: today, nutrient: .calories, amount: 500),
-            .init(source: firstSource, date: today.addingTimeInterval(3_600), nutrient: .calories, amount: 250),
-            .init(source: firstSource, date: today, nutrient: .fat, amount: 0),
-            .init(source: firstSource, date: today.addingTimeInterval(-1), nutrient: .protein, amount: 30),
-            .init(source: firstSource, date: firstDay, nutrient: .protein, amount: 10),
-            .init(source: firstSource, date: firstDay.addingTimeInterval(-1), nutrient: .protein, amount: 500),
-            .init(source: secondSource, date: today, nutrient: .calories, amount: 2_000),
-            .init(source: secondSource, date: today, nutrient: .carbohydrate, amount: 300),
-            .init(source: outOfRange, date: tomorrow, nutrient: .calories, amount: 900)
-        ]
-
-        let snapshot = AppleHealthNutritionSnapshot.aggregate(
-            samples, asOf: today.addingTimeInterval(12 * 3_600), calendar: calendar, dayCount: 4
-        )
-        XCTAssertEqual(snapshot.sources.map(\.id), [firstSource.id, secondSource.id])
-        XCTAssertTrue(snapshot.days(for: outOfRange.id).isEmpty)
-
-        let firstDays = snapshot.days(for: firstSource.id)
-        XCTAssertEqual(firstDays.map(\.date), [today, yesterday, emptyDay, firstDay])
-        let firstToday = try XCTUnwrap(firstDays.first)
-        XCTAssertEqual(firstToday.calories, 750)
-        XCTAssertEqual(firstToday.fatGrams, 0)
-        XCTAssertNil(firstToday.carbohydrateGrams)
-        XCTAssertNil(firstToday.proteinGrams)
-        XCTAssertEqual(firstDays.first { $0.date == yesterday }?.proteinGrams, 30)
-        XCTAssertEqual(firstDays.first { $0.date == firstDay }?.proteinGrams, 10)
-        let blank = try XCTUnwrap(firstDays.first { $0.date == emptyDay })
-        XCTAssertFalse(blank.hasData)
-        XCTAssertNil(blank.calories)
-        XCTAssertNil(blank.fatGrams)
-
-        let secondToday = try XCTUnwrap(snapshot.days(for: secondSource.id).first)
-        XCTAssertEqual(secondToday.calories, 2_000)
-        XCTAssertEqual(secondToday.carbohydrateGrams, 300)
-        XCTAssertNil(secondToday.fatGrams)
-        XCTAssertNil(secondToday.proteinGrams)
-    }
-
     func testFWBWorkoutExclusionCoversPhoneWatchAndSyncIdentifiers() {
         XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwb", syncIdentifier: nil))
         XCTAssertTrue(AppleHealthImportRules.isFWBWorkout(bundleIdentifier: "com.benjaminbenz.fwb.watchapp", syncIdentifier: nil))

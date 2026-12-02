@@ -2865,12 +2865,9 @@ struct AccountView: View {
                                 ClientSessionsView(store: programStore, account: account)
                             }.accessibilityIdentifier("settings.sessions")
                         }
-                        if matches("Food calories macros Nutrition") {
-                            settingsLink(.nutrition, title: "Food · calories & macros", icon: "fork.knife") {
-                                NutritionTargetsView(
-                                    store: programStore,
-                                    foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
-                                )
+                        if matches("Nutrition targets calculator calories macros") {
+                            settingsLink(.nutrition, title: "Nutrition targets & calculator", icon: "chart.bar") {
+                                NutritionTargetsView(store: programStore)
                             }.accessibilityIdentifier("more.food")
                         }
                         if matches("PAR-Q questionnaire") {
@@ -2966,10 +2963,7 @@ struct AccountView: View {
             }
         }
         .navigationDestination(isPresented: $isShowingFood) {
-            NutritionTargetsView(
-                store: programStore,
-                foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
-            )
+            NutritionTargetsView(store: programStore)
         }
         .sheet(isPresented: $isImportingWorkoutCSV) {
             WorkoutCSVImportView(clientEmail: account.email)

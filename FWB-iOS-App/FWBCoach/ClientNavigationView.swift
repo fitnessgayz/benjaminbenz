@@ -781,10 +781,7 @@ struct ClientRootView: View {
         case .stats:
             ClientStatsView(account: account)
         case .nutrition:
-            NutritionTargetsView(
-                store: programStore,
-                foodLogAccountID: account.isCoach || programStore.isPreview ? nil : account.id
-            )
+            NutritionTargetsView(store: programStore)
         case .questionnaire:
             ClientQuestionnaireView(account: account)
         case .sessions:
