@@ -1093,6 +1093,8 @@ extension ClientProgramStore {
 }
 
 struct WorkoutLibraryView: View {
+    @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
+    @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
     private enum Section: String, CaseIterable, Identifiable {
         case routines = "Routines"
         case trainer = "GRUNTR Trainer"
@@ -1231,6 +1233,7 @@ struct WorkoutLibraryView: View {
         .navigationDestination(isPresented: $isGeneratingProgram) {
             WorkoutProgramGeneratorView(
                 clientEmail: clientEmail,
+                initialFitnessGoals: fitnessGoals,
                 suggestedExercises: suggestedExercises,
                 previewMode: store.isPreview,
                 onSaved: { program in
@@ -1647,10 +1650,12 @@ struct WorkoutLibraryView: View {
                     if store.isPreview {
                         WorkoutGeneratorView(previewLibrary: WorkoutGeneratorAuditRootView.library, clientEmail: clientEmail)
                     } else {
-                        WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                        WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                             initialPreferences: fitnessGoals?.generatorPreferences ?? .init())
                     }
                     #else
-                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises)
+                    WorkoutGeneratorView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                             initialPreferences: fitnessGoals?.generatorPreferences ?? .init())
                     #endif
                 } label: {
                     WorkoutTrainingChoiceRow(
@@ -1661,6 +1666,15 @@ struct WorkoutLibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.quickStart.generate")
+
+                if fitnessGoalsStore != nil && !store.isPreview {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                    } label: {
+                        Label("Fitness goals", systemImage: "target")
+                            .frame(minHeight: 44)
+                    }
+                }
             }
             .padding(FWBLayout.pagePadding)
         }

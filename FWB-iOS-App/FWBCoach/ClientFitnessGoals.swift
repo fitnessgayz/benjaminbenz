@@ -6,6 +6,23 @@ struct ClientFitnessGoals: Equatable, Decodable {
     enum Goal: String, CaseIterable {
         case strength, muscle, endurance, general
 
+        func repRange(experience: Experience) -> ClosedRange<Int> {
+            switch (self, experience) {
+            case (.strength, .regular): 5...8
+            case (.endurance, _): 12...18
+            default: 8...12
+            }
+        }
+
+        var programGoal: WorkoutProgramGoal {
+            switch self {
+            case .strength: .strength
+            case .muscle: .muscle
+            case .endurance: .endurance
+            case .general: .fitness
+            }
+        }
+
         var title: String {
             switch self {
             case .strength: "Build strength"
@@ -36,15 +53,21 @@ struct ClientFitnessGoals: Equatable, Decodable {
         case firstLoginRequired = "first_login_required"
     }
 
+    var programGoal: WorkoutProgramGoal? { goal.flatMap(Goal.init(rawValue:))?.programGoal }
+
+    var programExperience: WorkoutProgramExperience? {
+        experience.flatMap(Experience.init(rawValue:)).map { $0 == .new ? .beginner : .regular }
+    }
+
+    var generatorPreferences: WorkoutGenerationPreferences {
+        WorkoutGenerationPreferences(intensity: programExperience?.intensity ?? .moderate, trainingGoal: programGoal)
+    }
+
     func progression(for exercise: Exercise, sets: Int) -> WorkoutProgressionConfig? {
         guard exercise.code != "CARDIO", WorkoutProgression.supportsExercise(exercise.name),
               let goal = goal.flatMap(Goal.init(rawValue:)),
               let experience = experience.flatMap(Experience.init(rawValue:)) else { return nil }
-        let range: ClosedRange<Int> = switch (goal, experience) {
-        case (.strength, .regular): 5...8
-        case (.endurance, _): 12...18
-        default: 8...12
-        }
+        let range = goal.repRange(experience: experience)
         return WorkoutProgression.normalizedConfig(.init(
             enabled: true, exerciseKey: WorkoutProgression.exerciseKey(exercise.name),
             repMin: range.lowerBound, repMax: range.upperBound, plannedSets: sets,

@@ -1,30 +1,35 @@
 import Foundation
 
 enum WorkoutProgramGoal: String, Codable, CaseIterable, Identifiable {
-    case strength, muscle, fitness
+    case strength, muscle, endurance, fitness
     case weightLoss = "weight_loss"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .strength: "Build Strength"
         case .muscle: "Build Muscle"
+        case .endurance: "Improve Muscular Endurance"
         case .fitness: "Improve General Fitness"
         case .weightLoss: "Weight Loss"
         }
     }
-    var reps: String {
+    func reps(for intensity: WorkoutGenerationIntensity) -> String {
+        let goal: ClientFitnessGoals.Goal
         switch self {
-        case .strength: "5-8"
-        case .muscle: "8-12"
-        case .fitness: "10-15"
-        case .weightLoss: "10-15"
+        case .strength: goal = .strength
+        case .muscle: goal = .muscle
+        case .endurance: goal = .endurance
+        case .fitness: goal = .general
+        case .weightLoss: return "10-15"
         }
+        let range = goal.repRange(experience: intensity == .easy ? .new : .regular)
+        return "\(range.lowerBound)-\(range.upperBound)"
     }
     var restSeconds: Int {
         switch self {
         case .strength: 120
         case .muscle: 90
-        case .fitness: 60
+        case .endurance, .fitness: 60
         case .weightLoss: 60
         }
     }

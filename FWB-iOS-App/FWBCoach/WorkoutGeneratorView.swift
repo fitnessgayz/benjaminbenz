@@ -455,6 +455,23 @@ struct WorkoutGeneratorView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
+            if preferences.style == .strength && !preferences.isRecovery {
+                FWBRule()
+                preferenceRow("Fitness goal") {
+                    Picker("Fitness goal", selection: $preferences.trainingGoal) {
+                        Text("Use exercise defaults").tag(Optional<WorkoutProgramGoal>.none)
+                        ForEach(WorkoutProgramGoal.allCases) { goal in
+                            Text(goal.title).tag(Optional(goal))
+                        }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("workout.generator.fitnessGoal")
+                }
+                .onChange(of: preferences.trainingGoal) { _, _ in
+                    plan = nil
+                    preparedLaunch = nil
+                }
+            }
             FWBRule()
             preferenceRow("Time available") {
                 Picker("Time available", selection: $preferences.minutes) {
@@ -691,6 +708,12 @@ struct WorkoutGeneratorView: View {
         }
     }
 
+    private var sessionPreferences: WorkoutGenerationPreferences {
+        var session = preferences
+        if session.style != .strength { session.trainingGoal = nil }
+        return session
+    }
+
     private func generate() {
         generationError = nil
         launchError = nil
@@ -699,7 +722,7 @@ struct WorkoutGeneratorView: View {
             let generated = try WorkoutGenerator.generate(
                 library: library,
                 history: history,
-                preferences: preferences,
+                preferences: sessionPreferences,
                 seed: UInt64.random(in: .min ... .max),
                 now: Date()
             )
