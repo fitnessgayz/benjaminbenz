@@ -165,6 +165,7 @@ struct WorkoutParityGroupView: View {
     var showInlineGrouping = true
     var workoutFormat: CustomWorkoutFormat = .single
     var progressionRecommendations: [String: WorkoutProgressionRecommendation] = [:]
+    var goalRepRanges: [String: ClosedRange<Int>] = [:]
     var applyProgression: (Exercise) -> Void = { _ in }
     var canEditProgression = false
     var editProgression: (Exercise) -> Void = { _ in }
@@ -539,6 +540,9 @@ struct WorkoutParityGroupView: View {
                     if draft.id != exerciseRows.last?.id { separator }
                 }
 
+                if let range = goalRepRanges[exercise.code] {
+                    fitnessGoalRepLabel(range).padding(.horizontal, 10)
+                }
                 if let recommendation = progressionRecommendations[exercise.code],
                    !recommendation.targets.isEmpty,
                    expandedProgression.contains(exercise.code) {
@@ -1102,6 +1106,7 @@ struct WorkoutParityGroupView: View {
                     }
                 }
                 .padding(.vertical, 7)
+                if let range = goalRepRanges[exercise.code] { fitnessGoalRepLabel(range) }
                 if let recommendation = progressionRecommendations[exercise.code],
                    !recommendation.targets.isEmpty {
                     progressionCard(recommendation, exercise: exercise)
@@ -1117,6 +1122,13 @@ struct WorkoutParityGroupView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+
+    private func fitnessGoalRepLabel(_ range: ClosedRange<Int>) -> some View {
+        Text("Goal target · \(range.lowerBound)–\(range.upperBound) reps")
+            .font(FWBFont.caption.weight(.semibold))
+            .foregroundStyle(WorkoutParityStyle.emphasis)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func progressionCard(_ recommendation: WorkoutProgressionRecommendation, exercise: Exercise) -> some View {

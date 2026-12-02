@@ -1146,6 +1146,7 @@ private let retiredClientPickerLabels = Set([
 ].map(ExerciseNameIdentity.key(for:)))
 
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
+    @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
     private enum CompactSetupSection: String, Identifiable {
         case gym, format, settings
 
@@ -1904,6 +1905,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .onAppear { refreshEntryReferenceData() }
         .onChange(of: progressionReferenceToken) { _ in refreshProgressionRecommendations() }
+        .onChange(of: fitnessGoals) { _, _ in refreshProgressionRecommendations() }
         .onChange(of: achievementHistoryStore.hasCompleteHistory) { _ in refreshProgressionRecommendations() }
     }
 
@@ -3250,7 +3252,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         }
                     }
                 },
-                showExercise: { selectedExerciseDetailTab = 0; parityExercise = $0 },
+                showExercise: { selectedExerciseDetailTab = 0; parityExercise = exerciseWithGoalTargets($0) },
                 showHistory: { parityHistoryExercise = $0 },
                 showMedia: { exercise in
                     let exerciseMedia = media(for: exercise)
@@ -3282,6 +3284,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             showInlineGrouping: isCustomWorkout && customWorkoutFormat == .single,
             workoutFormat: customWorkoutFormat,
             progressionRecommendations: progressionRecommendations,
+            goalRepRanges: Dictionary(group.exercises.compactMap { exercise in
+                let plan = exerciseWithGoalTargets(exercise)
+                guard exercise.progression == nil, plan.progression != nil,
+                      let range = WorkoutProgressionIntegration.recommendedRepRange(for: plan, drafts: drafts) else { return nil }
+                return (exercise.code, range)
+            }, uniquingKeysWith: { first, _ in first }),
             applyProgression: applyProgressionTargets,
             canEditProgression: isCustomWorkout && !paritySessionStarted && drafts.allSatisfy { $0.progressionTarget == nil },
             editProgression: { progressionExercise = $0 },
@@ -3928,7 +3936,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         normalizeOptionalGymName()
-        drafts = WorkoutProgressionIntegration.freeze(exercises: exercises, drafts: drafts)
+        drafts = WorkoutProgressionIntegration.freeze(exercises: exercises.map(exerciseWithGoalTargets), drafts: drafts)
         guard !paritySessionStarted else { return true }
         startedAt = Date()
         paritySessionStarted = true
@@ -4364,13 +4372,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         drafts.map { "\($0.exerciseCode)|\($0.exerciseName)|\($0.setNumber)|\($0.setType.rawValue)|\(WorkoutProgressionIntegration.token($0.progressionTarget))" }.joined(separator: ";")
     }
 
+    private func exerciseWithGoalTargets(_ exercise: Exercise) -> Exercise {
+        guard usesSingleSetCustomDefaults,
+              exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              exercise.progression == nil, !exercise.hasInvalidProgression else { return exercise }
+        let workingSets = drafts.filter { $0.exerciseCode == exercise.code &&
+            $0.exerciseName == exercise.name && $0.setType == .working }.count
+        guard let progression = fitnessGoals?.progression(for: exercise, sets: max(1, workingSets)) else { return exercise }
+        return Exercise(code: exercise.code, name: exercise.name, rest: exercise.rest,
+                        instructions: exercise.instructions, video: exercise.video, progression: progression)
+    }
+
     private func refreshProgressionRecommendations() {
         let history = parityHistory.flatMap(\.records).filter {
             WorkoutGym.matches($0.gymName, selectedGym: coachAccountID == nil ? gymName : nil)
         }
         var recommendations: [String: WorkoutProgressionRecommendation] = [:]
         for exercise in exercises where !exercise.name.isEmpty {
-            guard let config = WorkoutProgressionIntegration.config(for: exercise, drafts: drafts) else {
+            let plannedExercise = exerciseWithGoalTargets(exercise)
+            guard let config = WorkoutProgressionIntegration.config(for: plannedExercise, drafts: drafts) else {
                 recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "Add a reps-per-set target to this exercise to build comparable progression history.", targets: [])
                 continue
             }
@@ -4381,14 +4401,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 continue
             }
             recommendations[exercise.code] = WorkoutProgression.recommend(config: config, history: history,
-                now: Date(), excludedSessionID: sessionID, historyComplete: previewMode || achievementHistoryStore.hasCompleteHistory)
+                now: Date(), excludedSessionID: sessionID, historyComplete: previewMode || achievementHistoryStore.hasCompleteHistory,
+                goalBased: exercise.progression == nil && plannedExercise.progression != nil)
         }
         progressionRecommendations = recommendations
     }
 
     private func applyProgressionTargets(_ exercise: Exercise) {
         guard didLoadSession, let suggestion = progressionRecommendations[exercise.code], !suggestion.targets.isEmpty else { return }
-        drafts = WorkoutProgressionIntegration.freeze(exercises: [exercise], drafts: drafts)
+        drafts = WorkoutProgressionIntegration.freeze(exercises: [exerciseWithGoalTargets(exercise)], drafts: drafts)
         drafts = WorkoutProgressionIntegration.applying(suggestion.targets, to: exercise, drafts: drafts)
         parityMessage = "Suggested targets filled the empty working-set fields. Adjust any value before logging."
         refreshProgressionRecommendations()
@@ -5068,7 +5089,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             entryStyle: entryStyle,
             preferredEffortScale: preferredEffortScale,
             recommendedRepsPlaceholder: WorkoutProgressionIntegration.recommendedRepsPlaceholder(
-                for: exercise,
+                for: exerciseWithGoalTargets(exercise),
                 drafts: drafts,
                 setNumber: draft.setNumber
             ),

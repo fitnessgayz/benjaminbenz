@@ -2823,6 +2823,14 @@ struct AccountView: View {
                         }
                     }
                     SettingsGroup(title: "TRAINING") {
+                        if !account.isCoach, !programStore.isPreview, matches("Fitness goals questionnaire") {
+                            NavigationLink {
+                                ClientFitnessGoalsDestination()
+                            } label: {
+                                SettingsRow(title: "Fitness goals", icon: "target", trailingIcon: "chevron.right")
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if matches("Workout settings") {
                             settingsLink(.workoutSettings, title: "Workout settings", icon: "dumbbell") {
                                 WorkoutSettingsView()

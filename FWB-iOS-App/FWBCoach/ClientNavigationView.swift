@@ -294,10 +294,11 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, squadRequests(UUID), daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
+        case notifications, fitnessGoals, squadRequests(UUID), daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
+            case .fitnessGoals: "fitness-goals"
             case .squadRequests(let id): "squad-requests-\(id.uuidString)"
             case .daily: "daily"
             case .gym: "gym"
@@ -311,6 +312,7 @@ struct ClientRootView: View {
 
     @StateObject private var companion = AppleCompanionCoordinator.shared
     @StateObject private var programStore: ClientProgramStore
+    @StateObject private var fitnessGoals: ClientFitnessGoalsStore
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
     @StateObject private var mondayCheckIn: MondayCheckInReminderStore
     @StateObject private var notificationStore: NotificationInboxStore
@@ -362,6 +364,7 @@ struct ClientRootView: View {
         self.sessionStore = sessionStore
         self.account = account
         _programStore = StateObject(wrappedValue: programStore)
+        _fitnessGoals = StateObject(wrappedValue: ClientFitnessGoalsStore(accountID: account.id))
         _messagingStore = StateObject(wrappedValue: messagingStore ?? MessagingInboxStore(account: account))
         _activeWorkout = StateObject(wrappedValue: ActiveWorkoutSessionStore(clientEmail: account.email, previewMode: programStore.isPreview))
         _profilePhotoStore = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
@@ -535,6 +538,9 @@ struct ClientRootView: View {
             await programStore.loadIfNeeded()
             guard !Task.isCancelled, case .signedIn(let currentAccount) = sessionStore.state,
                   currentAccount.id == account.id else { return }
+            if !programStore.isPreview, !account.isCoach, programStore.program != nil {
+                Task { await loadFitnessGoals() }
+            }
             publishWatchLibrary()
             RememberedProfileStore.shared.remember(account: account, displayName: programStore.program?.clientName)
             await photoLoad
@@ -553,6 +559,7 @@ struct ClientRootView: View {
                 async let photoRefresh: Void = profilePhotoStore.load()
                 async let checkInRefresh: Void = refreshCheckIns()
                 _ = await (weeklyReminder, programRefresh, inboxRefresh, photoRefresh, checkInRefresh)
+                if !account.isCoach, programStore.program != nil { await loadFitnessGoals() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -597,6 +604,17 @@ struct ClientRootView: View {
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { modal = nil }
+                            }
+                        }
+                }.tint(Color.fwbLime)
+            case .fitnessGoals:
+                NavigationStack {
+                    ClientFitnessGoalsForm(store: fitnessGoals)
+                        .toolbar {
+                            if !fitnessGoals.needsFirstLogin {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Done") { modal = nil }
+                                }
                             }
                         }
                 }.tint(Color.fwbLime)
@@ -651,6 +669,8 @@ struct ClientRootView: View {
                    perform: updateWorkoutLoggerVisibility)
         .environment(\.workoutGymCheckIn, workoutGymCheckInContext)
         .environment(\.openClientSpotterNotification, openSpotterNotification)
+        .environment(\.clientFitnessGoalsStore, fitnessGoals)
+        .environment(\.clientFitnessGoalsPreference, fitnessGoals.goals)
         .environment(\.clientMotionDisabled, true)
     }
 
@@ -877,6 +897,13 @@ struct ClientRootView: View {
         selectedTab = .workouts
         if case .startRestTimer(let seconds) = route {
             AppleCompanionCoordinator.shared.startStandaloneRest(seconds: seconds)
+        }
+    }
+
+    private func loadFitnessGoals() async {
+        await fitnessGoals.load()
+        if fitnessGoals.needsFirstLogin, modal?.id != Modal.fitnessGoals.id {
+            showNotificationModal(.fitnessGoals)
         }
     }
 
@@ -1121,6 +1148,14 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .buttonStyle(.plain)
+                if !account.isCoach && !programs.isPreview {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                    } label: {
+                        Label("Fitness goals", systemImage: "target")
+                            .frame(minHeight: 44)
+                    }
+                }
                 ClientProfileActivityFeed(
                     account: account,
                     sessions: sessions,

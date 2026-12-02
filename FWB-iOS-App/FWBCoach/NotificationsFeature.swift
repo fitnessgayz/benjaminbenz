@@ -787,6 +787,11 @@ struct NotificationInboxView: View {
                 if let account, notification.opensSquadRequests(for: account) {
                     ClientCommunityView(account: account, opensSquadRequests: true)
                         .task { await store.markRead(notification.id) }
+                } else if let account, !account.isCoach, notification.userID == account.id,
+                          notification.kind == "general",
+                          notification.webURL == "/client-dashboard.html?tab=profile&fitness_goals=1" {
+                    ClientFitnessGoalsDestination()
+                        .task { await store.markRead(notification.id) }
                 } else {
                     NotificationDetailView(
                         notification: notification, store: store, account: account,
