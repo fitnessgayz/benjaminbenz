@@ -31,12 +31,6 @@ let clientWorkoutHistoryDeleteInFlight = false;
 const clientWorkoutSessionIdentities = new Map();
 const deletedClientWorkoutSessionIds = new Set();
 const deletedClientWorkoutContexts = new Set();
-let foodLogs = [];
-let foodSearchResults = [];
-let sharedFoodLibrary = [];
-let foodBarcodeScanControls = null;
-let foodBarcodeLookupInFlight = false;
-let foodBarcodeReturnFocus = null;
 let progressEntries = [];
 let progressPhotos = [];
 let dexaReports = [];
@@ -63,7 +57,6 @@ let activeWorkoutTabIndex = 0;
 let clientWorkoutPickerIsOpen = true;
 let clientWorkoutHubSection = "routines";
 let activeWorkoutHistoryDeckIndex = 0;
-let activeFoodHistoryDeckIndex = 0;
 let activeProgressHistoryDeckIndex = 0;
 let clientProgressHistoryDirection = 0;
 let archivedDexaReportsExpanded = false;
@@ -397,16 +390,6 @@ function clientTrainingLogMatchesSearch(log, query, sessionTitle = "") {
     log.gym_name,
     log.exercise_code,
     log.exercise_name,
-    log.notes
-  ], query);
-}
-
-function clientFoodLogMatchesSearch(log, query) {
-  return logFieldsMatchSearch([
-    log.entry_date,
-    log.meal,
-    log.food_name,
-    log.serving,
     log.notes
   ], query);
 }
@@ -908,7 +891,6 @@ function renderClientHomeSummary() {
   const hasAssignedWorkout = workouts.length > 0;
   const used = normalizeClientSessionCount(currentProgram.session_count_used);
   const total = normalizeClientSessionCount(currentProgram.session_count_total);
-  const todayFoodTotals = foodLogTotals(foodLogs.filter((log) => String(log.entry_date || "") === todayDate()));
   const nutrition = nutritionPlanFromProgram(currentProgram);
   const latestWorkout = latestWorkoutLogSummary();
   const latestProgress = progressEntries[progressEntries.length - 1];
@@ -923,11 +905,6 @@ function renderClientHomeSummary() {
   setText("#client-home-latest-workout-meta", latestWorkout
     ? `${formatLogDate(latestWorkout.date)} · ${latestWorkout.exerciseCount || 0} exercises logged`
     : "Finished workouts will appear here.");
-  setText("#client-home-food-total", `${foodLogNumberLabel(todayFoodTotals.calories)} calories`);
-  setText("#client-home-food-meta", [
-    `${foodLogNumberLabel(todayFoodTotals.protein, "g")} protein`,
-    nutrition.calories ? `Target ${nutrition.calories}` : ""
-  ].filter(Boolean).join(" · ") || "Log food to track calories and macros.");
   setText("#client-home-mood", "How are you feeling today?");
   const dailyButton = document.querySelector("[data-client-daily-checkin]");
   if (dailyButton) {
@@ -946,7 +923,6 @@ function renderClientHomeSummary() {
   window.FWB_CLIENT_HOME_PARITY?.render(trainingLogs, currentProgram);
 
   if (checklist) {
-    const todayFoodLogged = foodLogs.some((log) => String(log.entry_date || "") === todayDate());
     const hasSessionCount = used > 0 || total > 0;
     const items = [
       {
@@ -956,10 +932,6 @@ function renderClientHomeSummary() {
       {
         done: Boolean(latestWorkout),
         label: latestWorkout ? "Workout progress saved" : "Save workout progress"
-      },
-      {
-        done: todayFoodLogged,
-        label: todayFoodLogged ? "Food logged today" : "Log food today"
       },
       {
         done: Boolean(latestMood || latestProgress),
@@ -1121,7 +1093,7 @@ function renderNutritionMacroChart(nutrition = {}) {
 
   const chart = nutritionMacroChartModel(nutrition);
   const percentLabel = (value) => `${Math.round(value)}%`;
-  const gramsLabel = (value) => value > 0 ? `${foodLogNumberLabel(value)}g` : "Not set";
+  const gramsLabel = (value) => value > 0 ? `${nutritionNumberLabel(value)}g` : "Not set";
   const chartLabel = chart.hasMacros
     ? `Macro distribution: protein ${percentLabel(chart.proteinPercent)}, carbs ${percentLabel(chart.carbPercent)}, fat ${percentLabel(chart.fatPercent)}.`
     : "Macro distribution will appear after protein, carbs, and fat are entered.";
@@ -1134,7 +1106,7 @@ function renderNutritionMacroChart(nutrition = {}) {
       style="--macro-protein-end: ${chart.proteinEnd.toFixed(2)}%; --macro-carbs-end: ${chart.carbEnd.toFixed(2)}%;"
     >
       <div class="nutrition-macro-chart-center">
-        <strong>${escapeHtml(chart.calories > 0 ? foodLogNumberLabel(chart.calories) : "—")}</strong>
+        <strong>${escapeHtml(chart.calories > 0 ? nutritionNumberLabel(chart.calories) : "—")}</strong>
         <span>calorie target</span>
       </div>
     </div>
@@ -1406,13 +1378,7 @@ function renderClientNutrition(program) {
   fillClientNutritionSetup(program);
 }
 
-function foodLogNumber(value) {
-  const number = Number(value);
-
-  return Number.isFinite(number) && number >= 0 ? number : null;
-}
-
-function foodLogNumberLabel(value, suffix = "") {
+function nutritionNumberLabel(value, suffix = "") {
   const number = Number(value);
 
   if (!Number.isFinite(number)) {
@@ -1432,925 +1398,6 @@ function progressNumber(value) {
   const number = Number(text);
 
   return Number.isFinite(number) && number >= 0 ? number : null;
-}
-
-function foodEntryForm() {
-  return document.getElementById("client-food-entry-form");
-}
-
-function fillFoodEntryDefaults() {
-  const form = foodEntryForm();
-
-  if (!form) {
-    return;
-  }
-
-  const dateInput = form.querySelector('[name="food_entry_date"]');
-
-  if (dateInput && !dateInput.value) {
-    dateInput.value = todayDate();
-  }
-}
-
-function setFoodEntryStatus(message) {
-  const status = document.getElementById("food-entry-status");
-
-  if (status) {
-    status.textContent = message;
-  }
-}
-
-function setFoodLabelImportStatus(message) {
-  const status = document.getElementById("food-label-import-status");
-
-  if (status) {
-    status.textContent = message;
-  }
-}
-
-function setFoodBarcodeDialogStatus(message) {
-  const status = document.getElementById("food-barcode-dialog-status");
-
-  if (status) {
-    status.textContent = message;
-  }
-}
-
-function canonicalFoodBarcode(value) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  const canonical = digits.length === 12 ? `0${digits}` : digits;
-
-  if (![8, 13, 14].includes(canonical.length)) {
-    return "";
-  }
-
-  const checkDigit = Number(canonical.at(-1));
-  const body = canonical.slice(0, -1);
-  const sum = Array.from(body).reduce((total, digit, index) => {
-    const positionFromRight = body.length - index;
-    return total + Number(digit) * (positionFromRight % 2 === 1 ? 3 : 1);
-  }, 0);
-
-  return (10 - (sum % 10)) % 10 === checkDigit ? canonical : "";
-}
-
-function foodLabelFileDetails(file) {
-  const allowedTypes = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp"
-  };
-  const extension = allowedTypes[String(file?.type || "").toLowerCase()] || "";
-
-  if (!file || !extension) {
-    return { valid: false, message: "Choose a JPG, PNG, or WebP photo of the Nutrition Facts label." };
-  }
-
-  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 8 * 1024 * 1024) {
-    return { valid: false, message: "Choose a food-label photo smaller than 8 MB." };
-  }
-
-  return { valid: true, extension, contentType: file.type };
-}
-
-function normalizeSharedFoodLibraryResult(food = {}) {
-  const source = String(food.source || "");
-
-  return {
-    libraryId: String(food.id || food.libraryId || ""),
-    description: String(food.food_name || food.description || "").trim(),
-    brandOwner: String(food.brand || food.brandOwner || "").trim(),
-    serving: String(food.serving || "").trim(),
-    calories: foodLogNumber(food.calories),
-    protein: foodLogNumber(food.protein),
-    carbs: foodLogNumber(food.carbs),
-    fat: foodLogNumber(food.fat),
-    barcode: canonicalFoodBarcode(food.barcode),
-    confidence: String(food.confidence || ""),
-    warnings: Array.isArray(food.warnings) ? food.warnings.filter(Boolean).slice(0, 5) : [],
-    source: source === "Open Food Facts barcode"
-      ? source
-      : source === "barcode" || source === "Shared barcode food"
-        ? "Shared barcode food"
-        : "Shared food label"
-  };
-}
-
-function renderSharedFoodLibrary(records = sharedFoodLibrary) {
-  const select = document.getElementById("shared-food-library-select");
-  sharedFoodLibrary = Array.isArray(records)
-    ? records.map(normalizeSharedFoodLibraryResult).filter((food) => food.libraryId && food.description)
-    : [];
-
-  if (!select) {
-    return;
-  }
-
-  select.innerHTML = `
-    <option value="">${sharedFoodLibrary.length ? "Choose a previously saved label" : "No saved food labels yet"}</option>
-    ${sharedFoodLibrary.map((food) => `
-      <option value="${escapeHtml(food.libraryId)}">${escapeHtml([
-        food.description,
-        food.brandOwner,
-        food.serving
-      ].filter(Boolean).join(" · "))}</option>
-    `).join("")}
-  `;
-}
-
-async function loadSharedFoodLibrary() {
-  if (!supabaseClient) {
-    renderSharedFoodLibrary([]);
-    return;
-  }
-
-  const { data, error } = await supabaseClient
-    .from("shared_food_library")
-    .select("id,food_name,brand,serving,calories,protein,carbs,fat,barcode,source,created_at")
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (error) {
-    renderSharedFoodLibrary([]);
-    setFoodLabelImportStatus("The shared food-label library could not be loaded. You can still enter food manually.");
-    return;
-  }
-
-  renderSharedFoodLibrary(data || []);
-}
-
-function foodLogTotals(logs) {
-  return logs.reduce((totals, log) => {
-    totals.calories += Number(log.calories || 0);
-    totals.protein += Number(log.protein || 0);
-    totals.carbs += Number(log.carbs || 0);
-    totals.fat += Number(log.fat || 0);
-    return totals;
-  }, {
-    calories: 0,
-    protein: 0,
-    carbs: 0,
-    fat: 0
-  });
-}
-
-function renderFoodLogSummary(logs) {
-  const summary = document.getElementById("client-food-day-summary");
-  const form = foodEntryForm();
-  const dateInput = form?.querySelector('[name="food_entry_date"]');
-  const activeDate = dateInput?.value || todayDate();
-
-  if (!summary) {
-    return;
-  }
-
-  const totals = foodLogTotals(logs.filter((log) => String(log.entry_date || "") === activeDate));
-
-  summary.innerHTML = `
-    <article class="food-log-summary-card">
-      <span>${escapeHtml(formatLogDate(activeDate))}</span>
-      <strong>${escapeHtml(foodLogNumberLabel(totals.calories))}</strong>
-      <small>calories</small>
-    </article>
-    <article class="food-log-summary-card">
-      <span>Protein</span>
-      <strong>${escapeHtml(foodLogNumberLabel(totals.protein, "g"))}</strong>
-    </article>
-    <article class="food-log-summary-card">
-      <span>Carbs</span>
-      <strong>${escapeHtml(foodLogNumberLabel(totals.carbs, "g"))}</strong>
-    </article>
-    <article class="food-log-summary-card">
-      <span>Fat</span>
-      <strong>${escapeHtml(foodLogNumberLabel(totals.fat, "g"))}</strong>
-    </article>
-  `;
-}
-
-function renderClientFoodLogs() {
-  const list = document.getElementById("client-food-log-list");
-  const count = document.getElementById("client-food-log-count");
-
-  if (!list) {
-    return;
-  }
-
-  renderFoodLogSummary(foodLogs);
-
-  if (count) {
-    count.textContent = foodLogs.length
-      ? `${foodLogs.length} ${foodLogs.length === 1 ? "entry" : "entries"}`
-      : "No food yet";
-  }
-
-  if (!foodLogs.length) {
-    list.innerHTML = '<p class="empty-state">No food logged yet.</p>';
-    renderClientHomeSummary();
-    return;
-  }
-
-  const grouped = foodLogs.reduce((groups, log) => {
-    const date = log.entry_date || "";
-
-    if (!groups.has(date)) {
-      groups.set(date, []);
-    }
-
-    groups.get(date).push(log);
-    return groups;
-  }, new Map());
-
-  list.innerHTML = Array.from(grouped.entries())
-    .sort(([left], [right]) => String(right).localeCompare(String(left)))
-    .slice(0, 7)
-    .map(([date, logs]) => {
-      const totals = foodLogTotals(logs);
-
-      return `
-        <section class="food-log-day">
-          <div class="food-log-day-heading">
-            <strong>${escapeHtml(formatLogDate(date))}</strong>
-            <span>${escapeHtml(foodLogNumberLabel(totals.calories))} calories</span>
-          </div>
-          ${logs.map((log) => `
-            <article class="food-log-row" data-food-log-id="${escapeHtml(log.id || "")}">
-              <div class="food-log-row-main">
-                <strong>${escapeHtml(log.food_name || "Food")}</strong>
-                <em>${escapeHtml([log.meal, log.serving].filter(Boolean).join(" · "))}</em>
-                <div class="food-log-macros">
-                  <span>${escapeHtml(foodLogNumberLabel(log.calories))} cal</span>
-                  <span>${escapeHtml(foodLogNumberLabel(log.protein, "g"))} protein</span>
-                  <span>${escapeHtml(foodLogNumberLabel(log.carbs, "g"))} carbs</span>
-                  <span>${escapeHtml(foodLogNumberLabel(log.fat, "g"))} fat</span>
-                </div>
-                ${log.notes ? `<small>${escapeHtml(log.notes)}</small>` : ""}
-              </div>
-              <button class="button food-log-delete" type="button" data-delete-food-log="${escapeHtml(log.id || "")}">Delete</button>
-            </article>
-          `).join("")}
-        </section>
-      `;
-    }).join("");
-
-  renderClientHomeSummary();
-}
-
-function populateFoodLogs(logs) {
-  foodLogs = Array.isArray(logs) ? logs : [];
-  renderClientFoodLogs();
-  renderClientTrainingLogs();
-  renderClientHomeSummary();
-}
-
-function resetFoodSearchResults() {
-  foodSearchResults = [];
-  const resultField = document.querySelector(".food-result-field");
-  const resultSelect = document.getElementById("food-search-results");
-
-  if (resultField) {
-    resultField.hidden = true;
-  }
-
-  if (resultSelect) {
-    resultSelect.innerHTML = "";
-  }
-}
-
-function applyFoodResult(food, options = {}) {
-  const form = foodEntryForm();
-
-  if (!form || !food) {
-    return;
-  }
-
-  const fields = {
-    food_name: food.description || "",
-    food_serving: food.serving || "",
-    food_calories: food.calories ?? "",
-    food_protein: food.protein ?? "",
-    food_carbs: food.carbs ?? "",
-    food_fat: food.fat ?? ""
-  };
-
-  Object.entries(fields).forEach(([name, value]) => {
-    const input = form.querySelector(`[name="${name}"]`);
-
-    if (input) {
-      input.value = value;
-    }
-  });
-
-  form.dataset.foodSource = food.source || "USDA FoodData Central";
-  form.dataset.fdcId = food.fdcId || "";
-  form.dataset.foodLibraryId = food.libraryId || "";
-  form.dataset.foodLabelPending = options.foodLabelPending ? "true" : "";
-  form.dataset.foodLabelBrand = food.brandOwner || food.brand || "";
-  form.dataset.foodBarcode = canonicalFoodBarcode(options.foodBarcode || food.barcode);
-}
-
-function applyExtractedFoodLabel(food = {}) {
-  const normalized = normalizeSharedFoodLibraryResult({
-    ...food,
-    libraryId: "",
-    source: "Food label scan"
-  });
-
-  normalized.source = "Food label scan";
-  applyFoodResult(normalized, { foodLabelPending: true });
-  resetFoodSearchResults();
-  setFoodEntryStatus("Label values filled in. Review the serving and every macro, then tap Save food.");
-}
-
-async function publishPendingFoodLabel(payload) {
-  const form = foodEntryForm();
-  if (!supabaseClient || form?.dataset.foodLabelPending !== "true") {
-    return { saved: false, skipped: true };
-  }
-
-  const { data, error } = await supabaseClient.functions.invoke("extract-food-label", {
-    body: {
-      action: "publish",
-      barcode: form.dataset.foodBarcode || "",
-      food: {
-        food_name: payload.food_name,
-        brand: form.dataset.foodLabelBrand || "",
-        serving: payload.serving,
-        calories: payload.calories,
-        protein: payload.protein,
-        carbs: payload.carbs,
-        fat: payload.fat,
-        confidence: "high",
-        warnings: []
-      }
-    }
-  });
-
-  if (error || data?.error || !data?.food) {
-    return {
-      saved: false,
-      skipped: false,
-      message: data?.error || error?.message || "The food was logged, but could not be added to the shared library."
-    };
-  }
-
-  await loadSharedFoodLibrary();
-  return { saved: true, skipped: false };
-}
-
-function stopFoodBarcodeScanner() {
-  try {
-    foodBarcodeScanControls?.stop?.();
-  } catch {
-    // A scanner that already stopped does not need further cleanup.
-  }
-  foodBarcodeScanControls = null;
-
-  const video = document.getElementById("food-barcode-camera");
-  const stream = video?.srcObject;
-  if (stream && typeof stream.getTracks === "function") {
-    stream.getTracks().forEach((track) => track.stop());
-  }
-  if (video) {
-    video.srcObject = null;
-  }
-}
-
-function closeFoodBarcodeDialog() {
-  const dialog = document.getElementById("food-barcode-dialog");
-  stopFoodBarcodeScanner();
-  if (dialog?.open) {
-    dialog.close();
-  }
-}
-
-async function lookupFoodBarcode(value) {
-  const barcode = canonicalFoodBarcode(value);
-  const input = document.getElementById("food-barcode-manual-input");
-  const lookupButton = document.getElementById("lookup-food-barcode-button");
-
-  if (!barcode) {
-    setFoodBarcodeDialogStatus("That does not look like a valid UPC, EAN, or GTIN. Check the numbers and try again.");
-    input?.focus();
-    return false;
-  }
-
-  if (foodBarcodeLookupInFlight) {
-    return false;
-  }
-
-  if (!supabaseClient || !activeDashboardUser || isCoachPortalEmail(activeDashboardUser.email)) {
-    setFoodBarcodeDialogStatus("Sign in as the client before looking up a barcode.");
-    return false;
-  }
-
-  foodBarcodeLookupInFlight = true;
-  if (lookupButton) {
-    lookupButton.disabled = true;
-  }
-  stopFoodBarcodeScanner();
-  setFoodBarcodeDialogStatus("Looking up nutrition facts…");
-
-  try {
-    const { data, error } = await withTimeout(
-      supabaseClient.functions.invoke("extract-food-label", {
-        body: { action: "lookup_barcode", barcode }
-      }),
-      "Barcode lookup timed out. Try the Nutrition Facts photo instead.",
-      25000
-    );
-
-    if (error || data?.error || !data?.food) {
-      throw new Error(data?.error || error?.message || "That barcode was not found. Try the Nutrition Facts photo instead.");
-    }
-
-    const food = normalizeSharedFoodLibraryResult(data.food);
-    applyFoodResult(food, {
-      foodLabelPending: !data.cached,
-      foodBarcode: barcode
-    });
-    resetFoodSearchResults();
-    setFoodEntryStatus("Barcode values filled in. Review the serving and every macro, then tap Save food.");
-    setFoodLabelImportStatus(`${data.cached ? "Saved barcode food" : "Barcode found"}. Review every value before saving.`);
-    closeFoodBarcodeDialog();
-    foodEntryForm()?.querySelector('[name="food_name"]')?.focus();
-    return true;
-  } catch (error) {
-    setFoodBarcodeDialogStatus(error?.message || "That barcode could not be found. Try the Nutrition Facts photo instead.");
-    return false;
-  } finally {
-    foodBarcodeLookupInFlight = false;
-    if (lookupButton) {
-      lookupButton.disabled = false;
-    }
-  }
-}
-
-async function startFoodBarcodeScanner() {
-  const video = document.getElementById("food-barcode-camera");
-  const Reader = window.ZXingBrowser?.BrowserMultiFormatOneDReader;
-
-  stopFoodBarcodeScanner();
-  if (!video || !Reader || !navigator.mediaDevices?.getUserMedia) {
-    setFoodBarcodeDialogStatus("Live scanning is not available in this browser. Enter the barcode numbers below or use a Nutrition Facts photo.");
-    document.getElementById("food-barcode-manual-input")?.focus();
-    return;
-  }
-
-  setFoodBarcodeDialogStatus("Point the rear camera at the UPC or EAN barcode.");
-  try {
-    const reader = new Reader();
-    foodBarcodeScanControls = await reader.decodeFromConstraints(
-      { audio: false, video: { facingMode: { ideal: "environment" } } },
-      video,
-      (result) => {
-        const value = result?.getText?.() || result?.text || "";
-        if (value && !foodBarcodeLookupInFlight) {
-          const input = document.getElementById("food-barcode-manual-input");
-          if (input) {
-            input.value = value;
-          }
-          lookupFoodBarcode(value);
-        }
-      }
-    );
-  } catch {
-    stopFoodBarcodeScanner();
-    setFoodBarcodeDialogStatus("Camera access was unavailable. Allow camera access, enter the barcode numbers, or use a Nutrition Facts photo.");
-    document.getElementById("food-barcode-manual-input")?.focus();
-  }
-}
-
-function handleFoodBarcodeScanner() {
-  const openButton = document.getElementById("open-food-barcode-scanner");
-  const dialog = document.getElementById("food-barcode-dialog");
-  const input = document.getElementById("food-barcode-manual-input");
-  const lookupButton = document.getElementById("lookup-food-barcode-button");
-  const photoFallback = document.getElementById("food-barcode-photo-fallback");
-
-  openButton?.addEventListener("click", () => {
-    foodBarcodeReturnFocus = openButton;
-    if (input) {
-      input.value = "";
-    }
-    dialog?.showModal();
-    startFoodBarcodeScanner();
-  });
-
-  dialog?.querySelector("[data-close-food-barcode]")?.addEventListener("click", closeFoodBarcodeDialog);
-  dialog?.addEventListener("cancel", stopFoodBarcodeScanner);
-  dialog?.addEventListener("close", () => {
-    stopFoodBarcodeScanner();
-    foodBarcodeReturnFocus?.focus?.();
-  });
-  lookupButton?.addEventListener("click", () => lookupFoodBarcode(input?.value));
-  input?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      lookupFoodBarcode(input.value);
-    }
-  });
-  photoFallback?.addEventListener("click", () => {
-    closeFoodBarcodeDialog();
-    document.getElementById("client-food-label-photo")?.click();
-  });
-}
-
-function handleFoodLabelUpload() {
-  const button = document.getElementById("read-food-label-button");
-  const input = document.getElementById("client-food-label-photo");
-
-  button?.addEventListener("click", async () => {
-    const file = input?.files?.[0];
-    const details = foodLabelFileDetails(file);
-
-    if (!details.valid) {
-      setFoodLabelImportStatus(details.message);
-      input?.focus();
-      return;
-    }
-
-    if (!supabaseClient || !activeDashboardUser || isCoachPortalEmail(activeDashboardUser.email)) {
-      setFoodLabelImportStatus("Sign in as the client before reading a food label.");
-      return;
-    }
-
-    button.disabled = true;
-    input.disabled = true;
-    setFoodLabelImportStatus("Reading calories and macros from the label…");
-
-    try {
-      const formData = new FormData();
-      formData.append("photo", file, String(file.name || `food-label.${details.extension}`).slice(0, 180));
-      const { data, error } = await withTimeout(
-        supabaseClient.functions.invoke("extract-food-label", { body: formData }),
-        "Food-label reading timed out. Try again or enter the values manually.",
-        90000
-      );
-
-      if (error || data?.error || !data?.food) {
-        throw new Error(data?.error || error?.message || "The label could not be read. Try a closer photo.");
-      }
-
-      applyExtractedFoodLabel(data.food);
-      const warningText = Array.isArray(data.food.warnings) && data.food.warnings.length
-        ? ` Check: ${data.food.warnings.join(" ")}`
-        : "";
-      setFoodLabelImportStatus(`Label read with ${data.food.confidence || "low"} confidence.${warningText} Review every value before saving.`);
-      input.value = "";
-      foodEntryForm()?.querySelector('[name="food_name"]')?.focus();
-    } catch (error) {
-      setFoodLabelImportStatus(error?.message || "The label could not be read. Try a closer photo or enter it manually.");
-    } finally {
-      button.disabled = false;
-      input.disabled = false;
-    }
-  });
-}
-
-function handleSharedFoodLibrarySelect() {
-  const select = document.getElementById("shared-food-library-select");
-
-  select?.addEventListener("change", () => {
-    const food = sharedFoodLibrary.find((item) => item.libraryId === select.value);
-    if (!food) {
-      return;
-    }
-
-    applyFoodResult(food);
-    resetFoodSearchResults();
-    setFoodLabelImportStatus("Saved label selected. Review the serving and macros before saving this food log.");
-    setFoodEntryStatus("Saved label filled in. Adjust anything needed, then tap Save food.");
-  });
-}
-
-function foodSearchString(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function foodSearchNutrientAmount(food, names) {
-  const nutrients = Array.isArray(food?.foodNutrients) ? food.foodNutrients : [];
-
-  for (const nutrient of nutrients) {
-    if (!nutrient || typeof nutrient !== "object") {
-      continue;
-    }
-
-    const nutrientName = String(nutrient.nutrientName || nutrient.name || "").toLowerCase();
-    const hasMatch = names.some((name) => nutrientName === name || nutrientName.includes(name));
-
-    if (!hasMatch) {
-      continue;
-    }
-
-    const value = Number(nutrient.value ?? nutrient.amount);
-
-    if (Number.isFinite(value)) {
-      return Math.round(value * 10) / 10;
-    }
-  }
-
-  return null;
-}
-
-function foodSearchServingLabel(food) {
-  const household = foodSearchString(food?.householdServingFullText);
-
-  if (household) {
-    return household;
-  }
-
-  const size = Number(food?.servingSize);
-  const unit = foodSearchString(food?.servingSizeUnit);
-
-  if (Number.isFinite(size) && unit) {
-    return `${size}${unit}`;
-  }
-
-  return "100g";
-}
-
-function normalizeFoodSearchResult(food) {
-  const source = food && typeof food === "object" ? food : {};
-
-  return {
-    fdcId: String(source.fdcId || ""),
-    description: foodSearchString(source.description),
-    brandOwner: foodSearchString(source.brandOwner || source.brandName),
-    serving: foodSearchServingLabel(source),
-    calories: foodSearchNutrientAmount(source, ["energy"]),
-    protein: foodSearchNutrientAmount(source, ["protein"]),
-    carbs: foodSearchNutrientAmount(source, ["carbohydrate"]),
-    fat: foodSearchNutrientAmount(source, ["total lipid", "fat"])
-  };
-}
-
-async function searchUsdaFoodsDirect(query) {
-  const response = await fetch("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      query,
-      pageSize: 8,
-      dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error("Food lookup is not available. Enter food manually.");
-  }
-
-  const payload = await response.json().catch(() => ({}));
-  const foods = Array.isArray(payload.foods) ? payload.foods : [];
-
-  return foods.map(normalizeFoodSearchResult).filter((food) => food.description);
-}
-
-async function searchFoods(query) {
-  if (supabaseClient) {
-    const { data, error } = await supabaseClient.functions.invoke("food-search", {
-      body: { query }
-    });
-
-    if (!error) {
-      return Array.isArray(data?.foods) ? data.foods : [];
-    }
-  }
-
-  return searchUsdaFoodsDirect(query);
-}
-
-async function handleFoodSearch() {
-  const button = document.getElementById("search-food-button");
-
-  if (!button) {
-    return;
-  }
-
-  button.addEventListener("click", async () => {
-    const form = foodEntryForm();
-    const query = form?.querySelector('[name="food_search"]')?.value.trim() || "";
-
-    resetFoodSearchResults();
-
-    if (!query) {
-      setFoodEntryStatus("Enter a food to search, or fill the macros manually.");
-      return;
-    }
-
-    button.disabled = true;
-    setFoodEntryStatus("Searching foods...");
-
-    try {
-      foodSearchResults = await searchFoods(query);
-
-      if (!foodSearchResults.length) {
-        setFoodEntryStatus("No food matches found. Enter it manually.");
-        return;
-      }
-
-      const resultField = document.querySelector(".food-result-field");
-      const resultSelect = document.getElementById("food-search-results");
-
-      if (resultField && resultSelect) {
-        resultField.hidden = false;
-        resultSelect.innerHTML = foodSearchResults.map((food, index) => `
-          <option value="${escapeHtml(index)}">${escapeHtml([
-            food.description,
-            food.brandOwner,
-            food.serving
-          ].filter(Boolean).join(" · "))}</option>
-        `).join("");
-        resultSelect.value = "0";
-      }
-
-      applyFoodResult(foodSearchResults[0]);
-      setFoodEntryStatus("Pick the closest match, then adjust the serving if needed.");
-    } catch (error) {
-      setFoodEntryStatus(error?.message || "Food lookup is not available. Enter food manually.");
-    } finally {
-      button.disabled = false;
-    }
-  });
-}
-
-function handleFoodResultSelect() {
-  const resultSelect = document.getElementById("food-search-results");
-
-  if (!resultSelect) {
-    return;
-  }
-
-  resultSelect.addEventListener("change", () => {
-    applyFoodResult(foodSearchResults[Number(resultSelect.value)] || null);
-  });
-}
-
-function foodEntryPayload() {
-  const form = foodEntryForm();
-
-  if (!form) {
-    return null;
-  }
-
-  return {
-    client_email: activeClientEmail,
-    entry_date: form.querySelector('[name="food_entry_date"]')?.value || todayDate(),
-    meal: form.querySelector('[name="food_meal"]')?.value || "Meal",
-    food_name: form.querySelector('[name="food_name"]')?.value.trim() || "",
-    serving: form.querySelector('[name="food_serving"]')?.value.trim() || "",
-    calories: foodLogNumber(form.querySelector('[name="food_calories"]')?.value),
-    protein: foodLogNumber(form.querySelector('[name="food_protein"]')?.value),
-    carbs: foodLogNumber(form.querySelector('[name="food_carbs"]')?.value),
-    fat: foodLogNumber(form.querySelector('[name="food_fat"]')?.value),
-    source: form.dataset.foodSource || "Manual",
-    fdc_id: form.dataset.fdcId || "",
-    notes: form.querySelector('[name="food_notes"]')?.value.trim() || ""
-  };
-}
-
-function resetFoodEntryForm() {
-  const form = foodEntryForm();
-
-  if (!form) {
-    return;
-  }
-
-  const dateValue = form.querySelector('[name="food_entry_date"]')?.value || todayDate();
-  const mealValue = form.querySelector('[name="food_meal"]')?.value || "Breakfast";
-  form.querySelectorAll("input, textarea").forEach((input) => {
-    input.value = "";
-  });
-  const dateInput = form.querySelector('[name="food_entry_date"]');
-  const mealInput = form.querySelector('[name="food_meal"]');
-
-  if (dateInput) {
-    dateInput.value = dateValue;
-  }
-
-  if (mealInput) {
-    mealInput.value = mealValue;
-  }
-
-  form.dataset.foodSource = "";
-  form.dataset.fdcId = "";
-  form.dataset.foodLibraryId = "";
-  form.dataset.foodLabelPending = "";
-  form.dataset.foodLabelBrand = "";
-  form.dataset.foodBarcode = "";
-  const librarySelect = document.getElementById("shared-food-library-select");
-  if (librarySelect) {
-    librarySelect.value = "";
-  }
-  resetFoodSearchResults();
-}
-
-function handleFoodSave() {
-  const button = document.getElementById("save-food-entry-button");
-
-  if (!button) {
-    return;
-  }
-
-  button.addEventListener("click", async () => {
-    const payload = foodEntryPayload();
-
-    if (!payload?.food_name) {
-      setFoodEntryStatus("Add a food name first.");
-      return;
-    }
-
-    if (!supabaseClient || !activeClientEmail) {
-      setFoodEntryStatus("Could not save food yet. Refresh and try again.");
-      return;
-    }
-
-    button.disabled = true;
-    setFoodEntryStatus("Saving food...");
-
-    try {
-      const { data, error } = await supabaseClient
-        .from("client_food_logs")
-        .insert(payload)
-        .select("*")
-        .single();
-
-      if (error) {
-        setFoodEntryStatus(error.message || "Could not save food.");
-        return;
-      }
-
-      const libraryResult = await publishPendingFoodLabel(payload);
-      foodLogs = [data, ...foodLogs].sort((a, b) => String(b.entry_date || "").localeCompare(String(a.entry_date || "")));
-      renderClientFoodLogs();
-      renderClientTrainingLogs();
-      resetFoodEntryForm();
-      if (libraryResult.saved) {
-        setFoodEntryStatus("Food saved and added to the shared food-label library.");
-        setFoodLabelImportStatus("Saved label added to the library for all clients.");
-      } else if (!libraryResult.skipped) {
-        setFoodEntryStatus(libraryResult.message || "Food saved, but the shared library could not be updated.");
-      } else {
-        setFoodEntryStatus("Food saved.");
-      }
-    } catch (error) {
-      setFoodEntryStatus(error?.message || "Could not save food.");
-    } finally {
-      button.disabled = false;
-    }
-  });
-}
-
-function handleFoodDelete() {
-  document.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-delete-food-log]");
-
-    if (!button) {
-      return;
-    }
-
-    const id = button.dataset.deleteFoodLog;
-
-    if (!id || !supabaseClient) {
-      return;
-    }
-
-    button.disabled = true;
-    setFoodEntryStatus("Deleting food...");
-
-    try {
-      const { error } = await supabaseClient
-        .from("client_food_logs")
-        .delete()
-        .eq("id", id);
-
-      if (error) {
-        setFoodEntryStatus(error.message || "Could not delete food.");
-        button.disabled = false;
-        return;
-      }
-
-      foodLogs = foodLogs.filter((log) => String(log.id) !== String(id));
-      renderClientFoodLogs();
-      renderClientTrainingLogs();
-      setFoodEntryStatus("Food deleted.");
-    } catch (error) {
-      setFoodEntryStatus(error?.message || "Could not delete food.");
-      button.disabled = false;
-    }
-  });
-}
-
-function handleFoodEntryDateChange() {
-  const form = foodEntryForm();
-  const dateInput = form?.querySelector('[name="food_entry_date"]');
-
-  if (!dateInput) {
-    return;
-  }
-
-  dateInput.addEventListener("change", () => {
-    renderClientFoodLogs();
-  });
 }
 
 function formatProgressValue(value, suffix) {
@@ -17123,136 +16170,6 @@ function handleTrainingDateChange() {
   });
 }
 
-function sortedFoodLogDayGroups(logs = []) {
-  const grouped = logs.reduce((groups, log) => {
-    const date = log.entry_date || "";
-
-    if (!groups.has(date)) {
-      groups.set(date, []);
-    }
-
-    groups.get(date).push(log);
-    return groups;
-  }, new Map());
-
-  return Array.from(grouped.entries())
-    .sort(([left], [right]) => String(right).localeCompare(String(left)))
-    .map(([date, entries]) => ({
-      entry_date: date,
-      entries: [...entries].sort((a, b) => {
-        const left = [
-          b.entry_date || "",
-          b.created_at || "",
-          b.meal || "",
-          b.food_name || ""
-        ].join("::");
-        const right = [
-          a.entry_date || "",
-          a.created_at || "",
-          a.meal || "",
-          a.food_name || ""
-        ].join("::");
-
-        return left.localeCompare(right);
-      })
-    }));
-}
-
-function nutritionLogHistorySections(logs = []) {
-  const days = sortedFoodLogDayGroups(logs);
-
-  return days.map((day, dayIndex) => {
-    const totals = foodLogTotals(day.entries);
-    const macroSummary = [
-      `${foodLogNumberLabel(totals.calories)} cal`,
-      `${foodLogNumberLabel(totals.protein, "g")} protein`,
-      `${foodLogNumberLabel(totals.carbs, "g")} carbs`,
-      `${foodLogNumberLabel(totals.fat, "g")} fat`
-    ].join(" · ");
-    const detailsId = `client-food-history-details-${dayIndex}`;
-    const foodEntriesHtml = `
-      <div class="training-log-exercise-list">
-        ${day.entries.map((log) => `
-          <article class="training-log-row training-log-row-compact training-log-row-nested">
-            <div class="training-log-row-main">
-              <span>${escapeHtml(log.food_name || "Food")}</span>
-              <em>${escapeHtml([log.meal, log.serving].filter(Boolean).join(" · ") || "Food entry")}</em>
-              <small class="training-log-notes">${escapeHtml([
-                `${foodLogNumberLabel(log.calories)} cal`,
-                `${foodLogNumberLabel(log.protein, "g")} protein`,
-                `${foodLogNumberLabel(log.carbs, "g")} carbs`,
-                `${foodLogNumberLabel(log.fat, "g")} fat`
-              ].join(" · "))}</small>
-              ${log.notes ? `<small class="training-log-notes"><strong>Notes:</strong> ${escapeHtml(log.notes)}</small>` : ""}
-            </div>
-          </article>
-        `).join("")}
-      </div>
-    `;
-
-    return {
-      sort_key: `${day.entry_date || ""}::nutrition`,
-      desktop_html: `
-        <section class="training-log-workout-group training-log-nutrition-group">
-          <div class="training-log-workout-heading">
-            <strong>${escapeHtml(formatLogDate(day.entry_date))}</strong>
-            <span>${escapeHtml(`Nutrition · ${macroSummary}`)}</span>
-          </div>
-          ${foodEntriesHtml}
-        </section>
-      `,
-      mobile_html: `
-        <article
-          class="training-log-history-card training-log-food-history-card"
-          data-client-food-history-card="${dayIndex}"
-          role="group"
-          aria-roledescription="slide"
-          aria-label="${escapeHtml(`${formatLogDate(day.entry_date)} nutrition log. Day ${dayIndex + 1} of ${days.length}.`)}"
-        >
-          <div class="training-log-history-card-summary" data-client-food-history-summary>
-            <div class="training-log-history-card-topline">
-              <span class="training-log-history-state is-nutrition">Nutrition</span>
-              <strong>${escapeHtml(formatLogDate(day.entry_date))}</strong>
-            </div>
-            <h3>${escapeHtml(`${day.entries.length} food ${day.entries.length === 1 ? "entry" : "entries"}`)}</h3>
-            <p>Daily nutrition log</p>
-            <dl class="training-log-history-metrics">
-              <div><dt>Calories</dt><dd>${escapeHtml(foodLogNumberLabel(totals.calories))}</dd></div>
-              <div><dt>Protein</dt><dd>${escapeHtml(foodLogNumberLabel(totals.protein, "g"))}</dd></div>
-              <div><dt>Carbs</dt><dd>${escapeHtml(foodLogNumberLabel(totals.carbs, "g"))}</dd></div>
-              <div><dt>Fat</dt><dd>${escapeHtml(foodLogNumberLabel(totals.fat, "g"))}</dd></div>
-            </dl>
-            <div class="training-log-history-card-actions">
-              <button
-                class="training-log-history-open"
-                type="button"
-                data-client-food-history-open
-                aria-expanded="false"
-                aria-controls="${escapeHtml(detailsId)}"
-              >View Foods <span aria-hidden="true">→</span></button>
-            </div>
-          </div>
-          <div
-            class="training-log-history-card-details"
-            id="${escapeHtml(detailsId)}"
-            data-client-food-history-details
-            hidden
-          >
-            <div class="training-log-history-details-heading">
-              <div>
-                <p class="kicker">Foods logged</p>
-                <h3>${escapeHtml(`${day.entries.length} ${day.entries.length === 1 ? "entry" : "entries"}`)}</h3>
-              </div>
-              <button type="button" data-client-food-history-close>Back</button>
-            </div>
-            ${foodEntriesHtml}
-          </div>
-        </article>
-      `
-    };
-  });
-}
-
 function clientWorkoutHistorySessionKey(record = {}) {
   const sessionId = String(record.session_id || record.workout_session_id || "").trim().toLowerCase();
 
@@ -18155,18 +17072,11 @@ function renderClientTrainingLogs() {
   }
 
   activeWorkoutHistoryDeckIndex = 0;
-  activeFoodHistoryDeckIndex = 0;
   const filteredLogs = filteredClientWorkoutHistoryLogs(
     trainingLogs,
     clientTrainingLogDateFilter,
     clientTrainingLogSearchFilter
   );
-  const filteredFoodLogs = foodLogs.filter((log) => {
-    const matchesDate = !clientTrainingLogDateFilter || String(log.entry_date || "") === clientTrainingLogDateFilter;
-
-    return matchesDate && clientFoodLogMatchesSearch(log, clientTrainingLogSearchFilter);
-  });
-
   const workoutGroups = new Map();
 
   filteredLogs.forEach((log) => {
@@ -18365,33 +17275,6 @@ function renderClientTrainingLogs() {
       </article>`,
     };
   });
-  const nutritionHistorySections = nutritionLogHistorySections(filteredFoodLogs);
-  const mobileFoodBrowser = nutritionHistorySections.length > 0 ? `
-    <section class="training-log-mobile-nutrition-history" data-client-food-history-browser>
-      <div class="training-log-history-deck-heading">
-        <div>
-          <p class="kicker">Food logs</p>
-          <strong data-client-food-history-position aria-live="polite" aria-atomic="true">Day 1 of ${nutritionHistorySections.length}</strong>
-        </div>
-        <div class="training-log-history-deck-controls" aria-label="Food log controls">
-          <button type="button" data-client-food-history-previous aria-label="Previous food log day">←</button>
-          <button type="button" data-client-food-history-next aria-label="Next food log day">→</button>
-        </div>
-      </div>
-      <div
-        class="training-log-history-deck"
-        data-client-food-history-deck
-        role="region"
-        aria-roledescription="carousel"
-        aria-label="Food logs. Swipe left or right, or use the arrow buttons."
-        tabindex="0"
-      >
-        ${nutritionHistorySections.map((section) => section.mobile_html).join("")}
-      </div>
-      <p class="training-log-history-swipe-hint">Swipe left or right to browse</p>
-    </section>
-  ` : "";
-
   const healthRows = clientAppleHealthWorkouts.filter((workout) => {
     const date = String(workout.started_at || "").slice(0, 10);
     return (!clientTrainingLogDateFilter || date === clientTrainingLogDateFilter)
@@ -18412,20 +17295,12 @@ function renderClientTrainingLogs() {
     previousMonth = month;
     return `${heading}${row.compact_html}`;
   }).join("") : '<p class="empty-state">No workouts match your search or date.</p>';
-  const foodHistory = document.getElementById("client-logs-food-history");
-  if (foodHistory) foodHistory.innerHTML = `<div class="training-log-desktop-history">${nutritionHistorySections.map((section) => section.desktop_html).join("")}</div>${mobileFoodBrowser}`;
   renderClientLogsExerciseList();
-  syncClientFoodHistoryDeck(activeFoodHistoryDeckIndex);
 }
 
 function setClientWorkoutHistoryCardExpanded(card, expanded, options = {}) {
-  const isFoodCard = card?.matches("[data-client-food-history-card]");
-  const details = card?.querySelector(isFoodCard
-    ? "[data-client-food-history-details]"
-    : "[data-client-workout-history-details]");
-  const openButton = card?.querySelector(isFoodCard
-    ? "[data-client-food-history-open]"
-    : "[data-client-workout-history-open]");
+  const details = card?.querySelector("[data-client-workout-history-details]");
+  const openButton = card?.querySelector("[data-client-workout-history-open]");
 
   if (!card || !details || !openButton) {
     return;
@@ -18438,8 +17313,8 @@ function setClientWorkoutHistoryCardExpanded(card, expanded, options = {}) {
   openButton.setAttribute("aria-expanded", isExpanded ? "true" : "false");
   if (!openButton.classList.contains("client-logs-session-open")) {
     openButton.innerHTML = isExpanded
-      ? `${isFoodCard ? "Hide Foods" : "Hide Exercises"} <span aria-hidden="true">↑</span>`
-      : `${isFoodCard ? "View Foods" : "View Exercises"} <span aria-hidden="true">→</span>`;
+      ? `Hide Exercises <span aria-hidden="true">↑</span>`
+      : `View Exercises <span aria-hidden="true">→</span>`;
   }
 
   if (!isExpanded && options.restoreFocus) {
@@ -18447,43 +17322,22 @@ function setClientWorkoutHistoryCardExpanded(card, expanded, options = {}) {
   }
 }
 
-function syncClientWorkoutHistoryDeck(nextIndex = activeWorkoutHistoryDeckIndex, historyType = "workout") {
-  const isFoodHistory = historyType === "food";
-  const browser = document.querySelector(isFoodHistory
-    ? "[data-client-food-history-browser]"
-    : "[data-client-workout-history-browser]");
-  const deck = browser?.querySelector(isFoodHistory
-    ? "[data-client-food-history-deck]"
-    : "[data-client-workout-history-deck]");
-  const cards = Array.from(deck?.querySelectorAll(isFoodHistory
-    ? "[data-client-food-history-card]"
-    : "[data-client-workout-history-card]") || []);
+function syncClientWorkoutHistoryDeck(nextIndex = activeWorkoutHistoryDeckIndex) {
+  const browser = document.querySelector("[data-client-workout-history-browser]");
+  const deck = browser?.querySelector("[data-client-workout-history-deck]");
+  const cards = Array.from(deck?.querySelectorAll("[data-client-workout-history-card]") || []);
 
   if (!browser || !deck || cards.length === 0) {
-    if (isFoodHistory) {
-      activeFoodHistoryDeckIndex = 0;
-    } else {
-      activeWorkoutHistoryDeckIndex = 0;
-    }
+    activeWorkoutHistoryDeckIndex = 0;
     return;
   }
 
   const index = clientWorkoutPickerIndex(nextIndex, cards.length);
-  const position = browser.querySelector(isFoodHistory
-    ? "[data-client-food-history-position]"
-    : "[data-client-workout-history-position]");
-  const previousButton = browser.querySelector(isFoodHistory
-    ? "[data-client-food-history-previous]"
-    : "[data-client-workout-history-previous]");
-  const nextButton = browser.querySelector(isFoodHistory
-    ? "[data-client-food-history-next]"
-    : "[data-client-workout-history-next]");
+  const position = browser.querySelector("[data-client-workout-history-position]");
+  const previousButton = browser.querySelector("[data-client-workout-history-previous]");
+  const nextButton = browser.querySelector("[data-client-workout-history-next]");
 
-  if (isFoodHistory) {
-    activeFoodHistoryDeckIndex = index;
-  } else {
-    activeWorkoutHistoryDeckIndex = index;
-  }
+  activeWorkoutHistoryDeckIndex = index;
   browser.dataset.activeIndex = String(index);
   cards.forEach((card, cardIndex) => {
     const depth = clientWorkoutPickerIndex(cardIndex - index, cards.length);
@@ -18501,7 +17355,7 @@ function syncClientWorkoutHistoryDeck(nextIndex = activeWorkoutHistoryDeckIndex,
   });
 
   if (position) {
-    position.textContent = `${isFoodHistory ? "Day" : "Workout"} ${index + 1} of ${cards.length}`;
+    position.textContent = `Workout ${index + 1} of ${cards.length}`;
   }
   if (previousButton) {
     previousButton.disabled = cards.length < 2;
@@ -18511,32 +17365,22 @@ function syncClientWorkoutHistoryDeck(nextIndex = activeWorkoutHistoryDeckIndex,
   }
 }
 
-function syncClientFoodHistoryDeck(nextIndex = activeFoodHistoryDeckIndex) {
-  syncClientWorkoutHistoryDeck(nextIndex, "food");
-}
-
-function setClientWorkoutHistoryDeckIndex(nextIndex, historyType = "workout") {
-  const count = document.querySelectorAll(historyType === "food"
-    ? "[data-client-food-history-card]"
-    : "[data-client-workout-history-card]").length;
+function setClientWorkoutHistoryDeckIndex(nextIndex) {
+  const count = document.querySelectorAll("[data-client-workout-history-card]").length;
 
   if (count === 0) {
     return;
   }
 
-  syncClientWorkoutHistoryDeck(clientWorkoutPickerIndex(nextIndex, count), historyType);
+  syncClientWorkoutHistoryDeck(clientWorkoutPickerIndex(nextIndex, count));
 }
 
-function moveClientWorkoutHistoryDeck(step, historyType = "workout") {
-  const currentIndex = historyType === "food"
-    ? activeFoodHistoryDeckIndex
-    : activeWorkoutHistoryDeckIndex;
-  const deck = document.querySelector(historyType === "food"
-    ? "[data-client-food-history-deck]"
-    : "[data-client-workout-history-deck]");
+function moveClientWorkoutHistoryDeck(step) {
+  const currentIndex = activeWorkoutHistoryDeckIndex;
+  const deck = document.querySelector("[data-client-workout-history-deck]");
 
   animatePhysicalDeckChange(deck, step, () => {
-    setClientWorkoutHistoryDeckIndex(currentIndex + step, historyType);
+    setClientWorkoutHistoryDeckIndex(currentIndex + step);
   });
 }
 
@@ -18545,33 +17389,31 @@ function handleClientWorkoutHistoryDeck() {
   let ignoreCardClickUntil = 0;
 
   document.addEventListener("click", (event) => {
-    const foodBrowser = event.target.closest("[data-client-food-history-browser]");
-    const historyType = foodBrowser ? "food" : "workout";
 
-    if (event.target.closest("[data-client-workout-history-previous], [data-client-food-history-previous]")) {
-      moveClientWorkoutHistoryDeck(-1, historyType);
+    if (event.target.closest("[data-client-workout-history-previous]")) {
+      moveClientWorkoutHistoryDeck(-1);
       return;
     }
 
-    if (event.target.closest("[data-client-workout-history-next], [data-client-food-history-next]")) {
-      moveClientWorkoutHistoryDeck(1, historyType);
+    if (event.target.closest("[data-client-workout-history-next]")) {
+      moveClientWorkoutHistoryDeck(1);
       return;
     }
 
-    const closeButton = event.target.closest("[data-client-workout-history-close], [data-client-food-history-close]");
+    const closeButton = event.target.closest("[data-client-workout-history-close]");
 
     if (closeButton) {
-      const card = closeButton.closest("[data-client-workout-history-card], [data-client-food-history-card]");
+      const card = closeButton.closest("[data-client-workout-history-card]");
 
       setClientWorkoutHistoryCardExpanded(card, false, { restoreFocus: true });
       return;
     }
 
-    const openButton = event.target.closest("[data-client-workout-history-open], [data-client-food-history-open]");
+    const openButton = event.target.closest("[data-client-workout-history-open]");
 
     if (openButton) {
-      const card = openButton.closest("[data-client-workout-history-card], [data-client-food-history-card]");
-      const details = card?.querySelector("[data-client-workout-history-details], [data-client-food-history-details]");
+      const card = openButton.closest("[data-client-workout-history-card]");
+      const details = card?.querySelector("[data-client-workout-history-details]");
 
       setClientWorkoutHistoryCardExpanded(card, details?.hidden !== false);
       return;
@@ -18581,8 +17423,8 @@ function handleClientWorkoutHistoryDeck() {
       return;
     }
 
-    const summary = event.target.closest("[data-client-workout-history-summary], [data-client-food-history-summary]");
-    const card = summary?.closest("[data-client-workout-history-card], [data-client-food-history-card]");
+    const summary = event.target.closest("[data-client-workout-history-summary]");
+    const card = summary?.closest("[data-client-workout-history-card]");
 
     if (card?.classList.contains("is-current")) {
       setClientWorkoutHistoryCardExpanded(card, true);
@@ -18590,8 +17432,7 @@ function handleClientWorkoutHistoryDeck() {
   });
 
   document.addEventListener("keydown", (event) => {
-    const deck = event.target.closest("[data-client-workout-history-deck], [data-client-food-history-deck]");
-    const historyType = deck?.matches("[data-client-food-history-deck]") ? "food" : "workout";
+    const deck = event.target.closest("[data-client-workout-history-deck]");
 
     if (!deck || event.target !== deck || deck.querySelector(".is-current.is-detail-open")) {
       return;
@@ -18599,23 +17440,23 @@ function handleClientWorkoutHistoryDeck() {
 
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      moveClientWorkoutHistoryDeck(-1, historyType);
+      moveClientWorkoutHistoryDeck(-1);
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      moveClientWorkoutHistoryDeck(1, historyType);
+      moveClientWorkoutHistoryDeck(1);
     } else if (event.key === "Home") {
       event.preventDefault();
-      setClientWorkoutHistoryDeckIndex(0, historyType);
+      setClientWorkoutHistoryDeckIndex(0);
     } else if (event.key === "End") {
       event.preventDefault();
       setClientWorkoutHistoryDeckIndex(deck.querySelectorAll(
-        historyType === "food" ? "[data-client-food-history-card]" : "[data-client-workout-history-card]"
-      ).length - 1, historyType);
+        "[data-client-workout-history-card]"
+      ).length - 1);
     }
   });
 
   document.addEventListener("pointerdown", (event) => {
-    const deck = event.target.closest("[data-client-workout-history-deck], [data-client-food-history-deck]");
+    const deck = event.target.closest("[data-client-workout-history-deck]");
     const interactive = event.target.closest("button, input, select, textarea, a");
 
     if (!deck || interactive || deck.querySelector(".is-current.is-detail-open")) {
@@ -18625,7 +17466,6 @@ function handleClientWorkoutHistoryDeck() {
 
     gesture = {
       deck,
-      historyType: deck.matches("[data-client-food-history-deck]") ? "food" : "workout",
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
@@ -18658,7 +17498,7 @@ function handleClientWorkoutHistoryDeck() {
       return;
     }
 
-    const { deck, historyType, startX, startY, axis } = gesture;
+    const { deck, startX, startY, axis } = gesture;
     const step = axis === "vertical"
       ? 0
       : clientWorkoutPickerSwipeStep(
@@ -18671,7 +17511,7 @@ function handleClientWorkoutHistoryDeck() {
     gesture = null;
     if (step !== 0) {
       ignoreCardClickUntil = Date.now() + 350;
-      moveClientWorkoutHistoryDeck(step, historyType);
+      moveClientWorkoutHistoryDeck(step);
     }
   });
 
@@ -23827,7 +22667,7 @@ async function loadDashboard() {
       questionnaireQuery.eq("linked_user_id", user.id);
     }
 
-    const [progressResult, progressPhotoResult, dexaReportResult, trainingLogResult, workoutFeedbackResult, foodLogResult, sharedFoodLibraryResult, exerciseLibraryResult, questionnaireResult] = await Promise.allSettled([
+    const [progressResult, progressPhotoResult, dexaReportResult, trainingLogResult, workoutFeedbackResult, exerciseLibraryResult, questionnaireResult] = await Promise.allSettled([
       withTimeout(
         supabaseClient
           .from("client_progress")
@@ -23865,24 +22705,6 @@ async function loadDashboard() {
       ),
       withTimeout(
         supabaseClient
-          .from("client_food_logs")
-          .select("*")
-          .ilike("client_email", activeClientEmail)
-          .order("entry_date", { ascending: false })
-          .order("created_at", { ascending: false })
-          .limit(200),
-        "Food log request timed out."
-      ),
-      withTimeout(
-        supabaseClient
-          .from("shared_food_library")
-          .select("id,food_name,brand,serving,calories,protein,carbs,fat,created_at")
-          .order("created_at", { ascending: false })
-          .limit(50),
-        "Food library request timed out."
-      ),
-      withTimeout(
-        supabaseClient
           .from("exercise_library")
           .select("id,name,aliases,primary_muscle,secondary_muscles,equipment,difficulty,movement_pattern,default_sets,default_reps,default_rest_seconds,substitution_group,demo_url,image_url,motion_url,instructions,is_active,is_approved")
           .setHeader("x-fwb-recovery-catalog", "1")
@@ -23914,12 +22736,6 @@ async function loadDashboard() {
     const workoutFeedbackData = workoutFeedbackResult.status === "fulfilled" && !workoutFeedbackResult.value.error
       ? workoutFeedbackResult.value.data
       : [];
-    const foodLogData = foodLogResult.status === "fulfilled" && !foodLogResult.value.error
-      ? foodLogResult.value.data
-      : [];
-    const sharedFoodLibraryData = sharedFoodLibraryResult.status === "fulfilled" && !sharedFoodLibraryResult.value.error
-      ? sharedFoodLibraryResult.value.data
-      : [];
     const exerciseLibraryData = exerciseLibraryResult.status === "fulfilled" && !exerciseLibraryResult.value.error
       ? exerciseLibraryResult.value.data
       : [];
@@ -23950,12 +22766,6 @@ async function loadDashboard() {
       setClientDexaStatus("DEXA reports could not be loaded. Refresh and try again.");
     }
     configureClientProgressAccess();
-    fillFoodEntryDefaults();
-    renderSharedFoodLibrary(sharedFoodLibraryData || []);
-    if (sharedFoodLibraryResult.status !== "fulfilled" || sharedFoodLibraryResult.value.error) {
-      setFoodLabelImportStatus("The shared food-label library could not be loaded. You can still enter food manually.");
-    }
-    populateFoodLogs(foodLogData || []);
     clientAchievementHistoryStatus = trainingLogResult.status === "fulfilled" && !trainingLogResult.value.error
       ? "ready" : "error";
     populateTrainingLogs(
@@ -24788,10 +23598,8 @@ async function handleSignOut() {
       window.FWB_CLIENT_ACCOUNT_SETTINGS_CONTROLLER = null;
       dexaReports = [];
       archivedDexaReportsExpanded = false;
-      sharedFoodLibrary = [];
       hideClientDexaReview();
       renderClientDexaReports([]);
-      renderSharedFoodLibrary([]);
       if (supabaseClient) {
         await clientWebNotificationController?.prepareForSignOut?.();
         await supabaseClient.auth.signOut();
@@ -24846,14 +23654,6 @@ handleClientProgressHistoryDeck();
 handleClientProgressHistorySelect();
 handleClientProgressSave();
 handleClientNutritionSave();
-handleFoodBarcodeScanner();
-handleFoodLabelUpload();
-handleSharedFoodLibrarySelect();
-handleFoodSearch();
-handleFoodResultSelect();
-handleFoodSave();
-handleFoodDelete();
-handleFoodEntryDateChange();
 handleClientProgressMetricTabs();
 handleClientProgressDateChange();
 handleClientProgressPhotoUpload();

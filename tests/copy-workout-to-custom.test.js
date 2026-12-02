@@ -232,14 +232,12 @@ test("protects entered Custom Workout warm-up and cardio fields", () => {
 
 test("renders accessible repeat and routine actions on owned workouts", () => {
   const historySource = sourceForFunction("renderClientTrainingLogs");
-  const nutritionSource = sourceForFunction("nutritionLogHistorySections");
 
   assert.match(historySource, /data-copy-workout-to-custom/);
   assert.match(historySource, /Repeat \$\{displayTitle\} from \$\{formatLogDate\(workout\.entry_date\)\}/);
   assert.match(historySource, /ownedWorkoutHistoryActionLogs\(workout\.history_key\)/);
   assert.match(historySource, /Start a fresh session now\./);
   assert.match(historySource, /data-save-workout-as-routine/);
-  assert.doesNotMatch(nutritionSource, /data-copy-workout-to-custom/);
   assert.match(dashboard, /id="client-workout-copy-status" role="status" aria-live="polite"/);
   assert.match(portal, /data-custom-workout-copy-status role="status" aria-live="polite"/);
 });

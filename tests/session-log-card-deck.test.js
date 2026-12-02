@@ -169,28 +169,7 @@ test("workout list rows open and close saved exercise details", () => {
   assert.match(dashboard, /role="tablist" aria-label="Log sections"/);
 });
 
-test("renders food days as a separate mobile deck with expandable entries", () => {
-  const nutritionSource = sourceForFunction("nutritionLogHistorySections");
-  const renderSource = sourceForFunction("renderClientTrainingLogs");
-  const syncSource = sourceForFunction("syncClientWorkoutHistoryDeck");
-  const handlerSource = sourceForFunction("handleClientWorkoutHistoryDeck");
 
-  assert.match(nutritionSource, /data-client-food-history-card/);
-  assert.match(nutritionSource, /data-client-food-history-summary/);
-  assert.match(nutritionSource, /data-client-food-history-open/);
-  assert.match(nutritionSource, /data-client-food-history-details/);
-  assert.match(nutritionSource, /View Foods/);
-  assert.match(renderSource, /data-client-food-history-browser/);
-  assert.match(renderSource, /data-client-food-history-deck/);
-  assert.match(renderSource, /data-client-food-history-previous/);
-  assert.match(renderSource, /data-client-food-history-next/);
-  assert.match(renderSource, /syncClientFoodHistoryDeck\(activeFoodHistoryDeckIndex\)/);
-  assert.match(syncSource, /historyType === "food"/);
-  assert.match(syncSource, /activeFoodHistoryDeckIndex/);
-  assert.match(handlerSource, /data-client-food-history-deck/);
-  assert.match(handlerSource, /moveClientWorkoutHistoryDeck\(-1, historyType\)/);
-  assert.match(handlerSource, /moveClientWorkoutHistoryDeck\(step, historyType\)/);
-});
 
 test("compact Logs styling keeps cards readable and actions tappable", () => {
   assert.match(compactStyles, /\.client-logs-tabs/);
