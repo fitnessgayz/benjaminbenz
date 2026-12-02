@@ -61,7 +61,8 @@
     }
     const workouts = schedule.map((focus, index) => {
       try {
-        const workout = generator.generate({ ...input, focus, intensity, minutes: Number(input.minutes),
+        const workout = generator.generate({ ...input, focus, intensity,
+          trainingExperience: input.experience === "beginner" ? "new" : "regular", minutes: Number(input.minutes),
           format, ...(input.warmUpCount === undefined ? {} : { warmUpCount }),
           ...(input.workingSetCount === undefined ? {} : { workingSetCount }),
           seed: `${input.seed || Date.now()}:${index}` });
@@ -74,6 +75,7 @@
     return { version: 1, title: `${days}-day ${input.split === "upper_lower" ? "Upper / Lower" : input.split === "full_body" ? "Full Body" : "Balanced Strength"} Plan`,
       days, split: input.split, minutes: Number(input.minutes), intensity,
       equipment: [...input.equipment], format,
+      ...(input.trainingGoal && workouts[0]?.trainingGoal ? { trainingGoal: workouts[0].trainingGoal, experience: input.experience } : {}),
       ...(cardioPlacement ? { cardioPlacement } : {}),
       ...(input.warmUpCount === undefined ? {} : { warmUpCount }),
       ...(input.workingSetCount === undefined ? {} : { workingSetCount }), workouts };
@@ -134,6 +136,8 @@
       <section data-fwb-plan-page>
       <h3 tabindex="-1">Training experience</h3>
       <label>Fitness experience<select name="experience"><option value="beginner">Beginner</option><option value="intermediate" selected>Intermediate</option><option value="advanced">Advanced</option></select></label>
+      <label>Fitness goal<select name="trainingGoal"><option value="">Use exercise defaults</option>${(root.FWB_CLIENT_FITNESS_GOALS?.goalOptions || [])
+        .map(option => `<option value="${escape(option.value)}">${escape(option.label)}</option>`).join("")}</select></label>
       <label>Current body weight (optional)<input name="bodyWeight" type="number" inputmode="decimal" min="0.1" step="0.1" placeholder="Weight in lb" /><small>Shown in this preview only.</small></label>
       <button type="button" data-fwb-plan-step="1">Continue</button>
       </section>
@@ -206,6 +210,10 @@
     dialog.querySelectorAll("[data-plan-view]").forEach((button) => button.classList.toggle("is-active", button.dataset.planView === view));
     if (view === "generate") {
       body.innerHTML = formMarkup();
+      const form = body.querySelector("[data-plan-form]");
+      const goals = context?.fitnessGoals;
+      if (goals?.experience === "new") form.elements.experience.value = "beginner";
+      if (root.FWB_CLIENT_FITNESS_GOALS?.repRange(goals?.goal, goals?.experience)) form.elements.trainingGoal.value = goals.goal;
       preview = null;
       status("Choose your schedule to build a reusable weekly plan.");
     } else {
@@ -251,7 +259,7 @@
   function readForm(form) {
     const data = new FormData(form);
     return { days: Number(data.get("days")), split: data.get("split"), minutes: Number(data.get("minutes")),
-      experience: data.get("experience"), cardioPlacement: data.get("cardioPlacement"),
+      experience: data.get("experience"), trainingGoal: data.get("trainingGoal"), cardioPlacement: data.get("cardioPlacement"),
       format: data.get("format"), warmUpCount: Number(data.get("warmUpCount")),
       workingSetCount: Number(data.get("workingSetCount")), equipment: data.getAll("equipment"),
       library: context.library, history: context.history, seed: `${Date.now()}-${Math.random()}` };

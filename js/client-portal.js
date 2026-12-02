@@ -6844,6 +6844,7 @@ function openClientWorkoutGenerator(button, initialPreferences, initialGymLocati
   const opened = dialog.open({
     library: exerciseLibraryEntries,
     initialPreferences,
+    fitnessGoals: clientFitnessGoals,
     gymLocation: normalizeWorkoutGymName(initialGymLocation),
     gymLocations: recentWorkoutGymLocations(),
     history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
@@ -15524,6 +15525,7 @@ function clientWorkoutChoiceDialogMarkup() {
     <div class="client-workout-choice-dialog-heading"><h3 id="client-workout-choice-title" data-client-workout-choice-title>Choose a workout</h3>
       <button type="button" class="button button-ghost" data-client-workout-choice-close="generate" aria-label="Close workout choices" hidden>✕</button></div>
     <div class="workout-choice-list" data-client-workout-choice-options="generate" hidden>
+      <button type="button" class="button button-dark" data-fitness-goals-open hidden>Fitness goals</button>
       <button type="button" class="workout-choice-card" data-client-generate-workout-plan>${clientWorkoutChoiceContent({ icon: "plan", title: "Weekly plan", description: "Build a plan for 2–5 days and save it for later.", titleId: "workout-weekly-title", descriptionId: "workout-weekly-description" })}</button>
       <button type="button" class="workout-choice-card" data-generate-workout data-generator-preset="today">${clientWorkoutChoiceContent({ icon: "sparkles", title: "Today’s workout", description: "Build one session for your time, focus, and equipment.", titleId: "workout-today-title", descriptionId: "workout-today-description" })}</button>
     </div>
@@ -18925,6 +18927,7 @@ function openClientWeeklyWorkoutPlans(button, view, onStarted) {
   const programId = currentProgram?.id;
   void plans.open(view, {
     supabase: supabaseClient, userId, returnFocus: button,
+    fitnessGoals: clientFitnessGoals,
     library: exerciseLibraryEntries,
     history: trainingLogs.filter(log => normalizeClientEmail(log.client_email) === normalizeClientEmail(clientEmail)),
     onStart(workout) {
@@ -21846,6 +21849,7 @@ function handleWorkoutInteractions() {
         dialog.querySelectorAll("[data-client-workout-choice-close]").forEach(button => { button.hidden = button.dataset.clientWorkoutChoiceClose !== choice; });
         dialog.toggleAttribute("autofocus", choice === "explore");
         if (choice === "explore") window.FWB_CLIENT_WORKOUT_ROUTINES?.bind?.(dialog);
+        else clientFitnessGoalsController?.showShortcuts();
         dialog.showModal();
       }
       return;

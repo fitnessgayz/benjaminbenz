@@ -455,3 +455,14 @@ test('recent history still varies multi-muscle exercises while retaining each re
   assert.notDeepEqual(varied.exercises.map((entry) => entry.id), first.exercises.map((entry) => entry.id));
   for (const muscle of options.selectedMuscles) assert.ok(varied.exercises.some((entry) => entry.primary_muscle === muscle));
 });
+
+test('saved fitness goals set the rep range for today and for replacement lifts', () => {
+  const workout = build({ trainingGoal: 'strength', trainingExperience: 'new', minutes: 45 });
+  assert.ok(workout.exercises.some((exercise) => /^8–12/.test(exercise.reps)));
+  const original = workout.exercises.find((exercise) => /^8–12/.test(exercise.reps));
+  const candidates = generator.alternatives({ ...settings, workout, exercise: original });
+  assert.ok(candidates.some((exercise) => /^8–12/.test(exercise.reps)));
+  const recovery = build({ focus: 'recovery_full', trainingGoal: 'endurance' });
+  assert.equal(recovery.trainingGoal, undefined);
+  assert.ok(recovery.exercises.every((exercise) => !exercise.reps.startsWith('12–18')));
+});

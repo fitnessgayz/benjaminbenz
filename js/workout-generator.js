@@ -1,8 +1,8 @@
 (function attachWorkoutGenerator(root, factory) {
-  const generator = factory();
+  const generator = factory(root);
   if (typeof module === "object" && module.exports) module.exports = generator;
   root.FWB_WORKOUT_GENERATOR = generator;
-}(typeof globalThis !== "undefined" ? globalThis : this, function createWorkoutGenerator() {
+}(typeof globalThis !== "undefined" ? globalThis : this, function createWorkoutGenerator(root) {
   "use strict";
 
   const MUSCLES = ["chest", "back", "lats", "shoulders", "biceps", "triceps", "quads", "hamstrings", "glutes", "calves", "core", "adductors", "full_body"];
@@ -111,7 +111,11 @@
     if (workingSetCount !== undefined && (!Number.isInteger(workingSetCount) || workingSetCount < 1 || workingSetCount > 10)) {
       throw new Error("Choose 1 to 10 working sets.");
     }
-    return { focus, selectedMuscles, equipment: new Set(["bodyweight", ...input.equipment]), intensity: focus.recovery ? "easy" : input.intensity, format, style, warmUpCount, workingSetCount };
+    const goals = root.FWB_CLIENT_FITNESS_GOALS || (typeof require === "function" ? require("./client-fitness-goals.js") : null);
+    const experience = input.trainingExperience === "new" || input.intensity === "easy" ? "new" : "regular";
+    const goalRange = style === "strength" && !focus.recovery ? goals?.repRange(input.trainingGoal, experience) : null;
+    return { focus, selectedMuscles, equipment: new Set(["bodyweight", ...input.equipment]), intensity: focus.recovery ? "easy" : input.intensity,
+      format, style, warmUpCount, workingSetCount, goalRange, experience };
   }
 
   function isRecoveryMovement(entry) {
@@ -183,14 +187,18 @@
     return "";
   }
 
-  function makeExercise(entry, intensity, recovery = false) {
+  function makeExercise(entry, { intensity, focus, goalRange }) {
+    const recovery = Boolean(focus.recovery);
+    const libraryReps = entry.default_reps.trim();
+    const targetReps = goalRange && !repInfo(libraryReps).timed
+      ? `${goalRange.join("–")}${/(?:each|per side|\/\s*side)$/i.test(libraryReps) ? " each" : ""}` : libraryReps;
     const sets = recovery ? Math.min(2, entry.default_sets) : Math.min(intensity === "easy" ? 2 : intensity === "challenging" ? 4 : 3,
       Math.max(1, entry.default_sets + (intensity === "easy" ? -1 : intensity === "challenging" ? 1 : 0)));
     const exercise = {
       id: entry.id, name: entry.name.trim(), primary_muscle: entry.primary_muscle,
       equipment: entry.equipment, difficulty: entry.difficulty,
       movement_pattern: entry.movement_pattern, substitution_group: entry.substitution_group || "",
-      sets, reps: entry.default_reps.trim(),
+      sets, reps: targetReps,
       restSeconds: recovery ? Math.min(60, entry.default_rest_seconds) : Math.max(45, Math.min(180, entry.default_rest_seconds)),
       demo_url: demoUrl(entry.demo_url),
       instructions: typeof entry.instructions === "string" ? entry.instructions : ""
@@ -340,14 +348,14 @@
         - score(a, chosen, missing, recent, seed) - styleScore(a, selection.style));
       let next = null;
       for (const entry of ranked) {
-        let exercise = makeExercise(entry, selection.intensity, selection.focus.recovery);
+        let exercise = makeExercise(entry, selection);
         // Reserve enough time for the smallest remaining required muscle group,
         // so a long unilateral movement cannot crowd all leg or pulling work out.
         const stillMissing = missingGroups(input.focus, [...chosen, exercise], selection.selectedMuscles);
         if (chosen.length + 1 + stillMissing.length > maxExercises) continue;
         const reserve = stillMissing.reduce((sum, group) => {
           const costs = remaining.filter((item) => item.id !== entry.id && group.includes(item.primary_muscle))
-            .map((item) => exerciseSeconds(withSets(makeExercise(item, selection.intensity, selection.focus.recovery), 1)));
+            .map((item) => exerciseSeconds(withSets(makeExercise(item, selection), 1)));
           return sum + (costs.length ? Math.min(...costs) : Infinity);
         }, 0);
         while (exercise.sets > 1 && totalSeconds([...chosen, exercise]) + reserve > input.minutes * 60) exercise = withSets(exercise, exercise.sets - 1);
@@ -387,6 +395,7 @@
         : selection.focus.recovery ? selection.focus.label : `${selection.focus.label} workout`, focus: input.focus,
       selectedMuscles: selection.selectedMuscles,
       minutes: input.minutes, intensity: selection.intensity, format: selection.format, style: selection.style, equipment: [...selection.equipment],
+      ...(selection.goalRange ? { trainingGoal: input.trainingGoal, trainingExperience: selection.experience } : {}),
       ...(selection.warmUpCount !== undefined ? { warmUpCount: selection.warmUpCount } : {}),
       ...(selection.workingSetCount !== undefined ? { workingSetCount: selection.workingSetCount } : {}),
       exercises: styledExercises, recentHistoryUsed: pool.some((entry) => historyPenalty(entry, recent) > 0)
@@ -397,7 +406,8 @@
     const workout = input.workout;
     const exercise = input.exercise;
     if (!workout || !Array.isArray(workout.exercises) || !exercise || !DURATIONS.has(workout.minutes)) return [];
-    const selection = options({ ...input, focus: workout.focus, selectedMuscles: workout.selectedMuscles ?? input.selectedMuscles });
+    const selection = options({ ...input, focus: workout.focus, selectedMuscles: workout.selectedMuscles ?? input.selectedMuscles,
+      trainingGoal: workout.trainingGoal, trainingExperience: workout.trainingExperience });
     const index = workout.exercises.findIndex((item) => item.id === exercise.id && nameKey(item.name) === nameKey(exercise.name));
     if (index < 0) return [];
     const others = workout.exercises.filter((_, position) => position !== index);
@@ -412,7 +422,7 @@
         return rank(b) - rank(a) || a.name.localeCompare(b.name);
       })
       .map((entry) => {
-        let replacement = makeExercise(entry, selection.intensity, selection.focus.recovery);
+        let replacement = makeExercise(entry, selection);
         while (replacement.sets > 1 && totalSeconds([...others, replacement]) > workout.minutes * 60) replacement = withSets(replacement, replacement.sets - 1);
         return replacement;
       })

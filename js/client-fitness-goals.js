@@ -1,11 +1,27 @@
 (function (root) {
   "use strict";
 
-  const goalRanges = { strength: [5, 8], muscle: [8, 12], endurance: [12, 18], general: [8, 12] };
+  const goalOptions = [
+    { value: "strength", label: "Build strength" },
+    { value: "muscle", label: "Build muscle" },
+    { value: "endurance", label: "Improve muscular endurance" },
+    { value: "general", label: "General fitness" }
+  ];
+  function repRange(goal, experience) {
+    switch (goal) {
+      case "strength": return experience === "new" ? [8, 12] : [5, 8];
+      case "muscle":
+      case "general": return [8, 12];
+      case "endurance": return [12, 18];
+      default: return null;
+    }
+  }
+
   function config(goals, name, workingSets, engine) {
-    const range = Object.hasOwn(goalRanges, goals?.goal) && goalRanges[goals.goal];
-    if (!range || !["new", "regular"].includes(goals.experience) || !engine?.supportsExercise(name)) return null;
-    const [repMin, repMax] = goals.goal === "strength" && goals.experience === "new" ? [8, 12] : range;
+    if (!["new", "regular"].includes(goals?.experience) || !engine?.supportsExercise(name)) return null;
+    const range = repRange(goals.goal, goals.experience);
+    if (!range) return null;
+    const [repMin, repMax] = range;
     return engine.normalizeConfig({
       enabled: true, exercise_key: engine.exerciseKey(name), rep_min: repMin, rep_max: repMax,
       planned_sets: workingSets, target_rir: goals.experience === "new" ? 3 : 2,
@@ -18,7 +34,7 @@
     if (!dialog || !user?.id) return null;
     const form = dialog.querySelector("form");
     const dismiss = dialog.querySelector("[data-fitness-goals-dismiss]");
-    const shortcuts = document.querySelectorAll("[data-fitness-goals-open]");
+    const shortcuts = () => document.querySelectorAll("[data-fitness-goals-open]");
     const feedback = dialog.querySelector("[role=status]");
     const submit = form.querySelector('[type="submit"]');
     const controller = new AbortController();
@@ -38,9 +54,13 @@
       if (!dialog.open) dialog.showModal();
     }
 
-    for (const button of shortcuts) {
-      button.addEventListener("click", open, { signal });
+    function showShortcuts() {
+      if (loaded) for (const button of shortcuts()) button.hidden = false;
     }
+
+    document.addEventListener("click", event => {
+      if (event.target.closest?.("[data-fitness-goals-open]")) open();
+    }, { signal });
     dismiss.addEventListener("click", () => { if (!pending && !mandatory) dialog.close(); }, { signal });
     dialog.addEventListener("cancel", event => { if (pending || mandatory) event.preventDefault(); }, { signal });
     form.addEventListener("submit", async event => {
@@ -76,7 +96,7 @@
         goals = result.data;
         mandatory = (!goals || goals.first_login_required) && !goals?.goal;
         loaded = true;
-        for (const button of shortcuts) button.hidden = false;
+        showShortcuts();
         onUpdate(goals);
         if (mandatory || new URLSearchParams(location.search).get("fitness_goals") === "1") {
           open();
@@ -87,14 +107,14 @@
       } catch (_) { /* Opening the dashboard remains available offline. */ }
     })();
 
-    return { ready, destroy() {
+    return { ready, showShortcuts, destroy() {
       controller.abort();
-      for (const button of shortcuts) button.hidden = true;
+      for (const button of shortcuts()) button.hidden = true;
       if (dialog.open) dialog.close();
     } };
   }
 
-  const api = { attach, config };
+  const api = { attach, config, goalOptions, repRange };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.FWB_CLIENT_FITNESS_GOALS = api;
 }(globalThis));
