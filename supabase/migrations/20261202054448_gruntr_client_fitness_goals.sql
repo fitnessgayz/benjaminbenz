@@ -41,15 +41,15 @@ begin
   if exists (select 1 from information_schema.columns where table_schema = 'public'
     and table_name = 'client_notifications' and column_name = 'web_url') then
     insert into public.client_notifications (user_id, kind, title, body, web_url, web_dedupe_key)
-    select user_id, 'general', 'Update your fitness goals',
-      'Choose a goal to get rep and weight suggestions when you log a workout.',
+    select user_id, 'general', 'Your fitness goals',
+      'Update your goals for rep and weight suggestions and build a program in GRUNTR Trainer whenever you’re ready.',
       '/client-dashboard.html?tab=profile&fitness_goals=1', 'fitness-goals:introduction:v1'
     from public.client_fitness_goals where not first_login_required
     on conflict do nothing;
   else
     insert into public.client_notifications (user_id, kind, title, body, action_url, dedupe_key, push_suppressed_at)
-    select user_id, 'general', 'Update your fitness goals',
-      'Choose a goal to get rep and weight suggestions when you log a workout.',
+    select user_id, 'general', 'Your fitness goals',
+      'Update your goals for rep and weight suggestions and build a program in GRUNTR Trainer whenever you’re ready.',
       '/client-dashboard.html?tab=profile&fitness_goals=1', 'fitness-goals:introduction:v1', now()
     from public.client_fitness_goals where not first_login_required
     on conflict do nothing;

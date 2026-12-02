@@ -23850,6 +23850,8 @@ async function loadDashboard() {
       clientFitnessGoalsController = window.FWB_CLIENT_FITNESS_GOALS?.attach(supabaseClient, user, goals => {
         clientFitnessGoals = goals;
         document.querySelectorAll("[data-exercise-log]").forEach(renderWorkoutProgression);
+      }, () => {
+        openClientWeeklyWorkoutPlans(document.querySelector("[data-client-dashboard-tab][aria-current=page]"), "generate");
       });
     }
     configureClientSessionBalance();

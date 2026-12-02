@@ -29,10 +29,13 @@
     });
   }
 
-  function attach(client, user, onUpdate) {
+  function attach(client, user, onUpdate, onCreateProgram) {
     const dialog = document.getElementById("client-fitness-goals");
     if (!dialog || !user?.id) return null;
-    const form = dialog.querySelector("form");
+    const questions = dialog.querySelector("[data-fitness-goals-questions]");
+    const next = dialog.querySelector("[data-fitness-goals-next]");
+    const nextTitle = document.getElementById("client-fitness-goals-next-title");
+    const form = questions.querySelector("form");
     const dismiss = dialog.querySelector("[data-fitness-goals-dismiss]");
     const shortcuts = () => document.querySelectorAll("[data-fitness-goals-open]");
     const feedback = dialog.querySelector("[role=status]");
@@ -46,12 +49,15 @@
     let pending = false;
 
     function open() {
-      if (!loaded || signal.aborted) return;
+      if (!loaded || signal.aborted || dialog.open) return;
+      questions.hidden = false;
+      next.hidden = true;
+      dialog.setAttribute("aria-labelledby", "client-fitness-goals-title");
       form.elements.goal.value = goals?.goal || "";
       form.elements.experience.value = goals?.experience || "";
       feedback.textContent = "";
       dismiss.hidden = mandatory;
-      if (!dialog.open) dialog.showModal();
+      dialog.showModal();
     }
 
     function showShortcuts() {
@@ -63,9 +69,15 @@
     }, { signal });
     dismiss.addEventListener("click", () => { if (!pending && !mandatory) dialog.close(); }, { signal });
     dialog.addEventListener("cancel", event => { if (pending || mandatory) event.preventDefault(); }, { signal });
+    next.querySelector("[data-fitness-goals-later]").addEventListener("click", () => dialog.close(), { signal });
+    next.querySelector("[data-fitness-goals-create]").addEventListener("click", () => {
+      dialog.close();
+      onCreateProgram?.();
+    }, { signal });
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (pending || !loaded) return;
+      if (pending || !loaded || questions.hidden) return;
+      const firstSave = !goals?.goal;
       const values = { goal: form.elements.goal.value, experience: form.elements.experience.value };
       pending = true;
       submit.disabled = dismiss.disabled = true;
@@ -80,7 +92,14 @@
         goals = values;
         mandatory = false;
         onUpdate(goals);
-        dialog.close();
+        if (firstSave && onCreateProgram) {
+          questions.hidden = true;
+          next.hidden = false;
+          dialog.setAttribute("aria-labelledby", nextTitle.id);
+          nextTitle.focus();
+        } else {
+          dialog.close();
+        }
       } catch (_) {
         if (!signal.aborted) feedback.textContent = "Couldn’t save your fitness goals. Try again.";
       } finally {
