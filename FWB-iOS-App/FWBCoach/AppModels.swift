@@ -1070,7 +1070,7 @@ struct ExerciseHistoryIdentity {
     }
 }
 
-struct ApprovedExercise: Decodable, Identifiable, Equatable {
+struct ApprovedExercise: Decodable, Identifiable, Equatable, Sendable {
     let id: UUID
     let name: String
     let aliases: [String]

@@ -9997,21 +9997,27 @@ struct PlannedRoutineExercisePicker: View {
 }
 
 private struct ExercisePickerSheet: View {
+    private struct CatalogInput: Equatable, Sendable {
+        let names: [String]
+        let approvedExercises: [ApprovedExercise]
+        let recentNames: [String]
+    }
+
+    private static let emptyCatalog = WorkoutExerciseBrowseCatalog(names: [], approvedExercises: [])
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     let request: ExerciseEditorRequest
-    let suggestions: [String]
     let suggestionMuscleLabels: [String: String]
-    let approvedExercises: [ApprovedExercise]
-    let recentNames: [String]
     let allowsFormatChange: Bool
     let isPlanningRoutine: Bool
     let isForWarmUp: Bool
     let onAddCardio: ((String) -> Void)?
     let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
-    private let catalog: WorkoutExerciseBrowseCatalog
+    private let catalogInput: CatalogInput
+    @State private var loadedCatalog: WorkoutExerciseBrowseCatalog?
 
     @State private var groupFormat: CustomWorkoutFormat
     @State private var existingGroupExercises: [String]
@@ -10021,6 +10027,7 @@ private struct ExercisePickerSheet: View {
     @State private var selectedMuscle: String?
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
+    @State private var didChooseBrowseScope = false
     @State private var selectedExercises: [String] = []
     @State private var expandedExerciseFamilies: Set<String> = []
     @State private var replacementIndex: Int?
@@ -10035,10 +10042,8 @@ private struct ExercisePickerSheet: View {
          onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
-        self.suggestions = suggestions
         self.suggestionMuscleLabels = suggestionMuscleLabels
-        self.approvedExercises = approvedExercises
-        self.recentNames = recentNames
+        catalogInput = CatalogInput(names: suggestions, approvedExercises: approvedExercises, recentNames: recentNames)
         self.allowsFormatChange = allowsFormatChange
         self.isPlanningRoutine = isPlanningRoutine
         self.isForWarmUp = isForWarmUp
@@ -10048,14 +10053,26 @@ private struct ExercisePickerSheet: View {
         _groupFormat = State(initialValue: groupFormat)
         _existingGroupExercises = State(initialValue: existingGroupExercises)
         _minimumCount = State(initialValue: minimumCount)
-        catalog = WorkoutExerciseBrowseCatalog(names: suggestions, approvedExercises: approvedExercises,
-            recentNames: recentNames)
-        if case .add = request.mode {
-            _recentOnly = State(initialValue: catalog.entries.contains { $0.recentRank != nil })
-        }
         if case .chooseName(_, let search) = request.mode {
             _exerciseName = State(initialValue: search)
         }
+    }
+
+    private var catalog: WorkoutExerciseBrowseCatalog {
+        loadedCatalog ?? Self.emptyCatalog
+    }
+
+    private func prepareCatalog() async {
+        let input = catalogInput
+        let index = await Task.detached(priority: .userInitiated) {
+            WorkoutExerciseBrowseCatalog(names: input.names, approvedExercises: input.approvedExercises,
+                recentNames: input.recentNames)
+        }.value
+        guard !Task.isCancelled else { return }
+        if loadedCatalog == nil, !didChooseBrowseScope, case .add = request.mode {
+            recentOnly = index.entries.contains { $0.recentRank != nil }
+        }
+        loadedCatalog = index
     }
 
     private var trimmedExerciseName: String {
@@ -10115,11 +10132,9 @@ private struct ExercisePickerSheet: View {
         }
     }
 
-    private var availableEntries: [WorkoutExerciseBrowseCatalog.Entry] {
-        if case .chooseName = request.mode { return catalog.entries }
-        guard let currentExerciseName else { return catalog.entries }
-        let currentID = catalog.exactMatch(for: currentExerciseName)?.id
-        return catalog.entries.filter { $0.id != currentID }
+    private var excludedExerciseID: String? {
+        guard case .substitute(let exercise) = request.mode else { return nil }
+        return catalog.exactMatch(for: exercise.name)?.id
     }
 
     private var categoryOptions: [String] {
@@ -10127,10 +10142,10 @@ private struct ExercisePickerSheet: View {
     }
 
     private var visibleEntries: [WorkoutExerciseBrowseCatalog.Entry] {
-        let availableNames = Set(availableEntries.map(\.name))
-        return catalog.visible(query: trimmedExerciseName, category: selectedCategory,
+        let matches = catalog.visible(query: trimmedExerciseName, category: selectedCategory,
             muscle: selectedMuscle, equipment: selectedEquipment, recentOnly: recentOnly)
-            .filter { availableNames.contains($0.name) }
+        guard let excludedExerciseID else { return matches }
+        return matches.filter { $0.id != excludedExerciseID }
     }
 
     private func visibleSections(for entries: [WorkoutExerciseBrowseCatalog.Entry]) -> [WorkoutExerciseBrowseCatalog.Section] {
@@ -10172,8 +10187,10 @@ private struct ExercisePickerSheet: View {
     }
 
     private var availableMuscles: [String] {
-        catalog.muscles(for: availableEntries.filter {
-            selectedCategory == "All" || $0.category == selectedCategory
+        let excludedID = excludedExerciseID
+        if excludedID == nil && selectedCategory == "All" { return catalog.muscleGroups }
+        return catalog.muscles(for: catalog.entries.filter {
+            $0.id != excludedID && (selectedCategory == "All" || $0.category == selectedCategory)
         })
     }
 
@@ -10246,6 +10263,7 @@ private struct ExercisePickerSheet: View {
                                 .onChange(of: exerciseName) { value in
                                     if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                         recentOnly = false
+                                        didChooseBrowseScope = true
                                     }
                                 }
                                 .accessibilityIdentifier("workout.exercisePicker.name")
@@ -10310,7 +10328,8 @@ private struct ExercisePickerSheet: View {
                             .overlay { RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous).stroke(Color.fwbLine, lineWidth: 1) }
                         }
 
-                        if !isForWarmUp && !trimmedExerciseName.isEmpty && exactSuggestion == nil && (isGroupedAdd || canSave) {
+                        if loadedCatalog != nil && !isForWarmUp && !trimmedExerciseName.isEmpty
+                            && exactSuggestion == nil && (isGroupedAdd || canSave) {
                             manualExerciseRow
                                 .padding(.top, 8)
                         }
@@ -10363,6 +10382,7 @@ private struct ExercisePickerSheet: View {
                 }
             }
         }
+        .task(id: catalogInput) { await prepareCatalog() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .alert(
@@ -10483,7 +10503,13 @@ private struct ExercisePickerSheet: View {
         sections: [WorkoutExerciseBrowseCatalog.Section]
     ) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            if entries.isEmpty {
+            if loadedCatalog == nil {
+                ProgressView("Preparing exercise library…")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
+            } else if entries.isEmpty {
                 Text("No matching exercises. Try another search or add a custom exercise.")
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
@@ -10612,7 +10638,7 @@ private struct ExercisePickerSheet: View {
             chooseEntry(entry)
         } label: {
             WorkoutExerciseLibraryRow(entry: entry,
-                approvedExercises: approvedExercises,
+                approvedExercises: catalogInput.approvedExercises,
                 muscleLabel: suggestionMuscleLabels[ExerciseNameIdentity.key(for: entry.name)]
                     ?? entry.muscleSummary,
                 selected: isSelected)
@@ -10760,7 +10786,10 @@ private struct ExercisePickerSheet: View {
         HStack(spacing: 6) {
             browseButton("Recent", selected: recentOnly) { recentOnly = true }
                 .disabled(!catalog.entries.contains { $0.recentRank != nil })
-            browseButton("All", selected: !recentOnly) { recentOnly = false }
+            browseButton("All", selected: !recentOnly) {
+                recentOnly = false
+                didChooseBrowseScope = true
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
     }

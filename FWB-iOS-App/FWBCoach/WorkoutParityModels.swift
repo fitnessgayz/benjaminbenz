@@ -19,8 +19,8 @@ enum WorkoutMuscleTarget: String, CaseIterable {
     }
 }
 
-struct WorkoutExerciseBrowseCatalog {
-    struct Entry: Identifiable {
+struct WorkoutExerciseBrowseCatalog: Sendable {
+    struct Entry: Identifiable, Sendable {
         let name: String
         let canonicalName: String
         let displayName: String
@@ -167,8 +167,8 @@ struct WorkoutExerciseBrowseCatalog {
             .contains(where: name.contains)
     }
 
-    private static func browseMuscle(for entry: Entry) -> String {
-        switch family(for: entry).title {
+    private static func browseMuscle(for entry: Entry, familyTitle: String) -> String {
+        switch familyTitle {
         case "Deadlift": return "Full Body"
         case "Squat": return "Quads"
         default: return entry.primaryMuscle
@@ -217,22 +217,24 @@ struct WorkoutExerciseBrowseCatalog {
     }
 
     func families(for entries: [Entry], byUsage: Bool = false) -> [Family] {
-        let grouped = Dictionary(grouping: entries) { "\(Self.browseMuscle(for: $0))|\(Self.family(for: $0).key)" }
+        let grouped = Dictionary(grouping: entries) { "\(browseMuscleByName[$0.name] ?? $0.primaryMuscle)|\(familyByName[$0.name]?.key ?? $0.name)" }
         return grouped.map { key, variants in
-            let title = Self.family(for: variants[0]).title
-            return Family(id: key, title: title, entries: variants.sorted { left, right in
+            let first = variants[0]
+            let title = familyByName[first.name]?.title ?? first.name
+            let ranked = variants.map { entry in
+                (entry: entry, order: Self.variationOrder(entry.name, familyTitle: title))
+            }
+            let sorted = ranked.sorted { left, right in
                 if byUsage {
-                    if left.useCount != right.useCount { return left.useCount > right.useCount }
-                    let leftRank = left.recentRank ?? Int.max
-                    let rightRank = right.recentRank ?? Int.max
+                    if left.entry.useCount != right.entry.useCount { return left.entry.useCount > right.entry.useCount }
+                    let leftRank = left.entry.recentRank ?? Int.max
+                    let rightRank = right.entry.recentRank ?? Int.max
                     if leftRank != rightRank { return leftRank < rightRank }
                 }
-                let leftOrder = Self.variationOrder(left.name, familyTitle: title)
-                let rightOrder = Self.variationOrder(right.name, familyTitle: title)
-                if leftOrder.0 != rightOrder.0 { return leftOrder.0 < rightOrder.0 }
-                if leftOrder.1 != rightOrder.1 { return leftOrder.1 < rightOrder.1 }
-                return left.name.localizedStandardCompare(right.name) == .orderedAscending
-            })
+                if left.order != right.order { return left.order < right.order }
+                return left.entry.name.localizedStandardCompare(right.entry.name) == .orderedAscending
+            }
+            return Family(id: key, title: title, entries: sorted.map(\.entry))
         }.sorted { left, right in
             if byUsage {
                 let leftCount = left.entries.reduce(0) { $0 + $1.useCount }
@@ -253,6 +255,7 @@ struct WorkoutExerciseBrowseCatalog {
     private let displayKeyByName: [String: String]
     private let exactEntriesByKey: [String: Entry]
     private let browseMuscleByName: [String: String]
+    private let familyByName: [String: (key: String, title: String)]
 
     private static let muscleOrder = [
         "Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
@@ -338,10 +341,15 @@ struct WorkoutExerciseBrowseCatalog {
             registerExactName(entry.displayName, entry: entry)
         }
         exactEntriesByKey = exactEntries
-        let browseIndex = builtEntries.reduce(into: [String: String]()) { index, entry in
-            index[entry.name] = Self.browseMuscle(for: entry)
+        var browseIndex: [String: String] = [:]
+        var familyIndex: [String: (key: String, title: String)] = [:]
+        for entry in builtEntries {
+            let family = Self.family(for: entry)
+            familyIndex[entry.name] = family
+            browseIndex[entry.name] = Self.browseMuscle(for: entry, familyTitle: family.title)
         }
         browseMuscleByName = browseIndex
+        familyByName = familyIndex
         equipmentGroups = knownEquipment.sorted()
         let knownGroups = Set(builtEntries.flatMap { [$0.primaryMuscle, browseIndex[$0.name] ?? $0.primaryMuscle] })
         muscleGroups = knownGroups.sorted { left, right in
