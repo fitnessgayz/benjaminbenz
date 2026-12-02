@@ -339,7 +339,15 @@ platform :ios do
       )
       dsym_directory = File.join(OUTPUT_DIRECTORY, "FWBCoach.xcarchive", "dSYMs")
       UI.user_error!("Archive has no dSYMs; refusing an unsymbolicated release.") if Dir.glob(File.join(dsym_directory, "*.dSYM")).empty?
-      sh(ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait", dsym_directory)
+      symbol_upload = [ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait-for", "600", dsym_directory]
+      begin
+        sh(*symbol_upload)
+      rescue FastlaneCore::Interface::FastlaneShellError => error
+        raise unless error.message.include?("An unknown error occurred") &&
+          error.message.include?("some symbols did not process correctly")
+        UI.important("Sentry did not confirm processing. Retrying the same archive's symbols once.")
+        sh(*symbol_upload)
+      end
       if upload_only
         if ENV.fetch("GITHUB_REF") == FWBRelease::CLIENT_QA_REF
           FWBRelease.require_private_client_qa!
