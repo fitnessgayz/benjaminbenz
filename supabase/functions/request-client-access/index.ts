@@ -90,6 +90,33 @@ async function redeemMemberInvite(
   return completed === "sent" ? sent() : unavailable();
 }
 
+async function sendTrainerSignup(request: Request, admin: SupabaseClient, body: Record<string, unknown>) {
+  const token = value(body.inviteToken, 75);
+  const email = value(body.email, 254).toLowerCase();
+  const name = value(body.name, 100);
+  if (!/^gr_trainer_[0-9a-f]{64}$/.test(token) || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 100 || /[\u0000-\u001f\u007f]/.test(name)) {
+    return reply(request, { error: "Enter your name and the email address your trainer invited." }, 400);
+  }
+
+  const { data: state, error } = await admin.rpc("reserve_gruntr_trainer_signup", { p_token: token, p_email: email });
+  if (state === "unavailable") {
+    return reply(request, { error: "This invitation is unavailable for that email. Ask your trainer for a new link." }, 410);
+  }
+  if (state === "sign_in") return reply(request, { status: "sign_in" });
+  if (state === "wait") return reply(request, { error: "Check your inbox or wait two minutes before requesting another link." }, 429);
+  const unavailable = () => reply(request, { error: "Couldn’t send your signup link. Try again in a few minutes." }, 503);
+  if (error || state !== "send") return unavailable();
+
+  const { error: mailError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: "https://benjaminbenz.com/trainer-invite.html",
+    // This resumes the interface on another device. The acceptance RPC validates
+    // the invitation again against the authenticated recipient.
+    data: { full_name: name, gruntr_trainer_invite: token }
+  });
+  return mailError ? unavailable() : reply(request, { status: "sent" });
+}
+
 serve(async (request) => {
   const origin = request.headers.get("Origin");
   if (origin && !allowedOrigins.has(origin)) return reply(request, { error: "Origin is not allowed." }, 403);
@@ -113,6 +140,7 @@ serve(async (request) => {
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   if (body.action === "issue_member_invite") return await issueMemberInvite(request, admin);
+  if (body.action === "send_trainer_signup") return await sendTrainerSignup(request, admin, body);
 
   // A hidden field lets the form quietly discard simple bot submissions.
   if (value(body.website, 100)) return reply(request, { message: "Request received." });
