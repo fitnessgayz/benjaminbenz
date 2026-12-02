@@ -76,17 +76,56 @@ test("home summaries come from current programs and bounded workout-log history"
   assert.match(renderer, /trustedSheetUrl\(program\.sheet_url\)/);
 });
 
-test("Sessions Left uses only the Alex Fitness Master summary", () => {
-  const renderer = javascriptFunction("renderCoachHome");
-
-  assert.match(adminSource, /const alexFitnessMasterSessions = Object\.freeze\(\{/);
-  assert.match(adminSource, /used:\s*82/);
-  assert.match(adminSource, /total:\s*100/);
-  assert.match(renderer, /alexFitnessTotalSessions - alexFitnessUsedSessions/);
-  assert.match(renderer, /Alex Fitness Master/);
-  assert.doesNotMatch(renderer, /const activePackages = activeClients/);
-  assert.match(adminHtml, /id="coach-home-session-total">Alex Fitness Master only/);
-  assert.match(adminHtml, /coach-admin\.js\?[^"\s]*home-shortcuts=1/);
+test("Coach Home and Sessions share the active Alex pack and do not show a made-up balance", async () => {
+  const nodes = Object.fromEntries(["coach-home-sessions-left", "coach-home-session-total", "balance", "status"].map(key => [key, {}]));
+  const panel = { querySelector: selector => nodes[selector.includes("balance") ? "balance" : "status"] };
+  let response = { data: null };
+  const build = Function("document", "coachSupabase", `
+    const coachAlexVerifiedPackSizes = new Map([[5, 100]]);
+    let coachAlexHistoryRequest = 0, coachAlexHistoryState = "loading", coachAlexSnapshotAt = null;
+    let coachAlexPacks = new Map();
+    const formatSessionDate = date => date;
+    const coachSessionToday = date => date.toISOString().slice(0, 10);
+    function renderCoachAlexPacks(_panel, entries) {
+      coachAlexPacks = new Map();
+      for (const entry of entries) {
+        const rows = coachAlexPacks.get(entry.package_number) || [];
+        rows.push(entry); coachAlexPacks.set(entry.package_number, rows);
+      }
+    }
+    ${javascriptFunction("renderCoachAlexSummary")}
+    ${javascriptFunction("refreshCoachAlexHistory")}
+    return refreshCoachAlexHistory;
+  `);
+  const refresh = build({ getElementById: id => id === "coach-sessions-alex" ? panel
+    : id === "coach-admin-workspace" ? { hidden: false } : nodes[id] },
+    { from: table => {
+      assert.equal(table, "coach_alex_fitness_history");
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => response }) }) };
+    } });
+  await refresh();
+  assert.equal(nodes["coach-home-sessions-left"].textContent, "—");
+  assert.match(nodes.status.textContent, /has not been imported/);
+  response = { data: { source_read_at: "2026-11-24T19:00:00Z",
+    sessions: [...Array(100).fill({ package_number: 4 }), ...Array(65).fill({ package_number: 5 })] } };
+  await refresh();
+  assert.equal(nodes["coach-home-sessions-left"].textContent, "35");
+  assert.equal(nodes.balance.textContent, "Pack 5 · 65/100 used · 35 left");
+  assert.match(nodes["coach-home-session-total"].textContent, /Pack 5.*35 left.*Older snapshot 2026-11-24/);
+  assert.match(nodes.status.textContent, /Older snapshot 2026-11-24/);
+  response = { error: { code: "42501" } };
+  await refresh();
+  assert.equal(nodes["coach-home-sessions-left"].textContent, "35");
+  assert.match(nodes.status.textContent, /Refresh failed/);
+  response = { data: { source_read_at: "2026-11-24T19:00:00Z", sessions: [{ package_number: 6 }] } };
+  await refresh();
+  assert.equal(nodes["coach-home-sessions-left"].textContent, "—");
+  assert.match(nodes.balance.textContent, /Pack 6.*capacity unverified/);
+  assert.doesNotMatch(adminSource, /alexFitnessMasterSessions/);
+  assert.match(javascriptFunction("renderCoachHome"), /renderCoachAlexSummary\(\)/);
+  assert.match(javascriptFunction("showAdminWorkspace"), /refreshCoachAlexHistory\(\)/);
+  assert.match(adminHtml, /id="coach-home-sessions-left">—/);
+  assert.match(adminHtml, /data-coach-alex-balance/);
 });
 
 test("home flags empty or low packages and clients inactive for 14 days", () => {
