@@ -1,6 +1,7 @@
 {
   "version": 1,
   "migrations": [
+    "20261202143236_gcoach_program_editor.sql",
     "20261202054448_gruntr_client_fitness_goals.sql",
     "20261202133233_gcoach_client_sessions.sql",
     "20261130181103_spotter_cancel_match_requests.sql",
