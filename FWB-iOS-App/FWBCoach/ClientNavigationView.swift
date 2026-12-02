@@ -364,7 +364,7 @@ struct ClientRootView: View {
         self.sessionStore = sessionStore
         self.account = account
         _programStore = StateObject(wrappedValue: programStore)
-        _fitnessGoals = StateObject(wrappedValue: ClientFitnessGoalsStore(accountID: account.id))
+        _fitnessGoals = StateObject(wrappedValue: ClientFitnessGoalsStore(account: account))
         _messagingStore = StateObject(wrappedValue: messagingStore ?? MessagingInboxStore(account: account))
         _activeWorkout = StateObject(wrappedValue: ActiveWorkoutSessionStore(clientEmail: account.email, previewMode: programStore.isPreview))
         _profilePhotoStore = StateObject(wrappedValue: ProfilePhotoStore(accountID: account.id))
@@ -609,14 +609,7 @@ struct ClientRootView: View {
                 }.tint(Color.fwbLime)
             case .fitnessGoals:
                 NavigationStack {
-                    ClientFitnessGoalsForm(store: fitnessGoals)
-                        .toolbar {
-                            if !fitnessGoals.needsFirstLogin {
-                                ToolbarItem(placement: .cancellationAction) {
-                                    Button("Done") { modal = nil }
-                                }
-                            }
-                        }
+                    ClientFitnessGoalsFlow(store: fitnessGoals)
                 }.tint(Color.fwbLime)
             case .squadRequests(let notificationID):
                 NavigationStack {

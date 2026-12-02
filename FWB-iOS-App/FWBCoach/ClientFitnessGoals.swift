@@ -80,10 +80,13 @@ struct ClientFitnessGoals: Equatable, Decodable {
 final class ClientFitnessGoalsStore: ObservableObject {
     @Published private(set) var goals: ClientFitnessGoals?
     @Published private(set) var hasLoaded = false
-    private let accountID: UUID
+    private let account: SignedInAccount
     private var revision = 0
 
-    init(accountID: UUID) { self.accountID = accountID }
+    init(account: SignedInAccount) { self.account = account }
+
+    private var accountID: UUID { account.id }
+    var clientEmail: String { account.email }
 
     var needsFirstLogin: Bool {
         hasLoaded && goals?.goal == nil && (goals?.firstLoginRequired ?? true)
@@ -157,16 +160,58 @@ struct ClientFitnessGoalsDestination: View {
 
     var body: some View {
         if let store {
-            ClientFitnessGoalsForm(store: store)
+            ClientFitnessGoalsFlow(store: store)
         } else {
             ContentUnavailableView("Fitness goals unavailable", systemImage: "target")
         }
     }
 }
 
-struct ClientFitnessGoalsForm: View {
+struct ClientFitnessGoalsFlow: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: ClientFitnessGoalsStore
+    @State private var showsProgramChoice = false
+    @State private var showsProgramBuilder = false
+
+    var body: some View {
+        Group {
+            if showsProgramChoice {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Fitness goals saved")
+                            .font(FWBFont.title2.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Build a weekly workout program around your goals and lifting experience with GRUNTR Trainer.")
+                            .foregroundStyle(Color.fwbMuted)
+                        Button("Create my program") { showsProgramBuilder = true }
+                            .buttonStyle(FWBPrimaryButtonStyle())
+                            .accessibilityIdentifier("fitnessGoals.createProgram")
+                        Button("Build it later") { dismiss() }
+                            .buttonStyle(FWBSecondaryButtonStyle())
+                            .accessibilityIdentifier("fitnessGoals.buildLater")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(FWBLayout.pagePadding)
+                }
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .navigationTitle("Fitness goals")
+                .navigationBarTitleDisplayMode(.inline)
+            } else {
+                ClientFitnessGoalsForm(store: store) { showsProgramChoice = true }
+            }
+        }
+        .navigationDestination(isPresented: $showsProgramBuilder) {
+            WorkoutProgramGeneratorView(clientEmail: store.clientEmail, initialFitnessGoals: store.goals) { _ in
+                dismiss()
+            }
+        }
+    }
+}
+
+private struct ClientFitnessGoalsForm: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: ClientFitnessGoalsStore
+    var onFirstSave: () -> Void
     @State private var goal: ClientFitnessGoals.Goal?
     @State private var experience: ClientFitnessGoals.Experience?
     @State private var isSaving = false
@@ -195,13 +240,14 @@ struct ClientFitnessGoalsForm: View {
             Section {
                 Button(isSaving ? "Saving…" : "Save fitness goals") {
                     guard let goal, let experience else { return }
+                    let firstSave = store.goals?.goal == nil
                     isSaving = true
                     saveFailed = false
                     Task {
                         defer { isSaving = false }
                         do {
                             try await store.save(goal: goal, experience: experience)
-                            dismiss()
+                            if firstSave { onFirstSave() } else { dismiss() }
                         } catch {
                             saveFailed = true
                         }

@@ -45,6 +45,11 @@ struct ClientNotification: Codable, Identifiable, Equatable {
         kind == "general" && webURL == "/client-spotter.html#matches"
     }
 
+    func opensFitnessGoals(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && kind == "general"
+            && webURL == "/client-dashboard.html?tab=profile&fitness_goals=1"
+    }
+
     func opensSquadRequests(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && isSquadRequest
     }
@@ -782,15 +787,38 @@ struct NotificationInboxView: View {
             }
             .accessibilityHint(notification.isSpotterMatch ? "Opens your Spotter matches" : "Opens your saved interests")
             .accessibilityIdentifier(notification.isSpotterMatch ? "notifications.openSpotterMatches" : "notifications.openSpotterRequests")
+        } else if let account, notification.opensFitnessGoals(for: account) {
+            VStack(alignment: .leading, spacing: 4) {
+                NotificationRow(notification: notification)
+                HStack(spacing: 16) {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                            .task { await store.markRead(notification.id) }
+                    } label: {
+                        Text("Update fitness goals")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("notifications.updateFitnessGoals")
+                    if notification.isUnread {
+                        Button {
+                            Task { await store.markRead(notification.id) }
+                        } label: {
+                            Text("Skip")
+                                .font(FWBFont.subheadline)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .tint(Color.fwbMuted)
+                            .accessibilityIdentifier("notifications.skipFitnessGoals")
+                    }
+                }
+            }
         } else {
             NavigationLink {
                 if let account, notification.opensSquadRequests(for: account) {
                     ClientCommunityView(account: account, opensSquadRequests: true)
-                        .task { await store.markRead(notification.id) }
-                } else if let account, !account.isCoach, notification.userID == account.id,
-                          notification.kind == "general",
-                          notification.webURL == "/client-dashboard.html?tab=profile&fitness_goals=1" {
-                    ClientFitnessGoalsDestination()
                         .task { await store.markRead(notification.id) }
                 } else {
                     NotificationDetailView(
