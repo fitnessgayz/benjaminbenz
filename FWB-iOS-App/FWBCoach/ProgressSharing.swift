@@ -77,6 +77,17 @@ private enum ProgressShareBackground: String, CaseIterable {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func progressShareSection(background: ProgressShareBackground) -> some View {
+        if background == .transparent {
+            self
+        } else {
+            fwbCardSurface(cornerRadius: 14)
+        }
+    }
+}
+
 struct ProgressShareStat: Identifiable {
     let title: String
     let value: String
@@ -141,6 +152,7 @@ struct ProgressShareOptions: View {
     @State private var activity: ProgressShareActivity?
     @State private var choices: ProgressShareChoices
     @State private var background: ProgressShareBackground = .transparent
+    @State private var textColor: Color?
     @State private var gymVisits: Int?
     @State private var isLoadingGymVisits = false
     @State private var isPreparing = false
@@ -168,7 +180,15 @@ struct ProgressShareOptions: View {
 
     private var card: ProgressSocialCard {
         ProgressSocialCard(summary: selectedSummary, showsWeeklyGoal: choices.weeklyGoal,
-                           gymVisits: choices.gymVisits ? gymVisits : nil, background: background)
+                           gymVisits: choices.gymVisits ? gymVisits : nil, background: background,
+                           textColor: textColor)
+    }
+
+    private var textColorSelection: Binding<Color> {
+        Binding(
+            get: { textColor ?? (background == .white ? .black : .white) },
+            set: { textColor = $0 }
+        )
     }
 
     var body: some View {
@@ -194,6 +214,17 @@ struct ProgressShareOptions: View {
                         }
                         .pickerStyle(.menu)
                         .accessibilityIdentifier("progress.share.background")
+                    }
+                    HStack {
+                        Text("Text color").accessibilityHidden(true)
+                        Spacer()
+                        ColorPicker("Text color", selection: textColorSelection, supportsOpacity: false)
+                            .labelsHidden()
+                            .accessibilityIdentifier("progress.share.textColor")
+                    }
+                    if textColor != nil {
+                        Button("Reset text color") { textColor = nil }
+                            .font(FWBFont.footnote)
                     }
                     Text("CARD PREVIEW")
                         .font(FWBFont.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
@@ -318,6 +349,14 @@ struct ProgressSharePanel: View {
 private struct ProgressSocialCardPreview: View {
     let card: ProgressSocialCard
 
+    private var checkerboardShade: Double {
+        guard let color = card.textColor else { return 0.18 }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return 0.18 }
+        let brightness = (red * 0.299) + (green * 0.587) + (blue * 0.114)
+        return brightness < 0.5 ? 0.78 : 0.18
+    }
+
     var body: some View {
         GeometryReader { geometry in
             card.canvas
@@ -337,9 +376,9 @@ private struct ProgressSocialCardPreview: View {
                                                    width: tile, height: tile))
                         }
                     }
-                    context.fill(squares, with: .color(Color(white: 0.25)))
+                    context.fill(squares, with: .color(Color(white: checkerboardShade + 0.07)))
                 }
-                .background(Color(white: 0.18))
+                .background(Color(white: checkerboardShade))
                 .accessibilityHidden(true)
             }
         }
@@ -353,8 +392,11 @@ private struct ProgressSocialCard: View {
     let showsWeeklyGoal: Bool
     let gymVisits: Int?
     let background: ProgressShareBackground
+    let textColor: Color?
 
-    private var textShadow: Color { background == .transparent ? .black.opacity(0.9) : .clear }
+    private var primaryText: Color { textColor ?? .fwbInk }
+    private var secondaryText: Color { textColor ?? .fwbTextMuted }
+    private var accentText: Color { textColor ?? .fwbFocus }
 
     var canvas: some View {
         self
@@ -374,18 +416,16 @@ private struct ProgressSocialCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 25) {
             header
-                .shadow(color: textShadow, radius: 1.5, y: -1)
-                .shadow(color: textShadow, radius: 2, y: 2)
 
             VStack(alignment: .leading, spacing: 20) {
                 Text(summary.kicker)
                     .font(FWBFont.sized(28).weight(.black))
                     .tracking(4)
-                    .foregroundStyle(Color.fwbFocus)
+                    .foregroundStyle(accentText)
 
                 Text(summary.headline)
                     .font(FWBFont.sized(74).weight(.black))
-                    .foregroundStyle(Color.fwbInk)
+                    .foregroundStyle(primaryText)
                     .lineSpacing(-8)
                     .lineLimit(2)
                     .minimumScaleFactor(0.55)
@@ -393,11 +433,9 @@ private struct ProgressSocialCard: View {
 
                 Text(summary.message)
                     .font(FWBFont.sized(30).weight(.semibold))
-                    .foregroundStyle(Color.fwbTextMuted)
+                    .foregroundStyle(secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .shadow(color: textShadow, radius: 1.5, y: -1)
-            .shadow(color: textShadow, radius: 2, y: 2)
 
             let displayedStats = Array(summary.stats.prefix(3)) + (
                 summary.stats.contains(where: { $0.title == "WORKOUTS" }) ? [] :
@@ -410,16 +448,16 @@ private struct ProgressSocialCard: View {
                             Text(stat.title)
                                 .font(FWBFont.sized(24).weight(.black))
                                 .tracking(2)
-                                .foregroundStyle(Color.fwbTextMuted)
+                                .foregroundStyle(secondaryText)
                             Text(stat.value)
                                 .font(FWBFont.sized(40).weight(.black))
-                                .foregroundStyle(Color.fwbInk)
+                                .foregroundStyle(primaryText)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.65)
                         }
                         .padding(17)
                         .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-                        .fwbCardSurface(cornerRadius: 14)
+                        .progressShareSection(background: background)
                     }
                 }
             }
@@ -430,19 +468,20 @@ private struct ProgressSocialCard: View {
 
             if !summary.badges.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("BADGES EARNED").foregroundStyle(Color.fwbFocus)
+                    Text("BADGES EARNED").foregroundStyle(accentText)
                         .font(FWBFont.sized(22).weight(.black)).tracking(2)
                     HStack(spacing: 12) {
                         ForEach(summary.badges, id: \.self) { badge in
                             Label(badge, systemImage: "seal.fill")
                                 .font(FWBFont.sized(26).weight(.bold))
-                                .foregroundStyle(Color.fwbInk)
+                                .foregroundStyle(primaryText)
                                 .lineLimit(1).minimumScaleFactor(0.7)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
-                .padding(20).fwbCardSurface(cornerRadius: 14)
+                .padding(20)
+                .progressShareSection(background: background)
             }
 
             if let gymVisits {
@@ -453,8 +492,9 @@ private struct ProgressSocialCard: View {
                     Text("\(gymVisits)")
                 }
                 .font(FWBFont.sized(29).weight(.black))
-                .foregroundStyle(Color.fwbInk)
-                .padding(20).fwbCardSurface(cornerRadius: 14)
+                .foregroundStyle(primaryText)
+                .padding(20)
+                .progressShareSection(background: background)
             }
 
             Spacer(minLength: 0)
@@ -463,9 +503,7 @@ private struct ProgressSocialCard: View {
                 Text(FWBBrand.productName)
                     .font(FWBFont.sized(24).weight(.black))
                     .tracking(3)
-                    .foregroundStyle(Color.fwbFocus)
-                    .shadow(color: textShadow, radius: 1.5, y: -1)
-                    .shadow(color: textShadow, radius: 2, y: 2)
+                    .foregroundStyle(accentText)
                 Spacer()
             }
         }
@@ -474,24 +512,24 @@ private struct ProgressSocialCard: View {
 
     private var header: some View {
         HStack(spacing: 20) {
-            FWBMark(size: 82)
+            FWBMark(size: 82, assetName: background == .transparent ? "LaunchPulseMark" : "BrandMark")
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("MY PROGRESS")
                     .font(FWBFont.sized(30).weight(.black))
-                    .foregroundStyle(Color.fwbInk)
-                Text("BUILT ONE WORKOUT AT A TIME")
+                    .foregroundStyle(primaryText)
+                Text(FWBBrand.promise.uppercased())
                     .font(FWBFont.sized(21).weight(.bold))
                     .tracking(1.4)
-                    .foregroundStyle(Color.fwbTextMuted)
+                    .foregroundStyle(secondaryText)
             }
 
             Spacer()
 
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 54, weight: .black))
-                .foregroundStyle(Color.fwbFocus)
+                .foregroundStyle(accentText)
         }
     }
 
@@ -500,7 +538,7 @@ private struct ProgressSocialCard: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("EXERCISES")
                 .font(FWBFont.sized(22).weight(.black)).tracking(2)
-                .foregroundStyle(Color.fwbFocus)
+                .foregroundStyle(accentText)
             ForEach(displayed) { exercise in
                 HStack(spacing: 16) {
                     Text(exercise.name)
@@ -508,20 +546,20 @@ private struct ProgressSocialCard: View {
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(exercise.setLabel)
-                        .foregroundStyle(Color.fwbTextMuted)
+                        .foregroundStyle(secondaryText)
                         .fixedSize()
                 }
                 .font(FWBFont.sized(26).weight(.semibold))
-                .foregroundStyle(Color.fwbInk)
+                .foregroundStyle(primaryText)
             }
             let remaining = summary.exercises.count - displayed.count
             if remaining > 0 {
                 Text("+\(remaining.formatted()) more")
-                    .font(FWBFont.sized(22).weight(.semibold)).foregroundStyle(Color.fwbTextMuted)
+                    .font(FWBFont.sized(22).weight(.semibold)).foregroundStyle(secondaryText)
             }
         }
         .padding(20)
-        .fwbCardSurface(cornerRadius: 14)
+        .progressShareSection(background: background)
     }
 
     private var weeklyGoal: some View {
@@ -531,20 +569,20 @@ private struct ProgressSocialCard: View {
                     Text("WEEKLY GOAL")
                         .font(FWBFont.sized(24).weight(.black))
                         .tracking(2)
-                        .foregroundStyle(Color.fwbFocus)
+                        .foregroundStyle(accentText)
                     Text(summary.weeklyCompleted >= max(summary.weeklyGoal, 1) ? "GOAL COMPLETE" : "KEEP BUILDING")
                         .font(FWBFont.sized(34).weight(.black))
-                        .foregroundStyle(Color.fwbInk)
+                        .foregroundStyle(primaryText)
                 }
                 Spacer()
                 Text("\(min(summary.weeklyCompleted, max(summary.weeklyGoal, 1)))/\(max(summary.weeklyGoal, 1))")
                     .font(FWBFont.sized(48).weight(.black))
-                    .foregroundStyle(Color.fwbFocus)
+                    .foregroundStyle(accentText)
             }
 
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.fwbLine)
+                    Capsule().fill(background == .transparent ? Color.clear : Color.fwbLine)
                     Capsule()
                         .fill(Color.fwbAccentFill)
                         .frame(width: geometry.size.width * weeklyProgress)
@@ -553,7 +591,7 @@ private struct ProgressSocialCard: View {
             .frame(height: 16)
         }
         .padding(28)
-        .fwbCardSurface(cornerRadius: 14)
+        .progressShareSection(background: background)
     }
 
     private var weeklyProgress: Double {
@@ -594,8 +632,10 @@ struct ProgressShareAuditView: View {
         let arguments = ProcessInfo.processInfo.arguments
         let background = ProgressShareBackground.allCases.first { arguments.contains("--share-background-\($0.rawValue)") }
             ?? .transparent
+        let textColor: Color? = arguments.contains("--share-text-black") ? .black : nil
         guard isSavedWorkout else {
-            return ProgressSocialCard(summary: summary, showsWeeklyGoal: true, gymVisits: 24, background: background)
+            return ProgressSocialCard(summary: summary, showsWeeklyGoal: true, gymVisits: 24,
+                                      background: background, textColor: textColor)
         }
         let title = "Full Body Workout"
         let day = "2026-12-01"
@@ -610,7 +650,7 @@ struct ProgressShareAuditView: View {
         }
         let session = WorkoutHistorySession(entryDate: day, workoutTitle: title, records: records)
         return ProgressSocialCard(summary: .savedWorkout(session, exercises: ProgressShareExercise.rows(from: session.exercises)),
-                                  showsWeeklyGoal: false, gymVisits: nil, background: background)
+                                  showsWeeklyGoal: false, gymVisits: nil, background: background, textColor: textColor)
     }
 
     @ViewBuilder
