@@ -215,8 +215,7 @@ struct WorkoutSettingsView: View {
             }
             .observesClientTabDockScroll()
         }
-        .navigationTitle("Workout Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workout Settings"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .sheet(isPresented: $showsPlateCalculator) {
             WorkoutCalculatorSheet(

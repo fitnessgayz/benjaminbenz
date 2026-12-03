@@ -143,8 +143,7 @@ struct WorkoutGeneratorView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout"))
         .toolbar {
             if plan != nil { WorkoutMusicToolbarItem() }
         }
@@ -879,8 +878,7 @@ private struct WorkoutFocusSelectionSheet: View {
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .foregroundStyle(Color.fwbWarmWhite)
-            .navigationTitle("Workout focus")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Workout focus"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

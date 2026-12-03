@@ -240,8 +240,7 @@ struct ClientCommunityView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle(isSocialRoot ? "Social" : "Community")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(isSocialRoot ? "Social" : "Community"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
@@ -541,8 +540,7 @@ struct ClientCommunityView: View {
                         ClientSharedWorkoutFeed(account: account).padding(FWBLayout.pagePadding)
                     }
                     .observesClientTabDockScroll()
-                    .navigationTitle("Shared workouts")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .fwbInlinePageTitle(Text("Shared workouts"))
                     .background(Color.fwbBackground.ignoresSafeArea())
                 } label: {
                     Label("Browse shared workouts", systemImage: "dumbbell")
@@ -766,8 +764,7 @@ struct ClientCommunityView: View {
                     }
                     .observesClientTabDockScroll()
                     .background(Color.fwbBackground.ignoresSafeArea())
-                    .navigationTitle("Squad")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .fwbInlinePageTitle(Text("Squad"))
                 } label: {
                     Label("Manage Squad", systemImage: "person.2")
                         .font(FWBFont.footnote.weight(.semibold))
@@ -835,6 +832,15 @@ struct ClientCommunityView: View {
             Text("Open someone’s profile from the Feed and tap Add to Squad. They’ll need to approve your request.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
+            if !account.isCoach {
+                NavigationLink {
+                    CommunityContactsView(accountID: account.id, hasSquadProfile: community.profile != nil)
+                } label: {
+                    Label("Find & Invite Friends", systemImage: "person.crop.rectangle")
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("community.findContacts")
+            }
             NavigationLink {
                 CommunitySettingsView(account: account)
             } label: {
@@ -900,8 +906,7 @@ struct ClientCommunityView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Squad Requests")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Squad Requests"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("community.squadRequests")
         .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
@@ -938,6 +943,9 @@ struct ClientCommunityView: View {
             Text(connection.status == "accepted" ? "In your Squad" : connection.requestedBy == account.id ? "Squad request sent" : "Squad request received")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
+            if connection.isAccepted(for: account.id), let goal = community.squadFitnessGoals[peer] {
+                CommunitySquadFitnessGoalLabel(goal: goal)
+            }
             if let achievement, achievement.hasSharedMilestones {
                 CommunitySquadAchievementStrip(progress: achievement, viewer: account)
             } else if connection.status == "accepted" {
@@ -1085,8 +1093,7 @@ struct CommunitySettingsView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Community & sharing")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Community & sharing"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
@@ -1673,7 +1680,8 @@ private struct CommunityWorkoutAuthorProfile: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var squadProgress: CommunityAchievement?
-    @State private var squadProgressRevision = UUID()
+    @State private var squadFitnessGoal: ClientFitnessGoals.Goal?
+    @State private var squadProfileRevision = UUID()
     let profilePost: CommunityWallEvent
     let workouts: [CommunityWallEvent]
     let photoPath: String?
@@ -1687,7 +1695,10 @@ private struct CommunityWorkoutAuthorProfile: View {
                         HStack(spacing: 14) {
                             CommunityMemberAvatar(emojiID: profilePost.avatarID, photoPath: photoPath, size: 64)
                                 .background(Color.fwbSurfaceSoft, in: Circle())
-                            Text(profilePost.nickname).font(.title2.bold())
+                            Text(profilePost.nickname)
+                                .fwbPageTitleHighlight()
+                                .font(.title2.bold())
+                                .accessibilityAddTraits(.isHeader)
                             Spacer(minLength: 0)
                             if let author = profilePost.avatarOwnerID, author != viewer.id {
                                 CommunityModerationMenu(ownerID: viewer.id, target: CommunityModerationTarget(
@@ -1697,6 +1708,9 @@ private struct CommunityWorkoutAuthorProfile: View {
                             }
                         }
                         if let author = profilePost.avatarOwnerID, author != viewer.id {
+                            if let squadFitnessGoal {
+                                CommunitySquadFitnessGoalLabel(goal: squadFitnessGoal)
+                            }
                             if let squadProgress, squadProgress.userID == author, squadProgress.hasSharedMilestones {
                                 CommunitySquadAchievementStrip(progress: squadProgress, viewer: viewer)
                             }
@@ -1729,22 +1743,22 @@ private struct CommunityWorkoutAuthorProfile: View {
                 .padding(FWBLayout.pagePadding)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle("Profile")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Profile"))
             .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
                 guard update.object as? UUID == viewer.id,
                       let author = profilePost.avatarOwnerID,
                       update.userInfo?["member"] as? UUID == author else { return }
                 squadProgress = nil
-                squadProgressRevision = UUID()
+                squadFitnessGoal = nil
+                squadProfileRevision = UUID()
             }
             .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { notification in
                 guard let change = notification.object as? CommunityBlockChange, change.isBlocked,
                       change.ownerID == viewer.id, change.memberID == profilePost.avatarOwnerID else { return }
                 dismiss()
             }
-            .task(id: squadProgressRevision) { await reloadSquadProgress() }
-            .onChange(of: scenePhase) { _, _ in squadProgressRevision = UUID() }
+            .task(id: squadProfileRevision) { await reloadSquadProfile() }
+            .onChange(of: scenePhase) { _, _ in squadProfileRevision = UUID() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -1752,13 +1766,39 @@ private struct CommunityWorkoutAuthorProfile: View {
         .withoutClientTabDock()
     }
 
-    private func reloadSquadProgress() async {
+    private func reloadSquadProfile() async {
         squadProgress = nil
+        squadFitnessGoal = nil
         guard scenePhase == .active, let author = profilePost.avatarOwnerID, author != viewer.id else { return }
-        let revision = squadProgressRevision
-        let result = await CommunityAchievement.loadShared(for: author, viewer: viewer)
-        guard !Task.isCancelled, revision == squadProgressRevision else { return }
-        squadProgress = result
+        let revision = squadProfileRevision
+        async let progress = CommunityAchievement.loadShared(for: author, viewer: viewer)
+        async let goals = CommunitySquadFitnessGoal.load(for: viewer)
+        let (sharedProgress, sharedGoals) = await (progress, goals)
+        guard !Task.isCancelled, revision == squadProfileRevision else { return }
+        squadProgress = sharedProgress
+        squadFitnessGoal = sharedGoals[author]
+    }
+}
+
+private struct CommunitySquadFitnessGoalLabel: View {
+    let goal: ClientFitnessGoals.Goal
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "target")
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Fitness goal")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                Text(goal.title)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbHeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1861,8 +1901,7 @@ private struct CommunitySharedBadgeGrid: View {
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .foregroundStyle(Color.fwbInk)
-            .navigationTitle("Shared earned badges")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Shared earned badges"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -2228,8 +2267,7 @@ private struct CommunityCircleChallengeComposer: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Send a Challenge")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Send a Challenge"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .interactiveDismissDisabled(isSending)
             .task(id: owner) {
@@ -2406,7 +2444,7 @@ private func removeAcceptedSquadMember(_ connectionID: UUID, member: UUID, owner
                                    params: ["p_connection_id": connectionID]).execute().value
 }
 
-private func announceSquadRelationshipChange(owner: UUID, member: UUID) {
+func announceSquadRelationshipChange(owner: UUID, member: UUID) {
     NotificationCenter.default.post(name: .fwbSquadRelationshipChanged, object: owner, userInfo: ["member": member])
 }
 
@@ -2583,6 +2621,31 @@ struct CommunityConnection: Decodable, Identifiable {
     }
 }
 
+private struct CommunitySquadFitnessGoal: Decodable {
+    let userID: UUID
+    let goal: String
+
+    enum CodingKeys: String, CodingKey {
+        case userID = "user_id", goal
+    }
+
+    @MainActor
+    static func load(for viewer: SignedInAccount) async -> [UUID: ClientFitnessGoals.Goal] {
+        guard !viewer.isCoach else { return [:] }
+        do {
+            let transport = try await SupabaseAutoWorkoutSharing().authenticatedTransport(owner: viewer.id)
+            let rows: [Self] = try await transport.rpc("community_squad_fitness_goals").execute().value
+            guard !Task.isCancelled, AppConfiguration.supabase.auth.currentSession?.user.id == viewer.id else { return [:] }
+            let goals = rows.compactMap { row in
+                ClientFitnessGoals.Goal(rawValue: row.goal).map { (row.userID, $0) }
+            }
+            return Dictionary(goals, uniquingKeysWith: { first, _ in first })
+        } catch {
+            return [:]
+        }
+    }
+}
+
 private struct CommunityAchievement: Decodable {
     let userID: UUID
     let xp: Int?
@@ -2692,6 +2755,7 @@ private final class ClientCommunityStore: ObservableObject {
     @Published private var feedSquadRequests: [UUID: FeedSquadAction] = [:]
     @Published private(set) var peers: [UUID: CommunityPeer] = [:]
     @Published private(set) var achievements: [UUID: CommunityAchievement] = [:]
+    @Published private(set) var squadFitnessGoals: [UUID: ClientFitnessGoals.Goal] = [:]
     @Published private(set) var props: [UUID: CommunityPropsSummary] = [:]
     @Published private(set) var publicProgress: [CommunityPublicProgress] = []
     @Published private(set) var wallEvents: [CommunityWallEvent] = []
@@ -2828,6 +2892,7 @@ private final class ClientCommunityStore: ObservableObject {
             locallyBlockedMembers.insert(change.memberID)
             wallEvents.removeAll { $0.avatarOwnerID == change.memberID }
             connections.removeAll { $0.peer(for: account.id) == change.memberID }
+            squadFitnessGoals.removeValue(forKey: change.memberID)
             feedSquadRequests.removeValue(forKey: change.memberID)
         } else {
             locallyBlockedMembers.remove(change.memberID)
@@ -2999,6 +3064,7 @@ private final class ClientCommunityStore: ObservableObject {
         canCancelSquadRequests = false
         dailySquadChallengesAvailable = false
         dailySquadChallenges = []
+        squadFitnessGoals = [:]
         guard authorized else {
             message = "Your Squad is available only when you sign in as this client."
             return
@@ -3032,6 +3098,7 @@ private final class ClientCommunityStore: ObservableObject {
             connections = rows.filter { !locallyBlockedMembers.contains($0.peer(for: account.id)) }
             canCancelSquadRequests = canCancel
             feedRelationshipsKnown = true
+            async let sharedFitnessGoals = CommunitySquadFitnessGoal.load(for: account)
             let peerRows = try await connectionPeerProfiles()
             let shared: [CommunityAchievement] = try await client.rpc("community_shared_progress").execute().value
             let propRows: [CommunityPropsSummary] = try await client.rpc("community_props_summary").execute().value
@@ -3039,9 +3106,11 @@ private final class ClientCommunityStore: ObservableObject {
             let dailyRepository = SquadDailyChallengeRepository()
             let dailyEnabled = await dailyRepository.available(owner: account.id)
             let dailyRows = dailyEnabled ? (try? await dailyRepository.summary(owner: account.id)) : nil
+            let goals = await sharedFitnessGoals
             guard authorized, !Task.isCancelled, feedRelationshipRead == relationshipRead else { return }
             peers = Dictionary(uniqueKeysWithValues: peerRows.map { ($0.userID, $0) })
             achievements = Dictionary(uniqueKeysWithValues: shared.map { ($0.userID, $0) })
+            squadFitnessGoals = goals.filter { !locallyBlockedMembers.contains($0.key) }
             props = Dictionary(uniqueKeysWithValues: propRows.map { ($0.userID, $0) })
             challenges = challengeRows
             dailySquadChallengesAvailable = dailyRows != nil
@@ -3235,6 +3304,7 @@ private final class ClientCommunityStore: ObservableObject {
             if removed {
                 connections.removeAll { $0.id == connection.id }
                 achievements[member] = nil
+                squadFitnessGoals[member] = nil
                 feedSquadRequests[member] = nil
             }
             message = removed ? "Removed from Squad." : "This Squad connection has changed."
@@ -3705,8 +3775,7 @@ private struct SquadWorkoutInbox: View {
         .scrollContentBackground(.hidden)
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Shared workouts")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Shared workouts"))
         .task { await refresh() }
         .refreshable { await refresh() }
         .confirmationDialog("Start a new workout?", isPresented: Binding(

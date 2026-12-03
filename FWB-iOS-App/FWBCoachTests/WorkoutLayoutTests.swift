@@ -60,6 +60,19 @@ final class WorkoutLayoutTests: XCTestCase {
     func testClientBrandMarkAndDisplayNameUseGRUNTRAcrossAppearances() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "GRUNTR")
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.benjaminbenz.fwb")
+
+        func samplePixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+            let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let rgba = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return Array(UnsafeBufferPointer(start: rgba, count: 4))
+        }
+
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
             for (asset, size) in [("BrandMark", 256.0), ("ApprovedGRUNTRIcon", 1024.0), ("LaunchPulseMark", 96.0)] {
@@ -68,23 +81,26 @@ final class WorkoutLayoutTests: XCTestCase {
                 XCTAssertEqual(mark.size, CGSize(width: size, height: size))
                 XCTAssertEqual(image.width, Int(mark.size.width * mark.scale))
                 XCTAssertEqual(image.height, Int(mark.size.height * mark.scale))
-                XCTAssertTrue([CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo))
 
-                let pixelRect = CGRect(x: image.width / 10, y: image.height / 10, width: 1, height: 1)
-                let pixel = try XCTUnwrap(image.cropping(to: pixelRect))
-                let context = try XCTUnwrap(CGContext(
-                    data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-                ))
-                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-                let rgba = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-                for channel in 0..<3 {
-                    if style == .light {
-                        XCTAssertGreaterThan(rgba[channel], 235, asset)
-                    } else {
-                        XCTAssertLessThan(rgba[channel], 40, asset)
+                let background = try samplePixel(image, x: image.width / 10, y: image.height / 10)
+                if asset == "LaunchPulseMark" {
+                    XCTAssertEqual(background[3], 0, asset)
+                } else {
+                    XCTAssertEqual(background[3], 255, asset)
+                    for channel in background.prefix(3) {
+                        if style == .light {
+                            XCTAssertGreaterThan(channel, 230, asset)
+                        } else {
+                            XCTAssertLessThan(channel, 40, asset)
+                        }
                     }
+                }
+
+                if asset == "BrandMark" || asset == "LaunchPulseMark" {
+                    let logo = try samplePixel(image, x: image.width / 2, y: image.height / 2)
+                    XCTAssertGreaterThan(logo[3], 240, asset)
+                    XCTAssertGreaterThan(Int(logo[2]) - Int(logo[1]), 30, asset)
+                    XCTAssertGreaterThan(Int(logo[1]) - Int(logo[0]), 45, asset)
                 }
             }
         }

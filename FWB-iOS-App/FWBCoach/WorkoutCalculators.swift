@@ -476,8 +476,7 @@ struct WorkoutCalculatorSheet: View {
                     .background(Color.fwbBackground)
                 }
             }
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text(navigationTitle))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

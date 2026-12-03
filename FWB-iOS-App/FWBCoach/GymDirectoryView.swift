@@ -248,8 +248,7 @@ struct GymDirectoryView: View {
                 .padding()
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Nearby gyms")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Nearby gyms"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $selected) { place in placeDetail(place) }
             .onChange(of: location.coordinates) { _, coordinates in
@@ -328,8 +327,7 @@ struct GymDirectoryView: View {
                 .padding()
             }
             .background(Color.fwbBackground)
-            .navigationTitle(place.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text(place.name))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selected = nil } } }
             .confirmationDialog("Delete your review and photos?", isPresented: $isConfirmingReviewDelete) {
                 Button("Delete review and photos", role: .destructive) { Task { await deleteReview(place) } }

@@ -77,8 +77,7 @@ struct ClientDexaReportsView: View {
                 .padding(FWBLayout.pagePadding)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("DEXA reports")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("DEXA reports"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -393,8 +392,7 @@ private struct ClientDexaReviewView: View {
                 .disabled(store.isWorking)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Review DEXA scan")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Review DEXA scan"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Cancel") { dismiss() }.disabled(store.isWorking)

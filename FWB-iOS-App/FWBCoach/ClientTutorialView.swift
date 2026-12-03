@@ -73,8 +73,7 @@ struct ClientTutorialVideoView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .font(FWBFont.body)
-        .navigationTitle("How to use the app")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("How to use the app"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             guard player == nil else { return }
@@ -152,8 +151,7 @@ struct ClientTutorialView: View {
         }
         .font(FWBFont.body)
         .tint(.fwbLime)
-        .navigationTitle("App Tour")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("App Tour"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("client.tutorial")
         .sheet(isPresented: $showsLoggingGuide) {
@@ -294,8 +292,7 @@ private struct ClientTutorialPageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
                 .background(Color.fwbBackground.ignoresSafeArea())
-                .navigationTitle("Tour tip")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Tour tip"))
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { selectedDestination = nil }
@@ -646,8 +643,7 @@ struct HowToLogWorkoutView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("How to Log a Workout")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("How to Log a Workout"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .accessibilityIdentifier("client.workoutLoggingGuide")

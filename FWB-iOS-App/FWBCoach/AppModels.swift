@@ -1920,6 +1920,16 @@ struct WorkoutHistorySession: Identifiable, Equatable {
         records.filter(\.isSessionWarmUpExercise).sorted { $0.setNumber < $1.setNumber }
     }
     var workoutDurationSeconds: Double? { records.compactMap(\.workoutDurationSeconds).max() }
+    var workoutDurationLabel: String? {
+        let minutes = workoutDurationSeconds.map { $0 / 60 }
+            ?? (isCardioOnly ? totalCardioMinutes : 0)
+        guard minutes.isFinite && minutes > 0 else { return nil }
+        let rounded = max(1, minutes.rounded())
+        let hours = (rounded / 60).rounded(.down)
+        let remaining = rounded.truncatingRemainder(dividingBy: 60)
+        if hours == 0 { return "\(remaining.formatted()) min" }
+        return remaining == 0 ? "\(hours.formatted()) hr" : "\(hours.formatted()) hr \(remaining.formatted()) min"
+    }
     var strengthSetCount: Int { records.filter(\.countsTowardWorkingMetrics).count }
     var totalReps: Double { records.filter(\.countsTowardWorkingMetrics).reduce(0) { $0 + ($1.reps ?? 0) } }
     var totalVolume: Double { records.reduce(0) { $0 + $1.volume } }

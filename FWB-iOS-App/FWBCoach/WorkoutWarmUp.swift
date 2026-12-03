@@ -563,10 +563,10 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
             Text(title)
                 .font(FWBFont.subheadline.weight(.semibold))
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(Color.fwbWorkoutAccentInk)
+                .foregroundStyle(Color.fwbBrandPrimaryInk)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Color.fwbWorkoutAccent, in: RoundedRectangle(cornerRadius: 9))
+                .background(Color.fwbAccentFill, in: RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

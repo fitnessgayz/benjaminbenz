@@ -75,8 +75,7 @@ struct ClientBadgesView: View {
                 }
             }
         }
-        .navigationTitle("Your badges")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Your badges"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task { await history.loadIfNeeded(email: clientEmail) }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
@@ -123,8 +122,7 @@ struct ClientProfileEarnedBadgesView: View {
         }
         .foregroundStyle(Color.fwbWarmWhite)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Badges Earned")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Badges Earned"))
         .accessibilityIdentifier("profile.badges.earned")
         .sheet(item: $selectedBadge) { badge in
             ClientAchievementDetail(badge: badge)
@@ -590,8 +588,7 @@ private struct ClientAchievementDetail: View {
                 }.padding(20)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Badge details")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Badge details"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }.tint(Color.fwbLime)
     }
@@ -613,8 +610,7 @@ struct ClientBadgeGoalHomeCard: View {
                     if previewMode {
                         ScrollView { ClientAchievementsSection(snapshot: snapshot).padding(16) }
                             .background(Color.fwbBackground)
-                            .navigationTitle("Progress")
-                            .navigationBarTitleDisplayMode(.inline)
+                            .fwbInlinePageTitle(Text("Progress"))
                             .clientCloseNavigation(true, accessibilityID: "progress.close")
                     } else { ProgressDashboardView(clientEmail: clientEmail, showsCloseButton: true) }
                 } label: {

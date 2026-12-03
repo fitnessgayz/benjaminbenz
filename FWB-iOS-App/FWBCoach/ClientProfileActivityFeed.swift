@@ -198,13 +198,12 @@ private struct ProfileWorkoutActivityEntry: View {
     let onShareToSquad: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isSharingCard = false
 
     private var title: String { session.workoutTitle.fwbWorkoutDisplayTitle }
 
     var body: some View {
-        let exercises = session.exercises.map { exercise in
-            ExerciseRow(id: exercise.id, name: exercise.name, sets: exercise.records.filter { !$0.isWarmUp }.count)
-        }.filter { $0.sets > 0 }
+        let exercises = ProgressShareExercise.rows(from: session.exercises)
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -251,7 +250,7 @@ private struct ProfileWorkoutActivityEntry: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             metricsLayout {
-                metric("Duration", duration)
+                metric("Duration", session.workoutDurationLabel ?? "—")
                 metric("Sets", session.totalSets.formatted())
                 if !session.isCardioOnly {
                     metric("Volume", "\(session.totalVolume.formatted(.number.precision(.fractionLength(0...1)))) lb")
@@ -266,7 +265,7 @@ private struct ProfileWorkoutActivityEntry: View {
                             Text(exercise.name)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(exercise.sets == 1 ? "1 set" : "\(exercise.sets.formatted()) sets")
+                            Text(exercise.setLabel)
                                 .foregroundStyle(Color.fwbMuted)
                         }
                         .font(FWBFont.footnote)
@@ -285,6 +284,7 @@ private struct ProfileWorkoutActivityEntry: View {
                     Spacer(minLength: 0)
                     if let shareSummary {
                         Menu {
+                            Button("Share Workout Card…", systemImage: "photo") { isSharingCard = true }
                             if let onShareToSquad {
                                 Button(action: onShareToSquad) {
                                     Label("Share to Squad", systemImage: "person.2")
@@ -310,6 +310,9 @@ private struct ProfileWorkoutActivityEntry: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 3)
+        .sheet(isPresented: $isSharingCard) {
+            ProgressShareOptions(summary: .savedWorkout(session, exercises: exercises), isSavedWorkout: true)
+        }
     }
 
     private func metric(_ label: String, _ value: String) -> some View {
@@ -326,22 +329,6 @@ private struct ProfileWorkoutActivityEntry: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var duration: String {
-        let minutes = session.workoutDurationSeconds.map { $0 / 60 }
-            ?? (session.isCardioOnly ? session.totalCardioMinutes : 0)
-        guard minutes.isFinite && minutes > 0 else { return "—" }
-        let rounded = max(1, minutes.rounded())
-        let hours = (rounded / 60).rounded(.down)
-        let remaining = rounded.truncatingRemainder(dividingBy: 60)
-        if hours == 0 { return "\(remaining.formatted()) min" }
-        return remaining == 0 ? "\(hours.formatted()) hr" : "\(hours.formatted()) hr \(remaining.formatted()) min"
-    }
-
-    private struct ExerciseRow: Identifiable {
-        let id: String
-        let name: String
-        let sets: Int
-    }
 }
 
 private struct ProfileSharedPostActions: View {

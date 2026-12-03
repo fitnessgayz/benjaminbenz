@@ -194,8 +194,7 @@ struct ClientFitnessGoalsFlow: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .background(Color.fwbBackground.ignoresSafeArea())
-                .navigationTitle("Fitness goals")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Fitness goals"))
             } else {
                 ClientFitnessGoalsForm(store: store) { showsProgramChoice = true }
             }
@@ -229,6 +228,9 @@ private struct ClientFitnessGoalsForm: View {
                         Text($0.title).tag(Optional($0))
                     }
                 }
+                Text("Your accepted Squad members can see your primary goal.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
                 Picker("Lifting experience", selection: $experience) {
                     Text("Choose your experience").tag(Optional<ClientFitnessGoals.Experience>.none)
                     ForEach(ClientFitnessGoals.Experience.allCases, id: \.self) {
@@ -259,8 +261,7 @@ private struct ClientFitnessGoalsForm: View {
                 }
             }
         }
-        .navigationTitle("Fitness goals")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Fitness goals"))
         .interactiveDismissDisabled(store.needsFirstLogin || isSaving)
         .task {
             if !store.hasLoaded { await store.load() }

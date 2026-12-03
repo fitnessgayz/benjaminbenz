@@ -14,6 +14,7 @@
 		8F1D00C7A100000000000006 /* WatchHIITHealthWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000005 /* WatchHIITHealthWorkout.swift */; };
 		8F1D00C7A100000000000005 /* HIITTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7A200000000000004 /* HIITTimerTests.swift */; };
 		C01000000000000000000001 /* ClientCommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000001 /* ClientCommunityView.swift */; };
+		C01000000000000000000038 /* CommunityContacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000038 /* CommunityContacts.swift */; };
 		C01000000000000000000002 /* CommunityWallComments.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000002 /* CommunityWallComments.swift */; };
 		C01000000000000000000004 /* CommunityModeration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000004 /* CommunityModeration.swift */; };
 		C01000000000000000000003 /* CommunityLeaderboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000003 /* CommunityLeaderboardView.swift */; };
@@ -245,6 +246,7 @@
 		8F1D00C7A200000000000005 /* WatchHIITHealthWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHIITHealthWorkout.swift; sourceTree = "<group>"; };
 		8F1D00C7A200000000000004 /* HIITTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HIITTimerTests.swift; sourceTree = "<group>"; };
 		C02000000000000000000001 /* ClientCommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientCommunityView.swift; sourceTree = "<group>"; };
+		C02000000000000000000038 /* CommunityContacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityContacts.swift; sourceTree = "<group>"; };
 		C02000000000000000000002 /* CommunityWallComments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityWallComments.swift; sourceTree = "<group>"; };
 		C02000000000000000000004 /* CommunityModeration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityModeration.swift; sourceTree = "<group>"; };
 		C02000000000000000000003 /* CommunityLeaderboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityLeaderboardView.swift; sourceTree = "<group>"; };
@@ -578,6 +580,7 @@
 				8F1D00C7B200000000000004 /* SpotterWorkoutStats.swift */,
 				8F1D00C7B200000000000005 /* SpotterScheduleFields.swift */,
 				C02000000000000000000001 /* ClientCommunityView.swift */,
+				C02000000000000000000038 /* CommunityContacts.swift */,
 				C02000000000000000000002 /* CommunityWallComments.swift */,
 				C02000000000000000000004 /* CommunityModeration.swift */,
 				C02000000000000000000003 /* CommunityLeaderboardView.swift */,
@@ -961,6 +964,7 @@
 				8F1D00C7B100000000000004 /* SpotterWorkoutStats.swift in Sources */,
 				8F1D00C7B100000000000005 /* SpotterScheduleFields.swift in Sources */,
 				C01000000000000000000001 /* ClientCommunityView.swift in Sources */,
+				C01000000000000000000038 /* CommunityContacts.swift in Sources */,
 				C01000000000000000000002 /* CommunityWallComments.swift in Sources */,
 				C01000000000000000000004 /* CommunityModeration.swift in Sources */,
 				C01000000000000000000003 /* CommunityLeaderboardView.swift in Sources */,

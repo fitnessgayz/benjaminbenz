@@ -1113,41 +1113,27 @@ struct WorkoutCelebrationView: View {
     }
 
     private var celebrationHero: some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.fwbAccentFill
-
-            HStack(alignment: .bottom, spacing: 7) {
-                ForEach(0..<8, id: \.self) { index in
-                    Rectangle()
-                        .fill(Color.black.opacity(index.isMultiple(of: 2) ? 0.18 : 0.36))
-                        .frame(width: 7, height: isAnimated ? CGFloat(24 + (index % 4) * 12) : 4)
-                        .rotationEffect(.degrees(index.isMultiple(of: 2) ? -12 : 12))
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Label("WORKOUT COMPLETE", systemImage: "checkmark.seal.fill")
+                .font(FWBFont.footnote.weight(.black))
+                .tracking(1.5)
+                .foregroundStyle(Color.fwbFocus)
+            Text(celebration.headline)
+                .font(FWBFont.largeTitle.weight(.black))
+                .foregroundStyle(Color.fwbInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(celebration.message)
+                .font(FWBFont.headline)
+                .foregroundStyle(Color.fwbTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer(minLength: 0)
+                AtariMascotView(pose: celebration.atariPose, width: 104, height: 109)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(20)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("WORKOUT COMPLETE")
-                    .font(FWBFont.footnote.weight(.black))
-                    .tracking(1.5)
-                    .foregroundStyle(Color.black.opacity(0.72))
-                Text(celebration.headline)
-                    .font(FWBFont.largeTitle.weight(.black))
-                    .foregroundStyle(Color.black)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(celebration.message)
-                    .font(FWBFont.headline)
-                    .foregroundStyle(Color.black.opacity(0.78))
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer(minLength: 0)
-                    AtariMascotView(pose: celebration.atariPose, width: 104, height: 109)
-                }
-            }
-            .padding(20)
         }
-        .frame(minHeight: 230)
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 230, alignment: .bottomLeading)
+        .fwbCardSurface()
         .scaleEffect(isAnimated ? 1 : 0.96)
         .opacity(isAnimated ? 1 : 0)
         .accessibilityElement(children: .combine)

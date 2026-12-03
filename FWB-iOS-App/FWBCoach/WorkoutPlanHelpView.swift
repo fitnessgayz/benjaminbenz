@@ -196,7 +196,7 @@ struct WorkoutPlanHelpView: View {
                     Label("App access: generate plan and macros", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbWorkoutAccent, ink: .fwbWorkoutAccentInk))
+                .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(isWorking)
                 .accessibilityIdentifier("workout.planHelp.generate")
 
@@ -232,8 +232,7 @@ struct WorkoutPlanHelpView: View {
             .padding(FWBLayout.pagePadding)
         }
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Workout plan help")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workout plan help"))
         .task { await libraryStore.loadIfNeeded() }
         .task(id: programStore.program?.id) {
             if name.isEmpty { name = programStore.program?.clientName == "Client" ? "" : programStore.program?.clientName ?? "" }

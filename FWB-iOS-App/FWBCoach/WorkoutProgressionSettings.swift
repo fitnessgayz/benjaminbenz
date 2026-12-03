@@ -38,8 +38,7 @@ struct WorkoutProgressionSettings: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Progression targets")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Progression targets"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

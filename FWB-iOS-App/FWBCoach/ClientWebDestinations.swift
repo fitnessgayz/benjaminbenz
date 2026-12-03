@@ -44,8 +44,7 @@ struct ClientQuestionnaireView: View {
         .observesClientTabDockScroll()
         .font(FWBFont.sized(15))
         .background(Color.fwbBackground)
-        .navigationTitle("PAR-Q")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("PAR-Q"))
         .task(id: account.id) { await load() }
         .refreshable { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
@@ -148,8 +147,7 @@ struct ClientSessionsView: View {
         .observesClientTabDockScroll()
         .font(FWBFont.sized(15))
         .background(Color.fwbBackground)
-        .navigationTitle("Sessions")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Sessions"))
         .task(id: account.id) { await load() }
         .refreshable { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in Task { await load() } }
@@ -293,7 +291,7 @@ private struct NativeQuestionnaireEditor: View {
             }.padding(16).disabled(isSaving || didSave)
         }
         .font(FWBFont.sized(15)).background(Color.fwbBackground)
-        .navigationTitle("Fitness questionnaire").navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Fitness questionnaire"))
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(didSave ? "Done" : "Cancel") { dismiss() }.disabled(isSaving) } }
         .interactiveDismissDisabled(isSaving)
     }

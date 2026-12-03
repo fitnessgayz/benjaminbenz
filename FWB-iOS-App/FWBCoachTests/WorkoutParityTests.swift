@@ -818,6 +818,9 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: nil))
         XCTAssertEqual(snapshot.historyForDisplay(selectedGym: "Downtown Gym").flatMap(\.records), [downtown])
         XCTAssertTrue(snapshot.historyForDisplay(selectedGym: "Uptown Gym").isEmpty)
+        XCTAssertEqual(snapshot.displayedPreviousRecords(for: press, selectedGym: " downtown  gym ")[1], downtown)
+        XCTAssertTrue(snapshot.displayedPreviousRecords(for: press, selectedGym: "Uptown Gym").isEmpty)
+        XCTAssertTrue(snapshot.displayedPreviousRecords(for: press, selectedGym: nil).isEmpty)
 
         func displayedSnapshot(_ gym: String?) -> WorkoutEntryReferenceData {
             WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
@@ -828,6 +831,7 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Uptown Gym"), uptown)
         XCTAssertNil(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Downtown Gym"))
         XCTAssertEqual(moved.historyForDisplay(selectedGym: "Uptown Gym").flatMap(\.records), [uptown])
+        XCTAssertEqual(moved.displayedPreviousRecords(for: press, selectedGym: "Uptown Gym")[1], uptown)
         let unknown = displayedSnapshot("Unknown Gym")
         XCTAssertNil(unknown.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Unknown Gym"))
         XCTAssertTrue(unknown.historyForDisplay(selectedGym: "Unknown Gym").isEmpty)

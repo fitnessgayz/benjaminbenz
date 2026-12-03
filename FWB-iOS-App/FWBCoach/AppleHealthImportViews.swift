@@ -133,8 +133,7 @@ struct AppleHealthImportSettingsView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground)
         .tint(Color.fwbLime)
-        .navigationTitle("Apple Health")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Apple Health"))
         .task { store.configure(account: account); await store.loadSharing(); await store.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refresh() } }
@@ -498,8 +497,7 @@ struct AppleHealthDetectedWorkoutView: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
         }
         .background(Color.fwbBackground)
-        .navigationTitle("Detected workout")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Detected workout"))
         .task(id: workoutID) { await refresh() }
         .accessibilityIdentifier("appleHealth.detectedWorkout")
     }

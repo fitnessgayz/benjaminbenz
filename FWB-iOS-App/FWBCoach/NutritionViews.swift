@@ -22,8 +22,7 @@ struct NutritionTargetsView: View {
         .observesClientTabDockScroll()
         .scrollDismissesKeyboard(.interactively)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Nutrition")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Nutrition"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload()

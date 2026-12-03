@@ -117,8 +117,7 @@ struct HIITTimerView: View {
         }
         .foregroundStyle(Color.fwbWarmWhite)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("HIIT Timer")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("HIIT Timer"))
         .toolbar { WorkoutMusicToolbarItem() }
         .navigationBarBackButtonHidden(saveState == .saving)
         .task { restore() }

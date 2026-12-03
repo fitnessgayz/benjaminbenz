@@ -42,11 +42,11 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         }
     }
 
-    private var iconAsset: String? {
+    private var iconAsset: String {
         switch self {
         case .today: return "ClassicDockHome"
         case .workouts: return "ClassicDockWorkout"
-        case .spotter: return nil
+        case .spotter: return "SpotterDockGRUNTR"
         case .logs: return "NavLogs"
         case .progress: return "NavProgress"
         case .community: return "ClassicDockSocial"
@@ -59,54 +59,8 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
         }
     }
 
-    @ViewBuilder
     var dockGlyph: some View {
-        if let iconAsset {
-            Image(iconAsset).renderingMode(.template).resizable().scaledToFit()
-        } else {
-            GRUNTRPulseMark().fill()
-        }
-    }
-}
-
-struct GRUNTRPulseMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        let size = min(rect.width, rect.height)
-        let origin = CGPoint(x: rect.midX - size / 2, y: rect.midY - size / 2)
-
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: origin.x + x * size, y: origin.y + y * size)
-        }
-
-        return Path { path in
-            let center = point(0.5, 0.48)
-            let outerRadius = 0.41 * size
-            let innerRadius = 0.34 * size
-
-            // The ring opens where the pulse passes through it.
-            for (start, end) in [(176.0, 364.0), (16.0, 164.0)] {
-                let startAngle = Angle.degrees(start)
-                let endAngle = Angle.degrees(end)
-                path.move(to: CGPoint(x: center.x + outerRadius * cos(startAngle.radians),
-                                      y: center.y + outerRadius * sin(startAngle.radians)))
-                path.addRelativeArc(center: center, radius: outerRadius,
-                                    startAngle: startAngle, delta: .degrees(end - start))
-                path.addRelativeArc(center: center, radius: innerRadius,
-                                    startAngle: endAngle, delta: .degrees(start - end))
-                path.closeSubpath()
-            }
-
-            // Keep the original tapered pulse readable at dock size.
-            path.addLines([
-                point(0.03, 0.54), point(0.23, 0.51), point(0.36, 0.28), point(0.39, 0.25),
-                point(0.43, 0.27), point(0.47, 0.58), point(0.55, 0.38), point(0.59, 0.36),
-                point(0.64, 0.52), point(0.70, 0.43), point(0.73, 0.42), point(0.78, 0.51),
-                point(0.97, 0.54), point(0.76, 0.57), point(0.72, 0.51), point(0.65, 0.63),
-                point(0.62, 0.63), point(0.57, 0.49), point(0.48, 0.74), point(0.45, 0.76),
-                point(0.42, 0.72), point(0.37, 0.44), point(0.29, 0.58), point(0.24, 0.57)
-            ])
-            path.closeSubpath()
-        }
+        Image(iconAsset).renderingMode(.template).resizable().scaledToFit()
     }
 }
 
@@ -406,8 +360,7 @@ struct ClientRootView: View {
                                     isGeneratedWorkout: session.isGeneratedWorkout,
                                     resumeSession: session
                                 ) { EmptyView() }
-                                .navigationTitle("Workout Log")
-                                .navigationBarTitleDisplayMode(.inline)
+                                .fwbInlinePageTitle(Text("Workout Log"))
                             }
                             .navigationDestination(isPresented: routedWorkoutBinding(for: tab)) {
                                 if let routedWorkout {
@@ -421,8 +374,7 @@ struct ClientRootView: View {
                                             isGeneratedWorkout: session.isGeneratedWorkout,
                                             resumeSession: session
                                         ) { EmptyView() }
-                                        .navigationTitle("Workout Log")
-                                        .navigationBarTitleDisplayMode(.inline)
+                                        .fwbInlinePageTitle(Text("Workout Log"))
                                     case .copy(let plan):
                                         WorkoutLoggingView(
                                             workout: plan.workout,
@@ -432,8 +384,7 @@ struct ClientRootView: View {
                                             previewMode: programStore.isPreview
                                         ) { EmptyView() }
                                         .id(plan.id)
-                                        .navigationTitle("Log Workout")
-                                        .navigationBarTitleDisplayMode(.inline)
+                                        .fwbInlinePageTitle(Text("Log Workout"))
                                     case .recommendedAssigned(let workout):
                                         WorkoutLoggingView(
                                             workout: workout,
@@ -443,8 +394,7 @@ struct ClientRootView: View {
                                             previewMode: programStore.isPreview
                                         ) { EmptyView() }
                                         .id(workout.id)
-                                        .navigationTitle("Log Workout")
-                                        .navigationBarTitleDisplayMode(.inline)
+                                        .fwbInlinePageTitle(Text("Log Workout"))
                                     case .recommendedFocus(let focus, let intensity):
                                         recommendedWorkoutGenerator(focus, intensity: intensity)
                                     case .squadTemplate(let workout, let owner):
@@ -458,8 +408,7 @@ struct ClientRootView: View {
                                             generatedWorkingSetCount: 1
                                         ) { EmptyView() }
                                         .id(workout.id)
-                                        .navigationTitle("Log Workout")
-                                        .navigationBarTitleDisplayMode(.inline)
+                                        .fwbInlinePageTitle(Text("Log Workout"))
                                     }
                                 }
                             }
@@ -1113,6 +1062,7 @@ struct ClientRootView: View {
 
 private struct ClientTrainingProfileView<Settings: View>: View {
     @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
+    @Environment(\.clientFitnessGoalsPreference) private var fitnessGoalsPreference
     let account: SignedInAccount
     @ObservedObject var programs: ClientProgramStore
     @ObservedObject var profilePhoto: ProfilePhotoStore
@@ -1161,6 +1111,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(sample?.name ?? programs.program?.clientName ?? "Your profile")
+                            .fwbPageTitleHighlight()
                             .font(FWBFont.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         ClientProfileCounts(
@@ -1184,6 +1135,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         }
                     }
                 }
+                profileFitnessGoals
                 VStack(spacing: 8) {
                     if !account.isCoach && (!programs.isPreview || sample != nil) {
                         ClientProfileMeasurementsCard(account: account, store: sample?.measurements)
@@ -1194,27 +1146,8 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
-                VStack(alignment: .leading, spacing: 18) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { profileShortcuts }
-                        .fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 12) { profileHistoryShortcuts }
-                        HStack(spacing: 12) { profileCalendarShortcuts }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 2) { profileShortcuts }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .buttonStyle(.plain)
-                if fitnessGoalsStore != nil && !account.isCoach && !programs.isPreview {
-                    NavigationLink {
-                        ClientFitnessGoalsDestination()
-                    } label: {
-                        Label("Fitness goals", systemImage: "target")
-                            .frame(minHeight: 44)
-                    }
-                }
+                VStack(alignment: .leading, spacing: 12) {
+                profileShortcuts
                 ClientProfileActivityFeed(
                     account: account,
                     sessions: sessions,
@@ -1232,8 +1165,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         })
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Profile"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1334,12 +1266,64 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         activityRefreshID = UUID()
     }
 
-    @ViewBuilder private var profileShortcuts: some View {
-        profileHistoryShortcuts
-        profileCalendarShortcuts
+    @ViewBuilder private var profileFitnessGoals: some View {
+        if fitnessGoalsStore != nil && !account.isCoach && !programs.isPreview {
+            let goal = fitnessGoalsPreference?.goal.flatMap(ClientFitnessGoals.Goal.init(rawValue:))
+            NavigationLink {
+                ClientFitnessGoalsDestination()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "target")
+                        .foregroundStyle(Color.fwbHeading)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if goal != nil {
+                            Text("Fitness goals")
+                                .font(FWBFont.caption)
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        Text(goal?.title ?? "Set fitness goals")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbHeading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the fitness goals editor")
+            .accessibilityIdentifier("profile.fitnessGoals")
+        }
     }
 
-    @ViewBuilder private var profileHistoryShortcuts: some View {
+    private var profileShortcuts: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                profileTrainingShortcuts
+                profileManagementShortcuts
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) { profileTrainingShortcuts }
+                HStack(spacing: 12) { profileManagementShortcuts }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 0) {
+                profileTrainingShortcuts
+                profileManagementShortcuts
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var profileTrainingShortcuts: some View {
         NavigationLink {
             WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true)
         } label: {
@@ -1352,17 +1336,7 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         }
     }
 
-    @ViewBuilder private var profileCalendarShortcuts: some View {
-        NavigationLink {
-            ClientWorkoutCalendarView(
-                clientEmail: account.email,
-                assignedWorkouts: programs.personalTrainingPrograms(for: account.email).flatMap(\.workouts),
-                suggestedExercises: ExerciseLibrary.items.map(\.exercise),
-                previewMode: programs.isPreview
-            )
-        } label: {
-            profileLink("Calendar", icon: "calendar").accessibilityLabel("Workout calendar")
-        }
+    @ViewBuilder private var profileManagementShortcuts: some View {
         if !account.isCoach {
             Button {
                 isImportingWorkoutCSV = true
@@ -1377,8 +1351,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         Label(title, systemImage: icon)
             .font(FWBFont.footnote.weight(.semibold))
             .foregroundStyle(Color.fwbHeading)
-            .frame(minHeight: 44)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 5)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
     }
 
@@ -1541,10 +1516,11 @@ private struct ClientProfileCounts: View {
 }
 
 private enum ClientDockStyle {
-    static let surface = Color(red: 0.15, green: 0.16, blue: 0.18)
-    static let border = Color.white.opacity(0.16)
-    static let inactive = Color(red: 0.76, green: 0.78, blue: 0.81)
-    static let accentFill = Color.fwbAccentFill
+    static let surface = Color.fwbSurfaceSoft
+    static let border = Color.fwbBorder
+    static let inactive = Color.fwbMuted
+    static let selected = Color.fwbGoldText
+    static let highlight = Color.fwbInk.opacity(0.09)
 }
 
 private enum ClientDockMetrics {
@@ -1783,13 +1759,13 @@ private struct ClientNavigationDock: View {
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(ClientDockStyle.accentFill)
+                            .foregroundStyle(ClientDockStyle.selected)
                             .offset(y: -9)
                     }
                 }
                 Text(tab.title)
                     .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
-                    .foregroundStyle(isSelected ? ClientDockStyle.accentFill : ClientDockStyle.inactive)
+                    .foregroundStyle(isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .padding(.horizontal, 2)
@@ -1816,11 +1792,11 @@ private struct ClientNavigationDock: View {
             } else {
                 tab.dockGlyph
                     .frame(width: 23, height: 23)
-                    .foregroundStyle(isSelected ? Color.black : ClientDockStyle.inactive)
+                    .foregroundStyle(isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive)
             }
         }
         .frame(width: 36, height: 36)
-        .background(isSelected ? ClientDockStyle.accentFill : .clear, in: Circle())
+        .background(isSelected ? ClientDockStyle.highlight : .clear, in: Circle())
         .accessibilityHidden(true)
     }
 }
@@ -1917,8 +1893,7 @@ struct ClientDockCustomizationView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("Customize bottom tabs")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Customize bottom tabs"))
         .tint(Color.fwbLime)
     }
 

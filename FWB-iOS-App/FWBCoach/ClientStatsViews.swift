@@ -1092,8 +1092,7 @@ struct ClientStatsSnapshotView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground)
-        .navigationTitle("Progress snapshot")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Progress snapshot"))
         .task { await store.loadIfNeeded(email: account.email) }
     }
 }
@@ -1231,8 +1230,7 @@ struct ClientStatsView: View {
                 }
             }
         }
-        .navigationTitle("Stats & measurements")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Stats & measurements"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1671,8 +1669,7 @@ private struct MeasurementEntrySheet: View {
                 .padding(16)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Add measurements")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Add measurements"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1863,8 +1860,7 @@ private struct ProgressPhotoEntrySheet: View {
                 .padding(16)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Add photo")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Add photo"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1983,8 +1979,7 @@ struct ClientStatsSmokeHarness: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .background(Color.fwbBackground.ignoresSafeArea())
-                .navigationTitle("Profile")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Profile"))
             } else {
                 ClientStatsView(account: account, store: store, dexaStore: dexaStore)
             }

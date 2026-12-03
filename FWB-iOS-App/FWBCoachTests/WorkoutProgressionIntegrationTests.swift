@@ -9,6 +9,26 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
                 repMin: 8, repMax: 12, plannedSets: 3, targetRIR: 2, increment: 2.5, unit: "lb"))
     }
 
+    func testLoggerRecommendationIgnoresOtherGymsAndTheOpenWorkout() throws {
+        let press = exercise()
+        let activeID = UUID()
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T12:00:00Z"))
+        let completedAt = now.addingTimeInterval(-86_400)
+        let entries: [(String, Double, UUID)] = [("Home Gym", 30, UUID()), ("Gym B", 85, UUID()), ("Home Gym", 95, activeID)]
+        let sessions = entries.map { gym, weight, id in
+            let records = (1...3).map { number in
+                WorkoutHistoryRecord(sessionID: id, entryDate: "2026-11-19", workoutTitle: "Press", exerciseCode: press.code,
+                    exerciseName: press.name, gymName: gym, setNumber: number, weightUsed: weight,
+                    reps: 10, notes: nil, completedAt: completedAt, setType: .working)
+            }
+            return WorkoutHistorySession(entryDate: "2026-11-19", workoutTitle: "Press", records: records)
+        }
+        let drafts = (1...3).map { WorkoutSetDraft(exercise: press, setNumber: $0) }
+        let recommendation = WorkoutProgressionIntegration.loggerRecommendations(exercises: [press], drafts: drafts,
+            sessions: sessions, gym: "Home Gym", goals: nil, sessionID: activeID, historyComplete: true, now: now)[press.code]
+        XCTAssertEqual(recommendation?.targets.map(\.weight), [30, 30, 30])
+    }
+
     func testApplyingTargetsOnlyFillsEmptyUnfinishedNormalWorkingFields() {
         let exercise = exercise()
         let drafts = [

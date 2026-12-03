@@ -44,13 +44,15 @@ struct LoginView: View {
         .tint(Color.fwbFocus)
         .sheet(isPresented: $isPresentingSignUp) {
             NavigationStack { ClientSignupRequestView() }
-                .tint(Color.fwbLime)
+                .tint(Color.fwbFocus)
+                .preferredColorScheme(.dark)
         }
+        .preferredColorScheme(.dark)
     }
 
     private var brandHeader: some View {
         HStack(spacing: 10) {
-            FWBMark(size: 42, assetName: "ApprovedGRUNTRIcon").accessibilityHidden(true)
+            FWBMark(size: 42).accessibilityHidden(true)
             Text(FWBBrand.productName)
                 .font(.title2.weight(.heavy))
                 .tracking(1.6)
@@ -84,12 +86,13 @@ struct LoginView: View {
     private var credentialForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Sign in")
+                .fwbPageTitleHighlight()
                 .font(.largeTitle.weight(.bold))
                 .padding(.bottom, 3)
                 .accessibilityAddTraits(.isHeader)
 
             labeledField("Email", field: .email) {
-                TextField("Email", text: $email, prompt: Text("you@example.com").foregroundStyle(Color.fwbTextMuted))
+                TextField("Email", text: $email, prompt: Text(verbatim: "you@example.com").foregroundStyle(Color.fwbTextMuted))
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -336,10 +339,10 @@ private struct ClientSignupRequestView: View {
 
     var body: some View {
         ZStack {
-            FasciaBackground()
+            Color.fwbCanvas.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    FWBMark(size: 64, assetName: "ApprovedGRUNTRIcon")
+                    FWBMark(size: 64)
                     Text(isSubmitted ? "Request received" : "Sign up for \(FWBBrand.productName)")
                         .font(FWBFont.title2.weight(.black))
                         .foregroundStyle(Color.fwbWarmWhite)
@@ -354,20 +357,25 @@ private struct ClientSignupRequestView: View {
                             .buttonStyle(FWBPrimaryButtonStyle())
                     } else {
                         VStack(spacing: 12) {
-                            TextField("Name", text: $name)
+                            TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(Color.fwbTextMuted))
                                 .textContentType(.name)
                                 .accessibilityIdentifier("signup.name")
-                            TextField("Email", text: $email)
+                            TextField("Email", text: $email, prompt: Text("Email").foregroundStyle(Color.fwbTextMuted))
                                 .textContentType(.emailAddress)
                                 .keyboardType(.emailAddress)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .accessibilityIdentifier("signup.email")
-                            TextField("Phone (optional)", text: $phone)
+                            TextField("Phone (optional)", text: $phone, prompt: Text("Phone (optional)").foregroundStyle(Color.fwbTextMuted))
                                 .textContentType(.telephoneNumber)
                                 .keyboardType(.phonePad)
                                 .accessibilityIdentifier("signup.phone")
-                            TextField("What are your goals? (optional)", text: $goals, axis: .vertical)
+                            TextField(
+                                "What are your goals? (optional)",
+                                text: $goals,
+                                prompt: Text("What are your goals? (optional)").foregroundStyle(Color.fwbTextMuted),
+                                axis: .vertical
+                            )
                                 .lineLimit(3...5)
                                 .accessibilityIdentifier("signup.goals")
                         }
@@ -395,8 +403,7 @@ private struct ClientSignupRequestView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle("Sign up")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Sign up"))
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { dismiss() }.disabled(isSubmitting)
@@ -444,11 +451,15 @@ struct PasswordChangeView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 10) {
-                        Image(systemName: "key.fill")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundStyle(Color.black)
-                            .frame(width: 64, height: 64)
-                            .background(Color.fwbAccentFill, in: Circle())
+                        if isRecovery {
+                            FWBMark(size: 64).accessibilityHidden(true)
+                        } else {
+                            Image(systemName: "key.fill")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(Color.black)
+                                .frame(width: 64, height: 64)
+                                .background(Color.fwbAccentFill, in: Circle())
+                        }
                         Text(isRecovery ? "Choose a new password" : "Change your password")
                             .font(FWBFont.title2.weight(.black))
                             .foregroundStyle(Color.fwbWarmWhite)
@@ -461,13 +472,17 @@ struct PasswordChangeView: View {
                     }
 
                     VStack(spacing: 16) {
-                        SecureField("New password", text: $password)
+                        SecureField("New password", text: $password, prompt: Text("New password").foregroundStyle(Color.fwbTextMuted))
                             .textContentType(.newPassword)
                             .focused($focusedField, equals: .password)
                             .submitLabel(.next)
                             .onSubmit { focusedField = .confirmation }
                             .accessibilityIdentifier("password.new")
-                        SecureField("Confirm new password", text: $confirmation)
+                        SecureField(
+                            "Confirm new password",
+                            text: $confirmation,
+                            prompt: Text("Confirm new password").foregroundStyle(Color.fwbTextMuted)
+                        )
                             .textContentType(.newPassword)
                             .focused($focusedField, equals: .confirmation)
                             .submitLabel(.done)
@@ -502,9 +517,9 @@ struct PasswordChangeView: View {
             .observesClientTabDockScroll()
             .scrollDismissesKeyboard(.interactively)
         }
-        .navigationTitle(isRecovery ? "Reset password" : "Password")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(isRecovery ? "Reset password" : "Password"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .preferredColorScheme(isRecovery ? .dark : nil)
         .interactiveDismissDisabled(sessionStore.isSubmitting)
         .onAppear { sessionStore.clearPasswordMessage() }
     }

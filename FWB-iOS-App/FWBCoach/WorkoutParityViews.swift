@@ -44,11 +44,7 @@ private enum WorkoutParityStyle {
     static let lime = Color.fwbBrandPrimary
     static let emphasis = Color.fwbAttentionText
     static let buttonInk = Color.fwbBrandPrimaryInk
-    static let warmUp = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 24 / 255, green: 35 / 255, blue: 17 / 255, alpha: 1)
-            : UIColor(red: 1, green: 244 / 255, blue: 221 / 255, alpha: 1)
-    })
+    static let warmUp = Color.fwbBrandPrimary.opacity(0.13)
     static let complete = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 16 / 255, green: 52 / 255, blue: 31 / 255, alpha: 1)
@@ -1386,7 +1382,7 @@ struct WorkoutKeyboardActionBar: View {
                 .foregroundStyle(WorkoutParityStyle.buttonInk)
                 .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 6 : 9)
                 .frame(minWidth: 44, minHeight: 44)
-                .background(WorkoutParityStyle.lime.opacity(0.92), in: Capsule())
+                .background(Color.fwbAccentFill, in: Capsule())
                 .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
                 .contentShape(Rectangle())
         }
@@ -1721,7 +1717,10 @@ private struct WorkoutParitySetRow: View {
     }
 
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0", hint: String? = nil) -> some View {
-        let placeholderColor = field == .weight(draft.id) ? WorkoutParityStyle.ink.opacity(0.25) : WorkoutParityStyle.muted
+        let isWeight = field == .weight(draft.id)
+        let isRecommendation = (isWeight || field == .reps(draft.id)) && WorkoutLogPlaceholder.isRecommendation(placeholder)
+        let defaultPromptColor = isWeight ? WorkoutParityStyle.ink.opacity(0.25) : WorkoutParityStyle.muted
+        let placeholderColor = isRecommendation ? WorkoutLogPlaceholder.recommendationColor : defaultPromptColor
         return TextField("", text: text, prompt: Text(placeholder).foregroundStyle(placeholderColor))
             .font(WorkoutParityStyle.heading(16))
             .keyboardType(decimal ? .decimalPad : .numberPad)
@@ -1734,8 +1733,9 @@ private struct WorkoutParitySetRow: View {
             .accessibilityLabel("\(label), \(draft.exerciseName), \(code)")
             .accessibilityHint(hint ?? (draft.isCompleted ? "Edits keep this set logged and save automatically" :
                 label == "Seconds" ? "Enter the duration completed." :
-                placeholder.isEmpty ? "Enter the \(label.lowercased()) for this set." :
-                "An exact grey suggestion is used when this field is blank and you log the set. Enter an exact rep count for a range."))
+                isRecommendation && text.wrappedValue.isEmpty
+                    ? "Suggested value: \(placeholder). Use Log to accept an exact suggestion, or enter your own value."
+                    : "Enter the \(label.lowercased()) for this set."))
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
     }
 
@@ -1748,7 +1748,7 @@ private struct WorkoutParityControlStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink)
-            .background(accented ? WorkoutParityStyle.lime : WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 11))
+            .background(accented ? Color.fwbAccentFill : WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 11))
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
                     .stroke(accented ? WorkoutParityStyle.buttonInk : WorkoutParityStyle.ink, lineWidth: 2)

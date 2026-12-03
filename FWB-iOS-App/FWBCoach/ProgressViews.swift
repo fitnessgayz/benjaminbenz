@@ -129,8 +129,7 @@ struct ProgressDashboardView: View {
                 }
             }
         }
-        .navigationTitle("Progress")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Progress"))
         .clientCloseNavigation(showsCloseButton, accessibilityID: "progress.close")
         .refreshable {
             await store.reload(email: clientEmail)
@@ -445,8 +444,7 @@ private struct MonthlyTrainingReportDetail: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground)
-        .navigationTitle("Monthly Report")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Monthly Report"))
     }
 
     private func reportMetric(_ title: String, _ value: Int) -> some View {
@@ -1180,8 +1178,7 @@ private struct ProgressExerciseDetailView: View {
             }
             .observesClientTabDockScroll()
         }
-        .navigationTitle("Exercise Progress")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Exercise Progress"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .animation(.easeOut(duration: 0.18), value: metric)

@@ -60,21 +60,22 @@ extension String {
     }
 }
 
-/// Foregrounds and control outlines, not fills. In light mode a gold fill
-/// still uses black ink; gold, cyan and orange text use readable deeper shades.
+/// Semantic foregrounds and control outlines with contrast in both appearances.
 enum FWBContrastPalette {
     struct Adaptive {
         let light: UInt32
         let dark: UInt32
     }
 
-    static let attention = Adaptive(light: 0x075CE8, dark: 0x5AA9E8)
+    static let attention = Adaptive(light: 0x145989, dark: 0x80CCFF)
     static let warmUp = Adaptive(light: 0x743900, dark: 0xFFAD59)
     static let drop = Adaptive(light: 0x006171, dark: 0x66DBEF)
     static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
     static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
     static let success = Adaptive(light: 0x434343, dark: 0x75DEAA)
-    static let inputBorder = Adaptive(light: 0x767676, dark: 0x8D8588)
+    static let inputBorder = Adaptive(light: 0x777974, dark: 0x83878F)
+    static let headingHighlight = Adaptive(light: 0xD8D7D2, dark: 0x444951)
+    static let goldText = Adaptive(light: 0x72500B, dark: 0xFFDB38)
 }
 
 private extension Color {
@@ -98,13 +99,14 @@ extension Color {
     static let fwbCanvas = Color("Canvas")
     static let fwbSurfaceSoft = Color("SurfaceSoft")
     static let fwbSurfaceRaised = Color("Surface")
+    static let fwbSurfaceHighlight = Color("SurfaceHighlight")
     static let fwbTextMuted = Color("TextMuted")
     static let fwbBorder = Color("Border")
     static let fwbFocus = Color("Focus")
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    static let fwbAccentFill = fwbBrandPrimary
+    static let fwbAccentFill = Color("ActionFill")
     static let fwbActionTint = Color("AccentColor")
     private static let lightControlIcon = UIColor(white: 77 / 255, alpha: 1)
     static let fwbLightControlIcon = Color(uiColor: lightControlIcon)
@@ -130,21 +132,9 @@ extension Color {
     }
 
     static let fwbWorkoutAccent = fwbActionTint
-    static let fwbWorkoutAccentInk = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .black : .white
-    })
-    // Gold remains bright for filled controls, with a darker ink for text on light cards.
-    static let fwbGoldText = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 121 / 255, green: 80 / 255, blue: 0, alpha: 1)
-    })
+    static let fwbGoldText = fwbAdaptive(FWBContrastPalette.goldText)
     static let fwbLime = fwbFocus
-    static let fwbHeading = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 69 / 255, green: 180 / 255, blue: 1, alpha: 1)
-            : UIColor(red: 7 / 255, green: 81 / 255, blue: 199 / 255, alpha: 1)
-    })
+    static let fwbHeading = fwbFocus
     static let fwbRed = fwbAdaptive(FWBContrastPalette.danger)
     static let fwbAttentionText = fwbAdaptive(FWBContrastPalette.attention)
     static let fwbSetWarmUpText = fwbAdaptive(FWBContrastPalette.warmUp)
@@ -152,12 +142,59 @@ extension Color {
     static let fwbSetTimedText = fwbAdaptive(FWBContrastPalette.timed)
     static let fwbSuccessText = fwbAdaptive(FWBContrastPalette.success)
     static let fwbInputBorder = fwbAdaptive(FWBContrastPalette.inputBorder)
+    static let fwbHeadingHighlight = fwbAdaptive(FWBContrastPalette.headingHighlight)
     static let fwbBackground = fwbCanvas
     static let fwbCard = fwbSurfaceRaised
     static let fwbSurface = fwbSurfaceSoft
     static let fwbWarmWhite = fwbInk
     static let fwbMuted = fwbTextMuted
     static let fwbLine = fwbBorder
+}
+
+extension Text {
+    @ViewBuilder
+    func fwbPageTitleHighlight() -> some View {
+        if #available(iOS 18.0, *) {
+            textRenderer(FWBPageTitleRenderer())
+        } else {
+            underline(color: .fwbHeadingHighlight)
+        }
+    }
+}
+
+extension View {
+    func fwbInlinePageTitle(_ title: Text) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    title
+                        .fwbPageTitleHighlight()
+                        .font(FWBFont.headline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct FWBPageTitleRenderer: TextRenderer {
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            let bounds = line.typographicBounds
+            let height = bounds.ascent + bounds.descent
+            let marker = CGRect(
+                x: bounds.origin.x,
+                y: bounds.origin.y - height * 0.12,
+                width: bounds.width,
+                height: height * 0.26
+            )
+            context.fill(Path(marker), with: .color(.fwbHeadingHighlight))
+            context.draw(line)
+        }
+    }
 }
 
 struct FWBMark: View {
@@ -346,11 +383,7 @@ struct FWBCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(16)
-            .background(Color.fwbCard.opacity(backgroundOpacity), in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
-                    .strokeBorder(Color.fwbLine, lineWidth: 1)
-            }
+            .fwbCardSurface(opacity: backgroundOpacity)
             .shadow(color: .black.opacity(0.025), radius: 10, y: 4)
     }
 }
@@ -445,6 +478,17 @@ struct FWBTextFieldStyle: TextFieldStyle {
 extension View {
     func fwbCard(backgroundOpacity: Double = 1) -> some View {
         modifier(FWBCardModifier(backgroundOpacity: backgroundOpacity))
+    }
+
+    func fwbCardSurface(cornerRadius: CGFloat = FWBLayout.cardRadius, opacity: Double = 1) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let gradient = LinearGradient(
+            colors: [Color.fwbSurfaceHighlight, Color.fwbCard],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return background(gradient.opacity(opacity), in: shape)
+            .overlay { shape.strokeBorder(Color.fwbLine).allowsHitTesting(false) }
     }
 }
 

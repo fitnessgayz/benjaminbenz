@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Supabase
+import UniformTypeIdentifiers
 
 struct ProgressShareSummary {
     let kicker: String
@@ -12,6 +13,7 @@ struct ProgressShareSummary {
     let caption: String
     var badges: [String] = []
     var workoutCount: Int? = nil
+    var exercises: [ProgressShareExercise] = []
 
     static func workout(_ celebration: WorkoutCelebration) -> ProgressShareSummary {
         var summary = ProgressShareSummary(
@@ -31,6 +33,25 @@ struct ProgressShareSummary {
         summary.workoutCount = celebration.progress?.workoutCount
         return summary
     }
+
+    static func savedWorkout(_ session: WorkoutHistorySession, exercises: [ProgressShareExercise]) -> Self {
+        let title = session.workoutTitle.fwbWorkoutDisplayTitle
+        var stats = [ProgressShareStat(title: "DURATION", value: session.workoutDurationLabel ?? "—")]
+        if session.isCardioOnly {
+            if session.totalCardioDistance > 0 {
+                stats.append(.init(title: "DISTANCE", value: "\(WorkoutHistoryFormat.number(session.totalCardioDistance)) mi"))
+            }
+            if session.totalCardioCalories > 0 {
+                stats.append(.init(title: "CALORIES", value: WorkoutHistoryFormat.number(session.totalCardioCalories)))
+            }
+        } else {
+            stats.append(.init(title: "SETS", value: session.totalSets.formatted()))
+            stats.append(.init(title: "VOLUME", value: "\(session.totalVolume.formatted(.number.precision(.fractionLength(0...1)))) lb"))
+        }
+        return Self(kicker: "WORKOUT LOG", headline: title, message: WorkoutHistoryFormat.date(session.entryDate),
+                    stats: stats, weeklyCompleted: 0, weeklyGoal: 0, caption: "Shared with \(FWBBrand.productName).",
+                    exercises: exercises)
+    }
 }
 
 private struct ProgressShareChoices {
@@ -41,6 +62,21 @@ private struct ProgressShareChoices {
     var workoutCount = false
 }
 
+private enum ProgressShareBackground: String, CaseIterable {
+    case transparent, charcoal, black, white
+
+    var title: String { rawValue.capitalized }
+
+    var fill: Color {
+        switch self {
+        case .transparent: .clear
+        case .charcoal: .fwbCanvas
+        case .black: .black
+        case .white: .white
+        }
+    }
+}
+
 struct ProgressShareStat: Identifiable {
     let title: String
     let value: String
@@ -48,21 +84,73 @@ struct ProgressShareStat: Identifiable {
     var id: String { title }
 }
 
+struct ProgressShareExercise: Identifiable {
+    let id: String
+    let name: String
+    let sets: Int
+
+    var setLabel: String { sets == 1 ? "1 set" : "\(sets.formatted()) sets" }
+
+    static func rows(from exercises: [WorkoutHistoryExercise]) -> [Self] {
+        exercises.compactMap { exercise in
+            let sets = exercise.records.filter { !$0.isWarmUp }.count
+            return sets > 0 ? Self(id: exercise.id, name: exercise.name, sets: sets) : nil
+        }
+    }
+}
+
 private struct ProgressShareActivity: Identifiable {
     let id = UUID()
-    let items: [Any]
+    let png: Data
+    let caption: String
+
+    @MainActor
+    var configuration: UIActivityItemsConfiguration {
+        let data = png
+        let image = NSItemProvider()
+        image.suggestedName = "GRUNTR Progress"
+        image.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(data, nil)
+            return nil
+        }
+        let text = NSItemProvider(object: caption as NSString)
+        return UIActivityItemsConfiguration(itemProviders: [image, text])
+    }
 }
 
 struct ProgressShareButton: View {
     let summary: ProgressShareSummary
 
-    @State private var activity: ProgressShareActivity?
     @State private var showingChoices = false
-    @State private var choices = ProgressShareChoices()
+
+    var body: some View {
+        Button { showingChoices = true } label: {
+            Label("CHOOSE WHAT TO SHARE", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(FWBSecondaryButtonStyle())
+        .accessibilityIdentifier("progress.share")
+        .sheet(isPresented: $showingChoices) { ProgressShareOptions(summary: summary) }
+    }
+}
+
+struct ProgressShareOptions: View {
+    let summary: ProgressShareSummary
+    let isSavedWorkout: Bool
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var activity: ProgressShareActivity?
+    @State private var choices: ProgressShareChoices
+    @State private var background: ProgressShareBackground = .transparent
     @State private var gymVisits: Int?
     @State private var isLoadingGymVisits = false
     @State private var isPreparing = false
     @State private var errorMessage = ""
+
+    init(summary: ProgressShareSummary, isSavedWorkout: Bool = false) {
+        self.summary = summary
+        self.isSavedWorkout = isSavedWorkout
+        _choices = State(initialValue: ProgressShareChoices(workoutStats: isSavedWorkout))
+    }
 
     private var selectedSummary: ProgressShareSummary {
         var selected = summary
@@ -78,77 +166,69 @@ struct ProgressShareButton: View {
         return selected
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                choices = ProgressShareChoices()
-                gymVisits = nil
-                errorMessage = ""
-                showingChoices = true
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text("CHOOSE WHAT TO SHARE")
-                }
-            }
-            .buttonStyle(FWBSecondaryButtonStyle())
-            .accessibilityIdentifier("progress.share")
+    private var card: ProgressSocialCard {
+        ProgressSocialCard(summary: selectedSummary, showsWeeklyGoal: choices.weeklyGoal,
+                           gymVisits: choices.gymVisits ? gymVisits : nil, background: background)
+    }
 
-            if !errorMessage.isEmpty {
-                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(FWBFont.footnote)
-                    .foregroundStyle(Color.fwbRed)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .sheet(isPresented: $showingChoices) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Your card is private until you tap Share. Choose what appears in the image and caption.")
-                            .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                        Toggle("Workout details and stats", isOn: $choices.workoutStats)
-                        Toggle("Weekly goal", isOn: $choices.weeklyGoal)
-                        if !summary.badges.isEmpty { Toggle("Earned badges", isOn: $choices.badges) }
-                        if summary.workoutCount != nil { Toggle("Total workouts", isOn: $choices.workoutCount) }
-                        Toggle("Gym visit count", isOn: $choices.gymVisits)
-                            .onChange(of: choices.gymVisits) { _, enabled in
-                                if enabled && gymVisits == nil { Task { await loadGymVisits() } }
-                            }
-                        if isLoadingGymVisits { ProgressView("Loading gym visits…") }
-                        if !errorMessage.isEmpty {
-                            Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-                        }
-                        Text("CARD PREVIEW")
-                            .font(FWBFont.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
-                        GeometryReader { geometry in
-                            ProgressSocialCard(summary: selectedSummary,
-                                showsWeeklyGoal: choices.weeklyGoal,
-                                gymVisits: choices.gymVisits ? gymVisits : nil)
-                                .frame(width: 1080, height: 1080)
-                                .scaleEffect(geometry.size.width / 1080, anchor: .topLeading)
-                        }
-                        .aspectRatio(1, contentMode: .fit)
-                        Button {
-                            prepareShareCard()
-                        } label: {
-                            if isPreparing { ProgressView() } else { Text("SHARE THIS CARD") }
-                        }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(isPreparing || isLoadingGymVisits || choices.gymVisits && gymVisits == nil)
-                        .accessibilityIdentifier("progress.share.confirm")
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Your card is private until you share it.")
+                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    Toggle(isSavedWorkout ? "Workout details, stats, and exercises" : "Workout details and stats",
+                           isOn: $choices.workoutStats)
+                    if !isSavedWorkout { progressChoices }
+                    if !errorMessage.isEmpty {
+                        Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                     }
-                    .padding(20)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("BACKGROUND")
+                            .font(FWBFont.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
+                            .accessibilityHidden(true)
+                        Picker("Background", selection: $background) {
+                            ForEach(ProgressShareBackground.allCases, id: \.self) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("progress.share.background")
+                    }
+                    Text("CARD PREVIEW")
+                        .font(FWBFont.footnote.weight(.black)).foregroundStyle(Color.fwbLime)
+                    ProgressSocialCardPreview(card: card)
+                    Button {
+                        prepareShareCard()
+                    } label: {
+                        if isPreparing { ProgressView() } else { Text("SHARE THIS CARD") }
+                    }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(isPreparing || isLoadingGymVisits || choices.gymVisits && gymVisits == nil)
+                    .accessibilityIdentifier("progress.share.confirm")
                 }
-                .background(Color.fwbBackground)
-                .navigationTitle("Share options")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showingChoices = false }
-                } }
+                .padding(20)
             }
-            .sheet(item: $activity) { activity in SystemShareSheet(items: activity.items) }
+            .background(Color.fwbBackground)
+            .navigationTitle(isSavedWorkout ? "Share workout card" : "Share options")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            } }
         }
+        .sheet(item: $activity) { activity in SystemShareSheet(activity: activity) }
+    }
+
+    @ViewBuilder
+    private var progressChoices: some View {
+        Toggle("Weekly goal", isOn: $choices.weeklyGoal)
+        if !summary.badges.isEmpty { Toggle("Earned badges", isOn: $choices.badges) }
+        if summary.workoutCount != nil { Toggle("Total workouts", isOn: $choices.workoutCount) }
+        Toggle("Gym visit count", isOn: $choices.gymVisits)
+            .onChange(of: choices.gymVisits) { _, enabled in
+                if enabled && gymVisits == nil { Task { await loadGymVisits() } }
+            }
+        if isLoadingGymVisits { ProgressView("Loading gym visits…") }
     }
 
     @MainActor
@@ -185,24 +265,14 @@ struct ProgressShareButton: View {
         isPreparing = true
         errorMessage = ""
 
-        let card = ProgressSocialCard(summary: selectedSummary,
-            showsWeeklyGoal: choices.weeklyGoal,
-            gymVisits: choices.gymVisits ? gymVisits : nil)
-            .environment(\.colorScheme, .dark)
-            .frame(width: 1080, height: 1080)
-        let renderer = ImageRenderer(content: card)
-        renderer.proposedSize = ProposedViewSize(width: 1080, height: 1080)
-        renderer.scale = 1
-        renderer.isOpaque = true
-
         defer { isPreparing = false }
-        guard let image = renderer.uiImage else {
+        guard let png = card.pngData() else {
             errorMessage = "The share card couldn’t be created. Please try again."
             return
         }
 
         let caption = "Shared with \(FWBBrand.productName)."
-        activity = ProgressShareActivity(items: [image, caption])
+        activity = ProgressShareActivity(png: png, caption: caption)
     }
 }
 
@@ -245,137 +315,213 @@ struct ProgressSharePanel: View {
     }
 }
 
+private struct ProgressSocialCardPreview: View {
+    let card: ProgressSocialCard
+
+    var body: some View {
+        GeometryReader { geometry in
+            card.canvas
+                .scaleEffect(geometry.size.width / ProgressSocialCard.side, anchor: .topLeading)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .background {
+            if card.background == .transparent {
+                Canvas { context, size in
+                    let tile: CGFloat = 12
+                    let rows = Int(ceil(size.height / tile))
+                    let columns = Int(ceil(size.width / tile))
+                    var squares = Path()
+                    for row in 0..<rows {
+                        for column in stride(from: row % 2, to: columns, by: 2) {
+                            squares.addRect(CGRect(x: CGFloat(column) * tile, y: CGFloat(row) * tile,
+                                                   width: tile, height: tile))
+                        }
+                    }
+                    context.fill(squares, with: .color(Color(white: 0.25)))
+                }
+                .background(Color(white: 0.18))
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 private struct ProgressSocialCard: View {
+    static let side: CGFloat = 1080
+
     let summary: ProgressShareSummary
     let showsWeeklyGoal: Bool
     let gymVisits: Int?
+    let background: ProgressShareBackground
 
-    // Exported progress cards intentionally use fixed canonical brand colors so
-    // shared images look the same in light and dark system appearances.
-    private let background = Color(red: 8 / 255, green: 10 / 255, blue: 8 / 255)
-    private let card = Color(red: 23 / 255, green: 26 / 255, blue: 23 / 255)
-    private let surface = Color(red: 36 / 255, green: 40 / 255, blue: 36 / 255)
-    private let gold = Color(red: 1, green: 212 / 255, blue: 0)
-    private let warmWhite = Color(red: 247 / 255, green: 248 / 255, blue: 244 / 255)
-    private let muted = Color(red: 220 / 255, green: 222 / 255, blue: 215 / 255)
+    private var textShadow: Color { background == .transparent ? .black.opacity(0.9) : .clear }
+
+    var canvas: some View {
+        self
+            .environment(\.dynamicTypeSize, .large)
+            .frame(width: Self.side, height: Self.side)
+            .background(background.fill)
+            .environment(\.colorScheme, background == .white ? .light : .dark)
+    }
+
+    @MainActor
+    func pngData() -> Data? {
+        let renderer = ImageRenderer(content: canvas)
+        renderer.isOpaque = background != .transparent
+        return renderer.uiImage?.pngData()
+    }
 
     var body: some View {
-        ZStack {
-            background
+        VStack(alignment: .leading, spacing: 25) {
+            header
+                .shadow(color: textShadow, radius: 1.5, y: -1)
+                .shadow(color: textShadow, radius: 2, y: 2)
 
-            VStack(alignment: .leading, spacing: 25) {
-                header
+            VStack(alignment: .leading, spacing: 20) {
+                Text(summary.kicker)
+                    .font(FWBFont.sized(28).weight(.black))
+                    .tracking(4)
+                    .foregroundStyle(Color.fwbFocus)
 
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(summary.kicker)
-                        .font(FWBFont.sized(28).weight(.black))
-                        .tracking(4)
-                        .foregroundStyle(gold)
+                Text(summary.headline)
+                    .font(FWBFont.sized(74).weight(.black))
+                    .foregroundStyle(Color.fwbInk)
+                    .lineSpacing(-8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.55)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Text(summary.headline)
-                        .font(FWBFont.sized(74).weight(.black))
-                        .foregroundStyle(warmWhite)
-                        .lineSpacing(-8)
-                        .fixedSize(horizontal: false, vertical: true)
+                Text(summary.message)
+                    .font(FWBFont.sized(30).weight(.semibold))
+                    .foregroundStyle(Color.fwbTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .shadow(color: textShadow, radius: 1.5, y: -1)
+            .shadow(color: textShadow, radius: 2, y: 2)
 
-                    Text(summary.message)
-                        .font(FWBFont.sized(30).weight(.semibold))
-                        .foregroundStyle(muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                let displayedStats = Array(summary.stats.prefix(3)) + (
-                    summary.stats.contains(where: { $0.title == "WORKOUTS" }) ? [] :
-                    (summary.workoutCount.map { [ProgressShareStat(title: "WORKOUTS", value: "\($0)")] } ?? [])
-                )
-                if !displayedStats.isEmpty {
-                    HStack(spacing: 12) {
+            let displayedStats = Array(summary.stats.prefix(3)) + (
+                summary.stats.contains(where: { $0.title == "WORKOUTS" }) ? [] :
+                (summary.workoutCount.map { [ProgressShareStat(title: "WORKOUTS", value: "\($0)")] } ?? [])
+            )
+            if !displayedStats.isEmpty {
+                HStack(spacing: 12) {
                     ForEach(displayedStats) { stat in
                         VStack(alignment: .leading, spacing: 12) {
                             Text(stat.title)
                                 .font(FWBFont.sized(24).weight(.black))
                                 .tracking(2)
-                                .foregroundStyle(muted)
+                                .foregroundStyle(Color.fwbTextMuted)
                             Text(stat.value)
                                 .font(FWBFont.sized(40).weight(.black))
-                                .foregroundStyle(warmWhite)
+                                .foregroundStyle(Color.fwbInk)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.65)
                         }
                         .padding(17)
                         .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-                        .background(surface)
-                        .overlay { Rectangle().stroke(muted.opacity(0.38), lineWidth: 2) }
+                        .fwbCardSurface(cornerRadius: 14)
                     }
-                    }
-                }
-
-                if showsWeeklyGoal { weeklyGoal }
-
-                if !summary.badges.isEmpty {
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text("BADGES EARNED").foregroundStyle(gold)
-                            .font(FWBFont.sized(22).weight(.black)).tracking(2)
-                        HStack(spacing: 12) {
-                            ForEach(summary.badges, id: \.self) { badge in
-                                Label(badge, systemImage: "seal.fill")
-                                    .font(FWBFont.sized(26).weight(.bold))
-                                    .foregroundStyle(warmWhite)
-                                    .lineLimit(1).minimumScaleFactor(0.7)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                    .padding(20).background(card)
-                }
-
-                if let gymVisits {
-                    HStack {
-                        Image(systemName: "figure.strengthtraining.traditional")
-                        Text("GYM VISITS")
-                        Spacer()
-                        Text("\(gymVisits)")
-                    }
-                    .font(FWBFont.sized(29).weight(.black))
-                    .foregroundStyle(warmWhite)
-                    .padding(20).background(card)
-                }
-
-                Spacer(minLength: 0)
-
-                HStack {
-                    Text(FWBBrand.productName)
-                        .font(FWBFont.sized(24).weight(.black))
-                        .tracking(3)
-                        .foregroundStyle(gold)
-                    Spacer()
                 }
             }
-            .padding(48)
+
+            if !summary.exercises.isEmpty { workoutExercises }
+
+            if showsWeeklyGoal { weeklyGoal }
+
+            if !summary.badges.isEmpty {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("BADGES EARNED").foregroundStyle(Color.fwbFocus)
+                        .font(FWBFont.sized(22).weight(.black)).tracking(2)
+                    HStack(spacing: 12) {
+                        ForEach(summary.badges, id: \.self) { badge in
+                            Label(badge, systemImage: "seal.fill")
+                                .font(FWBFont.sized(26).weight(.bold))
+                                .foregroundStyle(Color.fwbInk)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(20).fwbCardSurface(cornerRadius: 14)
+            }
+
+            if let gymVisits {
+                HStack {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                    Text("GYM VISITS")
+                    Spacer()
+                    Text("\(gymVisits)")
+                }
+                .font(FWBFont.sized(29).weight(.black))
+                .foregroundStyle(Color.fwbInk)
+                .padding(20).fwbCardSurface(cornerRadius: 14)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack {
+                Text(FWBBrand.productName)
+                    .font(FWBFont.sized(24).weight(.black))
+                    .tracking(3)
+                    .foregroundStyle(Color.fwbFocus)
+                    .shadow(color: textShadow, radius: 1.5, y: -1)
+                    .shadow(color: textShadow, radius: 2, y: 2)
+                Spacer()
+            }
         }
+        .padding(48)
     }
 
     private var header: some View {
         HStack(spacing: 20) {
-            FWBMark(size: 82, assetName: "ApprovedGRUNTRIcon")
+            FWBMark(size: 82)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("MY PROGRESS")
                     .font(FWBFont.sized(30).weight(.black))
-                    .foregroundStyle(warmWhite)
+                    .foregroundStyle(Color.fwbInk)
                 Text("BUILT ONE WORKOUT AT A TIME")
                     .font(FWBFont.sized(21).weight(.bold))
                     .tracking(1.4)
-                    .foregroundStyle(muted)
+                    .foregroundStyle(Color.fwbTextMuted)
             }
 
             Spacer()
 
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 54, weight: .black))
-                .foregroundStyle(gold)
+                .foregroundStyle(Color.fwbFocus)
         }
+    }
+
+    private var workoutExercises: some View {
+        let displayed = summary.exercises.prefix(6)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("EXERCISES")
+                .font(FWBFont.sized(22).weight(.black)).tracking(2)
+                .foregroundStyle(Color.fwbFocus)
+            ForEach(displayed) { exercise in
+                HStack(spacing: 16) {
+                    Text(exercise.name)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(exercise.setLabel)
+                        .foregroundStyle(Color.fwbTextMuted)
+                        .fixedSize()
+                }
+                .font(FWBFont.sized(26).weight(.semibold))
+                .foregroundStyle(Color.fwbInk)
+            }
+            let remaining = summary.exercises.count - displayed.count
+            if remaining > 0 {
+                Text("+\(remaining.formatted()) more")
+                    .font(FWBFont.sized(22).weight(.semibold)).foregroundStyle(Color.fwbTextMuted)
+            }
+        }
+        .padding(20)
+        .fwbCardSurface(cornerRadius: 14)
     }
 
     private var weeklyGoal: some View {
@@ -385,30 +531,29 @@ private struct ProgressSocialCard: View {
                     Text("WEEKLY GOAL")
                         .font(FWBFont.sized(24).weight(.black))
                         .tracking(2)
-                        .foregroundStyle(gold)
+                        .foregroundStyle(Color.fwbFocus)
                     Text(summary.weeklyCompleted >= max(summary.weeklyGoal, 1) ? "GOAL COMPLETE" : "KEEP BUILDING")
                         .font(FWBFont.sized(34).weight(.black))
-                        .foregroundStyle(warmWhite)
+                        .foregroundStyle(Color.fwbInk)
                 }
                 Spacer()
                 Text("\(min(summary.weeklyCompleted, max(summary.weeklyGoal, 1)))/\(max(summary.weeklyGoal, 1))")
                     .font(FWBFont.sized(48).weight(.black))
-                    .foregroundStyle(gold)
+                    .foregroundStyle(Color.fwbFocus)
             }
 
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(surface)
-                    Rectangle()
-                        .fill(gold)
+                    Capsule().fill(Color.fwbLine)
+                    Capsule()
+                        .fill(Color.fwbAccentFill)
                         .frame(width: geometry.size.width * weeklyProgress)
                 }
             }
             .frame(height: 16)
         }
         .padding(28)
-        .background(card)
-        .overlay { Rectangle().stroke(muted.opacity(0.38), lineWidth: 2) }
+        .fwbCardSurface(cornerRadius: 14)
     }
 
     private var weeklyProgress: Double {
@@ -417,10 +562,10 @@ private struct ProgressSocialCard: View {
 }
 
 private struct SystemShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
+    let activity: ProgressShareActivity
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        UIActivityViewController(activityItemsConfiguration: activity.configuration)
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
@@ -441,17 +586,53 @@ struct ProgressShareAuditView: View {
         return value
     }()
 
-    var body: some View {
-        ScrollView {
-            GeometryReader { geometry in
-                ProgressSocialCard(summary: summary, showsWeeklyGoal: true, gymVisits: 24)
-                    .frame(width: 1080, height: 1080)
-                    .scaleEffect(geometry.size.width / 1080, anchor: .topLeading)
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .padding(12)
+    private var isSavedWorkout: Bool {
+        ProcessInfo.processInfo.arguments.contains("--saved-workout-share-audit")
+    }
+
+    private var card: ProgressSocialCard {
+        let arguments = ProcessInfo.processInfo.arguments
+        let background = ProgressShareBackground.allCases.first { arguments.contains("--share-background-\($0.rawValue)") }
+            ?? .transparent
+        guard isSavedWorkout else {
+            return ProgressSocialCard(summary: summary, showsWeeklyGoal: true, gymVisits: 24, background: background)
         }
-        .background(Color.fwbBackground)
+        let title = "Full Body Workout"
+        let day = "2026-12-01"
+        let names = ["Hack Squat (45-Degree Lean Forward)", "Glute Drive Machine", "Seated Leg Curl",
+                     "Leg Extension", "Hip Adduction Machine", "Standing Calf Raise", "Push-Up"]
+        let records = names.enumerated().flatMap { index, name in
+            (1...3).map { set in
+                WorkoutHistoryRecord(entryDate: day, workoutTitle: title, exerciseCode: "A\(index)",
+                    exerciseName: name, exerciseOrder: index, setNumber: set, weightUsed: 100,
+                    reps: 10, notes: nil, setType: .working, workoutDurationSeconds: 3290)
+            }
+        }
+        let session = WorkoutHistorySession(entryDate: day, workoutTitle: title, records: records)
+        return ProgressSocialCard(summary: .savedWorkout(session, exercises: ProgressShareExercise.rows(from: session.exercises)),
+                                  showsWeeklyGoal: false, gymVisits: nil, background: background)
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("--share-options-audit") {
+            ProgressShareOptions(summary: card.summary, isSavedWorkout: isSavedWorkout)
+        } else {
+            ScrollView {
+                ProgressSocialCardPreview(card: card).padding(12)
+            }
+            .background(Color.fwbBackground)
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("--export-progress-share-audit"),
+                      let png = card.pngData() else { return }
+                let provider = ProgressShareActivity(png: png, caption: "").configuration.itemProvidersForActivityItemsConfiguration[0]
+                _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.png.identifier) { data, _ in
+                    assert(data == png)
+                    let destination = URL.temporaryDirectory.appending(path: "GRUNTR-Share-Audit.png")
+                    try? data?.write(to: destination, options: .atomic)
+                }
+            }
+        }
     }
 }
 #endif

@@ -350,7 +350,7 @@ struct WatchHIITTimerView: View {
                 .font(.system(size: countdownSize, weight: .bold, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(progress.phase == .rest ? Color.cyan : Color.accentColor)
+                .foregroundStyle(progress.phase == .rest ? FWBWatchTheme.secondaryAccent : FWBWatchTheme.primary)
                 .accessibilityLabel(Text("\(progress.remainingSeconds) seconds remaining"))
                 .accessibilityIdentifier("watch.hiit.countdown")
             Text("Round \(progress.round) of \(session.plan.rounds)").font(.caption).watchWrappedText()
@@ -465,6 +465,7 @@ private struct WatchHIITMovementsView: View {
                 Button("Done") { dismiss() }
             }
             .navigationTitle("HIIT Movements")
+            .containerBackground(FWBWatchTheme.canvas, for: .navigation)
         }
     }
 }

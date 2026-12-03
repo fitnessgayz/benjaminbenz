@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct CoachAppView: View {
+    var appColorScheme: ColorScheme? = nil
+
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var sessionStore = SessionStore()
     @State private var hasResolvedInitialRoute = false
@@ -13,19 +15,26 @@ struct CoachAppView: View {
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tutorial-audit") {
                 ClientTutorialDismissalAuditView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
                 MessagingAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
                 AppleFeaturesAuditView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
                 WorkoutInputAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--workout-group-scroll-audit") {
                 WorkoutGroupScrollAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.environment["FWB_NOTIFICATIONS_PREVIEW"] == "1" {
                 NotificationFeatureDebugRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.environment["FWB_UI_AUDIT"] == "1"
                 || ProcessInfo.processInfo.arguments.contains("--ui-audit") {
                 ClientFeatureAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else {
                 authenticatedContent
             }
@@ -108,8 +117,11 @@ struct CoachAppView: View {
             if hasResolvedInitialRoute {
                 ProgressView("Opening your password reset link…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbCanvas.ignoresSafeArea())
+                    .preferredColorScheme(.dark)
             } else {
                 LaunchView()
+                    .preferredColorScheme(appColorScheme)
             }
         case .signedOut:
             LoginView(sessionStore: sessionStore)
@@ -122,6 +134,7 @@ struct CoachAppView: View {
             } else {
                 ClientRootView(sessionStore: sessionStore, account: account)
                     .id(account.id)
+                    .preferredColorScheme(appColorScheme)
             }
         }
     }

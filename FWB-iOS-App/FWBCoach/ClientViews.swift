@@ -122,8 +122,7 @@ struct ClientDashboardView: View {
         }
         .navigationDestination(for: Workout.self) { workout in
             WorkoutLoggingView(workout: workout, clientEmail: account.email, previewMode: store.isPreview)
-                .navigationTitle("Workout Log")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Workout Log"))
         }
     }
 
@@ -570,7 +569,7 @@ private struct ClientHomeWeekPlanner: View {
                     .font(FWBFont.subheadline.weight(.bold))
                     .foregroundStyle(isToday ? Color.fwbGoldText : Color.fwbWarmWhite)
                 HStack(spacing: 3) {
-                    Circle().fill(completed ? Color.fwbAccentFill : .clear)
+                    Circle().fill(completed ? Color.fwbGoldText : .clear)
                     Circle().fill(checkedIn ? Color.fwbLime : .clear)
                 }
                 .frame(width: 13, height: 6)
@@ -578,12 +577,12 @@ private struct ClientHomeWeekPlanner: View {
             .padding(.vertical, 5)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 60)
             .background(
-                isToday ? Color.fwbAccentFill.opacity(0.13) : Color.fwbSurfaceSoft,
+                isToday ? Color.fwbBrandPrimary.opacity(0.20) : Color.fwbSurfaceSoft,
                 in: RoundedRectangle(cornerRadius: 8)
             )
             .overlay(alignment: .bottom) {
                 if isToday {
-                    Capsule().fill(Color.fwbAccentFill).frame(width: 18, height: 2)
+                    Capsule().fill(Color.fwbGoldText).frame(width: 18, height: 2)
                 }
             }
         }
@@ -643,7 +642,7 @@ private struct ClientHomeWeekPlanner: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+        .fwbCardSurface()
         .accessibilityIdentifier("home.workoutCard")
     }
 
@@ -975,12 +974,13 @@ private struct ClientGreeting: View {
 
     var body: some View {
         Text(program.map { "Welcome back, \($0.clientName)." } ?? "Welcome back.")
+            .fwbPageTitleHighlight()
             .font(FWBFont.title.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
-            .lineLimit(1)
-            .minimumScaleFactor(0.72)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -1242,8 +1242,7 @@ struct WorkoutLibraryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Workouts")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workouts"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -1415,8 +1414,7 @@ struct WorkoutLibraryView: View {
         .observesClientTabDockScroll(isEnabled: observesTabDock)
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Trainer Program")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Trainer Program"))
         .toolbar {
             if trainingAccess == .available { WorkoutMusicToolbarItem() }
         }
@@ -1628,8 +1626,7 @@ struct WorkoutLibraryView: View {
                 suggestedExercises: suggestedExercises,
                 previewMode: store.isPreview
             )
-            .navigationTitle("Log Workout")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Log Workout"))
         } label: {
             WorkoutShortcutTile(title: "Start Workout", icon: "plus", isPrimary: true)
         }
@@ -1730,8 +1727,7 @@ struct WorkoutLibraryView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("GRUNTR Trainer")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("GRUNTR Trainer"))
         .toolbar { WorkoutMusicToolbarItem() }
     }
 }
@@ -1992,8 +1988,7 @@ private struct ExploreTrainingRoutinesView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Explore Routines")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Explore Routines"))
     }
 }
 
@@ -2050,8 +2045,7 @@ private struct ExploreTrainingCategoryView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle(category.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(category.title))
     }
 
     @ViewBuilder
@@ -2113,8 +2107,7 @@ private struct ExploreTrainingCategoryView: View {
             }
             .observesClientTabDockScroll()
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle(program.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text(program.title))
         } label: {
             ExploreRoutineCoverTile(
                 title: program.title,
@@ -2206,8 +2199,7 @@ private struct ExploreTrainingCategoryView: View {
                         ) {
                             EmptyView()
                         }
-                        .navigationTitle("Log Workout")
-                        .navigationBarTitleDisplayMode(.inline)
+                        .fwbInlinePageTitle(Text("Log Workout"))
                     } label: {
                         Label("Start workout", systemImage: "arrow.right")
                     }
@@ -2218,8 +2210,7 @@ private struct ExploreTrainingCategoryView: View {
             }
             .observesClientTabDockScroll()
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle(workout.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text(workout.title))
         } label: {
             ExploreRoutineCoverTile(
                 title: workout.title, detail: workout.focus, coverSlug: coverSlug, showsCover: coverSlug != nil
@@ -2498,8 +2489,7 @@ private struct WorkoutRoutineDetailView: View {
             }
         }
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Workout details")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workout details"))
         .toolbar { WorkoutMusicToolbarItem() }
     }
 
@@ -2638,8 +2628,7 @@ private struct WorkoutRoutineSection: View {
                         suggestedExercises: suggestedExercises,
                         previewMode: store.isPreview
                     )
-                    .navigationTitle("Log Workout")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .fwbInlinePageTitle(Text("Log Workout"))
                 } label: {
                     Label("Start Workout", systemImage: "play.fill")
                 }
@@ -2989,14 +2978,13 @@ struct AccountView: View {
                     }
                     .buttonStyle(FWBDestructiveButtonStyle())
                     .disabled(sessionStore.isSubmitting)
-                    FWBBrandPromise(markAssetName: "ApprovedGRUNTRIcon")
+                    FWBBrandPromise()
                 }
                 .padding(FWBLayout.pagePadding)
             }
             .observesClientTabDockScroll()
         }
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Settings"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
@@ -3050,12 +3038,26 @@ struct MemberInviteResponse: Decodable {
     }
 }
 
-private struct InviteFriendView: View {
+struct InviteFriendView: View {
     let accountID: UUID
+    var recipient: CommunityContactAddress? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var inviteURL: URL?
     @State private var creating = false
     @State private var errorMessage: String?
+    @State private var showingContacts = false
+    @State private var pickedAddress: CommunityContactAddress?
+    @State private var contactDraft: ContactInviteDraft?
+
+    private var invitationMessage: String {
+        """
+        Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.
+
+        \(FWBBrand.promise)
+
+        Tap my invite link to get started 👇
+        """
+    }
 
     var body: some View {
         NavigationStack {
@@ -3067,13 +3069,7 @@ private struct InviteFriendView: View {
                     if let inviteURL {
                         ShareLink(
                             item: inviteURL,
-                            message: Text("""
-                            Join me on GRUNTR 💪 It’s a fitness app for everyone. Log your workouts, track your progress, and find a workout partner with Spotter.
-
-                            \(FWBBrand.promise)
-
-                            Tap my invite link to get started 👇
-                            """)
+                            message: Text(invitationMessage)
                         ) {
                             Label("Share invite", systemImage: "square.and.arrow.up")
                         }
@@ -3087,6 +3083,20 @@ private struct InviteFriendView: View {
                         .disabled(creating)
                         .accessibilityIdentifier("settings.createFriendInvite")
                     }
+                    if let recipient {
+                        Button("Prepare invite for selected contact", systemImage: "paperplane") {
+                            Task { await prepareInvite(for: recipient) }
+                        }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(creating)
+                    }
+                    Button("Invite from Contacts", systemImage: "person.crop.rectangle") {
+                        pickedAddress = nil
+                        showingContacts = true
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(creating)
+                    .accessibilityIdentifier("settings.inviteFromContacts")
                     if let errorMessage {
                         Text(errorMessage).font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
                     }
@@ -3096,12 +3106,40 @@ private struct InviteFriendView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle("Invite a friend")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Invite a friend"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .sheet(isPresented: $showingContacts, onDismiss: preparePickedInvite) {
+            CommunityContactPicker(allowsPhone: true) { address in
+                pickedAddress = address
+                showingContacts = false
+            }
+        }
+        .sheet(item: $contactDraft) { draft in
+            ContactInviteComposer(draft: draft) { usedLink in
+                contactDraft = nil
+                if usedLink { inviteURL = nil }
+            }
+        }
+    }
+
+    private func preparePickedInvite() {
+        guard let address = pickedAddress else { return }
+        pickedAddress = nil
+        Task { await prepareInvite(for: address) }
+    }
+
+    private func prepareInvite(for address: CommunityContactAddress) async {
+        guard !creating, contactDraft == nil else { return }
+        guard address.canComposeInvite else {
+            errorMessage = "Messages or Mail isn’t set up for this contact. You can create an invite link and share it from another app."
+            return
+        }
+        if inviteURL == nil { await createLink() }
+        guard let inviteURL, AppConfiguration.supabase.auth.currentUser?.id == accountID else { return }
+        contactDraft = ContactInviteDraft(address: address, body: "\(invitationMessage)\n\n\(inviteURL.absoluteString)")
     }
 
     private func createLink() async {
@@ -3120,6 +3158,7 @@ private struct InviteFriendView: View {
             let response: MemberInviteResponse = try await client.functions.invoke(
                 "request-client-access", options: FunctionInvokeOptions(body: ["action": "issue_member_invite"])
             )
+            guard !Task.isCancelled, client.auth.currentUser?.id == accountID else { return }
             if let link = response.verifiedInviteURL { inviteURL = link }
             else { errorMessage = response.error ?? fallback }
         } catch FunctionsError.httpError(_, let data) {
@@ -3168,8 +3207,7 @@ private struct DeleteAccountView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .observesClientTabDockScroll()
-        .navigationTitle("Delete account")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Delete account"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .alert("Permanently delete your account?", isPresented: $isConfirming) {
             Button("Cancel", role: .cancel) {}
@@ -3275,8 +3313,7 @@ struct PrivacyPolicyView: View {
             }
             .observesClientTabDockScroll()
         }
-        .navigationTitle("Privacy Policy")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Privacy Policy"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
     }
 
@@ -3546,8 +3583,7 @@ private struct WorkoutPreviewEditor: View {
                 }.padding(16)
             }.background(Color.fwbBackground)
                 .font(FWBFont.body)
-                .navigationTitle(request.substitution ? "Substitute exercise" : "Edit exercise")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text(request.substitution ? "Substitute exercise" : "Edit exercise"))
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }.tint(Color.fwbLime)
     }
@@ -3915,8 +3951,7 @@ struct ClientWorkoutCalendarView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Workout Calendar")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workout Calendar"))
         .sheet(isPresented: $showingPlanPicker) {
             NavigationStack {
                 List {

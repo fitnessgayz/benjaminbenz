@@ -659,6 +659,7 @@ struct NotificationInboxView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Notifications")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
             if store.unreadCount > 0 {
@@ -961,6 +962,7 @@ private struct NotificationDetailView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Update")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
         }
@@ -1035,6 +1037,7 @@ struct NotificationPreferencesView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Notifications")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
         }

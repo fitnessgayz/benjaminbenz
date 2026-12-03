@@ -45,8 +45,7 @@ struct SpotterProfileEditor: View {
         }
         .background(Color.fwbCanvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("My Spotter Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("My Spotter Profile"))
         .interactiveDismissDisabled(isBusy)
         .task(id: loadID) { await load() }
         .task { latestStats = await store.loadShareableStats() }
@@ -405,8 +404,7 @@ private struct SpotterBodyTypeGuide: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Body type guide")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Body type guide"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -463,7 +461,7 @@ private struct SpotterPrimaryPhotoStatus: View {
         switch status {
         case .pending:
             ("Profile photo in review", "Only you can see it until it’s approved for Discover.",
-             "clock", .fwbBrandPrimary)
+             "clock", .fwbGoldText)
         case .approved:
             ("Profile photo approved", "Your photo can appear in Discover while your Spotter profile is active.",
              "checkmark.circle", .fwbSuccessText)
@@ -646,13 +644,11 @@ struct SpotterClubMembersView: View {
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
             .searchable(text: $query, prompt: "Find a member")
-            .navigationTitle("Club Members")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Club Members"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .navigationDestination(item: $selection) { member in
                 SpotterClubMemberCard(store: store, member: member)
-                    .navigationTitle("Club Member")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .fwbInlinePageTitle(Text("Club Member"))
                     .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             }
             .toolbar {
@@ -808,8 +804,7 @@ struct SpotterOwnProfileView: View {
                     .padding(FWBLayout.pagePadding)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.fwbCanvas.ignoresSafeArea())
-                    .navigationTitle(photo.slot == 0 ? "Profile photo" : "Photo \(photo.slot + 1)")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .fwbInlinePageTitle(Text(photo.slot == 0 ? "Profile photo" : "Photo \(photo.slot + 1)"))
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { selectedPhoto = nil } }
                     }
@@ -970,8 +965,7 @@ struct SpotterMemberProfileView: View {
     var body: some View {
         profileLayout
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .navigationTitle("Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Profile"))
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let onMessage {
@@ -1010,8 +1004,7 @@ struct SpotterMemberProfileView: View {
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.fwbCanvas.ignoresSafeArea())
-                .navigationTitle(member.name)
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text(member.name))
                 .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Close") { showsFullPhoto = false } }
@@ -1448,10 +1441,14 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
 struct SpotterDemoProfileView: View {
     let example: Example
 
-    static let profileIDs = Set(Example.all.map(\.id))
-
-    static func visibleProfiles(excluding hiddenIDs: Set<Int>) -> [Example] {
-        Example.all.filter { !hiddenIDs.contains($0.id) }
+    static func visibleProfiles(
+        excluding hiddenIDs: Set<Int>, gender: SpotterView.PartnerGender, photosOnly: Bool
+    ) -> [Example] {
+        Example.all.filter {
+            !hiddenIDs.contains($0.id)
+                && (gender == .everyone || $0.gender == gender)
+                && (!photosOnly || $0.image != nil)
+        }
     }
 
     var body: some View {
@@ -1473,8 +1470,7 @@ struct SpotterDemoProfileView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .navigationTitle("Demo profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Demo profile"))
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
     }
 
@@ -1503,6 +1499,7 @@ struct SpotterDemoProfileView: View {
     struct Example: Identifiable {
         let id: Int
         let name: String
+        let gender: SpotterView.PartnerGender?
         let focus: String
         let level: String
         let lookingFor: String
@@ -1533,17 +1530,19 @@ struct SpotterDemoProfileView: View {
         }()
 
         static let all = [
-            Example(id: 0, name: "Mateo", focus: "Build strength", level: "Intermediate",
+            Example(id: 0, name: "Mateo", gender: .man, focus: "Build strength", level: "Intermediate",
                     lookingFor: "A regular workout buddy", availability: "M · W · F evenings, 6–8 PM"),
-            Example(id: 1, name: "Janelle", focus: "Powerlifting", level: "Intermediate",
+            Example(id: 1, name: "Janelle", gender: .woman, focus: "Powerlifting", level: "Intermediate",
                     lookingFor: "A training partner for meet prep", availability: "T · Th mornings, 6:30–8 AM"),
-            Example(id: 2, name: "Ari", focus: "Basketball", level: "Intermediate",
+            Example(id: 6, name: "Sofia", gender: .woman, focus: "Improve endurance", level: "Intermediate",
+                    lookingFor: "A trail running partner", availability: "Saturday mornings, 7–9 AM"),
+            Example(id: 2, name: "Ari", gender: .nonbinary, focus: "Basketball", level: "Intermediate",
                     lookingFor: "Pick-up games and gym sessions", availability: "W · F evenings, 6–8 PM"),
-            Example(id: 3, name: "Theo", focus: "Running", level: "Intermediate",
+            Example(id: 3, name: "Theo", gender: .man, focus: "Running", level: "Intermediate",
                     lookingFor: "A weekend running partner", availability: "Sa · Su mornings, 8–10 AM"),
-            Example(id: 4, name: "Avery", focus: "Mobility", level: "Beginner",
+            Example(id: 4, name: "Avery", gender: nil, focus: "Mobility", level: "Beginner",
                     lookingFor: "Accountability", availability: "M · W afternoons"),
-            Example(id: 5, name: "Jordan", focus: "Full-body strength", level: "Beginner",
+            Example(id: 5, name: "Jordan", gender: nil, focus: "Full-body strength", level: "Beginner",
                     lookingFor: "A regular workout buddy", availability: "T · Th evenings, 7–8:30 PM")
         ]
     }

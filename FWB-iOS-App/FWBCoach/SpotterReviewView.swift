@@ -488,7 +488,7 @@ struct SpotterView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
-            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
+            .fwbCardSurface()
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
                     .strokeBorder(Color.fwbLine.opacity(0.65))
@@ -660,8 +660,7 @@ struct SpotterView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Waiver")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Waiver"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") {
@@ -827,17 +826,14 @@ struct SpotterView: View {
     private func dockLabel<Icon: View>(_ title: String, selected: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
         VStack(spacing: 3) {
             icon()
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .foregroundStyle(selected ? Color.fwbBrandPrimaryInk : Color.fwbInk)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 14).fill(SpotterDiscoveryButtonStyle.gold)
-                    }
-                }
+                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbMuted)
+                .frame(width: 34, height: 34)
+                .background(selected ? Color.fwbInk.opacity(0.09) : .clear, in: Circle())
+                .frame(maxWidth: .infinity)
 
             Text(title)
                 .font(FWBFont.caption2.weight(.semibold))
-                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbInk)
+                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbMuted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
         }
@@ -875,8 +871,14 @@ struct SpotterView: View {
 
     private var hiddenDemoIDs: Set<Int> { discoveryPreferences.hiddenDemoProfileIDs ?? [] }
 
+    private var visibleDemoProfiles: [SpotterDemoProfileView.Example] {
+        SpotterDemoProfileView.visibleProfiles(
+            excluding: hiddenDemoIDs, gender: discoveryPreferences.gender, photosOnly: appliedDiscoveryFilters.photosOnly
+        )
+    }
+
     private var canShowDemoProfiles: Bool {
-        !discoveryPreferences.demosAreHidden && !SpotterDemoProfileView.profileIDs.isSubset(of: hiddenDemoIDs)
+        !discoveryPreferences.demosAreHidden && !visibleDemoProfiles.isEmpty
     }
 
     private var isShowingDemoProfiles: Bool {
@@ -940,6 +942,7 @@ struct SpotterView: View {
     private var discoveryHeading: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(isShowingDemoProfiles ? "Demo profiles" : "Nearby")
+                .fwbPageTitleHighlight()
                 .font(FWBFont.largeTitle.weight(.bold))
                 .foregroundStyle(Color.fwbInk)
                 .accessibilityAddTraits(.isHeader)
@@ -972,6 +975,7 @@ struct SpotterView: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Groups")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.title3.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
                 if !store.supportsCityGroups { note("Near your training ZIP") }
@@ -1012,7 +1016,7 @@ struct SpotterView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
-            .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+            .fwbCardSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1036,7 +1040,7 @@ struct SpotterView: View {
                 }
                 .frame(minHeight: 44)
                 .padding(12)
-                .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+                .fwbCardSurface()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1056,7 +1060,7 @@ struct SpotterView: View {
                     .accessibilityIdentifier("spotter.groups.membership.\(club.id)")
             }
             .padding(12)
-            .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+            .fwbCardSurface()
         }
     }
 
@@ -1068,9 +1072,9 @@ struct SpotterView: View {
         HStack(spacing: 9) {
             Image(systemName: icon)
                 .font(FWBFont.subheadline.weight(.semibold))
-                .foregroundStyle(Color.fwbBrandPrimary)
+                .foregroundStyle(Color.fwbActionSurfaceIcon)
                 .frame(width: 36, height: 36)
-                .background(Color(red: 51 / 255, green: 43 / 255, blue: 18 / 255), in: .rect(cornerRadius: 10))
+                .background(Color.fwbActionSurface, in: .rect(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -1170,7 +1174,7 @@ struct SpotterView: View {
                 note("Shows your profile in Discover and enables Matches. Groups are available either way.")
             }
         }
-        .tint(Color.fwbBrandPrimary)
+        .tint(Color.fwbFocus)
         .disabled(store.isWorking || previewMode)
         .accessibilityIdentifier("spotter.profile.matching")
     }
@@ -1375,8 +1379,7 @@ struct SpotterView: View {
         }
         .background(Color.fwbCanvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Club Message Board")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Club Message Board"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .toolbar {
@@ -1490,7 +1493,7 @@ struct SpotterView: View {
                         selectedClubMentions = []
                     }
                 }
-                .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbBrandPrimary, expands: false))
+                .buttonStyle(FWBPrimaryButtonStyle(expands: false))
                 .disabled(store.isWorking || draft.isEmpty || draft.unicodeScalars.count > SpotterStore.clubPostLimit)
                 .accessibilityIdentifier("spotter.groups.post.submit")
             }
@@ -1606,8 +1609,7 @@ struct SpotterView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Report post")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Report post"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1641,7 +1643,7 @@ struct SpotterView: View {
     }
 
     private var demoDiscoveryRows: some View {
-        ForEach(SpotterDemoProfileView.visibleProfiles(excluding: hiddenDemoIDs)) { example in
+        ForEach(visibleDemoProfiles) { example in
             SpotterDiscoveryRow(
                 name: example.name, goal: example.focus, availability: example.availability,
                 action: { profileDestination = .demo(example) },
@@ -1788,6 +1790,7 @@ struct SpotterView: View {
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Matches")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.title.weight(.bold))
                     .foregroundStyle(Color.fwbInk)
                     .accessibilityAddTraits(.isHeader)
@@ -1840,7 +1843,7 @@ struct SpotterView: View {
                             matchRow(connection, inConversation: inConversation)
                         }
                     }
-                    .background(Color.fwbCard, in: .rect(cornerRadius: FWBLayout.cardRadius))
+                    .fwbCardSurface()
                 }
             }
         }
@@ -1943,8 +1946,7 @@ struct SpotterView: View {
         .observesClientTabDockScroll(isEnabled: true)
         .scrollDismissesKeyboard(.interactively)
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .navigationTitle(selected?.member.name ?? "Conversation")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(selected?.member.name ?? "Conversation"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .toolbar {
@@ -2052,7 +2054,7 @@ struct SpotterView: View {
                 Image(systemName: "arrow.up")
                     .accessibilityHidden(true)
             }
-            .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbBrandPrimary, expands: false))
+            .buttonStyle(FWBPrimaryButtonStyle(expands: false))
             .disabled(store.isWorking || cleanedMessage.isEmpty || cleanedMessage.unicodeScalars.count > SpotterStore.messageLimit)
             .accessibilityLabel("Send message")
             .accessibilityIdentifier("spotter.chats.send")
@@ -2133,7 +2135,7 @@ struct SpotterView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(item.mine ? Color.fwbBrandPrimary.opacity(0.12) : Color.fwbSurfaceRaised,
+            .background(item.mine ? Color.fwbAccentFill.opacity(0.14) : Color.fwbSurfaceRaised,
                         in: RoundedRectangle(cornerRadius: 16))
             if !item.mine {
                 moderationMenu(member, messageID: item.id)
@@ -2780,7 +2782,7 @@ private struct SpotterGlassSurface<Surface: InsettableShape>: ViewModifier {
     var interactive = false
 
     private var tint: Color {
-        colorScheme == .dark ? Color(red: 39 / 255, green: 44 / 255, blue: 55 / 255) : .fwbSurfaceRaised
+        .fwbSurfaceSoft
     }
 
     @ViewBuilder
@@ -2805,10 +2807,6 @@ struct SpotterDiscoveryButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var colorScheme
     let prominent: Bool
 
-    static let gold = LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.45), .fwbBrandPrimary,
-                                               Color(red: 1, green: 0.76, blue: 0)],
-                                     startPoint: .top, endPoint: .bottom)
-
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22)
         return configuration.label
@@ -2819,9 +2817,7 @@ struct SpotterDiscoveryButtonStyle: ButtonStyle {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background {
-                if prominent && colorScheme == .dark {
-                    shape.fill(Self.gold)
-                } else if prominent {
+                if prominent {
                     shape.fill(Color.fwbAccentFill)
                 } else {
                     shape.fill(colorScheme == .dark ? .black.opacity(0.24) : Color.fwbInk.opacity(0.07))
@@ -2848,7 +2844,7 @@ private struct SpotterClubJoinButtonStyle: ButtonStyle {
             .foregroundStyle(Color.fwbBrandPrimaryInk)
             .padding(.horizontal, 10)
             .frame(minWidth: 62, maxWidth: expands ? .infinity : nil, minHeight: 44)
-            .background(Color.fwbBrandPrimary, in: shape)
+            .background(Color.fwbAccentFill, in: shape)
             .opacity(isEnabled && !configuration.isPressed ? 1 : 0.55)
     }
 }
@@ -2884,8 +2880,7 @@ private struct SpotterClubWaiverSheet: View {
             .padding(FWBLayout.pagePadding)
             .frame(maxWidth: .infinity)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Club waiver")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Club waiver"))
         }
         .interactiveDismissDisabled(isWorking)
     }
@@ -2915,7 +2910,7 @@ private struct SpotterClubWaiverSheet: View {
                     .buttonStyle(FWBPrimaryButtonStyle(fill: .fwbSurfaceRaised, ink: .fwbHeading))
                     .disabled(isWorking)
                 Button("Agree and join", action: onAgree)
-                    .buttonStyle(FWBPrimaryButtonStyle(fill: agrees ? .fwbBrandPrimary : .fwbSurfaceRaised,
+                    .buttonStyle(FWBPrimaryButtonStyle(fill: agrees ? .fwbAccentFill : .fwbSurfaceRaised,
                                                       ink: agrees ? .fwbBrandPrimaryInk : .fwbMuted))
                     .disabled(!agrees || isWorking)
                     .accessibilityIdentifier("spotter.groups.waiver.submit")
@@ -2927,6 +2922,23 @@ private struct SpotterClubWaiverSheet: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(FWBFont.headline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Text(body).font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+        }
+    }
+}
+
+extension SpotterView {
+    enum PartnerGender: String, CaseIterable, Codable, Identifiable {
+        case everyone, woman, man, nonbinary
+
+        var id: Self { self }
+        var filter: String? { self == .everyone ? nil : rawValue }
+        var title: String {
+            switch self {
+            case .everyone: "Everyone"
+            case .woman: "Women"
+            case .man: "Men"
+            case .nonbinary: "Nonbinary"
+            }
         }
     }
 }
@@ -3097,8 +3109,7 @@ private extension SpotterView {
                 .disabled(isApplying)
                 .background(Color.fwbCanvas.ignoresSafeArea())
                 .tint(Color.fwbFocus)
-                .navigationTitle("Filters")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Filters"))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }.disabled(isApplying)
@@ -3235,21 +3246,6 @@ private extension SpotterView {
         var demosAreHidden: Bool { hidesDemoProfiles == true }
     }
 
-    enum PartnerGender: String, CaseIterable, Codable, Identifiable {
-        case everyone, woman, man, nonbinary
-
-        var id: Self { self }
-        var filter: String? { self == .everyone ? nil : rawValue }
-        var title: String {
-            switch self {
-            case .everyone: "Everyone"
-            case .woman: "Women"
-            case .man: "Men"
-            case .nonbinary: "Nonbinary"
-            }
-        }
-    }
-
     struct ReportTarget: Identifiable {
         let member: SpotterMember
         let messageID: UUID?
@@ -3341,8 +3337,7 @@ private struct SpotterGroupCityPicker: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Groups city")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Groups city"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "City or state")

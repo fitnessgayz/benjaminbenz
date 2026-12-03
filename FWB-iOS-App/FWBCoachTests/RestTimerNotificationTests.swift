@@ -67,6 +67,39 @@ final class RestTimerNotificationTests: XCTestCase {
         XCTAssertEqual(store.countdownProgress, 50.0 / 65.0, accuracy: 0.001)
     }
 
+    func testMinimizingAndReopeningPreserveTheActiveRestDeadline() {
+        let scheduler = RecordingRestTimerScheduler()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = RestTimerStore(notificationScheduler: scheduler, now: { now })
+        defer { store.dismiss() }
+
+        store.start(seconds: 90, exerciseName: "Row", hapticsEnabled: false)
+        let activePlan = scheduler.plan
+
+        store.setMinimized(true)
+        now = now.addingTimeInterval(16)
+        store.synchronizeClock()
+        XCTAssertTrue(store.isMinimized)
+        XCTAssertEqual(store.phase, .running)
+        XCTAssertEqual(store.remainingSeconds, 74)
+        XCTAssertEqual(scheduler.plan, activePlan)
+
+        store.setMinimized(false)
+        XCTAssertFalse(store.isMinimized)
+        XCTAssertEqual(store.remainingSeconds, 74)
+        XCTAssertEqual(scheduler.plan, activePlan)
+
+        store.setMinimized(true)
+        store.dismiss()
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertFalse(store.isMinimized)
+        XCTAssertNil(scheduler.plan)
+
+        store.start(seconds: 30, exerciseName: "Press", hapticsEnabled: false)
+        XCTAssertFalse(store.isMinimized)
+        XCTAssertEqual(store.remainingSeconds, 30)
+    }
+
     func testPauseCancelsAndChangingPausedTimeDoesNotRestart() {
         let scheduler = RecordingRestTimerScheduler()
         var now = Date(timeIntervalSince1970: 1_800_000_000)

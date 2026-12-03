@@ -96,7 +96,7 @@ platform :ios do
     action = ENV.fetch("TESTFLIGHT_ACTION")
     UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0]
+    allowed_builds = action == "release_to_benjamin" ? ["1379.1.0", FWBRelease::BENJAMIN_ONLY_BUILD] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0]
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -180,11 +180,12 @@ platform :ios do
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    exact_recipient = build.version == FWBRelease::BENJAMIN_ONLY_BUILD
+    known_email_fingerprint = exact_recipient ? FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256 : "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
     matches = roster.select do |tester|
       OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    if matches.empty?
+    if matches.empty? && !exact_recipient
       expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
       matches = roster.select do |tester|
         name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
@@ -259,6 +260,24 @@ platform :ios do
     uploads.map(&:cf_build_version) + builds.map(&:version)
   end
 
+  private_lane :verify_automatic_testflight_groups do |options|
+    client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
+    options.fetch(:app).get_beta_groups.each do |group|
+      attributes = client.get("v1/betaGroups/#{group.id}").body.fetch("data").fetch("attributes")
+      next unless attributes["hasAccessToAllBuilds"]
+
+      unintended_tester = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.any? do |page|
+        page.body.fetch("data").any? do |tester|
+          email = tester.fetch("attributes")["email"].to_s.strip.downcase
+          OpenSSL::Digest::SHA256.hexdigest(email) != FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256
+        end
+      end
+      if attributes["publicLinkEnabled"] || unintended_tester
+        UI.user_error!("An automatic TestFlight group would expose this build outside the requested audience.")
+      end
+    end
+  end
+
   private_lane :archive_and_upload_client do |options|
     upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
@@ -304,6 +323,7 @@ platform :ios do
         )
       end
       UI.message("Building #{version} (#{build_number}) for TestFlight")
+      verify_automatic_testflight_groups(app: app) if exact_client_upload && build_number == FWBRelease::BENJAMIN_ONLY_BUILD
       signing.configure_project!(project)
       project.save
       arguments = [
@@ -360,6 +380,7 @@ platform :ios do
           FWBRelease.allocate_exact_client_build!(
             expected: build_number, existing_builds: client_build_numbers(app: app)
           )
+          verify_automatic_testflight_groups(app: app) if build_number == FWBRelease::BENJAMIN_ONLY_BUILD
         end
         upload_to_testflight(
           api_key: api_key,

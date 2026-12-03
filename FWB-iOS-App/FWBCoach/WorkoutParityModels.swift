@@ -461,6 +461,7 @@ struct WorkoutEntryReferenceData {
         before entryDate: String = "9999-12-31",
         excluding sessionID: UUID? = nil
     ) -> Self {
+        guard !Task.isCancelled else { return .empty }
         let exerciseIdentity = ExerciseHistoryIdentity(approvedExercises: approvedExercises)
         let approvedByName = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
         var canonicalNames = approvedByName.mapValues { $0.name.fwbTitleCased }
@@ -498,6 +499,7 @@ struct WorkoutEntryReferenceData {
         var timedRecords: [ExerciseKey: WorkoutHistoryRecord] = [:]
         var previousRecords: [ExerciseKey: [Int: WorkoutHistoryRecord]] = [:]
         for exercise in exercises {
+            guard !Task.isCancelled else { return .empty }
             let key = ExerciseKey(exercise)
             let eligibleRecords = WorkoutAssistance.kind(exercise.name) == nil ? records : records.filter {
                 $0.entryDate <= entryDate && (sessionID == nil || $0.sessionID != sessionID)
@@ -556,6 +558,10 @@ struct WorkoutEntryReferenceData {
 
     func previousRecords(for exercise: Exercise) -> [Int: WorkoutHistoryRecord] {
         previousRecords[ExerciseKey(exercise)] ?? [:]
+    }
+
+    func displayedPreviousRecords(for exercise: Exercise, selectedGym: String?) -> [Int: WorkoutHistoryRecord] {
+        isCurrentGym(selectedGym) ? previousRecords(for: exercise) : [:]
     }
 
     // An exercise can be renamed while retaining its code. Include both so an

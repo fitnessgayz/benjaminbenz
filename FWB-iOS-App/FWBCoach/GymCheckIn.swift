@@ -107,6 +107,7 @@ private struct RepeatWorkoutGymSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Where are you training?")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.title2.weight(.bold))
                     .foregroundStyle(Color.fwbWarmWhite)
                     .accessibilityAddTraits(.isHeader)

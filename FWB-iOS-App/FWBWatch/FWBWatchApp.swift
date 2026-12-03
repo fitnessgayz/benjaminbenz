@@ -1,8 +1,10 @@
 import SwiftUI
 
-private enum FWBWatchTheme {
-    static let primary = Color(red: 214 / 255, green: 255 / 255, blue: 53 / 255)
-    static let actionSurface = Color(white: 0.14)
+enum FWBWatchTheme {
+    static let canvas = Color(red: 21 / 255, green: 23 / 255, blue: 27 / 255)
+    static let actionSurface = Color(red: 40 / 255, green: 43 / 255, blue: 49 / 255)
+    static let primary = Color(red: 55 / 255, green: 166 / 255, blue: 255 / 255)
+    static let secondaryAccent = Color(red: 128 / 255, green: 204 / 255, blue: 255 / 255)
 }
 
 struct FWBWatchActionStyle: ButtonStyle {
@@ -97,7 +99,11 @@ struct FWBWatchHomeView: View {
                 .padding(.bottom, 8)
             }
             .navigationTitle("GRUNTR")
-            .navigationDestination(for: WatchWorkoutDestination.self, destination: destination)
+            .containerBackground(FWBWatchTheme.canvas, for: .navigation)
+            .navigationDestination(for: WatchWorkoutDestination.self) { route in
+                destination(route)
+                    .containerBackground(FWBWatchTheme.canvas, for: .navigation)
+            }
             .sheet(isPresented: $showSettings) { WatchTimerSettings(store: store) }
             .confirmationDialog("Sync these workouts to the linked account?", isPresented: $confirmAccountSync, titleVisibility: .visible) {
                 Button("Sync Workouts") { store.linkLocalWorkouts() }
@@ -854,6 +860,7 @@ private struct WatchWeightKeypad: View {
                 .padding(.horizontal, 2)
             }
             .navigationTitle("Weight")
+            .containerBackground(FWBWatchTheme.canvas, for: .navigation)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
@@ -1027,6 +1034,7 @@ private struct WatchTimerSettings: View {
             }
             .font(.footnote)
             .navigationTitle("Timer")
+            .containerBackground(FWBWatchTheme.canvas, for: .navigation)
         }
     }
 }

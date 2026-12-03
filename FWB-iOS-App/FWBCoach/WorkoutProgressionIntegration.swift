@@ -3,6 +3,50 @@ import Supabase
 
 /// Planned targets belong to the session, not to the number of sets left after editing.
 enum WorkoutProgressionIntegration {
+    static func withGoalTargets(_ exercise: Exercise, drafts: [WorkoutSetDraft], goals: ClientFitnessGoals?) -> Exercise {
+        guard let goals, exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              exercise.progression == nil, !exercise.hasInvalidProgression else { return exercise }
+        let workingSets = drafts.filter { $0.exerciseCode == exercise.code &&
+            $0.exerciseName == exercise.name && $0.setType == .working }.count
+        guard let progression = goals.progression(for: exercise, sets: max(1, workingSets)) else { return exercise }
+        return Exercise(code: exercise.code, name: exercise.name, rest: exercise.rest,
+                        instructions: exercise.instructions, video: exercise.video, progression: progression)
+    }
+
+    static func loggerRecommendations(exercises: [Exercise], drafts: [WorkoutSetDraft],
+                                      sessions: [WorkoutHistorySession], gym: String?,
+                                      goals: ClientFitnessGoals?, sessionID: UUID,
+                                      historyComplete: Bool, now: Date = Date()) -> [String: WorkoutProgressionRecommendation] {
+        var recordsByExercise: [String: [WorkoutHistoryRecord]] = [:]
+        if historyComplete {
+            for session in sessions {
+                guard !Task.isCancelled else { return [:] }
+                for record in session.records where WorkoutGym.matches(record.gymName, selectedGym: gym) {
+                    recordsByExercise[WorkoutProgression.exerciseKey(record.exerciseName), default: []].append(record)
+                }
+            }
+        }
+        var recommendations: [String: WorkoutProgressionRecommendation] = [:]
+        for exercise in exercises where !exercise.name.isEmpty {
+            guard !Task.isCancelled else { return [:] }
+            let plannedExercise = withGoalTargets(exercise, drafts: drafts, goals: goals)
+            guard let config = config(for: plannedExercise, drafts: drafts) else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "Add a reps-per-set target to this exercise to build comparable progression history.", targets: [])
+                continue
+            }
+            guard config.enabled else { continue }
+            // The workout entry screen uses pounds.
+            guard config.unit == "lb" else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "This plan uses kilograms. Review its targets with your coach before entering weights in this pounds-based logger.", targets: [])
+                continue
+            }
+            recommendations[exercise.code] = WorkoutProgression.recommend(config: config,
+                history: recordsByExercise[config.exerciseKey] ?? [], now: now, excludedSessionID: sessionID,
+                historyComplete: historyComplete, goalBased: exercise.progression == nil && plannedExercise.progression != nil)
+        }
+        return recommendations
+    }
+
     static func recommendedRepRange(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> ClosedRange<Int>? {
         guard let config = config(for: exercise, drafts: drafts), config.enabled else { return nil }
         return config.repMin...config.repMax

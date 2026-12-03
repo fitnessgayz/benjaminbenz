@@ -212,8 +212,7 @@ struct WorkoutHistoryView: View {
                     previewMode: isAudit
                 )
                 .id(copyPlan.workout.id)
-                .navigationTitle("Log Workout")
-                .navigationBarTitleDisplayMode(.inline)
+                .fwbInlinePageTitle(Text("Log Workout"))
             }
         }
     }
@@ -268,6 +267,7 @@ struct WorkoutHistoryView: View {
     private var logsHeader: some View {
         HStack(spacing: 10) {
             Text("Logs")
+                .fwbPageTitleHighlight()
                 .font(FWBFont.largeTitle.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
                 .accessibilityAddTraits(.isHeader)
@@ -1209,8 +1209,7 @@ private struct WorkoutExerciseHistoryDetailView: View {
             }
             .observesClientTabDockScroll()
         }
-        .navigationTitle("Exercise History")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Exercise History"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
     }
 
@@ -1907,6 +1906,7 @@ private struct WorkoutHistorySessionDeck: View {
 private struct WorkoutHistorySessionCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isSharingCard = false
     let session: WorkoutHistorySession
     let clientEmail: String
     let deletingSessionID: String?
@@ -2008,6 +2008,11 @@ private struct WorkoutHistorySessionCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $isSharingCard) {
+            ProgressShareOptions(summary: .savedWorkout(session,
+                exercises: ProgressShareExercise.rows(from: session.exercises(using: exerciseIdentity))),
+                isSavedWorkout: true)
+        }
     }
 
     private var dateLabel: some View {
@@ -2057,7 +2062,10 @@ private struct WorkoutHistorySessionCard: View {
     }
 
     private var shareWorkout: some View {
-        ShareLink(item: shareText) {
+        Menu {
+            Button("Share Workout Card…", systemImage: "photo") { isSharingCard = true }
+            ShareLink(item: shareText) { Label("Share Summary…", systemImage: "square.and.arrow.up") }
+        } label: {
             Text("Share workout")
                 .font(FWBFont.subheadline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
@@ -2112,6 +2120,7 @@ struct WorkoutHistoryDetailView: View {
     @State private var routineDraft: WorkoutHistoryRoutineDraft?
     @State private var recentlySavedRoutine: GeneratedWorkoutLaunch?
     @State private var isShowingPlannedRoutines = false
+    @State private var isSharingCard = false
 
     private var squadShareOwner: UUID? {
         guard let clientEmail, canEditSavedSession,
@@ -2312,8 +2321,7 @@ struct WorkoutHistoryDetailView: View {
             }
             .observesClientTabDockScroll(hasPinnedBottomControls: canRepeatWorkout || !routineExerciseNames.isEmpty || squadShareOwner != nil)
         }
-        .navigationTitle("Workout Log")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Workout Log"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
@@ -2321,6 +2329,7 @@ struct WorkoutHistoryDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if squadShareOwner != nil {
+                            Button("Share Workout Card…", systemImage: "photo") { isSharingCard = true }
                             ShareLink(item: currentSession.savedWorkoutShareSummary(exerciseCount: exercises.count)) {
                                 Text("Share summary")
                             }
@@ -2380,6 +2389,10 @@ struct WorkoutHistoryDetailView: View {
             Text(workoutTitleError ?? "Please try again.")
         }
         .sheet(item: $squadShareSelection) { SquadWorkoutShareSheet(selection: $0) }
+        .sheet(isPresented: $isSharingCard) {
+            ProgressShareOptions(summary: .savedWorkout(currentSession,
+                exercises: ProgressShareExercise.rows(from: exercises)), isSavedWorkout: true)
+        }
         .alert("Squad sharing unavailable", isPresented: $squadSharingUnavailable) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -2570,8 +2583,7 @@ private struct SaveWorkoutRoutineSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbBackground)
-            .navigationTitle("Save as Routine")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Save as Routine"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -2739,8 +2751,7 @@ private struct WorkoutHistorySetEditor: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbBackground)
-            .navigationTitle("Edit workout log")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Edit workout log"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(isSaving)
@@ -3527,8 +3538,7 @@ struct SquadWorkoutShareSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
-            .navigationTitle("Share to Squad")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Share to Squad"))
             .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Close") { dismiss() }.disabled(sending) } }
             .interactiveDismissDisabled(sending)
