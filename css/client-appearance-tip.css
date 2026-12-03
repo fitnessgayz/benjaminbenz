@@ -1,0 +1,21 @@
+/* Scoped to the authenticated client Home; existing appearance tokens remain unchanged. */
+body.client-dashboard-page .client-appearance-tip {
+  display: grid; gap: 10px; margin: 0 0 16px; padding: 16px; border-radius: 18px;
+  border: 1px solid #494b51; background: #24252a; color: #f6f7fa;
+}
+body.client-dashboard-page .client-appearance-tip-top {
+  display: flex; align-items: center; justify-content: space-between; color: #ffd400;
+}
+body.client-dashboard-page .client-appearance-tip strong { font-size: 1.05rem; line-height: 1.3; }
+body.client-dashboard-page .client-appearance-tip p { margin: 0; color: inherit; font-size: .95rem; line-height: 1.5; }
+body.client-dashboard-page .client-appearance-tip-actions { display: grid; gap: 4px; }
+body.client-dashboard-page .client-appearance-tip button {
+  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+body.client-dashboard-page .client-appearance-tip-top button { min-width: 44px; font-size: 1.5rem; line-height: 1; }
+body.client-dashboard-page .client-appearance-tip [data-appearance-tip-accept] { background: #ffd400; color: #18191d; font-weight: 750; }
+body.client-dashboard-page .client-appearance-tip button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-appearance-tip { background: #f0f6ff; border-color: #b6cbe7; color: #182b42; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-appearance-tip-top { color: #185ba5; }
+:root[data-client-theme="light"] body.client-dashboard-page .client-appearance-tip [data-appearance-tip-accept] { background: #18191d; color: #fff; }
