@@ -14,6 +14,11 @@ struct ProgressShareSummary {
     var badges: [String] = []
     var workoutCount: Int? = nil
     var exercises: [ProgressShareExercise] = []
+    var workoutTitle: String? = nil
+    var gymName: String? = nil
+    var workoutDate: String? = nil
+    var workoutFormat: WorkoutShareFormat? = nil
+    var showsExerciseSets = true
 
     static func workout(_ celebration: WorkoutCelebration) -> ProgressShareSummary {
         var summary = ProgressShareSummary(
@@ -31,6 +36,11 @@ struct ProgressShareSummary {
             .sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
             .prefix(2).map(\.title) ?? []
         summary.workoutCount = celebration.progress?.workoutCount
+        summary.exercises = celebration.shareExercises
+        summary.workoutTitle = celebration.workoutTitle.fwbWorkoutDisplayTitle
+        summary.gymName = celebration.gymName
+        summary.workoutDate = WorkoutHistoryFormat.date(celebration.entryDate)
+        summary.workoutFormat = celebration.shareFormat
         return summary
     }
 
@@ -48,9 +58,62 @@ struct ProgressShareSummary {
             stats.append(.init(title: "SETS", value: session.totalSets.formatted()))
             stats.append(.init(title: "VOLUME", value: "\(session.totalVolume.formatted(.number.precision(.fractionLength(0...1)))) lb"))
         }
-        return Self(kicker: "WORKOUT LOG", headline: title, message: WorkoutHistoryFormat.date(session.entryDate),
+        return Self(kicker: "WORKOUT LOG", headline: title, message: "",
                     stats: stats, weeklyCompleted: 0, weeklyGoal: 0, caption: "Shared with \(FWBBrand.productName).",
-                    exercises: exercises)
+                    exercises: exercises, workoutTitle: title, gymName: WorkoutGym.cleaned(session.gymName),
+                    workoutDate: WorkoutHistoryFormat.date(session.entryDate),
+                    workoutFormat: session.isCardioOnly ? .cardio : nil)
+    }
+
+    var workoutContentOptions: [WorkoutShareContent] {
+        WorkoutShareContent.allCases.filter { $0 != .gymOnly || gymName != nil }
+    }
+
+    func selectingWorkoutContent(_ content: WorkoutShareContent) -> Self {
+        if content == .everything { return self }
+
+        let headline: String
+        switch content {
+        case .gymOnly: headline = gymName ?? "Gym"
+        case .statsOnly: headline = "Workout Stats"
+        case .workoutOnly, .everything: headline = workoutTitle ?? self.headline
+        }
+        return Self(kicker: content == .gymOnly ? "GYM" : "", headline: headline, message: "",
+                    stats: content == .statsOnly ? stats : [], weeklyCompleted: 0, weeklyGoal: 0,
+                    caption: "Shared with \(FWBBrand.productName).",
+                    exercises: content == .workoutOnly ? exercises : [],
+                    workoutDate: content.includesWorkout ? workoutDate : nil,
+                    workoutFormat: content.includesWorkout ? workoutFormat : nil,
+                    showsExerciseSets: false)
+    }
+}
+
+enum WorkoutShareContent: String, CaseIterable {
+    case gymOnly, statsOnly, workoutOnly, everything
+
+    var includesWorkout: Bool { self == .workoutOnly || self == .everything }
+
+    var title: String {
+        switch self {
+        case .gymOnly: "Gym only"
+        case .statsOnly: "Stats only"
+        case .workoutOnly: "Workout only"
+        case .everything: "Everything"
+        }
+    }
+}
+
+enum WorkoutShareFormat: CaseIterable, Hashable {
+    case straightSets, superset, circuit, mobility, cardio
+
+    var title: String {
+        switch self {
+        case .straightSets: CustomWorkoutFormat.single.title
+        case .superset: CustomWorkoutFormat.superset.title
+        case .circuit: CustomWorkoutFormat.circuit.title
+        case .mobility: "Mobility"
+        case .cardio: "Cardio"
+        }
     }
 }
 
@@ -150,7 +213,9 @@ struct ProgressShareOptions: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var activity: ProgressShareActivity?
-    @State private var choices: ProgressShareChoices
+    @State private var choices = ProgressShareChoices()
+    @State private var workoutContent: WorkoutShareContent = .workoutOnly
+    @State private var workoutFormat: WorkoutShareFormat?
     @State private var background: ProgressShareBackground = .transparent
     @State private var textColor: Color?
     @State private var gymVisits: Int?
@@ -161,26 +226,40 @@ struct ProgressShareOptions: View {
     init(summary: ProgressShareSummary, isSavedWorkout: Bool = false) {
         self.summary = summary
         self.isSavedWorkout = isSavedWorkout
-        _choices = State(initialValue: ProgressShareChoices(workoutStats: isSavedWorkout))
+    }
+
+    private var sharesWorkout: Bool { summary.workoutTitle != nil }
+
+    private var showsProgressChoices: Bool {
+        !isSavedWorkout && (!sharesWorkout || workoutContent == .everything)
+    }
+
+    private var includesGymVisits: Bool {
+        showsProgressChoices && choices.gymVisits
     }
 
     private var selectedSummary: ProgressShareSummary {
         var selected = summary
-        if !choices.workoutStats {
+        if sharesWorkout {
+            selected = summary.selectingWorkoutContent(workoutContent)
+            if workoutContent.includesWorkout {
+                selected.workoutFormat = summary.workoutFormat ?? workoutFormat
+            }
+        } else if !choices.workoutStats {
             selected = ProgressShareSummary(kicker: "MY TRAINING", headline: "PROGRESS IN MOTION.",
                 message: "Keep showing up, one day at a time.", stats: [],
                 weeklyCompleted: summary.weeklyCompleted, weeklyGoal: summary.weeklyGoal,
                 caption: "Building consistency with \(FWBBrand.productName).")
         }
-        selected.stats = choices.workoutStats ? summary.stats.filter { $0.title != "WORKOUTS" } : []
-        selected.badges = choices.badges ? summary.badges : []
-        selected.workoutCount = choices.workoutCount ? summary.workoutCount : nil
+        selected.stats.removeAll { $0.title == "WORKOUTS" }
+        selected.badges = showsProgressChoices && choices.badges ? summary.badges : []
+        selected.workoutCount = showsProgressChoices && choices.workoutCount ? summary.workoutCount : nil
         return selected
     }
 
     private var card: ProgressSocialCard {
-        ProgressSocialCard(summary: selectedSummary, showsWeeklyGoal: choices.weeklyGoal,
-                           gymVisits: choices.gymVisits ? gymVisits : nil, background: background,
+        ProgressSocialCard(summary: selectedSummary, showsWeeklyGoal: showsProgressChoices && choices.weeklyGoal,
+                           gymVisits: includesGymVisits ? gymVisits : nil, background: background,
                            textColor: textColor)
     }
 
@@ -197,10 +276,13 @@ struct ProgressShareOptions: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Your card is private until you share it.")
                         .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                    Toggle(isSavedWorkout ? "Workout details, stats, and exercises" : "Workout details and stats",
-                           isOn: $choices.workoutStats)
-                    if !isSavedWorkout { progressChoices }
-                    if !errorMessage.isEmpty {
+                    if sharesWorkout {
+                        workoutChoices
+                    } else {
+                        Toggle("Workout details and stats", isOn: $choices.workoutStats)
+                    }
+                    if showsProgressChoices { progressChoices }
+                    if showsProgressChoices && !errorMessage.isEmpty {
                         Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                     }
                     VStack(alignment: .leading, spacing: 8) {
@@ -235,19 +317,50 @@ struct ProgressShareOptions: View {
                         if isPreparing { ProgressView() } else { Text("SHARE THIS CARD") }
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
-                    .disabled(isPreparing || isLoadingGymVisits || choices.gymVisits && gymVisits == nil)
+                    .disabled(isPreparing || (includesGymVisits && gymVisits == nil))
                     .accessibilityIdentifier("progress.share.confirm")
                 }
                 .padding(20)
             }
             .background(Color.fwbBackground)
-            .navigationTitle(isSavedWorkout ? "Share workout card" : "Share options")
+            .navigationTitle(sharesWorkout ? "Share workout card" : "Share options")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
             } }
         }
         .sheet(item: $activity) { activity in SystemShareSheet(activity: activity) }
+    }
+
+    @ViewBuilder
+    private var workoutChoices: some View {
+        HStack {
+            Text("Include").accessibilityHidden(true)
+            Spacer()
+            Picker("Include", selection: $workoutContent) {
+                ForEach(summary.workoutContentOptions, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("progress.share.content")
+        }
+        if workoutContent.includesWorkout && summary.workoutFormat == nil {
+            HStack {
+                Text("Workout format").accessibilityHidden(true)
+                Spacer()
+                Picker("Workout format", selection: $workoutFormat) {
+                    Text("Not set").tag(nil as WorkoutShareFormat?)
+                    ForEach(WorkoutShareFormat.allCases, id: \.self) { format in
+                        Text(format.title).tag(Optional(format))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("progress.share.format")
+            }
+        }
     }
 
     @ViewBuilder
@@ -330,14 +443,16 @@ struct ProgressSharePanel: View {
                     .foregroundStyle(Color.fwbLime)
             }
 
-            Text("Choose which milestones appear on your card, then preview it before sharing.")
+            Text(summary.workoutTitle == nil
+                 ? "Choose which milestones appear on your card, then preview it before sharing."
+                 : "Choose what to include in your workout card, then preview it before sharing.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             ProgressShareButton(summary: summary)
 
-            Label("Sharing is optional. Your email, nutrition, Apple Health data, and gym location stay off the card.", systemImage: "lock.fill")
+            Label("Sharing is optional. Your email, nutrition, and Apple Health data stay off the card.", systemImage: "lock.fill")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -398,6 +513,10 @@ private struct ProgressSocialCard: View {
     private var secondaryText: Color { textColor ?? .fwbTextMuted }
     private var accentText: Color { textColor ?? .fwbFocus }
 
+    private var workoutMetadata: String {
+        [summary.workoutDate, summary.workoutFormat?.title].compactMap { $0 }.joined(separator: " · ")
+    }
+
     var canvas: some View {
         self
             .environment(\.dynamicTypeSize, .large)
@@ -418,10 +537,12 @@ private struct ProgressSocialCard: View {
             header
 
             VStack(alignment: .leading, spacing: 20) {
-                Text(summary.kicker)
-                    .font(FWBFont.sized(28).weight(.black))
-                    .tracking(4)
-                    .foregroundStyle(accentText)
+                if !summary.kicker.isEmpty {
+                    Text(summary.kicker)
+                        .font(FWBFont.sized(28).weight(.black))
+                        .tracking(4)
+                        .foregroundStyle(accentText)
+                }
 
                 Text(summary.headline)
                     .font(FWBFont.sized(74).weight(.black))
@@ -431,10 +552,24 @@ private struct ProgressSocialCard: View {
                     .minimumScaleFactor(0.55)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text(summary.message)
-                    .font(FWBFont.sized(30).weight(.semibold))
-                    .foregroundStyle(secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !workoutMetadata.isEmpty {
+                    Text(workoutMetadata)
+                        .font(FWBFont.sized(30).weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                }
+                if !summary.message.isEmpty {
+                    Text(summary.message)
+                        .font(FWBFont.sized(30).weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let gymName = summary.gymName {
+                    Label(gymName, systemImage: "mappin.and.ellipse")
+                        .font(FWBFont.sized(30).weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
             }
 
             let displayedStats = Array(summary.stats.prefix(3)) + (
@@ -534,7 +669,9 @@ private struct ProgressSocialCard: View {
     }
 
     private var workoutExercises: some View {
-        let displayed = summary.exercises.prefix(6)
+        let milestoneRows = (showsWeeklyGoal ? 3 : 0) + (summary.badges.isEmpty ? 0 : 2) + (gymVisits == nil ? 0 : 1)
+        let exerciseRows = summary.stats.isEmpty ? 12 : 6
+        let displayed = summary.exercises.prefix(max(1, exerciseRows - milestoneRows))
         return VStack(alignment: .leading, spacing: 8) {
             Text("EXERCISES")
                 .font(FWBFont.sized(22).weight(.black)).tracking(2)
@@ -545,9 +682,11 @@ private struct ProgressSocialCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(exercise.setLabel)
-                        .foregroundStyle(secondaryText)
-                        .fixedSize()
+                    if summary.showsExerciseSets {
+                        Text(exercise.setLabel)
+                            .foregroundStyle(secondaryText)
+                            .fixedSize()
+                    }
                 }
                 .font(FWBFont.sized(26).weight(.semibold))
                 .foregroundStyle(primaryText)
@@ -639,12 +778,13 @@ struct ProgressShareAuditView: View {
         }
         let title = "Full Body Workout"
         let day = "2026-12-01"
+        let gymName = arguments.contains("--share-no-gym") ? nil : "Club Studio"
         let names = ["Hack Squat (45-Degree Lean Forward)", "Glute Drive Machine", "Seated Leg Curl",
                      "Leg Extension", "Hip Adduction Machine", "Standing Calf Raise", "Push-Up"]
         let records = names.enumerated().flatMap { index, name in
             (1...3).map { set in
                 WorkoutHistoryRecord(entryDate: day, workoutTitle: title, exerciseCode: "A\(index)",
-                    exerciseName: name, exerciseOrder: index, setNumber: set, weightUsed: 100,
+                    exerciseName: name, gymName: gymName, exerciseOrder: index, setNumber: set, weightUsed: 100,
                     reps: 10, notes: nil, setType: .working, workoutDurationSeconds: 3290)
             }
         }

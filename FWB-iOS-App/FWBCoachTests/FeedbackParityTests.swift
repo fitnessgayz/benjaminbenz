@@ -1,6 +1,75 @@
 import XCTest
 @testable import FWBCoach
 
+final class WorkoutShareContentTests: XCTestCase {
+    func testOnlyChosenWorkoutDetailsReachTheCard() {
+        let source = savedSummary(gymName: "  Club   Studio ")
+
+        let gym = source.selectingWorkoutContent(.gymOnly)
+        XCTAssertEqual(gym.headline, "Club Studio")
+        XCTAssertTrue(gym.stats.isEmpty)
+        XCTAssertTrue(gym.exercises.isEmpty)
+        XCTAssertTrue(gym.message.isEmpty)
+        XCTAssertNil(gym.workoutDate)
+        XCTAssertNil(gym.workoutFormat)
+
+        let stats = source.selectingWorkoutContent(.statsOnly)
+        XCTAssertEqual(stats.headline, "Workout Stats")
+        XCTAssertEqual(stats.stats.map(\.title), ["DURATION", "SETS", "VOLUME"])
+        XCTAssertTrue(stats.exercises.isEmpty)
+        XCTAssertNil(stats.gymName)
+        XCTAssertNil(stats.workoutDate)
+        XCTAssertNil(stats.workoutFormat)
+
+        let workout = source.selectingWorkoutContent(.workoutOnly)
+        XCTAssertEqual(workout.headline, "Leg Day")
+        XCTAssertEqual(workout.exercises.map(\.name), ["Squat"])
+        XCTAssertTrue(workout.stats.isEmpty)
+        XCTAssertFalse(workout.showsExerciseSets)
+        XCTAssertNil(workout.gymName)
+        XCTAssertEqual(workout.workoutDate, WorkoutHistoryFormat.date("2026-11-20"))
+
+        let everything = source.selectingWorkoutContent(.everything)
+        XCTAssertEqual(everything.gymName, "Club Studio")
+        XCTAssertEqual(everything.exercises.map(\.name), ["Squat"])
+        XCTAssertEqual(everything.stats.count, 3)
+        XCTAssertEqual(everything.workoutDate, WorkoutHistoryFormat.date("2026-11-20"))
+    }
+
+    func testWorkoutWithoutRecordedGymDoesNotOfferGymOnly() {
+        let source = savedSummary(gymName: " ")
+
+        XCTAssertEqual(source.workoutContentOptions, [.statsOnly, .workoutOnly, .everything])
+        XCTAssertNil(source.selectingWorkoutContent(.everything).gymName)
+    }
+
+    @MainActor
+    func testCompletionUsesLoggedGymAndExercises() {
+        let squat = Exercise(code: "A1", name: "Squat")
+        let workout = WorkoutPraiseEvaluator.strength(clientEmail: "share-preview@example.invalid",
+            workoutTitle: "Leg Day", entryDate: "2026-11-20", startedAt: Date().addingTimeInterval(-1800),
+            drafts: [WorkoutSetDraft(exercise: squat, setNumber: 1, weight: "95", reps: "8", isCompleted: true)],
+            history: [], weeklyGoal: 3, recordAwards: false, gymName: "Club Studio", shareFormat: .superset)
+        let source = ProgressShareSummary.workout(workout)
+
+        XCTAssertEqual(source.selectingWorkoutContent(.gymOnly).headline, "Club Studio")
+        XCTAssertEqual(source.selectingWorkoutContent(.workoutOnly).exercises.map(\.name), ["Squat"])
+        XCTAssertEqual(source.selectingWorkoutContent(.workoutOnly).workoutFormat, .superset)
+        XCTAssertEqual(source.selectingWorkoutContent(.workoutOnly).workoutDate, WorkoutHistoryFormat.date("2026-11-20"))
+        XCTAssertEqual(source.selectingWorkoutContent(.statsOnly).stats.map(\.title), ["TIME", "SETS", "VOLUME"])
+        XCTAssertNil(source.selectingWorkoutContent(.statsOnly).workoutFormat)
+        XCTAssertEqual(source.selectingWorkoutContent(.everything).workoutFormat, .superset)
+    }
+
+    private func savedSummary(gymName: String?) -> ProgressShareSummary {
+        let record = WorkoutHistoryRecord(entryDate: "2026-11-20", workoutTitle: "Leg Day",
+            exerciseCode: "A1", exerciseName: "Squat", gymName: gymName, setNumber: 1,
+            weightUsed: 95, reps: 8, notes: nil, workoutDurationSeconds: 1800)
+        let session = WorkoutHistorySession(entryDate: record.entryDate, workoutTitle: record.workoutTitle, records: [record])
+        return .savedWorkout(session, exercises: ProgressShareExercise.rows(from: session.exercises))
+    }
+}
+
 final class WorkoutAnalysisTests: XCTestCase {
     func testSnapshotSeparatesWorkingSetsTimedAndCardio() {
         let press = Exercise(code: "A1", name: "Dumbbell Bench Press")

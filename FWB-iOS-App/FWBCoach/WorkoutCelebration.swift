@@ -12,6 +12,7 @@ struct WorkoutCelebration: Identifiable {
     let id = UUID()
     let sessionKey: String
     let workoutTitle: String
+    let entryDate: String
     let headline: String
     let atariPose: AtariMascotPose
     let message: String
@@ -24,6 +25,9 @@ struct WorkoutCelebration: Identifiable {
     var leveledUp = false
     var awardsPendingSync = false
     var analysis: WorkoutAnalysis? = nil
+    var gymName: String? = nil
+    var shareExercises: [ProgressShareExercise] = []
+    var shareFormat: WorkoutShareFormat? = nil
 }
 
 struct WorkoutCelebrationMetric: Identifiable {
@@ -418,15 +422,16 @@ enum WorkoutPraiseEvaluator {
         clientEmail: String, workoutTitle: String, entryDate: String, startedAt: Date,
         drafts: [WorkoutSetDraft], history: [WorkoutHistorySession], weeklyGoal: Int,
         sessionID: UUID? = nil, historyIsComplete: Bool = true,
-        syncPending: Bool = false, recordAwards: Bool = true, analysis: WorkoutAnalysis? = nil
+        syncPending: Bool = false, recordAwards: Bool = true, analysis: WorkoutAnalysis? = nil,
+        gymName: String? = nil, shareFormat: WorkoutShareFormat? = nil
     ) -> WorkoutCelebration {
         let finishedAt = history.flatMap(\.records).filter { sessionID != nil && $0.sessionID == sessionID }
             .compactMap(\.completedAt).min() ?? Date()
         let completed = drafts.filter { !$0.isWarmUp && $0.isCompleted }
-        let records = completed.map { draft in
+        let records = completed.enumerated().map { index, draft in
             WorkoutHistoryRecord(sessionID: sessionID, setID: draft.id,
                 entryDate: entryDate, workoutTitle: workoutTitle, exerciseCode: draft.exerciseCode,
-                exerciseName: draft.exerciseName, setNumber: draft.setNumber,
+                exerciseName: draft.exerciseName, exerciseOrder: index, setNumber: draft.setNumber,
                 weightUsed: draft.weightValue, reps: draft.repsValue, notes: draft.notes,
                 completedAt: finishedAt, setType: draft.setType,
                 durationSeconds: draft.setType == .timed ? draft.durationValue : nil)
@@ -439,6 +444,8 @@ enum WorkoutPraiseEvaluator {
                       WorkoutCelebrationMetric(title: "VOLUME", value: format(completed.reduce(0) { $0 + $1.volume }, suffix: " lb"))],
             historyIsComplete: historyIsComplete, syncPending: syncPending, recordAwards: recordAwards)
         result.analysis = analysis
+        result.gymName = WorkoutGym.cleaned(gymName)
+        result.shareFormat = shareFormat
         return result
     }
 
@@ -454,9 +461,11 @@ enum WorkoutPraiseEvaluator {
         var metrics = [WorkoutCelebrationMetric(title: "TIME", value: format(durationMinutes, suffix: " min"))]
         if let distanceMiles, distanceMiles > 0 { metrics.append(.init(title: "DISTANCE", value: format(distanceMiles, suffix: " mi"))) }
         if let calories, calories > 0 { metrics.append(.init(title: "CALORIES", value: format(calories, suffix: ""))) }
-        return celebration(clientEmail: clientEmail, workoutTitle: cardioType, entryDate: entryDate,
+        var result = celebration(clientEmail: clientEmail, workoutTitle: cardioType, entryDate: entryDate,
             sessionID: sessionID, records: [record], history: history, weeklyGoal: weeklyGoal, metrics: metrics,
             historyIsComplete: historyIsComplete, syncPending: syncPending, recordAwards: true)
+        result.shareFormat = .cardio
+        return result
     }
 
     private static func celebration(
@@ -489,7 +498,8 @@ enum WorkoutPraiseEvaluator {
         }
         let leveledUp = reliable && (firstPresentation || !recordAwards) && after.level.number > before.level.number
         let weeklyCompleted = completedThisWeek(all, reference: entryDate)
-        return WorkoutCelebration(sessionKey: sessionKey, workoutTitle: workoutTitle,
+        let workout = WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: records)
+        return WorkoutCelebration(sessionKey: sessionKey, workoutTitle: workoutTitle, entryDate: entryDate,
             headline: completionHeadlines.randomElement() ?? "WELL DONE!",
             atariPose: AtariMascotPose.allHomePoses.randomElement() ?? .celebrating,
             message: syncPending ? "Your workout is saved on this iPhone. Your wins will update after it syncs."
@@ -498,7 +508,8 @@ enum WorkoutPraiseEvaluator {
             metrics: metrics, achievements: achievements, weeklyCompleted: weeklyCompleted,
             weeklyGoal: max(weeklyGoal, 1), progress: reliable ? after : nil,
             earnedXP: reliable && (firstPresentation || !recordAwards) ? max(0, after.xp - before.xp) : 0,
-            leveledUp: leveledUp, awardsPendingSync: !reliable)
+            leveledUp: leveledUp, awardsPendingSync: !reliable,
+            shareExercises: ProgressShareExercise.rows(from: workout.exercises))
     }
 
     private static func completedThisWeek(_ records: [WorkoutHistoryRecord], reference: String) -> Int {

@@ -2838,15 +2838,23 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         )
     }
 
-    private var compactWorkoutFormatTitle: String {
-        if isCustomWorkout { return customWorkoutFormat.title }
+    private var workoutShareFormat: WorkoutShareFormat {
+        if isCustomWorkout {
+            switch customWorkoutFormat {
+            case .single: return .straightSets
+            case .superset: return .superset
+            case .circuit: return .circuit
+            }
+        }
         switch workout.format.lowercased() {
-        case "superset": return "Superset"
-        case "circuit": return "Circuit"
-        case "mobility": return "Mobility"
-        default: return "Straight Sets"
+        case "superset": return .superset
+        case "circuit": return .circuit
+        case "mobility": return .mobility
+        default: return .straightSets
         }
     }
+
+    private var compactWorkoutFormatTitle: String { workoutShareFormat.title }
 
     private var compactWorkoutSetupBar: some View {
         HStack(spacing: 7) {
@@ -4154,7 +4162,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             completedAt: finishedAt, history: parityHistory, historyComplete: true, exerciseIdentity: entryReferenceData.exerciseIdentity)
         completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workoutLogTitle,
             entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal,
-            sessionID: sessionID, recordAwards: false, analysis: analysis)
+            sessionID: sessionID, recordAwards: false, analysis: analysis, gymName: gymName, shareFormat: workoutShareFormat)
     }
 
     private func parityReset() {
@@ -5561,6 +5569,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let savedDate = dateString
         let savedDrafts = drafts
         let savedGym = gymName
+        let savedShareFormat = workoutShareFormat
         let savedGymWasChosen = didChooseWorkoutGym
         let savedStartedAt = startedAt
         let finishingAt = Date()
@@ -5582,7 +5591,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     weeklyGoal: weeklyWorkoutGoal, sessionID: finishingSessionID,
                     historyIsComplete: finishHistoryComplete
                         && (uploadedFinish || offlineSyncStore.state == .synced),
-                    syncPending: syncPending, analysis: analysis
+                    syncPending: syncPending, analysis: analysis, gymName: savedGym, shareFormat: savedShareFormat
                 )
             }
 
