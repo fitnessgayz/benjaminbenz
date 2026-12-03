@@ -1,44 +1,45 @@
 /* Coach pages use the same appearance setting in browser and standalone mode. */
 :root[data-coach-theme] {
   color-scheme: light;
-  --canvas: #f4f8ff;
-  --ink-deep: #18243a;
-  --ink: #18243a;
-  --text-muted: #4e5d73;
-  --surface: #fff;
-  --surface-soft: #e8f1ff;
-  --border: #cfddf3;
-  --control-border: #697990;
-  --brand-primary: #ffb800;
-  --brand-primary-hover: #ffc844;
-  --brand-primary-ink: #151515;
-  --focus: #075ce8;
+  --canvas: #f4f3ee;
+  --ink-deep: #071726;
+  --ink: #202327;
+  --text-muted: #53575c;
+  --surface: #f8f7f3;
+  --surface-soft: #eeede9;
+  --border: #cecdc7;
+  --control-border: #777974;
+  --brand-primary: #37a6ff;
+  --brand-primary-hover: #65baff;
+  --brand-primary-ink: #071726;
+  --focus: #145989;
   --danger: #a82b2b;
   --warning: #895300;
   --success: #176848;
-  --secondary-accent: #075ce8;
-  --secondary-surface: #e8f1ff;
-  --secondary-border: #809cc4;
+  --secondary-accent: #145989;
+  --secondary-surface: #e7f0f5;
+  --secondary-border: #829eaf;
   --reminder-surface: #fff0ed;
   --reminder-border: #e1aba3;
-  --selected-surface: #e8f1ff;
+  --selected-surface: #e7edf0;
   --nav-surface: var(--surface);
   --black: var(--ink);
   --white: var(--ink);
   --paper: var(--surface);
   --muted: var(--text-muted);
   --line: var(--border);
+  --coach-heading-highlight: #d8d7d2;
   --lime: var(--brand-primary);
   --blue: var(--secondary-accent);
   --red: var(--danger);
   --card: var(--surface);
   --coach-gold-ink: #795000;
-  --coach-gold-line: #9b6600;
+  --coach-gold-line: var(--focus);
   --coach-warmup-surface: #fff4dd;
   --coach-violet-ink: #6b4592;
   --coach-on-blue: #fff;
-  --coach-dock-surface: rgb(255 255 255 / 93%);
-  --coach-dock-border: #cfddf3;
+  --coach-dock-surface: rgb(248 247 243 / 93%);
+  --coach-dock-border: #cecdc7;
   --coach-dock-shadow: 0 5px 18px rgb(20 40 61 / 14%);
   background: var(--canvas);
   color: var(--ink);
@@ -46,36 +47,37 @@
 
 :root[data-coach-theme="dark"] {
   color-scheme: dark;
-  --canvas: #19191b;
-  --ink-deep: #101113;
-  --ink: #f5f7fa;
-  --text-muted: #bdc5cc;
-  --surface: #1d2227;
-  --surface-soft: #24282e;
-  --border: #45494d;
-  --control-border: #75818e;
-  --brand-primary: #ffd400;
-  --brand-primary-hover: #ffe257;
-  --focus: #ffd400;
+  --canvas: #15171b;
+  --ink-deep: #071726;
+  --ink: #fcf9f5;
+  --text-muted: #ccc9c5;
+  --surface: #282b31;
+  --surface-soft: #30333a;
+  --border: #454950;
+  --control-border: #83878f;
+  --brand-primary: #37a6ff;
+  --brand-primary-hover: #65baff;
+  --focus: #80ccff;
   --danger: #ff9c9c;
   --warning: #f3c57b;
   --success: #57dca3;
-  --secondary-accent: #72b8ef;
-  --secondary-surface: #1c2d3b;
-  --secondary-border: #547d9d;
+  --secondary-accent: #80ccff;
+  --secondary-surface: #243443;
+  --secondary-border: #607d95;
   --reminder-surface: #342321;
   --reminder-border: #76534e;
-  --selected-surface: #332d1c;
+  --selected-surface: #263847;
   --nav-surface: var(--canvas);
   --black: var(--ink-deep);
-  --coach-gold-ink: var(--lime);
-  --coach-gold-line: var(--lime);
-  --coach-warmup-surface: var(--selected-surface);
+  --coach-gold-ink: #ffdb38;
+  --coach-gold-line: var(--focus);
+  --coach-warmup-surface: #332d22;
   --coach-violet-ink: #c7a4ff;
-  --coach-on-blue: #101113;
-  --coach-dock-surface: rgb(36 40 46 / 85%);
+  --coach-on-blue: #071726;
+  --coach-dock-surface: rgb(40 43 49 / 89%);
   --coach-dock-border: rgb(255 255 255 / 21%);
   --coach-dock-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+  --coach-heading-highlight: #444951;
 }
 
 /* Let Coach-wide tokens override the shared web palette on these pages. */
@@ -196,8 +198,8 @@
 
 :root[data-coach-theme] > body .coach-theme-setting [data-coach-theme-toggle]:checked {
   justify-items: end;
-  border-color: var(--coach-gold-line);
-  background: var(--lime);
+  border-color: var(--focus);
+  background: var(--brand-primary);
 }
 
 .coach-theme-setting [data-coach-theme-toggle]:checked::before { background: var(--brand-primary-ink); }
@@ -235,3 +237,14 @@
   border-color: var(--secondary-border);
   color: var(--secondary-accent);
 }
+
+/* The marker stays behind the words as a heading wraps on narrow screens. */
+:root[data-coach-theme] :is(.coach-login-page h1, .coach-admin-page .admin-main h1, .coach-workout-log-page h1, .coach-exercise-library-page h1) {
+  width: fit-content;
+  max-width: 100%;
+  background-image: linear-gradient(transparent 72%, var(--coach-heading-highlight) 72%, var(--coach-heading-highlight) 92%, transparent 92%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+:root[data-coach-theme] > body.coach-admin-page .admin-tabs .is-active .admin-nav-label { color: var(--secondary-accent); }
