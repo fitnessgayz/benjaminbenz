@@ -16,8 +16,6 @@ module FWBRelease
   CLIENT_QA_REF = "refs/heads/codex/compact-workout-log-fix".freeze
   CLIENT_QA_GROUP = "FWB Client Ben Only".freeze
   CLIENT_QA_BUILD = "1216.1.0".freeze
-  BENJAMIN_ONLY_BUILD = "1415.1.0".freeze
-  BENJAMIN_ONLY_EMAIL_SHA256 = "7c5788f3adfdc409bca295091e737c4ebe75a24e99324b1ada62f39d3cf7c90f".freeze
   TESTFLIGHT_PROCESSING_TIMEOUT = 3_600
   APP_ID = "com.benjaminbenz.fwb".freeze
   TEAM_ID = "5Q4FU299QH".freeze

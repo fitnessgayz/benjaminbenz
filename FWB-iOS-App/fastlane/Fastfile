@@ -94,13 +94,9 @@ platform :ios do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_private_release disable_build_processing_auto_distribution].include?(action)
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    allowed_builds = case action
-    when "release_to_benjamin" then ["1379.1.0", FWBRelease::BENJAMIN_ONLY_BUILD]
-    when "audit_private_release", "disable_build_processing_auto_distribution" then [FWBRelease::BENJAMIN_ONLY_BUILD]
-    else %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0]
-    end
+    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0]
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -115,15 +111,6 @@ platform :ios do
       )
       app = Spaceship::ConnectAPI::App.find(FWBRelease::APP_ID)
       UI.user_error!("Expected client App Store Connect app is missing.") unless app && app.id == "6818409888"
-      request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
-      if action == "audit_private_release"
-        audit_private_release_options(app: app, client: request_client)
-        next
-      end
-      if action == "disable_build_processing_auto_distribution"
-        disable_build_processing_auto_distribution(app: app, client: request_client)
-        next
-      end
       builds = Spaceship::ConnectAPI::Build.all(
         app_id: app.id, version: version, build_number: build_number, platform: "IOS"
       )
@@ -132,6 +119,7 @@ platform :ios do
       detail = build.build_beta_detail
       UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
 
+      request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
       if action == "release_to_benjamin"
         assign_testflight_build_to_benjamin(app: app, build: build, client: request_client, version: version)
         next
@@ -192,12 +180,11 @@ platform :ios do
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    exact_recipient = build.version == FWBRelease::BENJAMIN_ONLY_BUILD
-    known_email_fingerprint = exact_recipient ? FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256 : "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
     matches = roster.select do |tester|
       OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    if matches.empty? && !exact_recipient
+    if matches.empty?
       expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
       matches = roster.select do |tester|
         name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
@@ -272,76 +259,6 @@ platform :ios do
     uploads.map(&:cf_build_version) + builds.map(&:version)
   end
 
-  private_lane :audit_private_release_options do |options|
-    app = options.fetch(:app)
-    client = options.fetch(:client)
-    app.get_beta_groups.each do |group|
-      entry = client.get("v1/betaGroups/#{group.id}").body.fetch("data")
-      attributes = entry.fetch("attributes")
-      next unless attributes["hasAccessToAllBuilds"]
-
-      testers = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map { |page| page.body.fetch("data") }
-      matches = testers.count do |tester|
-        email = tester.fetch("attributes")["email"].to_s.strip.downcase
-        OpenSSL::Digest::SHA256.hexdigest(email) == FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256
-      end
-      UI.message("Automatic TestFlight group #{group.name}: #{testers.size} tester records, exact recipient matches: #{matches}, internal: #{group.is_internal_group}, public: #{attributes['publicLinkEnabled'].inspect}.")
-    end
-    testers = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    matches = testers.count do |tester|
-      OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256
-    end
-    UI.message("TestFlight roster records for the exact requested address: #{matches}.")
-    products = client.get("v1/ciProducts", { filter: { app: app.id } }).all_pages.flat_map { |page| page.body.fetch("data") }
-    UI.message("Xcode Cloud products for GRUNTR Training: #{products.size}.")
-    products.each do |product|
-      workflows = client.get("v1/ciProducts/#{product.fetch('id')}/workflows").all_pages.flat_map { |page| page.body.fetch("data") }
-      workflows.each do |workflow|
-        attributes = workflow.fetch("attributes")
-        actions = Array(attributes["actions"]).map { |action| [action["actionType"], action["platform"]].compact.join("/") }
-        UI.message("Xcode Cloud workflow #{attributes['name']} (#{workflow.fetch('id')}): enabled #{attributes['isEnabled'].inspect}, actions #{actions.join(', ')}.")
-      end
-    end
-  end
-
-  private_lane :verify_automatic_testflight_groups do |options|
-    client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
-    options.fetch(:app).get_beta_groups.each do |group|
-      attributes = client.get("v1/betaGroups/#{group.id}").body.fetch("data").fetch("attributes")
-      next unless attributes["hasAccessToAllBuilds"]
-
-      unintended_tester = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.any? do |page|
-        page.body.fetch("data").any? do |tester|
-          email = tester.fetch("attributes")["email"].to_s.strip.downcase
-          OpenSSL::Digest::SHA256.hexdigest(email) != FWBRelease::BENJAMIN_ONLY_EMAIL_SHA256
-        end
-      end
-      if attributes["publicLinkEnabled"] || unintended_tester
-        UI.user_error!("An automatic TestFlight group would expose this build outside the requested audience.")
-      end
-    end
-  end
-
-  private_lane :disable_build_processing_auto_distribution do |options|
-    app = options.fetch(:app)
-    client = options.fetch(:client)
-    groups = app.get_beta_groups.select { |group| group.name == "FWB Client Build Processing" && group.is_internal_group }
-    UI.user_error!("Could not identify the one approved internal TestFlight group.") unless groups.one?
-    group = groups.first
-    path = "v1/betaGroups/#{group.id}"
-    current = client.get(path).body.fetch("data").fetch("attributes")
-    unless current["hasAccessToAllBuilds"] == false
-      UI.user_error!("Apple did not return the automatic distribution setting.") unless current["hasAccessToAllBuilds"] == true
-      client.patch(path, {
-        data: { type: "betaGroups", id: group.id, attributes: { hasAccessToAllBuilds: false } }
-      })
-    end
-    updated = client.get(path).body.fetch("data").fetch("attributes")
-    UI.user_error!("App Store Connect did not confirm manual distribution.") unless updated["hasAccessToAllBuilds"] == false
-    verify_automatic_testflight_groups(app: app)
-    UI.success("App Store Connect confirmed manual distribution for FWB Client Build Processing.")
-  end
-
   private_lane :archive_and_upload_client do |options|
     upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
@@ -387,7 +304,6 @@ platform :ios do
         )
       end
       UI.message("Building #{version} (#{build_number}) for TestFlight")
-      verify_automatic_testflight_groups(app: app) if exact_client_upload && build_number == FWBRelease::BENJAMIN_ONLY_BUILD
       signing.configure_project!(project)
       project.save
       arguments = [
@@ -444,7 +360,6 @@ platform :ios do
           FWBRelease.allocate_exact_client_build!(
             expected: build_number, existing_builds: client_build_numbers(app: app)
           )
-          verify_automatic_testflight_groups(app: app) if build_number == FWBRelease::BENJAMIN_ONLY_BUILD
         end
         upload_to_testflight(
           api_key: api_key,
