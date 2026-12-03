@@ -22,6 +22,7 @@ on:
           - release_beta
           - release_to_benjamin
           - audit_private_release
+          - disable_build_processing_auto_distribution
           - audit_testers
           - resend_pending
           - add_jim
@@ -201,7 +202,7 @@ jobs:
       ((contains(fromJSON('["1375.1.0","1378.1.0","1379.1.0","1380.1.0","1382.1.0","1383.1.0","1384.1.0","1388.1.0","1390.1.0","1391.1.0","1392.1.0","1393.1.0","1394.1.0","1397.1.0","1398.1.0","1399.1.0","1402.1.0","1405.1.0","1407.1.0","1408.1.0","1409.1.0","1410.1.0","1411.1.0","1414.1.0"]'), inputs.expected_client_build) &&
         contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
        (contains(fromJSON('["1379.1.0","1415.1.0"]'), inputs.expected_client_build) && inputs.qa_action == 'release_to_benjamin') ||
-       (inputs.expected_client_build == '1415.1.0' && inputs.qa_action == 'audit_private_release'))
+       (inputs.expected_client_build == '1415.1.0' && contains(fromJSON('["audit_private_release","disable_build_processing_auto_distribution"]'), inputs.qa_action)))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:

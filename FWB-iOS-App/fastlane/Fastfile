@@ -94,11 +94,11 @@ platform :ios do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_private_release].include?(action)
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_private_release disable_build_processing_auto_distribution].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
     allowed_builds = case action
     when "release_to_benjamin" then ["1379.1.0", FWBRelease::BENJAMIN_ONLY_BUILD]
-    when "audit_private_release" then [FWBRelease::BENJAMIN_ONLY_BUILD]
+    when "audit_private_release", "disable_build_processing_auto_distribution" then [FWBRelease::BENJAMIN_ONLY_BUILD]
     else %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0]
     end
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
@@ -118,6 +118,10 @@ platform :ios do
       request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
       if action == "audit_private_release"
         audit_private_release_options(app: app, client: request_client)
+        next
+      end
+      if action == "disable_build_processing_auto_distribution"
+        disable_build_processing_auto_distribution(app: app, client: request_client)
         next
       end
       builds = Spaceship::ConnectAPI::Build.all(
@@ -316,6 +320,26 @@ platform :ios do
         UI.user_error!("An automatic TestFlight group would expose this build outside the requested audience.")
       end
     end
+  end
+
+  private_lane :disable_build_processing_auto_distribution do |options|
+    app = options.fetch(:app)
+    client = options.fetch(:client)
+    groups = app.get_beta_groups.select { |group| group.name == "FWB Client Build Processing" && group.is_internal_group }
+    UI.user_error!("Could not identify the one approved internal TestFlight group.") unless groups.one?
+    group = groups.first
+    path = "v1/betaGroups/#{group.id}"
+    current = client.get(path).body.fetch("data").fetch("attributes")
+    unless current["hasAccessToAllBuilds"] == false
+      UI.user_error!("Apple did not return the automatic distribution setting.") unless current["hasAccessToAllBuilds"] == true
+      client.patch(path, {
+        data: { type: "betaGroups", id: group.id, attributes: { hasAccessToAllBuilds: false } }
+      })
+    end
+    updated = client.get(path).body.fetch("data").fetch("attributes")
+    UI.user_error!("App Store Connect did not confirm manual distribution.") unless updated["hasAccessToAllBuilds"] == false
+    verify_automatic_testflight_groups(app: app)
+    UI.success("App Store Connect confirmed manual distribution for FWB Client Build Processing.")
   end
 
   private_lane :archive_and_upload_client do |options|
