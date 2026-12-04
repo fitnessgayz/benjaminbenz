@@ -60,6 +60,28 @@ final class SpotterNotificationRoutingTests: XCTestCase {
     }
 }
 
+final class FeedbackNotificationRoutingTests: XCTestCase {
+    func testOnlyTheClientRecipientCanOpenTheExactFeedbackRoute() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let otherClient = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        let coach = SignedInAccount(id: account.id, email: account.email, role: .coach)
+        let route = "/client-dashboard.html?tab=profile&feedback=1"
+
+        func notification(kind: String = "general", url: String?) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: account.id, kind: kind, title: "Thanks for testing GRUNTR",
+                               body: "Share your feedback", createdAt: "2026-12-03T12:00:00Z", readAt: nil,
+                               webURL: url)
+        }
+
+        XCTAssertTrue(notification(url: route).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: route).opensFeedback(for: otherClient))
+        XCTAssertFalse(notification(url: route).opensFeedback(for: coach))
+        XCTAssertFalse(notification(kind: "program_update", url: route).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: nil).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: "https://example.invalid" + route).opensFeedback(for: account))
+    }
+}
+
 final class CoachNotificationRoutingTests: XCTestCase {
     private let id = UUID(uuidString: "A1100000-0000-0000-0000-000000000001")!
 

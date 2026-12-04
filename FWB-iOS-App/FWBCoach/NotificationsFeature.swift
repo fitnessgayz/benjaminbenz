@@ -50,6 +50,11 @@ struct ClientNotification: Codable, Identifiable, Equatable {
             && webURL == "/client-dashboard.html?tab=profile&fitness_goals=1"
     }
 
+    func opensFeedback(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && kind == "general"
+            && webURL == "/client-dashboard.html?tab=profile&feedback=1"
+    }
+
     func opensSquadRequests(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && isSquadRequest
     }
@@ -939,6 +944,14 @@ private struct NotificationDetailView: View {
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .accessibilityIdentifier("notifications.openWeeklyCheckIn")
+                    } else if let account, notification.opensFeedback(for: account) {
+                        NavigationLink {
+                            ClientFeedbackView()
+                        } label: {
+                            Label("Report a bug or suggestion", systemImage: "text.bubble")
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("notifications.openFeedback")
                     } else if notification.category == .monthlyReport {
                         NavigationLink {
                             MonthlyTrainingReportView(monthKey: notification.webURL
