@@ -1340,6 +1340,12 @@ private struct ClientTrainingProfileView<Settings: View>: View {
 
     @ViewBuilder private var profileManagementShortcuts: some View {
         if !account.isCoach {
+            NavigationLink {
+                WorkoutAnalysisHistoryView(history: history, clientEmail: account.email, isPreview: programs.isPreview)
+            } label: {
+                profileLink("Workout Analysis", icon: "chart.bar.xaxis")
+            }
+            .accessibilityIdentifier("profile.workoutAnalysis")
             Button {
                 isImportingWorkoutCSV = true
             } label: {

@@ -132,6 +132,15 @@ struct WorkoutAnalysis: Identifiable {
         completedAt: Date = Date(), history: [WorkoutHistorySession] = [], historyComplete: Bool = false,
         exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity()
     ) -> Self {
+        let session = savedSession(workoutTitle: workoutTitle, entryDate: entryDate, sessionID: sessionID,
+                                   drafts: drafts, durationSeconds: durationSeconds, gymName: gymName, completedAt: completedAt)
+        return Self(session: session, exerciseIdentity: exerciseIdentity, history: history, historyComplete: historyComplete)
+    }
+
+    private static func savedSession(
+        workoutTitle: String, entryDate: String, sessionID: UUID?, drafts: [WorkoutSetDraft],
+        durationSeconds: Int?, gymName: String?, completedAt: Date
+    ) -> WorkoutHistorySession {
         let records = drafts.enumerated().compactMap { index, draft -> WorkoutHistoryRecord? in
             guard draft.isCompleted, draft.containsEntry else { return nil }
             let timed = draft.setType == .timed
@@ -146,8 +155,51 @@ struct WorkoutAnalysis: Identifiable {
                 setType: draft.setType, durationSeconds: timed ? draft.durationValue : nil,
                 workoutDurationSeconds: durationSeconds.map(Double.init), progressionTarget: draft.progressionTarget)
         }
-        let session = WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: records)
-        return Self(session: session, exerciseIdentity: exerciseIdentity, history: history, historyComplete: historyComplete)
+        return WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: records)
+    }
+
+    static func queuedHistory(_ queue: [OfflineWorkoutSession], email: String) -> [WorkoutHistorySession] {
+        let email = ContinuitySync.normalize(email: email)
+        return queue.compactMap { pending in
+            guard pending.isFinished, ContinuitySync.normalize(email: pending.clientEmail) == email else { return nil }
+            let exercises = pending.restoredExercises
+            let drafts = pending.loggableSets.map { set in
+                var draft = set.draft(exercises: exercises)
+                draft.isCompleted = true
+                return draft
+            }
+            let session = savedSession(workoutTitle: pending.workoutTitle, entryDate: pending.entryDate,
+                                       sessionID: pending.stableSessionID, drafts: drafts,
+                                       durationSeconds: pending.workoutDurationSeconds, gymName: pending.gymName,
+                                       completedAt: pending.updatedAt)
+            return canAnalyze(session) ? session : nil
+        }
+    }
+
+    static func savedHistory(_ history: [WorkoutHistorySession], queued: [WorkoutHistorySession]) -> [WorkoutHistorySession] {
+        let syncedIDs = Set(history.filter(canAnalyze).compactMap(\.sessionID))
+        let unsynced = queued.filter { $0.sessionID.map { !syncedIDs.contains($0) } ?? false }
+        let unsyncedIDs = Set(unsynced.compactMap(\.sessionID))
+        return history.filter { $0.sessionID.map { !unsyncedIDs.contains($0) } ?? true } + unsynced
+    }
+
+    static func savedAnalyses(in sessions: [WorkoutHistorySession], activeSessionID: UUID?) -> [WorkoutHistorySession] {
+        sessions.filter { canAnalyze($0) && (activeSessionID == nil || $0.sessionID != activeSessionID) }
+            .sorted {
+                if $0.entryDate != $1.entryDate { return $0.entryDate > $1.entryDate }
+                let left = completionTime($0) ?? .distantPast
+                let right = completionTime($1) ?? .distantPast
+                if left != right { return left > right }
+                return $0.id < $1.id
+            }
+    }
+
+    static func atCompletion(
+        _ session: WorkoutHistorySession, exerciseIdentity: ExerciseHistoryIdentity,
+        history: [WorkoutHistorySession], historyComplete: Bool
+    ) -> Self {
+        Self(session: session, exerciseIdentity: exerciseIdentity, history: history, historyComplete: historyComplete,
+             now: completionTime(session) ?? WorkoutHistoryFormat.dateValue(session.entryDate) ?? Date())
     }
 
     init(session: WorkoutHistorySession, exerciseIdentity: ExerciseHistoryIdentity = ExerciseHistoryIdentity(),
@@ -864,6 +916,111 @@ struct WorkoutAnalysisButton: View {
         .sheet(item: $analysis) { analysis in
             WorkoutAnalysisView(analysis: analysis)
                 .presentationDetents([.large])
+        }
+    }
+}
+
+struct WorkoutAnalysisHistoryView: View {
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkout
+    @ObservedObject var history: WorkoutHistoryStore
+    let clientEmail: String
+    let isPreview: Bool
+    @StateObject private var library = ExerciseLibraryStore()
+    @State private var queued: [WorkoutHistorySession] = []
+    @State private var didLoadQueue = false
+    @State private var analysis: WorkoutAnalysis?
+
+    var body: some View {
+        let sessions = WorkoutAnalysis.savedHistory(history.sessions, queued: queued)
+        let available = WorkoutAnalysis.savedAnalyses(in: sessions, activeSessionID: activeWorkout?.session?.id)
+        ScrollView {
+            if available.isEmpty {
+                emptyState
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(available) { session in
+                        Button {
+                            analysis = WorkoutAnalysis.atCompletion(
+                                session, exerciseIdentity: ExerciseHistoryIdentity(approvedExercises: library.exercises),
+                                history: sessions, historyComplete: history.hasCompleteHistory
+                            )
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "chart.bar.xaxis")
+                                    .foregroundStyle(Color.fwbHeading)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                                        .font(FWBFont.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.fwbInk)
+                                    Text(WorkoutHistoryFormat.date(session.entryDate))
+                                        .font(FWBFont.footnote)
+                                        .foregroundStyle(Color.fwbMuted)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(FWBFont.footnote.weight(.semibold))
+                                    .foregroundStyle(Color.fwbMuted)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 54)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this workout’s analysis")
+                        .accessibilityIdentifier("profile.workoutAnalysis.session")
+                        FWBRule()
+                    }
+                }
+                .padding(FWBLayout.pagePadding)
+            }
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle("Workout Analysis")
+        .navigationBarTitleDisplayMode(.inline)
+        .clientCloseNavigation(true, accessibilityID: "profile.workoutAnalysis.close")
+        .task {
+            guard !isPreview else { return }
+            async let refreshLibrary: Void = library.loadIfNeeded()
+            await refresh()
+            await refreshLibrary
+        }
+        .refreshable { await refresh(forceReload: true) }
+        .sheet(item: $analysis) { analysis in
+            WorkoutAnalysisView(analysis: analysis)
+                .presentationDetents([.large])
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if !isPreview && (!didLoadQueue || history.state == .loading || history.state == .idle) {
+            ProgressView("Loading workout analysis…")
+                .frame(maxWidth: .infinity)
+                .padding(28)
+        } else if case .failed(let message) = history.state {
+            ContentUnavailableView {
+                Label("Couldn’t load workout analysis", systemImage: "chart.bar.xaxis")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Retry") { Task { await refresh() } }
+            }
+        } else {
+            ContentUnavailableView("No workout analyses yet", systemImage: "chart.bar.xaxis",
+                                   description: Text("Finish a workout to see its analysis here."))
+        }
+    }
+
+    private func refresh(forceReload: Bool = false) async {
+        guard !isPreview else { return }
+        let queue = await OfflineWorkoutRepository.shared.queuedSessions()
+        guard !Task.isCancelled else { return }
+        queued = WorkoutAnalysis.queuedHistory(queue, email: clientEmail)
+        didLoadQueue = true
+        if forceReload || !history.hasCompleteHistory {
+            await history.reload(email: clientEmail)
         }
     }
 }

@@ -257,6 +257,59 @@ final class WorkoutAnalysisTests: XCTestCase {
         XCTAssertFalse(WorkoutAnalysis.canAnalyze(history(sessionID: UUID(), completedAt: nil, sourceVersion: 1)))
         XCTAssertFalse(WorkoutAnalysis.canAnalyze(history(sessionID: nil, completedAt: nil, sourceVersion: 1)))
     }
+
+    func testProfileAnalysisIncludesOnlyFinishedQueuedWorkoutsForTheSignedInAccount() throws {
+        let press = Exercise(code: "A1", name: "Incline Barbell Bench Press")
+        let logged = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "100", reps: "10", isCompleted: true)
+        let draft = WorkoutSetDraft(exercise: press, setNumber: 2, weight: "110", reps: "8")
+        let completed = analysisDate(day: 22)
+
+        func pending(email: String, finished: Bool) -> OfflineWorkoutSession {
+            OfflineWorkoutSession(clientEmail: email, entryDate: "2026-11-22", workoutTitle: "Upper Body",
+                                  gymName: "Fitness SF", exercises: [press], drafts: [logged, draft],
+                                  updatedAt: completed, isFinished: finished,
+                                  workoutDurationSeconds: 1800, loggedSetsOnly: true)
+        }
+
+        let own = pending(email: "client@example.com", finished: true)
+        let queued = WorkoutAnalysis.queuedHistory(
+            [own, pending(email: own.clientEmail, finished: false), pending(email: "other@example.com", finished: true)],
+            email: " Client@Example.com "
+        )
+
+        XCTAssertEqual(queued.map(\.sessionID), [own.stableSessionID])
+        let saved = try XCTUnwrap(queued.first)
+        XCTAssertEqual(saved.records.compactMap(\.setID), [logged.id])
+        XCTAssertEqual(saved.records.first?.completedAt, completed)
+        XCTAssertEqual(saved.workoutDurationSeconds, 1800)
+        XCTAssertEqual(saved.gymName, "Fitness SF")
+    }
+
+    func testProfileAnalysisKeepsOneCopyAcrossSyncAndExcludesTheActiveWorkout() throws {
+        let older = loggedPress(day: 19)
+        let active = loggedPress(day: 23)
+        let unfinished = loggedPress(day: 21, completed: false)
+        let id = try XCTUnwrap(unfinished.sessionID)
+        let press = Exercise(code: "A1", name: "Incline Barbell Bench Press")
+        let draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "100", reps: "10", isCompleted: true)
+        let finished = OfflineWorkoutSession(
+            clientEmail: "client@example.com", sessionID: id, entryDate: unfinished.entryDate,
+            workoutTitle: unfinished.workoutTitle, exercises: [press], drafts: [draft],
+            updatedAt: analysisDate(day: 21), isFinished: true
+        )
+        let queued = WorkoutAnalysis.queuedHistory([finished], email: finished.clientEmail)
+        let duringSync = WorkoutAnalysis.savedHistory([older, unfinished, active], queued: queued)
+        let available = WorkoutAnalysis.savedAnalyses(in: duringSync, activeSessionID: active.sessionID)
+        XCTAssertEqual(available.map(\.sessionID), [id, older.sessionID])
+        XCTAssertEqual(available.first?.records.first?.completedAt, finished.updatedAt)
+
+        let synced = WorkoutHistorySession(entryDate: unfinished.entryDate, workoutTitle: unfinished.workoutTitle,
+            records: [WorkoutHistoryRecord(sessionID: id, entryDate: unfinished.entryDate, workoutTitle: unfinished.workoutTitle,
+                exerciseCode: "A1", exerciseName: press.name, setNumber: 1, weightUsed: 105, reps: 10, notes: nil,
+                completedAt: finished.updatedAt)])
+        let afterSync = WorkoutAnalysis.savedHistory([older, synced], queued: queued)
+        XCTAssertEqual(WorkoutAnalysis.savedAnalyses(in: afterSync, activeSessionID: nil), [synced, older])
+    }
 }
 
 final class FeedbackParityTests: XCTestCase {
