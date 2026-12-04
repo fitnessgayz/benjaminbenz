@@ -1,4 +1,3 @@
-import Charts
 import CoreTransferable
 import Supabase
 import SwiftUI
@@ -43,10 +42,12 @@ private struct WorkoutUnwrappedSummary: Decodable {
     let progress: Progress?
 
     var dateRange: String {
-        [start, end].map { day in
-            let date = try? Date(day, strategy: .iso8601.year().month().day().dateSeparator(.dash))
-            return date?.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day().year()) ?? day
-        }.joined(separator: " – ")
+        let parser = Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash)
+        let short = Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()
+        let full = short.year()
+        let startLabel = (try? Date(start, strategy: parser))?.formatted(start.prefix(4) == end.prefix(4) ? short : full) ?? start
+        let endLabel = (try? Date(end, strategy: parser))?.formatted(full) ?? end
+        return "\(startLabel) – \(endLabel)"
     }
 
     var streakLabel: String { streak == 1 ? "1 week" : "\(streak.formatted()) weeks" }
@@ -74,36 +75,61 @@ struct WorkoutUnwrappedView: View {
     }
 
     let account: SignedInAccount
+    @Environment(\.dismiss) private var dismiss
     @State private var state = LoadState.loading
     @State private var retry = 0
 
     var body: some View {
-        Group {
-            switch state {
-            case .loading:
-                SwiftUI.ProgressView("Loading your recap…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .unavailable:
-                FWBEmptyState(icon: "trophy", title: "Recap unavailable",
-                              message: "Workout Unwrapped isn’t available for this account.")
-            case .failed:
-                VStack(spacing: 16) {
-                    FWBEmptyState(icon: "wifi.exclamationmark", title: "Couldn’t load your recap",
-                                  message: "Try again to load Workout Unwrapped.")
-                    Button("Try again") { retry += 1 }
-                        .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            recapHeader
+            Group {
+                switch state {
+                case .loading:
+                    SwiftUI.ProgressView("Loading your recap…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .unavailable:
+                    FWBEmptyState(icon: "trophy", title: "Recap unavailable",
+                                  message: "Workout Unwrapped isn’t available for this account.")
+                case .failed:
+                    VStack(spacing: 16) {
+                        FWBEmptyState(icon: "wifi.exclamationmark", title: "Couldn’t load your recap",
+                                      message: "Try again to load Workout Unwrapped.")
+                        Button("Try again") { retry += 1 }
+                            .buttonStyle(UnwrappedControlStyle(primary: true))
+                    }
+                case .loaded(let recap):
+                    WorkoutUnwrappedStory(recap: recap)
                 }
-            case .loaded(let recap):
-                WorkoutUnwrappedStory(recap: recap)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: 640)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, FWBLayout.pagePadding)
-        .foregroundStyle(Color.fwbInk)
-        .tint(Color.fwbActionTint)
-        .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Workout Unwrapped"))
+        .foregroundStyle(UnwrappedPalette.paper)
+        .tint(UnwrappedPalette.blue)
+        .background(UnwrappedPalette.charcoal.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .toolbar(.hidden, for: .navigationBar)
+        .hidesClientTabDock()
         .task(id: retry) { await load() }
+    }
+
+    private var recapHeader: some View {
+        HStack(spacing: 7) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Exit Workout Unwrapped")
+            Text(FWBBrand.productName).font(.caption.weight(.heavy)).tracking(2)
+            Spacer(minLength: 5)
+            Text("Lifetime recap").font(.caption).foregroundStyle(UnwrappedPalette.muted)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 22)
     }
 
     @MainActor
@@ -135,24 +161,52 @@ struct WorkoutUnwrappedView: View {
     }
 }
 
+private enum UnwrappedPalette {
+    static let charcoal = color(0x15171b)
+    static let blue = color(0x37a6ff)
+    static let frost = color(0xa9dcff)
+    static let paper = color(0xf4f3ee)
+    static let muted = color(0xbdc8d8)
+    static let line = color(0x3d4b5e)
+    static let deep = color(0x101a29)
+
+    static func color(_ hex: UInt32) -> Color {
+        Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+}
+
 private struct WorkoutUnwrappedStory: View {
     private enum Card: Int, CaseIterable {
-        case cover, volume, consistency, lifts, progress, share
+        case cover, percentile, rhythm, volume, lifts, progress
 
         var title: String {
             switch self {
-            case .cover: "Your recap"
-            case .volume: "Total lifted"
-            case .consistency: "Consistency"
-            case .lifts: "Most-logged lifts"
-            case .progress: "Progress"
-            case .share: "Share recap"
+            case .cover: "Workout Unwrapped"
+            case .percentile: "Lifting percentile"
+            case .rhythm: "Training rhythm"
+            case .volume: "Strength volume"
+            case .lifts: "Most logged lifts"
+            case .progress: "Progress spotlight"
+            }
+        }
+
+        var gradient: (UInt32, UnitPoint) {
+            switch self {
+            case .cover: (0x204d80, UnitPoint(x: 0.62, y: 0.18))
+            case .percentile: (0x214b79, UnitPoint(x: 0.48, y: 0.32))
+            case .rhythm: (0x1d3860, .topTrailing)
+            case .volume: (0x235783, UnitPoint(x: 1, y: 0.28))
+            case .lifts: (0x263856, UnitPoint(x: 0, y: 0.18))
+            case .progress: (0x123d58, UnitPoint(x: 1, y: 0.3))
             }
         }
     }
 
     let recap: WorkoutUnwrappedSummary
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .largeTitle) private var coverSize: CGFloat = 51
+    @ScaledMetric(relativeTo: .largeTitle) private var headingSize: CGFloat = 37
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 55
     @State private var current = Card.cover
     @State private var answer: String?
     @AccessibilityFocusState private var headingFocused: Bool
@@ -162,190 +216,518 @@ private struct WorkoutUnwrappedStory: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 5) {
-                ForEach(Card.allCases, id: \.self) { card in
-                    Button { show(card) } label: {
-                        Capsule()
-                            .fill(card == current ? Color.fwbActionTint : Color.fwbBorder)
-                            .overlay {
-                                if card == current { Capsule().strokeBorder(Color.fwbInk, lineWidth: 1) }
-                            }
-                            .frame(height: 5)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(card.title), card \(card.rawValue + 1) of \(Card.allCases.count)")
-                    .accessibilityAddTraits(card == current ? .isSelected : [])
-                }
-            }
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(current.title)
-                        .font(FWBFont.largeTitle.weight(.heavy))
-                        .fwbPageTitleHighlight()
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityFocused($headingFocused)
+        VStack(spacing: 0) {
+            progressIndicators
+            GeometryReader { viewport in
+                ScrollView {
                     cardContent
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 22)
+                        .frame(minHeight: viewport.size.height, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 22))
-                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Color.fwbBorder) }
+                .scrollBounceBehavior(.basedOnSize)
                 .id(current)
-
-                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
-                    : AnyLayout(HStackLayout(spacing: 12))
-                layout {
-                    if let previous = Card(rawValue: current.rawValue - 1) {
-                        Button("Previous") { show(previous) }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .buttonStyle(.bordered)
-                    }
-                    Button(current == .cover ? "Start recap" : current == .share ? "Replay" : "Next") {
-                        if current == .share { answer = nil }
-                        show(Card(rawValue: current.rawValue + 1) ?? .cover)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("workoutUnwrapped.next")
+                .background {
+                    let (color, center) = current.gradient
+                    RadialGradient(
+                        colors: [UnwrappedPalette.color(color), UnwrappedPalette.deep],
+                        center: center, startRadius: 8, endRadius: max(270, viewport.size.width * 1.05)
+                    )
+                    .accessibilityHidden(true)
                 }
-                .padding(.vertical, 12)
+                .simultaneousGesture(DragGesture(minimumDistance: 28).onEnded { gesture in
+                    let movement = gesture.translation
+                    guard !textSize.isAccessibilitySize, current != .rhythm || recap.months.count <= 5,
+                          abs(movement.width) > 1.5 * abs(movement.height) else { return }
+                    if let card = Card(rawValue: current.rawValue + (movement.width < 0 ? 1 : -1)) {
+                        show(card)
+                    }
+                })
             }
-            .defaultScrollAnchor(.top)
-            .id(current)
-            .observesClientTabDockScroll()
+            footer
         }
         .onChange(of: current) { _, _ in headingFocused = true }
+    }
+
+    private var progressIndicators: some View {
+        HStack(spacing: 8) {
+            ForEach(Card.allCases, id: \.self) { card in
+                Button { show(card) } label: {
+                    Capsule()
+                        .fill(card == current ? UnwrappedPalette.blue :
+                              card.rawValue < current.rawValue ? UnwrappedPalette.frost : UnwrappedPalette.line)
+                        .frame(height: card == current ? 5 : 4)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(card.title), card \(card.rawValue + 1) of \(Card.allCases.count)")
+                .accessibilityAddTraits(card == current ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            UnwrappedPalette.line.frame(height: 1).accessibilityHidden(true)
+            HStack(spacing: 12) {
+                Button("Back") {
+                    if let previous = Card(rawValue: current.rawValue - 1) { show(previous) }
+                }
+                .buttonStyle(UnwrappedControlStyle(primary: false))
+                .disabled(current == .cover)
+                Spacer(minLength: 0)
+                Button {
+                    if current == .progress { answer = nil }
+                    show(Card(rawValue: current.rawValue + 1) ?? .cover)
+                } label: {
+                    Label(current == .cover ? "Start recap" : current == .progress ? "Replay" : "Next",
+                          systemImage: current == .progress ? "arrow.counterclockwise" : "arrow.right")
+                        .labelStyle(UnwrappedTrailingIconLabelStyle())
+                }
+                .buttonStyle(UnwrappedControlStyle(primary: true))
+                .accessibilityIdentifier("workoutUnwrapped.next")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .background(UnwrappedPalette.charcoal)
     }
 
     private func show(_ card: Card) { current = card }
 
     @ViewBuilder
     private var cardContent: some View {
-        switch current {
-        case .cover:
-            Image("LaunchPulseMark")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 64, height: 64)
-                .foregroundStyle(Color.fwbActionTint)
-                .accessibilityHidden(true)
-            stat(recap.name, "Your lifetime training on GRUNTR")
-            Text(recap.dateRange).foregroundStyle(Color.fwbTextMuted)
-        case .volume:
-            stat(recap.volumeLabel, "Total lifetime lifting volume")
-            if let comparison = recap.volumeComparison { Text(comparison) }
-            if let percentile = recap.percentile, let cohort = recap.cohortSize {
-                stat(percentile.formatted(.number), "Percentile among \(cohort.formatted()) eligible GRUNTR members")
+        if current == .cover {
+            cover
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                kicker(current == .percentile ? "Your GRUNTR rank" : current.title)
+                switch current {
+                case .percentile: percentile
+                case .rhythm: rhythm
+                case .volume: volume
+                case .lifts: lifts
+                case .progress: progress
+                case .cover: EmptyView()
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var cover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            UnwrappedOrbitArt(mark: true)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+            Spacer(minLength: 34)
+            kicker(recap.name)
+            VStack(alignment: .leading, spacing: -2) {
+                Text("Workout").foregroundStyle(UnwrappedPalette.paper)
+                Text("Unwrapped.").foregroundStyle(UnwrappedPalette.blue)
+            }
+            .font(.system(size: coverSize, weight: .black))
+            .tracking(-coverSize * 0.047)
+            .lineLimit(1)
+            .minimumScaleFactor(0.48)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Workout Unwrapped")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($headingFocused)
+            Text(recap.dateRange)
+                .font(.headline.weight(.bold))
+                .padding(.top, 6)
+            Text("Your training since your first completed GRUNTR log.")
+                .font(.body)
+                .foregroundStyle(UnwrappedPalette.muted)
+                .frame(maxWidth: 280, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var percentile: some View {
+        Group {
+            UnwrappedOrbitArt(mark: false).frame(maxWidth: .infinity)
+            if let rank = recap.percentile, let cohort = recap.cohortSize {
+                let number = rank.formatted()
+                let ordinal = NumberFormatter.localizedString(from: NSNumber(value: rank), number: .ordinal)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 9) { rankText(number: number, ordinal: ordinal) }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 3) { rankText(number: number, ordinal: ordinal) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(ordinal) percentile")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($headingFocused)
+                Text("Lifetime lifting volume among \(cohort.formatted()) GRUNTR members eligible for Unwrapped.")
+                    .foregroundStyle(UnwrappedPalette.muted)
             } else {
+                heading("Lifting percentile")
                 Text("A percentile requires logged lifting volume and a comparison group.")
-                    .foregroundStyle(Color.fwbTextMuted)
+                    .foregroundStyle(UnwrappedPalette.muted)
             }
-        case .consistency:
-            stat(recap.streakLabel, "Longest weekly workout streak")
-            LabeledContent("Workouts", value: recap.workouts.formatted())
-            LabeledContent("Training days", value: recap.days.formatted())
-            monthlyActivity
-        case .lifts:
-            LabeledContent("Strength sets", value: recap.sets.formatted())
-            LabeledContent("Reps", value: recap.reps.formatted(.number.precision(.fractionLength(0...1))))
-            ForEach(recap.lifts, id: \.key) { lift in
-                VStack(alignment: .leading, spacing: 5) {
-                    LabeledContent(lift.key.fwbTitleCased, value: lift.value == 1 ? "1 workout" : "\(lift.value.formatted()) workouts")
-                    SwiftUI.ProgressView(value: Double(lift.value), total: Double(max(1, recap.lifts.first?.value ?? 0)))
-                        .accessibilityHidden(true)
-                }
-            }
-            if recap.lifts.isEmpty { Text("Add working sets to see your most-logged lifts.") }
-        case .progress:
-            if let progress = recap.progress {
-                let reps = progress.reps.formatted(.number.precision(.fractionLength(0...1)))
-                stat("+\(progress.gain.formatted(.number.precision(.fractionLength(0...1)))) lb",
-                     "From first to best at \(reps) reps")
-                Text(progress.name.fwbTitleCased).font(FWBFont.headline.weight(.bold))
-                Chart {
-                    ForEach(progress.points, id: \.key) { point in
-                        if let date = point.date {
-                            LineMark(x: .value("Date", date), y: .value("Pounds", point.value))
-                                .foregroundStyle(Color.fwbActionTint)
-                            PointMark(x: .value("Date", date), y: .value("Pounds", point.value))
-                                .foregroundStyle(Color.fwbActionTint)
-                        }
-                    }
-                }
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-                .environment(\.timeZone, .gmt)
-                .frame(minHeight: 160)
-                .accessibilityLabel("Lifting progress in pounds")
-            } else {
-                stat(recap.streakLabel, "You kept showing up. This was your longest streak of weeks with a completed workout.")
-            }
-        case .share:
-            Text(FWBBrand.promise).font(FWBFont.title2.weight(.bold))
-            Text("Create an image of your training highlights to share from your iPhone.")
-                .foregroundStyle(Color.fwbTextMuted)
-            WorkoutUnwrappedShareButton(recap: recap)
+            rule
+            Text("\(Text(recap.volumeLabel).fontWeight(.bold))\(Text(" logged by \(recap.name)").foregroundColor(UnwrappedPalette.muted))")
         }
     }
 
     @ViewBuilder
-    private var monthlyActivity: some View {
-        if answer == nil, rankedMonths.count > 1, rankedMonths[0].value > rankedMonths[1].value {
-            Text("Which month had the most workouts?").font(FWBFont.headline.weight(.bold))
-            ForEach(rankedMonths.prefix(3).sorted { $0.key < $1.key }, id: \.key) { month in
-                Button(monthLabel(month)) {
-                    guard let winner = rankedMonths.first else { return }
-                    let prefix = month.key == winner.key ? "You got it. " : ""
-                    answer = "\(prefix)\(monthLabel(winner)) led with \(winner.value.formatted()) workouts."
-                    if let answer { AccessibilityNotification.Announcement(answer).post() }
+    private func rankText(number: String, ordinal: String) -> some View {
+        if ordinal.hasPrefix(number), ordinal != number {
+            let suffix = String(ordinal.dropFirst(number.count))
+            let numeral = Text(number).font(.system(size: numberSize, weight: .black)).tracking(-numberSize * 0.04)
+            let raisedSuffix = Text(suffix).font(.title3.weight(.heavy)).baselineOffset(numberSize * 0.42)
+            Text("\(numeral)\(raisedSuffix)")
+                .foregroundStyle(UnwrappedPalette.frost)
+        } else {
+            Text(ordinal)
+                .font(.system(size: numberSize, weight: .black))
+                .tracking(-numberSize * 0.04)
+                .foregroundStyle(UnwrappedPalette.frost)
+        }
+        Text("percentile")
+            .font(.title2.weight(.heavy))
+            .foregroundStyle(UnwrappedPalette.frost)
+    }
+
+    private var rhythm: some View {
+        Group {
+            heading("You showed up.")
+            hero(recap.workouts.formatted(), "workouts completed")
+            rule
+            pair("Training days", recap.days.formatted(), "Longest weekly streak", recap.streakLabel)
+            rule
+            if answer == nil, rankedMonths.count > 1, rankedMonths[0].value > rankedMonths[1].value {
+                Text("Guess your busiest month").font(.headline.weight(.bold))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { monthOptions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) { monthOptions }
                 }
-                .buttonStyle(.bordered)
+            } else if !recap.months.isEmpty {
+                Text(answer ?? "Workouts by month")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(UnwrappedPalette.frost)
+                UnwrappedBarChart(title: "Monthly workout counts", entries: recap.months.map { month in
+                    .init(id: month.key, caption: month.date?.formatted(monthFormat) ?? month.key,
+                          value: Double(month.value), label: month.value.formatted())
+                })
             }
-        } else if !recap.months.isEmpty {
-            Text(answer ?? "Workouts by month").font(FWBFont.headline.weight(.bold))
-            Chart {
-                ForEach(recap.months, id: \.key) { month in
-                    if let date = month.date {
-                        BarMark(x: .value("Month", date, unit: .month), y: .value("Workouts", month.value))
-                            .foregroundStyle(Color.fwbActionTint)
-                    }
-                }
-            }
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-            .environment(\.timeZone, .gmt)
-            .frame(minHeight: 160)
-            .accessibilityLabel("Workouts by month")
         }
     }
 
-    private func monthLabel(_ month: WorkoutUnwrappedSummary.Sample<Int>) -> String {
-        month.date?.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).year()) ?? month.key
+    private var monthOptions: some View {
+        ForEach(rankedMonths.prefix(3).sorted { $0.key < $1.key }, id: \.key) { month in
+            Button(month.date?.formatted(fullMonthFormat) ?? month.key) {
+                guard let winner = rankedMonths.first else { return }
+                let name = winner.date?.formatted(fullMonthFormat) ?? winner.key
+                let prefix = month.key == winner.key ? "You got it. " : ""
+                let result = "\(prefix)\(name) led with \(winner.value.formatted()) workouts."
+                answer = result
+                AccessibilityNotification.Announcement(result).post()
+            }
+            .buttonStyle(UnwrappedControlStyle(primary: false))
+        }
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(FWBFont.title.weight(.heavy))
-                .foregroundStyle(Color.fwbActionTint)
-            Text(label).font(FWBFont.body).foregroundStyle(Color.fwbTextMuted)
+    private var volume: some View {
+        Group {
+            heading("The work adds up.")
+            hero(recap.volume.formatted(.number.precision(.fractionLength(0))), "total strength volume", unit: " lb")
+            if let comparison = recap.volumeComparison {
+                VStack(alignment: .leading, spacing: 4) {
+                    UnwrappedWhaleArt()
+                    Text(comparison).font(.title3.weight(.bold)).foregroundStyle(UnwrappedPalette.frost)
+                    Text("330,000 lb per whale as a reference").font(.caption).foregroundStyle(UnwrappedPalette.muted)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(UnwrappedPalette.color(0x14324a), in: RoundedRectangle(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(UnwrappedPalette.blue.opacity(0.35)) }
+            }
+            rule
+            pair("Strength sets", recap.sets.formatted(), "Reps logged", recap.reps.formatted(decimalFormat))
+            rule
+            note("Volume adds up weight × reps across recorded strength sets.")
+        }
+    }
+
+    private var lifts: some View {
+        Group {
+            if let favorite = recap.lifts.first {
+                heading(favorite.key.localizedCaseInsensitiveContains("hip thrust") ? "Hip Thrust Headliner." : "In heavy rotation.")
+                ForEach(recap.lifts, id: \.key) { lift in
+                    let workouts = lift.value.formatted() + (lift.value == 1 ? " workout" : " workouts")
+                    VStack(alignment: .leading, spacing: 7) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(lift.key.fwbTitleCased).font(.headline.weight(.semibold))
+                                Spacer(minLength: 8)
+                                Text(workouts).font(.subheadline).foregroundStyle(UnwrappedPalette.frost)
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(lift.key.fwbTitleCased).font(.headline.weight(.semibold))
+                                Text(workouts).font(.subheadline).foregroundStyle(UnwrappedPalette.frost)
+                            }
+                        }
+                        GeometryReader { proxy in
+                            Capsule().fill(UnwrappedPalette.blue)
+                                .frame(width: proxy.size.width * CGFloat(lift.value) / CGFloat(max(1, favorite.value)))
+                        }
+                        .frame(height: 7)
+                        .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                note("Ranked by workout count, with logged sets breaking ties.")
+            } else {
+                heading("Every session counts.")
+                note("Add working sets to see your most-logged lifts.")
+            }
+        }
+    }
+
+    private var progress: some View {
+        Group {
+            if let lift = recap.progress {
+                let best = lift.points.map(\.value).max() ?? 0
+                let first = lift.points.first?.value ?? 0
+                let doubled = first > 0 && abs(best / first - 2) < 0.015
+                let reps = lift.reps.formatted(decimalFormat)
+                heading(doubled ? "Twice the weight." : "Stronger than before.")
+                Text(lift.name.fwbTitleCased).font(.headline.weight(.bold))
+                hero("+\(lift.gain.formatted(decimalFormat))", "from first to best at \(reps) reps", unit: " lb")
+                Text("Best \(reps)-rep set on each day").font(.subheadline.weight(.bold))
+                UnwrappedBarChart(title: "\(lift.name) weight over time", entries: progressEntries(lift))
+                note("Same exercise, same gym.")
+            } else {
+                heading("You kept showing up.")
+                hero(recap.streakLabel, "your longest streak of weeks with a completed workout")
+            }
+            Spacer(minLength: 6)
+            Text(FWBBrand.promise).font(.headline.weight(.heavy)).foregroundStyle(UnwrappedPalette.frost)
+            WorkoutUnwrappedShareButton(recap: recap)
+        }
+    }
+
+    private func progressEntries(_ progress: WorkoutUnwrappedSummary.Progress) -> [UnwrappedBarChart.Entry] {
+        let points = progress.points
+        guard let bestValue = points.map(\.value).max(), let bestIndex = points.firstIndex(where: { $0.value == bestValue }) else { return [] }
+        let throughBest = points[...bestIndex]
+        let displayed = throughBest.count > 5 ? Array(throughBest.prefix(1)) + Array(throughBest.suffix(4)) : Array(throughBest)
+        return displayed.map { point in
+            let date = point.date?.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()) ?? point.key
+            return .init(id: point.key, caption: date, value: point.value, label: "\(point.value.formatted(decimalFormat)) lb")
+        }
+    }
+
+    private var decimalFormat: FloatingPointFormatStyle<Double> { .number.precision(.fractionLength(0...1)) }
+    private var hasMultipleYears: Bool { Set(recap.months.map { $0.key.prefix(4) }).count > 1 }
+    private var monthFormat: Date.FormatStyle {
+        let format = Date.FormatStyle(timeZone: .gmt).month(.abbreviated)
+        return hasMultipleYears ? format.year(.twoDigits) : format
+    }
+    private var fullMonthFormat: Date.FormatStyle {
+        let format = Date.FormatStyle(timeZone: .gmt).month(.wide)
+        return hasMultipleYears ? format.year() : format
+    }
+
+    private func kicker(_ text: String) -> some View {
+        Text(text.uppercased()).font(.caption.weight(.heavy)).tracking(2.0).foregroundStyle(UnwrappedPalette.frost)
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: headingSize, weight: .black))
+            .tracking(-headingSize * 0.047)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($headingFocused)
+    }
+
+    private func hero(_ amount: String, _ label: String, unit: String = "") -> some View {
+        let numeral = Text(amount).font(.system(size: numberSize, weight: .black)).tracking(-numberSize * 0.045)
+        let unitLabel = Text(unit).font(.title2.weight(.heavy))
+        return VStack(alignment: .leading, spacing: 1) {
+            Text("\(numeral)\(unitLabel)")
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .foregroundStyle(UnwrappedPalette.frost)
+            Text(label).foregroundStyle(UnwrappedPalette.muted)
         }
         .accessibilityElement(children: .combine)
     }
+
+    private func pair(_ first: String, _ firstValue: String, _ second: String, _ secondValue: String) -> some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        return layout {
+            pairValue(first, firstValue)
+            pairValue(second, secondValue)
+        }
+    }
+
+    private func pairValue(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.footnote).foregroundStyle(UnwrappedPalette.muted)
+            Text(value).font(.title2.weight(.heavy))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rule: some View { UnwrappedPalette.line.frame(height: 1).accessibilityHidden(true) }
+    private func note(_ text: String) -> some View { Text(text).font(.footnote).foregroundStyle(UnwrappedPalette.muted) }
 }
 
-#Preview("Lifetime recap") {
+private struct UnwrappedControlStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    let primary: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.bold))
+            .foregroundStyle(primary ? UnwrappedPalette.charcoal : UnwrappedPalette.paper)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(minHeight: 46)
+            .background(primary ? UnwrappedPalette.blue : Color.clear, in: RoundedRectangle(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(primary ? Color.clear : UnwrappedPalette.line) }
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+    }
+}
+
+private struct UnwrappedTrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            configuration.title
+            configuration.icon.accessibilityHidden(true)
+        }
+    }
+}
+
+private struct UnwrappedOrbitArt: View {
+    let mark: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = min(proxy.size.width * 0.85, mark ? 290 : 235)
+            ZStack {
+                RadialGradient(colors: [UnwrappedPalette.blue.opacity(0.34), .clear],
+                               center: .center, startRadius: 4, endRadius: width * 0.46)
+                Ellipse().strokeBorder(UnwrappedPalette.frost.opacity(0.37))
+                    .frame(width: width, height: width * 0.48)
+                    .rotationEffect(.degrees(-21))
+                Ellipse().strokeBorder(UnwrappedPalette.frost.opacity(0.31))
+                    .frame(width: width, height: width * 0.45)
+                    .rotationEffect(.degrees(21))
+                if mark {
+                    Image("WorkoutUnwrappedMark")
+                        .resizable().interpolation(.high).scaledToFit()
+                        .frame(width: width * 0.42)
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(UnwrappedPalette.frost.opacity(0.30)) }
+                        .rotationEffect(.degrees(-9))
+                        .shadow(color: UnwrappedPalette.blue.opacity(0.30), radius: 18)
+                } else {
+                    Image(systemName: "trophy").font(.system(size: 52, weight: .light)).foregroundStyle(UnwrappedPalette.frost)
+                    Circle().fill(UnwrappedPalette.frost).frame(width: 6, height: 6).offset(x: -width * 0.43, y: 29)
+                    RoundedRectangle(cornerRadius: 2).fill(UnwrappedPalette.frost).frame(width: 8, height: 8)
+                        .rotationEffect(.degrees(45)).offset(x: width * 0.38, y: -33)
+                    Circle().fill(UnwrappedPalette.frost).frame(width: 4, height: 4).offset(x: width * 0.28, y: 50)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(height: mark ? 188 : 154)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct UnwrappedWhaleArt: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let width = min(260, proxy.size.width)
+            ZStack {
+                whale(width: width * 0.8, rotation: -7).offset(x: width * 0.12, y: -15)
+                whale(width: width * 0.78, rotation: -5).offset(x: -width * 0.12, y: 16).opacity(0.8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .blendMode(.screen)
+        }
+        .frame(height: 96)
+        .accessibilityHidden(true)
+    }
+
+    private func whale(width: CGFloat, rotation: Double) -> some View {
+        Image("WorkoutUnwrappedWhale").resizable().scaledToFit().frame(width: width)
+            .grayscale(1).colorInvert().colorMultiply(UnwrappedPalette.frost)
+            .rotationEffect(.degrees(rotation))
+    }
+}
+
+private struct UnwrappedBarChart: View {
+    struct Entry: Identifiable {
+        let id: String
+        let caption: String
+        let value: Double
+        let label: String
+    }
+
+    let title: String
+    let entries: [Entry]
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var peak: Double { max(1, entries.map(\.value).max() ?? 0) }
+
+    var body: some View {
+        if !entries.isEmpty {
+            let shouldScroll = entries.count > 5 || textSize.isAccessibilitySize
+            Group {
+                if shouldScroll {
+                    ScrollView(.horizontal) { columns(minWidth: 64) }
+                } else {
+                    columns(minWidth: 0)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+        }
+    }
+
+    private func columns(minWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            ForEach(entries) { entry in
+                VStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(entry.value == peak ? UnwrappedPalette.blue : UnwrappedPalette.blue.opacity(0.57))
+                        .frame(height: max(1, 92 * entry.value / peak))
+                        .frame(height: 92, alignment: .bottom)
+                        .overlay(alignment: .bottom) { UnwrappedPalette.line.frame(height: 1) }
+                        .accessibilityHidden(true)
+                    Text(entry.label).font(.caption.weight(.bold))
+                    Text(entry.caption).font(.caption2).foregroundStyle(UnwrappedPalette.muted)
+                }
+                .frame(minWidth: minWidth, maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(entry.caption), \(entry.label)")
+            }
+        }
+    }
+}
+
+#Preview("Workout Unwrapped story") {
     WorkoutUnwrappedStory(recap: .init(
         name: "GRUNTR member", start: "2026-01-05", end: "2026-12-04",
         workouts: 96, days: 93, streak: 12, sets: 1340, reps: 12500, volume: 545900,
         percentile: 72, cohortSize: 100, months: [], lifts: [], progress: nil
     ))
-    .padding(.horizontal, FWBLayout.pagePadding)
-    .background(Color.fwbBackground)
+    .foregroundStyle(UnwrappedPalette.paper)
+    .background(UnwrappedPalette.charcoal)
 }
+
 
 private struct WorkoutUnwrappedShareButton: View {
     private struct ShareImage: Transferable {
@@ -366,9 +748,9 @@ private struct WorkoutUnwrappedShareButton: View {
                 ShareLink(item: ShareImage(png: bytes), preview: SharePreview("GRUNTR Workout Unwrapped")) {
                     Label("Share recap", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(UnwrappedControlStyle(primary: false))
             } else {
-                Button("Prepare share image") { renderImage() }.buttonStyle(.bordered)
+                Button("Prepare share image") { renderImage() }.buttonStyle(UnwrappedControlStyle(primary: false))
             }
         }
         .task { renderImage() }
@@ -381,13 +763,19 @@ private struct WorkoutUnwrappedShareButton: View {
             HStack(alignment: .center) {
                 Text(FWBBrand.productName).font(.system(.headline, design: .default).weight(.black))
                 Spacer(minLength: 0)
-                Image("LaunchPulseMark").renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: 42, height: 42).foregroundStyle(Color.fwbBrandPrimary)
+                Image("WorkoutUnwrappedMark").resizable().scaledToFit()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
             }
-            Text("Workout\nUnwrapped")
-                .font(.system(size: 53, weight: .black))
-                .foregroundStyle(Color.fwbBrandPrimary)
-            Text(recap.dateRange).font(.subheadline)
+            VStack(alignment: .leading, spacing: -2) {
+                Text("Workout")
+                Text("Unwrapped.").foregroundStyle(UnwrappedPalette.blue)
+            }
+            .font(.system(size: 53, weight: .black))
+            .tracking(-2.5)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            Text(recap.dateRange).font(.subheadline).foregroundStyle(UnwrappedPalette.muted)
             VStack(alignment: .leading, spacing: 12) {
                 LabeledContent("Workouts", value: recap.workouts.formatted())
                 LabeledContent("Longest streak", value: recap.streakLabel)
@@ -402,8 +790,11 @@ private struct WorkoutUnwrappedShareButton: View {
         }
         .padding(26)
         .frame(width: 360, height: 450)
-        .foregroundStyle(Color.fwbInk)
-        .background(Color.fwbCanvas.gradient)
+        .foregroundStyle(UnwrappedPalette.paper)
+        .background {
+            RadialGradient(colors: [UnwrappedPalette.color(0x204d80), UnwrappedPalette.charcoal],
+                           center: .topTrailing, startRadius: 6, endRadius: 460)
+        }
         .environment(\.colorScheme, .dark)
         .environment(\.dynamicTypeSize, .large)
         let renderer = ImageRenderer(content: canvas)

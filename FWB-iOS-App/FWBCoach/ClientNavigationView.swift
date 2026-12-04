@@ -190,6 +190,7 @@ private struct ClientTabDockScrollContext {
     let isMinimized: Bool
     let setPageVisible: (UUID, Bool) -> Void
     let setMinimized: (UUID, Bool) -> Void
+    let setPageHidesDock: (UUID, Bool) -> Void
 }
 
 private struct ClientTabDockScrollKey: EnvironmentKey {
@@ -287,6 +288,7 @@ struct ClientRootView: View {
     @State private var tabRootResetRequests: [ClientRootTab: UUID] = [:]
     @State private var isKeyboardVisible = false
     @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
+    @State private var dockHiddenByPages: [ClientRootTab: Set<UUID>] = [:]
     @State private var isDockMinimized = false
     @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
@@ -669,6 +671,7 @@ struct ClientRootView: View {
     private var showsDock: Bool {
         !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
             && selectedTab != .spotter
+            && dockHiddenByPages[selectedTab, default: []].isEmpty
     }
 
     private var activeDockPage: UUID? {
@@ -695,6 +698,13 @@ struct ClientRootView: View {
             setMinimized: { page, minimized in
                 guard tab == selectedTab, activeDockPage == page else { return }
                 isDockMinimized = minimized
+            },
+            setPageHidesDock: { page, hides in
+                if hides {
+                    dockHiddenByPages[tab, default: []].insert(page)
+                } else {
+                    dockHiddenByPages[tab]?.remove(page)
+                }
             }
         )
     }
@@ -1572,6 +1582,21 @@ extension View {
 
     func withoutClientTabDock() -> some View {
         environment(\.clientTabDockScroll, nil)
+    }
+
+    func hidesClientTabDock() -> some View {
+        modifier(ClientTabDockHiddenPage())
+    }
+}
+
+private struct ClientTabDockHiddenPage: ViewModifier {
+    @Environment(\.clientTabDockScroll) private var dock
+    @State private var page = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { dock?.setPageHidesDock(page, true) }
+            .onDisappear { dock?.setPageHidesDock(page, false) }
     }
 }
 
