@@ -668,6 +668,66 @@ private struct UnwrappedWhaleArt: View {
     }
 }
 
+private struct UnwrappedWaves: View {
+    var body: some View {
+        Canvas { context, size in
+            for (crest, opacity) in [(0.33, 0.20), (0.55, 0.37), (0.76, 0.48)] {
+                let line = wave(in: size, crest: crest)
+                var band = line
+                band.addLine(to: CGPoint(x: size.width, y: size.height))
+                band.addLine(to: CGPoint(x: 0, y: size.height))
+                band.closeSubpath()
+                context.fill(band, with: .linearGradient(
+                    Gradient(colors: [UnwrappedPalette.blue.opacity(opacity), UnwrappedPalette.deep.opacity(0.2)]),
+                    startPoint: CGPoint(x: size.width, y: crest * size.height),
+                    endPoint: CGPoint(x: size.width, y: size.height)
+                ))
+                context.stroke(line, with: .color(UnwrappedPalette.frost.opacity(opacity + 0.10)), lineWidth: 1)
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func wave(in size: CGSize, crest: CGFloat) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: size.width * x, y: size.height * (crest + y))
+        }
+        return Path { path in
+            path.move(to: point(0, 0.09))
+            path.addCurve(to: point(0.49, 0.15), control1: point(0.20, -0.21), control2: point(0.28, 0.37))
+            path.addCurve(to: point(1, -0.05), control1: point(0.67, -0.04), control2: point(0.84, -0.32))
+        }
+    }
+}
+
+private struct UnwrappedStoryWhaleArt: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let width = min(330, proxy.size.width)
+            ZStack {
+                UnwrappedWaves()
+                Image("WorkoutUnwrappedWhale")
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width: width * 0.82)
+                    .grayscale(1).colorInvert()
+                    .colorMultiply(UnwrappedPalette.frost)
+                    .blendMode(.screen)
+                    .rotationEffect(.degrees(-8))
+                    .offset(x: width * 0.015, y: -proxy.size.height * 0.09)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                RadialGradient(colors: [UnwrappedPalette.color(0x275d86), UnwrappedPalette.color(0x10263c)],
+                               center: .topTrailing, startRadius: 8, endRadius: width * 0.9)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct UnwrappedBarChart: View {
     struct Entry: Identifiable {
         let id: String
@@ -735,7 +795,7 @@ private struct WorkoutUnwrappedShareButton: View {
 
         static var transferRepresentation: some TransferRepresentation {
             DataRepresentation(exportedContentType: .png) { $0.png }
-                .suggestedFileName("gruntr-workout-unwrapped.png")
+                .suggestedFileName("gruntr-workout-unwrapped-story.png")
         }
     }
 
@@ -759,47 +819,100 @@ private struct WorkoutUnwrappedShareButton: View {
     @MainActor
     private func renderImage() {
         guard bytes == nil else { return }
-        let canvas = VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .center) {
-                Text(FWBBrand.productName).font(.system(.headline, design: .default).weight(.black))
-                Spacer(minLength: 0)
-                Image("WorkoutUnwrappedMark").resizable().scaledToFit()
-                    .frame(width: 42, height: 42)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
-            }
-            VStack(alignment: .leading, spacing: -2) {
-                Text("Workout")
-                Text("Unwrapped.").foregroundStyle(UnwrappedPalette.blue)
-            }
-            .font(.system(size: 53, weight: .black))
-            .tracking(-2.5)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            Text(recap.dateRange).font(.subheadline).foregroundStyle(UnwrappedPalette.muted)
-            VStack(alignment: .leading, spacing: 12) {
-                LabeledContent("Workouts", value: recap.workouts.formatted())
-                LabeledContent("Longest streak", value: recap.streakLabel)
-                LabeledContent("Total lifted", value: recap.volumeLabel)
-                if let percentile = recap.percentile {
-                    LabeledContent("Lifting percentile", value: percentile.formatted())
-                }
-            }
-            .font(.headline.monospacedDigit())
-            Spacer(minLength: 0)
-            Text(FWBBrand.promise).font(.subheadline.weight(.bold))
-        }
-        .padding(26)
-        .frame(width: 360, height: 450)
-        .foregroundStyle(UnwrappedPalette.paper)
-        .background {
-            RadialGradient(colors: [UnwrappedPalette.color(0x204d80), UnwrappedPalette.charcoal],
-                           center: .topTrailing, startRadius: 6, endRadius: 460)
-        }
-        .environment(\.colorScheme, .dark)
-        .environment(\.dynamicTypeSize, .large)
-        let renderer = ImageRenderer(content: canvas)
+        let renderer = ImageRenderer(content: shareCard)
         renderer.scale = 3
         renderer.isOpaque = true
         bytes = renderer.uiImage?.pngData()
+    }
+
+    private var shareCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(FWBBrand.productName).font(.system(size: 15, weight: .black)).tracking(1.5)
+                Spacer(minLength: 0)
+                Image("WorkoutUnwrappedMark").resizable().scaledToFit()
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            VStack(alignment: .leading, spacing: -4) {
+                Text("Workout").foregroundStyle(UnwrappedPalette.paper)
+                Text("Unwrapped.").foregroundStyle(UnwrappedPalette.blue)
+            }
+            .font(.system(size: 48, weight: .black))
+            .tracking(-2)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            Text(recap.dateRange).font(.system(size: 12, weight: .semibold)).foregroundStyle(UnwrappedPalette.muted)
+
+            liftingHighlight
+
+            HStack(spacing: 6) {
+                shareStat("Workouts", recap.workouts.formatted())
+                shareStat("Best streak", recap.streakLabel)
+                if let percentile = recap.percentile {
+                    let ordinal = NumberFormatter.localizedString(from: NSNumber(value: percentile), number: .ordinal)
+                    shareStat("Lifting percentile", ordinal)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text(FWBBrand.promise).font(.system(size: 13, weight: .heavy))
+                Spacer(minLength: 8)
+                Text("GRUNTR.APP").font(.system(size: 10, weight: .heavy)).tracking(0.8)
+                    .foregroundStyle(UnwrappedPalette.frost)
+            }
+        }
+        .padding(.leading, 29)
+        .padding(.trailing, 39)
+        .padding(.top, 96)
+        .padding(.bottom, 91)
+        .frame(width: 360, height: 640, alignment: .top)
+        .foregroundStyle(UnwrappedPalette.paper)
+        .background {
+            ZStack(alignment: .bottom) {
+                RadialGradient(colors: [UnwrappedPalette.color(0x1c456c), UnwrappedPalette.charcoal],
+                               center: UnitPoint(x: 0.83, y: 0.27), startRadius: 10, endRadius: 420)
+                UnwrappedWaves()
+                    .frame(height: 158)
+                    .mask { LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom) }
+                    .opacity(0.65)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .environment(\.dynamicTypeSize, .large)
+    }
+
+    private var liftingHighlight: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("TOTAL LIFTED").font(.system(size: 9, weight: .heavy)).tracking(1.3)
+                .foregroundStyle(UnwrappedPalette.frost)
+            Text(recap.volumeLabel).font(.system(size: 28, weight: .black)).tracking(-0.9)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            if let comparison = recap.volumeComparison {
+                UnwrappedStoryWhaleArt().frame(height: 98)
+                Text(comparison).font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(UnwrappedPalette.frost)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .padding(.top, 1)
+            }
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(UnwrappedPalette.color(0x142f48), in: RoundedRectangle(cornerRadius: 17))
+        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(UnwrappedPalette.blue.opacity(0.35)) }
+    }
+
+    private func shareStat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label.uppercased()).font(.system(size: 8, weight: .heavy)).tracking(0.4)
+                .foregroundStyle(UnwrappedPalette.muted)
+            Text(value).font(.system(size: 18, weight: .heavy)).foregroundStyle(UnwrappedPalette.frost)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.62)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(UnwrappedPalette.frost.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 }
