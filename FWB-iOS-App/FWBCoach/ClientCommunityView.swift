@@ -129,6 +129,51 @@ struct CommunityAvatar: Identifiable {
     }
 }
 
+private struct SocialMessagingToolbarLink: View {
+    @ObservedObject var store: MessagingInboxStore
+
+    var body: some View {
+        NavigationLink {
+            MessageConversationView(store: store.conversation())
+        } label: {
+            SocialMessageBadge(unreadCount: store.unreadCount)
+        }
+        .accessibilityIdentifier("social.messages")
+    }
+}
+
+private struct SocialMessageBadge: View {
+    let unreadCount: Int
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Image(systemName: unreadCount > 0 ? "message.fill" : "message")
+                .font(FWBFont.body.weight(.bold))
+                .foregroundStyle(Color.fwbLime)
+                .frame(width: 38, height: 38)
+
+            if unreadCount > 0 {
+                Text(unreadCount > 99 ? "99+" : String(unreadCount))
+                    .font(FWBFont.sized(9).weight(.black))
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(minWidth: 17, minHeight: 17)
+                    .padding(.horizontal, unreadCount > 9 ? 2 : 0)
+                    .background(Color.fwbAccentFill, in: Capsule())
+                    .overlay { Capsule().stroke(Color.fwbBackground, lineWidth: 2) }
+                    .offset(x: 5, y: -3)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel(
+            unreadCount == 0
+                ? "Messages, no unread messages"
+                : "Messages, \(unreadCount) unread"
+        )
+    }
+}
+
 /// Opt-in Community summaries and private connections. Raw records remain private.
 struct ClientCommunityView: View {
     private enum Section: String, CaseIterable, Identifiable {
@@ -142,6 +187,7 @@ struct ClientCommunityView: View {
 
     let account: SignedInAccount
     private let isSocialRoot: Bool
+    private let messagingStore: MessagingInboxStore?
     private let opensSquadRequests: Bool
     private let publishesAchievementsOnOpen: Bool
     @State private var section: Section = .wall
@@ -167,9 +213,11 @@ struct ClientCommunityView: View {
     }
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
-         publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false) {
+         publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false,
+         messagingStore: MessagingInboxStore? = nil) {
         self.account = account
         self.isSocialRoot = isSocialRoot
+        self.messagingStore = messagingStore
         self.opensSquadRequests = opensSquadRequests
         self.publishesAchievementsOnOpen = publishesAchievementsOnOpen
         _section = State(initialValue: opensChallenges ? .challenges : .wall)
@@ -181,6 +229,13 @@ struct ClientCommunityView: View {
             incomingSquadRequests
         } else {
             communityPage
+                .toolbar {
+                    if isSocialRoot, let messagingStore {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            SocialMessagingToolbarLink(store: messagingStore)
+                        }
+                    }
+                }
         }
     }
 

@@ -1164,14 +1164,12 @@ struct WorkoutLibraryView: View {
     @State private var newlySavedProgram: GeneratedWorkoutProgram?
     @StateObject private var exerciseLibraryStore: ExerciseLibraryStore
     @ObservedObject var store: ClientProgramStore
-    let messagingStore: MessagingInboxStore?
     let clientEmail: String
     let resumeSession: ActiveWorkoutSession?
     private let observesTabDock: Bool
 
     init(
         store: ClientProgramStore,
-        messagingStore: MessagingInboxStore? = nil,
         clientEmail: String,
         initiallySelected: Bool = false,
         homeDestination: HomeWorkoutDestination? = nil,
@@ -1180,7 +1178,6 @@ struct WorkoutLibraryView: View {
         observesTabDock: Bool = false
     ) {
         self.store = store
-        self.messagingStore = messagingStore
         self.clientEmail = clientEmail
         self.resumeSession = resumeSession
         self.observesTabDock = observesTabDock
@@ -1244,13 +1241,6 @@ struct WorkoutLibraryView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text("Workouts"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if let messagingStore {
-                    WorkoutMessagingToolbarLink(store: messagingStore)
-                }
-            }
-        }
         .refreshable {
             await store.reload()
             await exerciseLibraryStore.reload()
@@ -1814,51 +1804,6 @@ private struct WorkoutShortcutTile: View {
         .overlay { shape.strokeBorder(Color.fwbLine, lineWidth: 1) }
         .contentShape(shape)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct WorkoutMessagingToolbarLink: View {
-    @ObservedObject var store: MessagingInboxStore
-
-    var body: some View {
-        NavigationLink {
-            MessageConversationView(store: store.conversation())
-        } label: {
-            WorkoutMessageBadge(unreadCount: store.unreadCount)
-        }
-        .accessibilityIdentifier("workout.messages")
-    }
-}
-
-private struct WorkoutMessageBadge: View {
-    let unreadCount: Int
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Image(systemName: unreadCount > 0 ? "message.fill" : "message")
-                .font(FWBFont.body.weight(.bold))
-                .foregroundStyle(Color.fwbLime)
-                .frame(width: 38, height: 38)
-
-            if unreadCount > 0 {
-                Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                    .font(FWBFont.sized(9).weight(.black))
-                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(minWidth: 17, minHeight: 17)
-                    .padding(.horizontal, unreadCount > 9 ? 2 : 0)
-                    .background(Color.fwbAccentFill, in: Capsule())
-                    .overlay { Capsule().stroke(Color.fwbBackground, lineWidth: 2) }
-                    .offset(x: 5, y: -3)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityLabel(
-            unreadCount == 0
-                ? "Messages, no unread messages"
-                : "Messages, \(unreadCount) unread"
-        )
     }
 }
 

@@ -719,7 +719,7 @@ struct ClientRootView: View {
                 onWeeklyCheckInCompleted: completeMondayReminder
             )
         case .workouts:
-            WorkoutLibraryView(store: programStore, messagingStore: messagingStore, clientEmail: account.email,
+            WorkoutLibraryView(store: programStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil, homeDestination: homeWorkoutDestination,
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
@@ -737,7 +737,7 @@ struct ClientRootView: View {
         case .progress:
             ProgressDashboardView(clientEmail: account.email, statsAccount: account)
         case .community:
-            ClientCommunityView(account: account, isSocialRoot: true)
+            ClientCommunityView(account: account, isSocialRoot: true, messagingStore: messagingStore)
         case .profile:
             ClientTrainingProfileView(
                 account: account,
