@@ -82,6 +82,30 @@ final class FeedbackNotificationRoutingTests: XCTestCase {
     }
 }
 
+final class WorkoutUnwrappedNotificationRoutingTests: XCTestCase {
+    func testOnlyTheClientRecipientCanOpenTheRecapFromItsAnnouncement() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let otherClient = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        let coach = SignedInAccount(id: account.id, email: account.email, role: .coach)
+        let route = "/workout-unwrapped.html"
+
+        func notification(kind: String = "coach_reply", url: String?) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: account.id, kind: kind, title: "Workout Unwrapped is ready",
+                               body: "View your recap", createdAt: "2026-12-04T12:00:00Z", readAt: nil,
+                               webURL: url)
+        }
+
+        let recap = notification(url: route)
+        XCTAssertTrue(recap.opensWorkoutUnwrapped(for: account))
+        XCTAssertFalse(recap.isDirectMessageReply)
+        XCTAssertFalse(recap.opensWorkoutUnwrapped(for: otherClient))
+        XCTAssertFalse(recap.opensWorkoutUnwrapped(for: coach))
+        XCTAssertFalse(notification(kind: "general", url: route).opensWorkoutUnwrapped(for: account))
+        XCTAssertFalse(notification(url: nil).opensWorkoutUnwrapped(for: account))
+        XCTAssertFalse(notification(url: "https://example.invalid" + route).opensWorkoutUnwrapped(for: account))
+    }
+}
+
 final class CoachNotificationRoutingTests: XCTestCase {
     private let id = UUID(uuidString: "A1100000-0000-0000-0000-000000000001")!
 

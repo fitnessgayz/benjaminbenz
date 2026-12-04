@@ -59,6 +59,11 @@ struct ClientNotification: Codable, Identifiable, Equatable {
             && webURL == "/client-dashboard.html?tab=profile&feedback=1"
     }
 
+    func opensWorkoutUnwrapped(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && category == .coachReply
+            && webURL == "/workout-unwrapped.html"
+    }
+
     func opensSquadRequests(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && isSquadRequest
     }
@@ -847,7 +852,10 @@ struct NotificationInboxView: View {
             }
         } else {
             NavigationLink {
-                if let account, notification.opensSquadRequests(for: account) {
+                if let account, notification.opensWorkoutUnwrapped(for: account) {
+                    WorkoutUnwrappedView(account: account)
+                        .task { await store.markRead(notification.id) }
+                } else if let account, notification.opensSquadRequests(for: account) {
                     ClientCommunityView(account: account, opensSquadRequests: true)
                         .task { await store.markRead(notification.id) }
                 } else {

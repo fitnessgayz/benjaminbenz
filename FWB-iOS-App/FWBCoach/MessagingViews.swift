@@ -155,7 +155,7 @@ struct MessageConversationView: View {
                                 : "Ask a question, share an update, or tell your coach how training is going.")
                     }
                     ForEach(store.messages) { message in
-                        MessageBubble(message: message, isOwn: message.senderUserID == store.account.id)
+                        MessageBubble(message: message, account: store.account)
                             .id(message.id)
                             .background {
                                 GeometryReader { geometry in
@@ -296,13 +296,39 @@ private struct MessageFramePreference: PreferenceKey {
 
 private struct MessageBubble: View {
     let message: CoachMessage
-    let isOwn: Bool
+    let account: SignedInAccount
+
+    private var isOwn: Bool { message.senderUserID == account.id }
+
+    private var recapLinkRange: Range<String.Index>? {
+        guard !account.isCoach, !isOwn, message.senderRole == .coach else { return nil }
+        return message.body.range(
+            of: #"(?<!\S)https://gruntr\.app/workout-unwrapped\.html(?=\s|$)"#,
+            options: .regularExpression
+        )
+    }
+
     var body: some View {
         HStack {
             if isOwn { Spacer(minLength: 36) }
             VStack(alignment: .leading, spacing: 7) {
-                Text(message.body).font(FWBFont.body).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let range = recapLinkRange {
+                    messageText(String(message.body[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    NavigationLink {
+                        WorkoutUnwrappedView(account: account)
+                    } label: {
+                        Label("View your Workout Unwrapped", systemImage: "trophy")
+                            .font(FWBFont.body.weight(.semibold))
+                            .foregroundStyle(Color.fwbActionTint)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("messaging.workoutUnwrapped")
+                    messageText(String(message.body[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                } else {
+                    messageText(message.body)
+                }
                 HStack(spacing: 5) {
                     Text(isOwn ? "You · \(message.senderRole.title)" : message.senderRole.title)
                     if let date = message.date {
@@ -315,7 +341,15 @@ private struct MessageBubble: View {
             .background(isOwn ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(isOwn ? Color.fwbLime.opacity(0.35) : Color.fwbLine))
             if !isOwn { Spacer(minLength: 36) }
-        }.accessibilityElement(children: .combine)
+        }.accessibilityElement(children: recapLinkRange == nil ? .combine : .contain)
+    }
+
+    @ViewBuilder
+    private func messageText(_ text: String) -> some View {
+        if !text.isEmpty {
+            Text(text).font(FWBFont.body).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

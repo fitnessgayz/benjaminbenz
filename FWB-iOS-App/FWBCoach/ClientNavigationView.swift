@@ -1150,6 +1150,17 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
                 VStack(alignment: .leading, spacing: 12) {
                 profileShortcuts
+                if !account.isCoach && !programs.isPreview {
+                    NavigationLink {
+                        WorkoutUnwrappedView(account: account)
+                    } label: {
+                        profileLink("Workout Unwrapped", icon: "trophy", color: .fwbActionTint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(FWBCardModifier())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.workoutUnwrapped")
+                }
                 ClientProfileActivityFeed(
                     account: account,
                     sessions: sessions,
@@ -1355,10 +1366,10 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         }
     }
 
-    private func profileLink(_ title: String, icon: String) -> some View {
+    private func profileLink(_ title: String, icon: String, color: Color = .fwbHeading) -> some View {
         Label(title, systemImage: icon)
             .font(FWBFont.footnote.weight(.semibold))
-            .foregroundStyle(Color.fwbHeading)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 5)
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)

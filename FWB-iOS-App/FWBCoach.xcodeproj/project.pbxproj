@@ -153,6 +153,7 @@
 		F736294BA8B7A92ECD6BA6A9 /* DailyCheckInFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104B6A5DBFD7128076FB34EE /* DailyCheckInFlow.swift */; };
 		F9D98AF5FC5F9DF88BFA9679 /* WatchCompanionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF4481FEBAAF51EBB7052D9 /* WatchCompanionBridge.swift */; };
 		FA1000000000000000000001 /* ClientNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000001 /* ClientNavigationView.swift */; };
+		FB61075064C24788A7C2DBD1 /* WorkoutUnwrappedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB61075064C24788A7C2DBD2 /* WorkoutUnwrappedView.swift */; };
 		8F1D00C7B100000000000001 /* SpotterReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000001 /* SpotterReviewView.swift */; };
 		8F1D00C7B100000000000002 /* SpotterStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000002 /* SpotterStore.swift */; };
 		8F1D00C7B100000000000006 /* SpotterTrainingLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000006 /* SpotterTrainingLocation.swift */; };
@@ -392,6 +393,7 @@
 		F56CE12AE99DAED4F35752C8 /* CardioWatchPlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioWatchPlans.swift; sourceTree = "<group>"; };
 		FA15EBEC8AFB206C857CB5E0 /* FWBWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FWBWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA2000000000000000000001 /* ClientNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientNavigationView.swift; sourceTree = "<group>"; };
+		FB61075064C24788A7C2DBD2 /* WorkoutUnwrappedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutUnwrappedView.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000001 /* SpotterReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterReviewView.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000002 /* SpotterStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterStore.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000006 /* SpotterTrainingLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterTrainingLocation.swift; sourceTree = "<group>"; };
@@ -579,6 +581,7 @@
 				8F1D00C7A200000000000022 /* HIITCues */,
 				FA2000000000000000000002 /* ClientWebDestinations.swift */,
 				FA2000000000000000000001 /* ClientNavigationView.swift */,
+				FB61075064C24788A7C2DBD2 /* WorkoutUnwrappedView.swift */,
 				8F1D00C7B200000000000001 /* SpotterReviewView.swift */,
 				8F1D00C7B200000000000002 /* SpotterStore.swift */,
 				8F1D00C7B200000000000006 /* SpotterTrainingLocation.swift */,
@@ -965,6 +968,7 @@
 				FDC221210900000000000001 /* WatchWorkoutLibrary.swift in Sources */,
 				FA1000000000000000000002 /* ClientWebDestinations.swift in Sources */,
 				FA1000000000000000000001 /* ClientNavigationView.swift in Sources */,
+				FB61075064C24788A7C2DBD1 /* WorkoutUnwrappedView.swift in Sources */,
 				8F1D00C7B100000000000001 /* SpotterReviewView.swift in Sources */,
 				8F1D00C7B100000000000002 /* SpotterStore.swift in Sources */,
 				8F1D00C7B100000000000006 /* SpotterTrainingLocation.swift in Sources */,
