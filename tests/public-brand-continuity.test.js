@@ -81,12 +81,12 @@ test("uses the appropriate site brand on public client pages", () => {
   for (const size of [16, 32]) {
     assert.ok(favicon.includes(fs.readFileSync(path.join(appIcons, `icon-${size}.png`))));
   }
-  for (const page of [homepage, questionnaire]) {
+  for (const page of [homepage, services, questionnaire]) {
     assert.match(page, /aria-label="Fitness with Benjamin home"><img src="\/fwb-home-icon-192\.png\?v=fwb-charcoal-1" alt=""[^>]*><b>Fitness with Benjamin<\/b><\/a>/);
     assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/fwb-home-icon-180\.png\?v=fwb-charcoal-1"/);
     assert.match(page, /name="theme-color" content="#15171b"/);
   }
-  for (const page of [services, interest, privateInterest, read("app-preview.html")]) {
+  for (const page of [interest, privateInterest, read("app-preview.html")]) {
     assert.match(page, /aria-label="GRUNTR home"><img src="\/images\/gruntr\/wave-barbell-dark\/icon-192\.png\?v=wave-barbell-1" alt=""[^>]*><b>GRUNTR<\/b><\/a>/);
     assert.match(page, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-dark\/icon-32\.png\?v=wave-barbell-1"/);
     assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/wave-barbell-dark\/icon-180\.png\?v=wave-barbell-1"/);

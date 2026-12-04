@@ -39,14 +39,21 @@
   border-radius: 7px;
 }
 
-.fwb-public-charcoal .homepage-v2 {
+.fwb-public-charcoal :is(.homepage-v2, .services-page) {
   --bg: var(--canvas);
   --text: var(--ink);
   --gold: var(--brand-primary);
 }
 
-.fwb-public-charcoal .homepage-v2 .login-panel {
+.fwb-public-charcoal .homepage-v2 .login-panel,
+.fwb-public-charcoal .services-page .questionnaire-panel {
   background: rgb(40 43 49 / 94%);
+}
+
+@media (min-width: 851px) {
+  .fwb-public-charcoal .services-page .service-card {
+    background: var(--surface);
+  }
 }
 
 .fwb-public-charcoal .homepage-v2 .login-form input:not([type="checkbox"]) {
@@ -58,11 +65,11 @@
   border-color: var(--focus);
 }
 
-.fwb-public-charcoal .homepage-v2 .gold-button {
+.fwb-public-charcoal :is(.homepage-v2, .services-page) .gold-button {
   color: var(--brand-primary-ink);
 }
 
-.fwb-public-charcoal .homepage-v2 .gold-button:hover {
+.fwb-public-charcoal :is(.homepage-v2, .services-page) .gold-button:hover {
   background: var(--brand-primary-hover);
 }
 
