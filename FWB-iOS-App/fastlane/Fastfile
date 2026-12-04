@@ -187,11 +187,30 @@ platform :ios do
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
     if options.fetch(:action) == "release_to_gruntr_tester"
       tester_label = "GRUNTR Release Tester"
-      tester_ids = roster.filter_map do |tester|
-        name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
-        tester.id if name == tester_label.downcase
+      normalize = ->(value) { value.to_s.downcase.gsub(/[^a-z0-9]/, "") }
+      matches_label = lambda do |name, email|
+        [name, email.to_s.split("@").first].any? { |first_part| normalize.call(first_part) == normalize.call(tester_label) }
       end
-      named_groups = app.get_beta_groups.select { |group| group.name.to_s.strip.casecmp?(tester_label) }
+      groups = app.get_beta_groups
+      names = {}
+      tester_ids = roster.filter_map do |tester|
+        name = "#{tester.first_name} #{tester.last_name}".split.join(" ")
+        names[tester.id] = name
+        tester.id if matches_label.call(name, tester.email)
+      end
+      groups.select(&:is_internal_group).each do |group|
+        client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.each do |page|
+          page.body.fetch("data").each do |member|
+            attributes = member.fetch("attributes")
+            id = member.fetch("id")
+            name = [attributes["firstName"], attributes["lastName"]].compact.join(" ").strip
+            names[id] = name unless name.empty?
+            tester_ids << id if matches_label.call(name, attributes["email"])
+          end
+        end
+      end
+      tester_ids.uniq!
+      named_groups = groups.select { |group| normalize.call(group.name) == normalize.call(tester_label) }
       if named_groups.one? && tester_ids.empty?
         group = named_groups.first
         members = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map do |page|
@@ -202,6 +221,12 @@ platform :ios do
         tester_ids = members
       elsif named_groups.any?
         UI.user_error!("The requested TestFlight recipient matches both a group and a tester, or multiple groups.")
+      end
+      if tester_ids.empty?
+        similar_names = names.values.grep(/\b(?:gruntr|release|tester)\b/i).uniq.first(12)
+        similar_groups = groups.map(&:name).grep(/\b(?:gruntr|release|tester|processing)\b/i).first(12)
+        UI.message("Related tester display names: #{similar_names.empty? ? 'none' : similar_names.join(', ')}.")
+        UI.message("Related TestFlight groups: #{similar_groups.empty? ? 'none' : similar_groups.join(', ')}.")
       end
     else
       tester_label = "Benjamin"
