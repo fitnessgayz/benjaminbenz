@@ -134,7 +134,7 @@ private struct SocialMessagingToolbarLink: View {
 
     var body: some View {
         NavigationLink {
-            MessageConversationView(store: store.conversation())
+            SocialMessagesView(coachMessages: store)
         } label: {
             SocialMessageBadge(unreadCount: store.unreadCount)
         }
