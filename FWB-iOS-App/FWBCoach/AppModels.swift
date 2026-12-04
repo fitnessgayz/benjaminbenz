@@ -1861,7 +1861,7 @@ struct WorkoutHistorySession: Identifiable, Equatable {
     let workoutTitle: String
     let records: [WorkoutHistoryRecord]
 
-    var id: String { sessionID?.uuidString.lowercased() ?? "\(entryDate)|\(workoutTitle)" }
+    var id: String { "\(sessionID?.uuidString.lowercased() ?? "legacy")|\(entryDate)|\(workoutTitle)" }
     var gymName: String? { records.compactMap(\.gymName).first }
 
     init(entryDate: String, workoutTitle: String, records: [WorkoutHistoryRecord]) {

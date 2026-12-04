@@ -206,6 +206,40 @@ final class WorkoutHistoryDeletionTests: XCTestCase {
         XCTAssertEqual(store.sessions.compactMap(\.sessionID), [secondID])
     }
 
+    func testSharedSessionIDDeletesOnlyChosenWorkoutAndKeepsTheOtherTwo() async throws {
+        let fixture = HistoryDeletionHTTPFixture()
+        defer { fixture.close() }
+        let sharedID = firstID
+        let titles = ["Glutes Workout", "Glutes & Chest Workout", "Glutes & Shoulders & Chest Workout"]
+        fixture.transport.rows = titles.enumerated().map { index, title in
+            WorkoutHistoryRecord(rowID: UUID(), sessionID: sharedID,
+                entryDate: "2026-11-23", workoutTitle: title, exerciseCode: "A1",
+                exerciseName: "Hip Thrust", setNumber: index + 1,
+                weightUsed: 100, reps: 10, notes: nil)
+        }
+        fixture.transport.responseSessionID = sharedID
+        fixture.transport.simulateSharedSessionDeletion = true
+        let cache = temporaryCache()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let store = makeStore(fixture, repository: OfflineWorkoutRepository(inMemory: true), cache: cache)
+        await store.reload(email: "client@example.com")
+        XCTAssertEqual(store.sessions.count, 3)
+        let chosen = try XCTUnwrap(store.sessions.first { $0.workoutTitle == titles[1] })
+        let didDelete = await store.delete(chosen, email: "client@example.com")
+        XCTAssertTrue(didDelete)
+        XCTAssertEqual(Set(store.sessions.map(\.workoutTitle)), Set([titles[0], titles[2]]))
+        let request = try XCTUnwrap(fixture.transport.requests.first { $0.url?.path == "/rest/v1/rpc/delete_client_workout_session" })
+        let body = try fixture.transport.jsonBody(request)
+        XCTAssertEqual(body.keys.sorted(), ["p_log_ids"])
+        XCTAssertEqual((body["p_log_ids"] as? [String])?.count, 1)
+        for title in [titles[0], titles[2]] {
+            let remaining = try XCTUnwrap(store.sessions.first { $0.workoutTitle == title })
+            let deleted = await store.delete(remaining, email: "client@example.com")
+            XCTAssertTrue(deleted)
+        }
+        XCTAssertTrue(store.sessions.isEmpty)
+    }
+
     func testFailedDeleteKeepsHistoryAndPendingEditsAndCanRetry() async throws {
         let fixture = HistoryDeletionHTTPFixture()
         defer { fixture.close() }
@@ -317,6 +351,7 @@ private final class HistoryDeletionHTTPTransport: @unchecked Sendable {
     var responseSessionID: UUID?
     var failDeletion = false
     var deletionErrorCode: String?
+    var simulateSharedSessionDeletion = false
     private(set) var requests: [URLRequest] = []
     func response(_ request: URLRequest) throws -> (Int, Data) {
         lock.lock(); defer { lock.unlock() }
@@ -331,6 +366,14 @@ private final class HistoryDeletionHTTPTransport: @unchecked Sendable {
                 ]))
             }
             if failDeletion { return (503, Data("{\"message\":\"Synthetic failure\",\"code\":\"test\"}".utf8)) }
+            if simulateSharedSessionDeletion, let body = try? jsonBody(request) {
+                if let ids = body["p_log_ids"] as? [String] {
+                    let selectedIDs = Set(ids.compactMap(UUID.init(uuidString:)))
+                    rows.removeAll { $0.rowID.map(selectedIDs.contains) ?? false }
+                } else if let id = (body["p_session_id"] as? String).flatMap(UUID.init(uuidString:)) {
+                    rows.removeAll { $0.sessionID == id }
+                }
+            }
             return (200, try JSONSerialization.data(withJSONObject: [
                 "deleted_count": 1, "session_id": responseSessionID?.uuidString ?? ""
             ]))

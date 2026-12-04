@@ -1266,10 +1266,10 @@ enum WorkoutHistoryDeletionTarget: Equatable, Encodable {
     case session(UUID)
     case rows([UUID])
 
-    init?(_ session: WorkoutHistorySession) {
+    init?(_ session: WorkoutHistorySession, sharedSessionID: Bool = false) {
         guard !session.records.isEmpty,
               session.records.allSatisfy({ $0.hasSessionIdentity && $0.entryDate == session.entryDate && $0.workoutTitle == session.workoutTitle }) else { return nil }
-        if let id = session.sessionID {
+        if let id = session.sessionID, !sharedSessionID {
             guard session.records.allSatisfy({ $0.sessionID == id }) else { return nil }
             self = .session(id)
         } else {
@@ -1549,7 +1549,10 @@ final class WorkoutHistoryStore: ObservableObject {
     @discardableResult
     func delete(_ session: WorkoutHistorySession, email: String) async -> Bool {
         guard deletingSessionID == nil else { return false }
-        guard let target = WorkoutHistoryDeletionTarget(session) else {
+        let sharedSessionID = session.sessionID.map { id in
+            sessions.contains { $0.id != session.id && $0.sessionID == id }
+        } ?? false
+        guard let target = WorkoutHistoryDeletionTarget(session, sharedSessionID: sharedSessionID) else {
             deletionError = "This log needs to be refreshed before it can be deleted. Pull down to refresh, then try again."
             return false
         }
@@ -1563,17 +1566,17 @@ final class WorkoutHistoryStore: ObservableObject {
         let accountID = currentAccountID()
         do {
             let result = try await deletionService.delete(target, email: normalizedEmail)
-            if let id = result.sessionID { locallyDeletedSessionIDs.insert(id) }
+            if !sharedSessionID, let id = result.sessionID { locallyDeletedSessionIDs.insert(id) }
             sessions.removeAll { saved in
                 saved.records.contains(where: target.includes)
-                    || (saved.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
+                    || (!sharedSessionID && (saved.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false))
             }
             state = .loaded
             deletionNotice = "Workout deleted from your logs."
             // The server already deleted the log and rejects any stale writes.
             // Clean local recovery after confirmation, so failed requests retain data.
             do {
-                if let id = result.sessionID {
+                if !sharedSessionID, let id = result.sessionID {
                     try await offlineRepository.markDeleted(sessionID: id, email: normalizedEmail)
                 }
                 if let accountID { try? await ClientRefreshCache.shared.invalidateRecentHistory(for: accountID) }
