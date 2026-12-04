@@ -148,7 +148,7 @@ final class WorkoutLayoutTests: XCTestCase {
     }
 
     func testClientDockKeepsGymSearchInsideWorkouts() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .spotter, .community, .profile])
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .community, .profile, .spotter])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
         XCTAssertEqual(ClientRootTab.workouts.title, "Workout")
@@ -170,13 +170,13 @@ final class WorkoutLayoutTests: XCTestCase {
         var layout = ClientDockLayout.default
         layout.hide(.community)
         layout.hide(.profile)
-        XCTAssertEqual(layout.visible, [.today, .workouts, .spotter, .profile])
+        XCTAssertEqual(layout.visible, [.today, .workouts, .profile, .spotter])
         XCTAssertEqual(layout.hidden, [.community])
 
         layout.moveVisible(from: IndexSet(integer: 1), to: 0)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .spotter, .profile])
+        XCTAssertEqual(layout.visible, [.workouts, .today, .profile, .spotter])
         layout.show(.community)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .spotter, .community, .profile])
+        XCTAssertEqual(layout.visible, [.workouts, .today, .community, .profile, .spotter])
         XCTAssertTrue(layout.hidden.isEmpty)
     }
 
@@ -192,8 +192,15 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.community])
         XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, .default)
 
+        let previousDefault = ClientDockLayout(visible: ClientDockLayout.previousDefaultOrder, hidden: [])
+        defaults.set(try JSONEncoder().encode(previousDefault), forKey: "fwb.clientDockLayout.v1.\(secondAccount.uuidString.lowercased())")
+        let migrated = ClientDockPreferences(accountID: secondAccount, defaults: defaults)
+        XCTAssertEqual(migrated.layout, .default)
+        migrated.moveVisible(from: IndexSet(integer: 4), to: 2)
+        XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, previousDefault)
+
         let repaired = ClientDockLayout(visible: [.workouts, .workouts, .logs, .progress], hidden: [.notifications, .today, .profile])
-        XCTAssertEqual(repaired.visible, [.workouts, .spotter, .community, .profile])
+        XCTAssertEqual(repaired.visible, [.workouts, .community, .profile, .spotter])
         XCTAssertEqual(repaired.hidden, [.today])
         first.reset()
         XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout, .default)

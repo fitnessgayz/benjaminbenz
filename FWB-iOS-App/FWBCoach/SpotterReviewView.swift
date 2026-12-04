@@ -8,6 +8,7 @@ struct SpotterView: View {
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
     @Environment(\.clientTabDockBottomClearance) private var dockClearance
     @Environment(\.scenePhase) private var scenePhase
+    @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @StateObject private var store: SpotterStore
     private var duoLayout = ClientDuoLayout()
     private let onExit: () -> Void
@@ -124,13 +125,16 @@ struct SpotterView: View {
 
     private var spotterChrome: some View {
         duoLayout.measuring(
-            VStack(spacing: 0) {
-                spotterTopBar
-                if showsDiscovery {
-                    discover
-                } else {
-                    scrollContent.scrollDismissesKeyboard(.interactively)
+            ClientDockViewport(floats: showsSpotterNavigation) {
+                VStack(spacing: 0) {
+                    spotterTopBar
+                    if showsDiscovery {
+                        discover
+                    } else {
+                        scrollContent.scrollDismissesKeyboard(.interactively)
+                    }
                 }
+            } dock: {
                 spotterBottomBar
             }
         )
@@ -141,6 +145,10 @@ struct SpotterView: View {
 
     private var showsSpotterNavigation: Bool {
         (stage == .browse || stage == .clubsOnly) && (!previewMode || isGlassAudit)
+    }
+
+    private var spotterDockClearance: CGFloat {
+        showsSpotterNavigation ? ClientDockMetrics.bottomClearance(labelSize: dockLabelSize) : 0
     }
 
     private var spotterTopBar: some View {
@@ -156,14 +164,9 @@ struct SpotterView: View {
     }
 
     private var spotterBottomBar: some View {
-        groupedGlass {
+        ClientDockSurface(maximumWidth: showsSpotterNavigation ? ClientDockMetrics.maximumWidth : 96) {
             spotterSections
-                .frame(maxWidth: showsSpotterNavigation ? (duoLayout.showsColumns ? 900 : 520) : 96)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
         }
-        .background { Color.fwbCanvas.ignoresSafeArea(edges: .bottom) }
     }
 
     private var spotterHeader: some View {
@@ -358,7 +361,7 @@ struct SpotterView: View {
                     .frame(maxWidth: stage == .browse && duoLayout.showsColumns ? 900 : 520)
                     .padding(.horizontal, 14)
                     .padding(.top, 6)
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 20 + spotterDockClearance)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
@@ -769,25 +772,26 @@ struct SpotterView: View {
     }
 
     private var spotterSections: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(spacing: 0) {
             if showsSpotterNavigation {
                 let tabs: [Section] = stage == .clubsOnly ? [.groups, .profile] : Section.allCases
                 ForEach(tabs) { tab in sectionButton(tab) }
             }
             Button(action: onExit) {
-                dockLabel("GRUNTR") {
+                ClientDockTabLabel(title: "GRUNTR") {
                     Image("SpotterDockGRUNTR")
+                        .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 28, height: 20)
+                        .frame(width: 23, height: 23)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ClientDockButtonStyle())
             .accessibilityLabel("Back to GRUNTR")
             .accessibilityIdentifier("spotter.exit")
         }
-        .padding(4)
-        .modifier(SpotterGlassSurface(shape: RoundedRectangle(cornerRadius: 22)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("spotter.navigation.dock")
     }
 
     private func sectionButton(_ tab: Section) -> some View {
@@ -798,42 +802,17 @@ struct SpotterView: View {
             notice = nil
             store.clearError()
         } label: {
-            dockLabel(tab.rawValue, selected: selected) {
+            ClientDockTabLabel(title: tab.rawValue, isSelected: selected, unreadCount: unreadCount) {
                 Image(systemName: tab.symbol)
-                    .font(.system(size: 19, weight: .semibold))
-            }
-            .overlay(alignment: .topTrailing) {
-                if unreadCount > 0 {
-                    unreadBadge(unreadCount)
-                        .scaleEffect(0.8, anchor: .topTrailing)
-                        .accessibilityHidden(true)
-                }
+                    .font(.system(size: 22, weight: .semibold))
+                    .frame(width: 23, height: 23)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab.rawValue)
         .accessibilityValue(unreadMessageLabel(unreadCount))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("spotter.tab.\(tab.rawValue.lowercased())")
-    }
-
-    private func dockLabel<Icon: View>(_ title: String, selected: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
-        VStack(spacing: 3) {
-            icon()
-                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbMuted)
-                .frame(width: 34, height: 34)
-                .background(selected ? Color.fwbInk.opacity(0.09) : .clear, in: Circle())
-                .frame(maxWidth: .infinity)
-
-            Text(title)
-                .font(FWBFont.caption2.weight(.semibold))
-                .foregroundStyle(selected ? Color.fwbGoldText : Color.fwbMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-        }
-        .padding(.bottom, 3)
-        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .top)
-        .contentShape(Rectangle())
     }
 
     private var discover: some View {
@@ -853,7 +832,7 @@ struct SpotterView: View {
                 .frame(maxWidth: duoLayout.showsColumns ? 720 : 520, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.bottom, 16 + spotterDockClearance)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)

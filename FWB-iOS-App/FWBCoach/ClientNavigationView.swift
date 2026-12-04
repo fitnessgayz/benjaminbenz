@@ -21,7 +21,7 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     static var macros: Self { .nutrition }
     static var account: Self { .notifications }
 
-    static let dockTabs: [Self] = [.today, .workouts, .spotter, .community, .profile]
+    static let dockTabs: [Self] = [.today, .workouts, .community, .profile, .spotter]
 
     var id: String { rawValue }
 
@@ -69,20 +69,15 @@ struct ClientDockLayout: Codable, Equatable {
     private(set) var hidden: [ClientRootTab]
 
     static let `default` = ClientDockLayout(visible: ClientRootTab.dockTabs, hidden: [])
+    static let previousDefaultOrder: [ClientRootTab] = [.today, .workouts, .spotter, .community, .profile]
 
     init(visible: [ClientRootTab], hidden: [ClientRootTab]) {
         let allowed = Set(ClientRootTab.dockTabs)
         var seen = Set<ClientRootTab>()
         self.visible = visible.filter { allowed.contains($0) && seen.insert($0).inserted }
         self.hidden = hidden.filter { $0 != .profile && allowed.contains($0) && seen.insert($0).inserted }
-        for tab in ClientRootTab.dockTabs where tab != .spotter && !seen.contains(tab) {
+        for tab in ClientRootTab.dockTabs where !seen.contains(tab) {
             self.visible.append(tab)
-        }
-        if allowed.contains(.spotter), !seen.contains(.spotter) {
-            self.visible.insert(.spotter, at: preferredSpotterIndex)
-        }
-        if !self.visible.contains(.profile) {
-            self.visible.append(.profile)
         }
     }
 
@@ -95,16 +90,8 @@ struct ClientDockLayout: Codable, Equatable {
     mutating func show(_ tab: ClientRootTab) {
         guard let index = hidden.firstIndex(of: tab) else { return }
         hidden.remove(at: index)
-        let destination = tab == .spotter ? preferredSpotterIndex : visible.firstIndex(of: .profile) ?? visible.endIndex
+        let destination = tab == .spotter ? visible.endIndex : visible.firstIndex(of: .profile) ?? visible.endIndex
         visible.insert(tab, at: destination)
-    }
-
-    private var preferredSpotterIndex: Int {
-        let workout = visible.firstIndex(of: .workouts)
-        let social = visible.firstIndex(of: .community)
-        if let workout, let social { return min(workout, social) + 1 }
-        if let workout { return workout + 1 }
-        return social ?? visible.firstIndex(of: .profile) ?? visible.endIndex
     }
 
     mutating func moveVisible(from offsets: IndexSet, to destination: Int) {
@@ -119,11 +106,20 @@ final class ClientDockPreferences: ObservableObject {
     private let defaults: UserDefaults
 
     init(accountID: UUID, defaults: UserDefaults = .standard) {
-        self.key = "fwb.clientDockLayout.v1.\(accountID.uuidString.lowercased())"
+        let suffix = accountID.uuidString.lowercased()
+        self.key = "fwb.clientDockLayout.v2.\(suffix)"
         self.defaults = defaults
         if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(ClientDockLayout.self, from: data) {
             layout = ClientDockLayout(visible: saved.visible, hidden: saved.hidden)
+        } else if let data = defaults.data(forKey: "fwb.clientDockLayout.v1.\(suffix)"),
+                  let saved = try? JSONDecoder().decode(ClientDockLayout.self, from: data) {
+            if saved.visible == ClientDockLayout.previousDefaultOrder && saved.hidden.isEmpty {
+                layout = .default
+            } else {
+                layout = ClientDockLayout(visible: saved.visible, hidden: saved.hidden)
+            }
+            if let migrated = try? JSONEncoder().encode(layout) { defaults.set(migrated, forKey: key) }
         } else {
             layout = .default
         }
@@ -460,8 +456,6 @@ struct ClientRootView: View {
                     expand: { isDockMinimized = false },
                     select: selectDockTab
                 )
-                .padding(.horizontal, 20)
-                .padding(.vertical, ClientDockMetrics.verticalInset)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -1527,11 +1521,11 @@ private enum ClientDockStyle {
     static let surface = Color.fwbSurfaceSoft
     static let border = Color.fwbBorder
     static let inactive = Color.fwbMuted
-    static let selected = Color.fwbGoldText
+    static let selected = Color.fwbInk
     static let highlight = Color.fwbInk.opacity(0.09)
 }
 
-private enum ClientDockMetrics {
+enum ClientDockMetrics {
     static let verticalInset: CGFloat = 8
     static let compactSize: CGFloat = 52
     static let maximumWidth: CGFloat = 380
@@ -1659,7 +1653,7 @@ struct ClientDockGlassBackground<S: Shape>: ViewModifier {
     }
 }
 
-private struct ClientDockButtonStyle: ButtonStyle {
+struct ClientDockButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
 
@@ -1667,6 +1661,81 @@ private struct ClientDockButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.96 : 1)
             .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+struct ClientDockSurface<Content: View>: View {
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    var maximumWidth = ClientDockMetrics.maximumWidth
+    var isMinimized = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight(labelSize: labelSize)
+        GeometryReader { geometry in
+            let width = min(geometry.size.width, isMinimized ? ClientDockMetrics.compactSize : maximumWidth)
+            let fold = ClientDuoLayout.fold(in: geometry)
+            let center = fold.map { max(width / 2, min(geometry.size.width - width / 2, $0.midX / 2)) }
+                ?? geometry.size.width / 2
+            content()
+                .padding(isMinimized ? 0 : ClientDockMetrics.pillPadding)
+                .frame(width: width, height: height)
+                .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.74))
+                .clipShape(Capsule())
+                .overlay { Capsule().strokeBorder(ClientDockStyle.border).allowsHitTesting(false) }
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+                .position(x: isMinimized ? width / 2 : center, y: height / 2)
+        }
+        .frame(height: height)
+        .padding(.horizontal, 20)
+        .padding(.vertical, ClientDockMetrics.verticalInset)
+    }
+}
+
+struct ClientDockTabLabel<Icon: View>: View {
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    let title: String
+    var isSelected = false
+    var unreadCount = 0
+    var showsExerciseCue = false
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        let ink = isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive
+        VStack(spacing: 3) {
+            icon()
+                .frame(width: 36, height: 36)
+                .background {
+                    if isSelected {
+                        Circle()
+                            .fill(ClientDockStyle.highlight)
+                            .overlay { Circle().strokeBorder(ClientDockStyle.selected.opacity(0.14)) }
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if unreadCount > 0 {
+                        UnreadMessageCountBadge(count: unreadCount).offset(x: 5, y: -1)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if showsExerciseCue {
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(ClientDockStyle.selected)
+                            .offset(y: -9)
+                    }
+                }
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 2)
+        }
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .frame(height: ClientDockMetrics.itemHeight(labelSize: labelSize))
+        .contentShape(Rectangle())
     }
 }
 
@@ -1691,7 +1760,6 @@ struct ClientDockViewport<Content: View, Dock: View>: View {
 
 private struct ClientNavigationDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     let tabs: [ClientRootTab]
     let selection: ClientRootTab
     let selectedTabCanReturnToRoot: Bool
@@ -1703,16 +1771,13 @@ private struct ClientNavigationDock: View {
     let select: (ClientRootTab) -> Void
 
     var body: some View {
-        let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight(labelSize: labelSize)
-        GeometryReader { geometry in
-            let width = isMinimized ? ClientDockMetrics.compactSize : min(geometry.size.width, ClientDockMetrics.maximumWidth)
-            let fold = ClientDuoLayout.fold(in: geometry)
-            let dockCenter = fold.map { max(width / 2, min(geometry.size.width - width / 2, $0.midX / 2)) }
-                ?? geometry.size.width / 2
+        ClientDockSurface(isMinimized: isMinimized) {
             ZStack {
                 if isMinimized {
                     Button(action: expand) {
-                        tabIcon(.profile, isSelected: false, photoSize: 34)
+                        tabIcon(.profile, photoSize: 34)
+                            .foregroundStyle(ClientDockStyle.inactive)
+                            .frame(width: 36, height: 36)
                             .overlay(alignment: .topTrailing) {
                                 if unreadMessages > 0 { UnreadMessageCountBadge(count: unreadMessages) }
                             }
@@ -1728,14 +1793,7 @@ private struct ClientNavigationDock: View {
                     expandedDock.transition(.opacity)
                 }
             }
-            .frame(width: width, height: height)
-            .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.74))
-            .clipShape(Capsule())
-            .overlay { Capsule().strokeBorder(ClientDockStyle.border).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
-            .position(x: isMinimized ? width / 2 : dockCenter, y: height / 2)
         }
-        .frame(height: height)
         .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: isMinimized)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(FWBBrand.productName) sections")
@@ -1747,7 +1805,6 @@ private struct ClientNavigationDock: View {
                 tabButton(tab)
             }
         }
-        .padding(ClientDockMetrics.pillPadding)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("client.navigation.dock")
     }
@@ -1766,32 +1823,13 @@ private struct ClientNavigationDock: View {
         return Button {
             select(tab)
         } label: {
-            VStack(spacing: 3) {
-                ZStack(alignment: .top) {
-                    tabIcon(tab, isSelected: isSelected, photoSize: 30)
-                        .overlay(alignment: .topTrailing) {
-                            if tab == .community, unreadMessages > 0 {
-                                UnreadMessageCountBadge(count: unreadMessages)
-                                    .offset(x: 5, y: -1)
-                            }
-                        }
-                    if showsExerciseCue {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(ClientDockStyle.selected)
-                            .offset(y: -9)
-                    }
-                }
-                Text(tab.title)
-                    .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
-                    .foregroundStyle(isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 2)
+            ClientDockTabLabel(
+                title: tab.title, isSelected: isSelected,
+                unreadCount: tab == .community ? unreadMessages : 0,
+                showsExerciseCue: showsExerciseCue
+            ) {
+                tabIcon(tab, photoSize: 30)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: ClientDockMetrics.itemHeight(labelSize: labelSize))
-            .contentShape(Rectangle())
         }
         .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab.title)
@@ -1801,23 +1839,17 @@ private struct ClientNavigationDock: View {
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
 
-    private func tabIcon(_ tab: ClientRootTab, isSelected: Bool, photoSize: CGFloat) -> some View {
-        Group {
-            if tab == .profile, let profilePhotoData, let photo = UIImage(data: profilePhotoData) {
-                Image(uiImage: photo)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: photoSize, height: photoSize)
-                    .clipShape(Circle())
-            } else {
-                tab.dockGlyph
-                    .frame(width: 23, height: 23)
-                    .foregroundStyle(isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive)
-            }
+    @ViewBuilder
+    private func tabIcon(_ tab: ClientRootTab, photoSize: CGFloat) -> some View {
+        if tab == .profile, let profilePhotoData, let photo = UIImage(data: profilePhotoData) {
+            Image(uiImage: photo)
+                .resizable()
+                .scaledToFill()
+                .frame(width: photoSize, height: photoSize)
+                .clipShape(Circle())
+        } else {
+            tab.dockGlyph.frame(width: 23, height: 23)
         }
-        .frame(width: 36, height: 36)
-        .background(isSelected ? ClientDockStyle.highlight : .clear, in: Circle())
-        .accessibilityHidden(true)
     }
 }
 
