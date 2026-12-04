@@ -1266,25 +1266,83 @@ struct WorkoutParityGroupView: View {
 
 }
 
-private struct WorkoutKeyboardRestStatus: View {
+private struct WorkoutKeyboardRestControls: View {
     @ObservedObject var store: RestTimerStore
 
     var body: some View {
         if store.isVisible {
-            Label(title, systemImage: "timer")
-                .font(FWBFont.footnote.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(WorkoutParityStyle.emphasis)
-                .accessibilityIdentifier("workout.keyboard.restTimer")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    restAdjustment(increasing: false)
+                    countdown.fixedSize(horizontal: true, vertical: false)
+                    restAdjustment(increasing: true)
+                }
+                VStack(spacing: 4) {
+                    countdown
+                    HStack(spacing: 14) {
+                        restAdjustment(increasing: false)
+                        restAdjustment(increasing: true)
+                    }
+                }
+            }
         }
     }
 
-    private var title: String {
+    private var countdown: some View {
+        VStack(spacing: 1) {
+            Label(status, systemImage: "timer")
+                .font(FWBFont.caption2.weight(.bold))
+                .textCase(.uppercase)
+                .tracking(0.8)
+                .foregroundStyle(Color.fwbHeading)
+            Text(store.timeLabel)
+                .font(FWBFont.sized(38, relativeTo: .largeTitle).weight(.heavy))
+                .monospacedDigit()
+                .foregroundStyle(WorkoutParityStyle.ink)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status)
+        .accessibilityValue(store.timeLabel)
+        .accessibilityIdentifier("workout.keyboard.restTimer")
+    }
+
+    private func restAdjustment(increasing: Bool) -> some View {
+        Button(increasing ? "+15s" : "−15s") {
+            store.adjust(seconds: increasing ? 15 : -15)
+        }
+        .buttonStyle(WorkoutKeyboardAdjustmentStyle(minimumWidth: 52))
+        .disabled(!increasing && store.phase == .complete)
+        .accessibilityLabel(increasing ? "Add 15 seconds to rest" : "Subtract 15 seconds from rest")
+        .accessibilityIdentifier(increasing ? "workout.keyboard.restTimer.increase" : "workout.keyboard.restTimer.decrease")
+    }
+
+    private var status: String {
         switch store.phase {
-        case .idle, .running: "Rest \(store.timeLabel)"
-        case .paused: "Rest paused · \(store.timeLabel)"
+        case .idle, .running: "Rest"
+        case .paused: "Rest paused"
         case .complete: "Rest complete"
         }
+    }
+}
+
+private struct WorkoutKeyboardAdjustmentStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var minimumWidth: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(FWBFont.sized(14).weight(.bold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(minWidth: minimumWidth, minHeight: 44)
+            .foregroundStyle(Color.fwbHeading)
+            .background(Color.fwbSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(WorkoutParityStyle.line) }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
     }
 }
 
@@ -1302,7 +1360,7 @@ struct WorkoutKeyboardActionBar: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if let restTimer { WorkoutKeyboardRestStatus(store: restTimer) }
+            if let restTimer { WorkoutKeyboardRestControls(store: restTimer) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     adjustmentButtons
@@ -1361,17 +1419,8 @@ struct WorkoutKeyboardActionBar: View {
     }
 
     private func adjustmentButton(_ title: String, step: Int, metric: WorkoutParityMetric, increasing: Bool) -> some View {
-        Button { adjust(increasing) } label: {
-            Text(title)
-                .font(FWBFont.sized(14).weight(.bold))
-                .monospacedDigit()
-                .frame(minWidth: 44, minHeight: 44)
-                .foregroundStyle(Color.fwbHeading)
-                .background(Color.fwbSurface, in: Capsule())
-                .overlay { Capsule().stroke(WorkoutParityStyle.line, lineWidth: 1) }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        Button(title) { adjust(increasing) }
+        .buttonStyle(WorkoutKeyboardAdjustmentStyle())
         .accessibilityLabel("\(increasing ? "Increase" : "Decrease") \(metric.rawValue) by \(step)")
         .accessibilityIdentifier(increasing ? "workout.keyboard.increase" : "workout.keyboard.decrease")
     }
