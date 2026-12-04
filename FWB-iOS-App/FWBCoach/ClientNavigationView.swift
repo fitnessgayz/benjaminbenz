@@ -1545,8 +1545,12 @@ enum ClientDockMetrics {
 }
 
 extension View {
-    func observesClientTabDockScroll(isEnabled: Bool = true, hasPinnedBottomControls: Bool = false) -> some View {
-        modifier(ClientTabDockScrollObserver(isEnabled: isEnabled, hasPinnedBottomControls: hasPinnedBottomControls))
+    func observesClientTabDockScroll(
+        isEnabled: Bool = true, hasPinnedBottomControls: Bool = false, localDockMinimized: Binding<Bool>? = nil
+    ) -> some View {
+        modifier(ClientTabDockScrollObserver(
+            isEnabled: isEnabled, hasPinnedBottomControls: hasPinnedBottomControls, localDockMinimized: localDockMinimized
+        ))
     }
 
     func withoutClientTabDock() -> some View {
@@ -1562,12 +1566,14 @@ private struct ClientTabDockScrollObserver: ViewModifier {
     @State private var referenceOffset: CGFloat?
     let isEnabled: Bool
     let hasPinnedBottomControls: Bool
+    let localDockMinimized: Binding<Bool>?
 
     func body(content: Content) -> some View {
-        if isEnabled, dock != nil {
+        let registeredDock = localDockMinimized == nil ? dock : nil
+        if isEnabled, localDockMinimized != nil || registeredDock != nil {
             observedScroll(content: content)
-                .onAppear { dock?.setPageVisible(pageID, true) }
-                .onDisappear { dock?.setPageVisible(pageID, false) }
+                .onAppear { registeredDock?.setPageVisible(pageID, true) }
+                .onDisappear { registeredDock?.setPageVisible(pageID, false) }
         } else {
             content
         }
@@ -1575,7 +1581,8 @@ private struct ClientTabDockScrollObserver: ViewModifier {
 
     @ViewBuilder
     private func observedScroll(content: Content) -> some View {
-        let clearance = !hasPinnedBottomControls && dock?.activePage == pageID ? dock?.bottomClearance ?? 0 : 0
+        let clearance = localDockMinimized == nil && !hasPinnedBottomControls && dock?.activePage == pageID
+            ? dock?.bottomClearance ?? 0 : 0
         if #available(iOS 18, *) {
             content
                 .contentMargins(.bottom, clearance, for: .scrollContent)
@@ -1599,28 +1606,35 @@ private struct ClientTabDockScrollObserver: ViewModifier {
     }
 
     private func updateDock(from previous: CGFloat, to current: CGFloat) {
-        guard isSelectedTab, let dock, dock.activePage == pageID else { return }
-        if current <= 4, dock.isMinimized {
+        guard isSelectedTab else { return }
+        let minimized: Binding<Bool>
+        if let localDockMinimized {
+            minimized = localDockMinimized
+        } else {
+            guard let dock, dock.activePage == pageID else { return }
+            minimized = Binding(get: { dock.isMinimized }, set: { dock.setMinimized(pageID, $0) })
+        }
+        if current <= 4, minimized.wrappedValue {
             referenceOffset = current
-            dock.setMinimized(pageID, false)
+            minimized.wrappedValue = false
             return
         }
         guard isUserScrolling else { return }
 
         let reference = referenceOffset ?? previous
-        if dock.isMinimized {
+        if minimized.wrappedValue {
             let peak = max(reference, current)
             referenceOffset = peak
             if peak - current >= 12 {
                 referenceOffset = current
-                dock.setMinimized(pageID, false)
+                minimized.wrappedValue = false
             }
         } else {
             let low = min(reference, current)
             referenceOffset = low
             if current >= 28, current - low >= 18 {
                 referenceOffset = current
-                dock.setMinimized(pageID, true)
+                minimized.wrappedValue = true
             }
         }
     }
@@ -1665,6 +1679,7 @@ struct ClientDockButtonStyle: ButtonStyle {
 }
 
 struct ClientDockSurface<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     var maximumWidth = ClientDockMetrics.maximumWidth
     var isMinimized = false
@@ -1689,6 +1704,32 @@ struct ClientDockSurface<Content: View>: View {
         .frame(height: height)
         .padding(.horizontal, 20)
         .padding(.vertical, ClientDockMetrics.verticalInset)
+        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: isMinimized)
+    }
+}
+
+struct ClientCollapsedDockButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let unreadCount: Int
+    let identifier: String
+    let expand: () -> Void
+
+    var body: some View {
+        Button(action: expand) {
+            ClientRootTab.spotter.dockGlyph
+                .frame(width: 30, height: 24)
+                .foregroundStyle(colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected)
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if unreadCount > 0 { UnreadMessageCountBadge(count: unreadCount) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Circle())
+        }
+        .buttonStyle(ClientDockButtonStyle())
+        .accessibilityLabel("Show tabs")
+        .accessibilityValue(unreadCount > 0 ? "\(unreadCount) unread" : "")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1762,7 +1803,6 @@ struct ClientDockViewport<Content: View, Dock: View>: View {
 }
 
 private struct ClientNavigationDock: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tabs: [ClientRootTab]
     let selection: ClientRootTab
     let selectedTabCanReturnToRoot: Bool
@@ -1777,27 +1817,15 @@ private struct ClientNavigationDock: View {
         ClientDockSurface(isMinimized: isMinimized) {
             ZStack {
                 if isMinimized {
-                    Button(action: expand) {
-                        tabIcon(.profile, photoSize: 34)
-                            .foregroundStyle(ClientDockStyle.inactive)
-                            .frame(width: 36, height: 36)
-                            .overlay(alignment: .topTrailing) {
-                                if unreadMessages > 0 { UnreadMessageCountBadge(count: unreadMessages) }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(ClientDockButtonStyle())
-                    .accessibilityLabel("Show tabs")
-                    .accessibilityValue(unreadMessages > 0 ? "\(unreadMessages) unread" : "")
-                    .accessibilityIdentifier("client.navigation.expand")
+                    ClientCollapsedDockButton(
+                        unreadCount: unreadMessages, identifier: "client.navigation.expand", expand: expand
+                    )
                     .transition(.opacity)
                 } else {
                     expandedDock.transition(.opacity)
                 }
             }
         }
-        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: isMinimized)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(FWBBrand.productName) sections")
     }

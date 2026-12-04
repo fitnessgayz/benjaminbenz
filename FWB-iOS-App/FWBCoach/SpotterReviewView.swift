@@ -32,6 +32,7 @@ struct SpotterView: View {
     @State private var setupPhotoUploaded = false
     @State private var setupPhotoError: String?
     @State private var section = Section.discover
+    @State private var isDockMinimized = false
     @State private var expandsSavedInterests = false
     @State private var profileDestination: ProfileDestination?
     @State private var pendingProfileChatID: UUID?
@@ -126,21 +127,35 @@ struct SpotterView: View {
     private var spotterChrome: some View {
         duoLayout.measuring(
             ClientDockViewport(floats: showsSpotterNavigation) {
-                VStack(spacing: 0) {
-                    spotterTopBar
-                    if showsDiscovery {
-                        discover
-                    } else {
-                        scrollContent.scrollDismissesKeyboard(.interactively)
-                    }
+                if showsDiscovery {
+                    discover
+                } else {
+                    scrollContent.scrollDismissesKeyboard(.interactively)
                 }
             } dock: {
                 spotterBottomBar
             }
         )
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Spotter")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
+        .toolbar {
+            if showsSpotterNavigation {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: onOpenNotifications) {
+                        NotificationInboxBadge(unreadCount: notificationUnreadCount)
+                    }
+                    .accessibilityIdentifier("spotter.notifications.open")
+                }
+            }
+        }
         .tint(Color.fwbFocus)
+        .onChange(of: section) { _, _ in isDockMinimized = false }
+        .onChange(of: stage) { _, _ in isDockMinimized = false }
+        .onChange(of: isSelectedTab) { _, _ in isDockMinimized = false }
+        .onDisappear { isDockMinimized = false }
     }
 
     private var showsSpotterNavigation: Bool {
@@ -151,65 +166,23 @@ struct SpotterView: View {
         showsSpotterNavigation ? ClientDockMetrics.bottomClearance(labelSize: dockLabelSize) : 0
     }
 
-    private var spotterTopBar: some View {
-        groupedGlass {
-            spotterHeader
-                .frame(maxWidth: duoLayout.showsColumns ? 900 : 520)
-                .padding(.horizontal, 14)
-                .padding(.top, 7)
-                .padding(.bottom, 5)
-                .frame(maxWidth: .infinity)
-        }
-        .background { Color.fwbCanvas.ignoresSafeArea(edges: .top) }
-    }
+    private var matchUnreadCount: Int { acceptedConnections.reduce(0) { $0 + $1.unreadCount } }
 
     private var spotterBottomBar: some View {
-        ClientDockSurface(maximumWidth: showsSpotterNavigation ? ClientDockMetrics.maximumWidth : 96) {
-            spotterSections
-        }
-    }
-
-    private var spotterHeader: some View {
-        HStack(spacing: 7) {
-            Color.clear
-                .frame(width: 44, height: 44)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHidden(true)
-
-            Text("Spotter")
-                .font(FWBFont.title3.weight(.bold))
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
-                .accessibilityAddTraits(.isHeader)
-                .layoutPriority(1)
-
-            Group {
-                if showsSpotterNavigation {
-                    Button(action: onOpenNotifications) {
-                        NotificationInboxBadge(unreadCount: notificationUnreadCount)
-                            .imageScale(.large)
-                            .foregroundStyle(Color.fwbFocus)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
+        let collapsed = showsSpotterNavigation && isDockMinimized
+        return ClientDockSurface(
+            maximumWidth: showsSpotterNavigation ? ClientDockMetrics.maximumWidth : 96, isMinimized: collapsed
+        ) {
+            ZStack {
+                if collapsed {
+                    ClientCollapsedDockButton(unreadCount: matchUnreadCount, identifier: "spotter.navigation.expand") {
+                        isDockMinimized = false
                     }
-                    .buttonStyle(.plain)
-                    .modifier(SpotterGlassSurface(shape: Circle(), interactive: true))
-                    .accessibilityIdentifier("spotter.notifications.open")
+                    .transition(.opacity)
                 } else {
-                    Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                    spotterSections.transition(.opacity)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .foregroundStyle(Color.fwbInk)
-    }
-
-    @ViewBuilder
-    private func groupedGlass<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: 0) { content() }
-        } else {
-            content()
         }
     }
 
@@ -365,6 +338,7 @@ struct SpotterView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
+            .observesClientTabDockScroll(isEnabled: showsSpotterNavigation, localDockMinimized: $isDockMinimized)
             .onChange(of: stage) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: section) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: notificationRoute) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
@@ -795,7 +769,7 @@ struct SpotterView: View {
     }
 
     private func sectionButton(_ tab: Section) -> some View {
-        let unreadCount = tab == .matches ? acceptedConnections.reduce(0) { $0 + $1.unreadCount } : 0
+        let unreadCount = tab == .matches ? matchUnreadCount : 0
         let selected = selectedSection == tab
         return Button {
             section = tab
@@ -835,6 +809,7 @@ struct SpotterView: View {
                 .padding(.bottom, 16 + spotterDockClearance)
                 .frame(maxWidth: .infinity)
             }
+            .observesClientTabDockScroll(isEnabled: showsSpotterNavigation, localDockMinimized: $isDockMinimized)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: discoveryScope) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
             .onChange(of: browsesDemoProfiles) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
