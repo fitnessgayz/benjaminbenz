@@ -455,6 +455,7 @@ struct ClientRootView: View {
                     selectedTabCanReturnToRoot: selectedTab == dockSelection && !tabsShowingRoot.contains(selectedTab),
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
                     profilePhotoData: profilePhotoStore.imageData,
+                    unreadMessages: messagingStore.socialUnreadCount,
                     isMinimized: usesFloatingDock && isDockMinimized,
                     expand: { isDockMinimized = false },
                     select: selectDockTab
@@ -483,7 +484,10 @@ struct ClientRootView: View {
         .tint(.fwbLime)
         .task(id: scenePhase) {
             guard scenePhase == .active, !programStore.isPreview else { return }
-            await messagingStore.refresh()
+            while !Task.isCancelled {
+                await messagingStore.refresh()
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
         }
         .onChange(of: sessionStore.state) { state in
             if state != .signedIn(account) {
@@ -564,7 +568,7 @@ struct ClientRootView: View {
                 }.tint(Color.fwbLime)
             case .notifications:
                 NavigationStack {
-                    NotificationInboxView(store: notificationStore, account: account,
+                    NotificationInboxView(store: notificationStore, messagingStore: messagingStore, account: account,
                         onWeeklyCheckInCompleted: completeMondayReminder)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
@@ -726,7 +730,7 @@ struct ClientRootView: View {
         case .spotter:
             SpotterView(
                 account: account, previewMode: programStore.isPreview,
-                notificationUnreadCount: notificationStore.unreadCount,
+                notificationUnreadCount: notificationStore.badgeUnreadCount(messages: messagingStore),
                 notificationRoute: spotterNotificationRoute,
                 onOpenNotifications: { showNotificationModal(.notifications) },
                 onExit: exitSpotter
@@ -795,6 +799,7 @@ struct ClientRootView: View {
             sessionStore: sessionStore,
             programStore: programStore,
             notificationStore: notificationStore,
+            messagingStore: messagingStore,
             profilePhotoStore: profilePhotoStore,
             dockPreferences: dockPreferences,
             onWeeklyCheckInCompleted: completeMondayReminder
@@ -1689,6 +1694,7 @@ private struct ClientNavigationDock: View {
     let selectedTabCanReturnToRoot: Bool
     let workoutExerciseListAvailable: Bool
     var profilePhotoData: Data? = nil
+    var unreadMessages = 0
     var isMinimized = false
     var expand: () -> Void = {}
     let select: (ClientRootTab) -> Void
@@ -1704,11 +1710,15 @@ private struct ClientNavigationDock: View {
                 if isMinimized {
                     Button(action: expand) {
                         tabIcon(.profile, isSelected: false, photoSize: 34)
+                            .overlay(alignment: .topTrailing) {
+                                if unreadMessages > 0 { UnreadMessageCountBadge(count: unreadMessages) }
+                            }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Circle())
                     }
                     .buttonStyle(ClientDockButtonStyle())
                     .accessibilityLabel("Show tabs")
+                    .accessibilityValue(unreadMessages > 0 ? "\(unreadMessages) unread" : "")
                     .accessibilityIdentifier("client.navigation.expand")
                     .transition(.opacity)
                 } else {
@@ -1756,6 +1766,12 @@ private struct ClientNavigationDock: View {
             VStack(spacing: 3) {
                 ZStack(alignment: .top) {
                     tabIcon(tab, isSelected: isSelected, photoSize: 30)
+                        .overlay(alignment: .topTrailing) {
+                            if tab == .community, unreadMessages > 0 {
+                                UnreadMessageCountBadge(count: unreadMessages)
+                                    .offset(x: 5, y: -1)
+                            }
+                        }
                     if showsExerciseCue {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10, weight: .bold))
@@ -1776,6 +1792,7 @@ private struct ClientNavigationDock: View {
         }
         .buttonStyle(ClientDockButtonStyle())
         .accessibilityLabel(tab.title)
+        .accessibilityValue(tab == .community && unreadMessages > 0 ? "\(unreadMessages) unread" : "")
         .accessibilityHint(hint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")

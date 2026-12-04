@@ -53,6 +53,12 @@ protocol MessagingRepository {
     func markRead(throughID: Int64, clientEmail: String?) async throws
 }
 
+@MainActor
+protocol SquadMessageReadRepository {
+    func squadUnreadCounts() async throws -> [UUID: Int]
+    func squadMarkRead(connectionID: UUID, throughID: Int64) async throws -> Int
+}
+
 /// Every operation is scoped to the account that owns the UI. Server RPCs independently
 /// verify the session, client membership and coach role; email is never authorization.
 @MainActor
@@ -141,17 +147,25 @@ final class MessagingInboxStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var hasLoaded = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var squadUnreadCounts: [UUID: Int] = [:]
     private let repository: any MessagingRepository
+    private let squadReadRepository: (any SquadMessageReadRepository)?
     private var conversations: [String: MessageConversationStore] = [:]
     private var isValid = true
     private var refreshInFlight = false
+    private var squadsRefreshInFlight = false
+    private var squadReadRevision = 0
+    private var coachRefreshRequested = false
 
     init(account: SignedInAccount, repository: (any MessagingRepository)? = nil) {
+        let repository = repository ?? SupabaseMessagingRepository(accountID: account.id)
         self.account = account
-        self.repository = repository ?? SupabaseMessagingRepository(accountID: account.id)
+        self.repository = repository
+        self.squadReadRepository = account.isCoach ? nil : repository as? any SquadMessageReadRepository
     }
 
     var unreadCount: Int { items.reduce(0) { $0 + $1.unreadCount } }
+    var socialUnreadCount: Int { unreadCount + squadUnreadCounts.values.reduce(0, +) }
 
     func conversation(clientEmail: String? = nil, clientName: String? = nil) -> MessageConversationStore {
         let email = (account.isCoach ? clientEmail ?? "" : account.email).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -159,7 +173,7 @@ final class MessagingInboxStore: ObservableObject {
         let conversation = MessageConversationStore(
             account: account, clientEmail: account.isCoach ? email : nil,
             title: account.isCoach ? clientName ?? email : "Your coach", repository: repository,
-            didChange: { [weak self] in await self?.refresh() }
+            didChange: { [weak self] in await self?.refreshCoachAfterChange() }
         )
         if !isValid { conversation.invalidate() }
         conversations[email] = conversation
@@ -167,6 +181,25 @@ final class MessagingInboxStore: ObservableObject {
     }
 
     func refresh() async {
+        async let coach: Void = refreshCoach()
+        async let squad: Void = refreshSquadUnread()
+        _ = await (coach, squad)
+    }
+
+    private func refreshCoachAfterChange() async {
+        coachRefreshRequested = true
+        await refreshCoach()
+    }
+
+    private func refreshCoach() async {
+        guard !refreshInFlight else { return }
+        repeat {
+            coachRefreshRequested = false
+            await loadCoachInbox()
+        } while isValid && !Task.isCancelled && coachRefreshRequested
+    }
+
+    private func loadCoachInbox() async {
         guard isValid, !refreshInFlight else { return }
         refreshInFlight = true
         let showsInitialLoading = !hasLoaded
@@ -198,9 +231,29 @@ final class MessagingInboxStore: ObservableObject {
         }
     }
 
+    private func refreshSquadUnread() async {
+        guard isValid, !squadsRefreshInFlight, let squadReadRepository else { return }
+        squadsRefreshInFlight = true
+        defer { squadsRefreshInFlight = false }
+        let revision = squadReadRevision
+        guard let counts = try? await squadReadRepository.squadUnreadCounts(),
+              isValid, !Task.isCancelled, revision == squadReadRevision else { return }
+        if counts != squadUnreadCounts { squadUnreadCounts = counts }
+    }
+
+    func markSquadRead(connectionID: UUID, throughID: Int64) async throws {
+        guard isValid, let squadReadRepository else { throw CancellationError() }
+        let remaining = try await squadReadRepository.squadMarkRead(connectionID: connectionID, throughID: throughID)
+        guard isValid else { throw CancellationError() }
+        squadReadRevision += 1
+        let count = remaining > 0 ? remaining : nil
+        if squadUnreadCounts[connectionID] != count { squadUnreadCounts[connectionID] = count }
+    }
+
     func invalidate() {
         isValid = false
         items = []
+        squadUnreadCounts = [:]
         errorMessage = nil
         hasLoaded = false
         conversations.values.forEach { $0.invalidate() }
@@ -419,7 +472,38 @@ struct SquadMessage: Decodable, Identifiable {
     }
 }
 
-extension SupabaseMessagingRepository {
+extension SupabaseMessagingRepository: SquadMessageReadRepository {
+    func squadUnreadCounts() async throws -> [UUID: Int] {
+        struct Row: Decodable {
+            let connection_id: UUID
+            let unread_count: Int
+        }
+        let transport = try await authenticatedTransport()
+        var counts: [UUID: Int] = [:]
+        var offset = 0
+        while true {
+            let page: [Row] = try await transport.rpc("squad_message_unread")
+                .order("connection_id").range(from: offset, to: offset + 99).execute().value
+            try verifyAccount()
+            for row in page { counts[row.connection_id] = row.unread_count }
+            if page.count < 100 { return counts }
+            offset += page.count
+        }
+    }
+
+    func squadMarkRead(connectionID: UUID, throughID: Int64) async throws -> Int {
+        struct Parameters: Encodable {
+            let p_connection_id: UUID
+            let p_through_message_id: Int64
+        }
+        let transport = try await authenticatedTransport()
+        let count: Int = try await transport.rpc("squad_message_mark_read", params: Parameters(
+            p_connection_id: connectionID, p_through_message_id: throughID
+        )).execute().value
+        try verifyAccount()
+        return count
+    }
+
     func squadContacts() async throws -> [SquadMessageContact] {
         let transport = try await authenticatedTransport()
         let contacts: [SquadMessageContact] = try await transport.rpc("squad_message_inbox").execute().value

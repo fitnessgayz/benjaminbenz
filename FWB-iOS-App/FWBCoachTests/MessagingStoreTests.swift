@@ -202,6 +202,43 @@ final class MessagingStoreTests: XCTestCase {
         XCTAssertEqual(repository.inboxOffsets, [0, 100])
     }
 
+    func testSocialAndBellBadgesCountUnreadMessagesOnceAndClearAfterReading() async throws {
+        let repository = FakeMessagingRepository()
+        let squadConnection = UUID()
+        repository.unreadSquadConnections = [squadConnection: 2]
+        repository.rows = [message(1), message(2)]
+        repository.inboxItems = [
+            MessageInboxItem(clientEmail: account.email, clientName: nil,
+                lastMessageID: 2, lastMessageBody: "Announcement", lastMessageAt: "2026-09-26T12:00:00Z",
+                lastSenderRole: .coach, unreadCount: 2)
+        ]
+        let inbox = MessagingInboxStore(account: account, repository: repository)
+        let notifications = NotificationInboxStore(accountID: account.id, previewNotifications: [
+            ClientNotification(id: UUID(), userID: account.id, kind: "coach_reply", title: "Reply",
+                body: "A reply also counted in Messages", createdAt: "2026-09-26T12:00:00Z", readAt: nil,
+                webURL: "/client-dashboard.html?messages=1"),
+            ClientNotification(id: UUID(), userID: account.id, kind: "achievement", title: "New badge",
+                body: "A separate update", createdAt: "2026-09-26T12:00:00Z", readAt: nil),
+            ClientNotification(id: UUID(), userID: account.id, kind: "coach_reply", title: "Check-in response",
+                body: "A non-DM reply", createdAt: "2026-09-26T12:00:00Z", readAt: nil,
+                webURL: "/client-dashboard.html?tab=progress")
+        ])
+        XCTAssertEqual(notifications.badgeUnreadCount(messages: inbox), 3)
+        await inbox.refresh()
+        XCTAssertEqual(inbox.socialUnreadCount, 4)
+        XCTAssertEqual(notifications.badgeUnreadCount(messages: inbox), 6)
+
+        try await inbox.markSquadRead(connectionID: squadConnection, throughID: 20)
+        XCTAssertEqual(inbox.socialUnreadCount, 2)
+        XCTAssertEqual(notifications.badgeUnreadCount(messages: inbox), 4)
+
+        let adminConversation = inbox.conversation()
+        await adminConversation.refresh()
+        await adminConversation.markVisible(throughID: 2)
+        XCTAssertEqual(inbox.socialUnreadCount, 0)
+        XCTAssertEqual(notifications.badgeUnreadCount(messages: inbox), 2)
+    }
+
     func testInitialHistoryFailureRetainsDraftAndDisablesSendUntilRetry() async {
         let repository = FakeMessagingRepository()
         let store = makeStore(repository)
@@ -228,9 +265,10 @@ final class MessagingStoreTests: XCTestCase {
 }
 
 @MainActor
-private final class FakeMessagingRepository: MessagingRepository {
+private final class FakeMessagingRepository: MessagingRepository, SquadMessageReadRepository {
     var rows: [CoachMessage] = []
     var inboxItems: [MessageInboxItem] = []
+    var unreadSquadConnections: [UUID: Int] = [:]
     var sentRequestIDs: [UUID] = []
     var markedReadIDs: [Int64] = []
     var historyBeforeIDs: [Int64?] = []
@@ -275,6 +313,12 @@ private final class FakeMessagingRepository: MessagingRepository {
     func markRead(throughID: Int64, clientEmail: String?) async throws {
         markedReadIDs.append(throughID)
         if failRead { throw URLError(.notConnectedToInternet) }
+        inboxItems.removeAll { $0.lastMessageID <= throughID }
+    }
+    func squadUnreadCounts() async throws -> [UUID: Int] { unreadSquadConnections }
+    func squadMarkRead(connectionID: UUID, throughID: Int64) async throws -> Int {
+        unreadSquadConnections[connectionID] = nil
+        return 0
     }
     func waitForSendStart() async {
         if sendContinuation != nil { return }

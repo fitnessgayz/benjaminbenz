@@ -50,7 +50,7 @@ struct ClientDashboardView: View {
                 Button {
                     isShowingNotificationInbox = true
                 } label: {
-                    let badge = NotificationInboxBadge(unreadCount: notificationStore.unreadCount)
+                    let badge = NotificationInboxBadge(unreadCount: notificationStore.badgeUnreadCount(messages: messagingStore))
                     if highlightsNotificationButton {
                         badge
                             .foregroundStyle(Color.fwbLime)
@@ -66,7 +66,7 @@ struct ClientDashboardView: View {
             }
         }
         .navigationDestination(isPresented: $isShowingNotificationInbox) {
-            NotificationInboxView(store: notificationStore, account: account,
+            NotificationInboxView(store: notificationStore, messagingStore: messagingStore, account: account,
                 onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
         }
         .refreshable {
@@ -2702,6 +2702,7 @@ struct AccountView: View {
     @ObservedObject var sessionStore: SessionStore
     @ObservedObject var programStore: ClientProgramStore
     @ObservedObject var notificationStore: NotificationInboxStore
+    @ObservedObject var messagingStore: MessagingInboxStore
     @ObservedObject var dockPreferences: ClientDockPreferences
     private let profilePhotoStore: ProfilePhotoStore?
     private let onWeeklyCheckInCompleted: (String) -> Void
@@ -2712,6 +2713,7 @@ struct AccountView: View {
         sessionStore: SessionStore,
         programStore: ClientProgramStore,
         notificationStore: NotificationInboxStore,
+        messagingStore: MessagingInboxStore,
         initiallyShowFood: Bool = false,
         profilePhotoStore: ProfilePhotoStore? = nil,
         dockPreferences: ClientDockPreferences,
@@ -2721,6 +2723,7 @@ struct AccountView: View {
         self.sessionStore = sessionStore
         self.programStore = programStore
         self.notificationStore = notificationStore
+        self.messagingStore = messagingStore
         self.dockPreferences = dockPreferences
         self.profilePhotoStore = profilePhotoStore
         self.onWeeklyCheckInCompleted = onWeeklyCheckInCompleted
@@ -2789,13 +2792,13 @@ struct AccountView: View {
                             .font(FWBFont.caption)
                             .foregroundStyle(Color.fwbWorkoutAccent)
                     }
-                    if notificationStore.unreadCount > 0,
-                       let latest = notificationStore.inboxNotifications.first(where: \.isUnread) {
+                    let unreadUpdates = notificationStore.updates(excludingMessageReplies: messagingStore.hasLoaded).filter(\.isUnread)
+                    if let latest = unreadUpdates.first {
                         NavigationLink {
-                            NotificationInboxView(store: notificationStore, account: account,
+                            NotificationInboxView(store: notificationStore, messagingStore: messagingStore, account: account,
                                 onWeeklyCheckInCompleted: onWeeklyCheckInCompleted)
                         } label: {
-                            SettingsUnreadUpdatesCard(notification: latest, unreadCount: notificationStore.unreadCount)
+                            SettingsUnreadUpdatesCard(notification: latest, unreadCount: unreadUpdates.count)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.unreadUpdates")

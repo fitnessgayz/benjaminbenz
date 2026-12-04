@@ -33,6 +33,10 @@ struct ClientNotification: Codable, Identifiable, Equatable {
 
     var isUnread: Bool { readAt == nil }
 
+    var isDirectMessageReply: Bool {
+        category == .coachReply && webURL == "/client-dashboard.html?messages=1"
+    }
+
     var isSquadRequest: Bool {
         kind == "general" && webURL == "/client-dashboard.html?tab=community&squad=1"
     }
@@ -214,6 +218,14 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     var unreadCount: Int { inboxNotifications.filter(\.isUnread).count }
+
+    func updates(excludingMessageReplies: Bool) -> [ClientNotification] {
+        inboxNotifications.filter { !excludingMessageReplies || !$0.isDirectMessageReply }
+    }
+
+    func badgeUnreadCount(messages: MessagingInboxStore) -> Int {
+        updates(excludingMessageReplies: messages.hasLoaded).filter(\.isUnread).count + messages.socialUnreadCount
+    }
 
     func setLocalWeeklyReminder(week: String, date: Date) {
         let key = MondayCheckInReminder.key(accountID: accountID, purpose: "notification")
@@ -641,14 +653,20 @@ struct NotificationInboxView: View {
 
     @Environment(\.openClientSpotterNotification) private var openSpotterNotification
     @ObservedObject var store: NotificationInboxStore
+    @ObservedObject var messagingStore: MessagingInboxStore
     var account: SignedInAccount? = nil
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @State private var filter: Filter = .all
 
+    private var updates: [ClientNotification] { store.updates(excludingMessageReplies: messagingStore.hasLoaded) }
+    private var showsMessages: Bool {
+        messagingStore.socialUnreadCount > 0 || (filter == .all && messagingStore.hasLoaded)
+    }
+
     private var visibleNotifications: [ClientNotification] {
         switch filter {
-        case .all: store.inboxNotifications
-        case .unread: store.inboxNotifications.filter(\.isUnread)
+        case .all: updates
+        case .unread: updates.filter(\.isUnread)
         }
     }
 
@@ -667,9 +685,9 @@ struct NotificationInboxView: View {
                     .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
-            if store.unreadCount > 0 {
+            if updates.contains(where: \.isUnread) {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Mark All Read") {
+                    Button(messagingStore.socialUnreadCount > 0 ? "Mark Updates Read" : "Mark All Read") {
                         Task { await store.markAllRead() }
                     }
                     .font(FWBFont.subheadline.weight(.bold))
@@ -685,33 +703,25 @@ struct NotificationInboxView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch store.state {
-        case .idle, .loading:
-            if store.inboxNotifications.isEmpty {
+        if showsMessages || !updates.isEmpty {
+            inboxList
+        } else {
+            switch store.state {
+            case .idle, .loading:
                 FWBLoadingState(
                     title: "Loading your updates",
                     message: "Training updates, reminders, and replies will appear here."
                 )
-            } else {
-                inboxList
-            }
-        case .failed(let message):
-            if store.inboxNotifications.isEmpty {
+            case .failed(let message):
                 FWBErrorState(message: message) {
                     Task { await store.reload() }
                 }
-            } else {
-                inboxList
-            }
-        case .loaded:
-            if store.inboxNotifications.isEmpty {
+            case .loaded:
                 FWBEmptyState(
                     icon: "bell.slash",
                     title: "You’re all caught up",
                     message: "Training replies, program updates, reminders, and achievements will appear here."
                 )
-            } else {
-                inboxList
             }
         }
     }
@@ -730,7 +740,21 @@ struct NotificationInboxView: View {
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
             }
 
-            if visibleNotifications.isEmpty {
+            if showsMessages {
+                Section {
+                    NavigationLink {
+                        SocialMessagesView(coachMessages: messagingStore)
+                    } label: {
+                        Label("Messages", systemImage: "message")
+                            .font(FWBFont.headline)
+                    }
+                    .badge(messagingStore.socialUnreadCount)
+                    .listRowBackground(Color.fwbBackground)
+                    .accessibilityIdentifier("notifications.openMessages")
+                }
+            }
+
+            if visibleNotifications.isEmpty && !showsMessages {
                 Section {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
@@ -748,7 +772,7 @@ struct NotificationInboxView: View {
                     .listRowBackground(Color.fwbBackground)
                     .listRowSeparator(.hidden)
                 }
-            } else {
+            } else if !visibleNotifications.isEmpty {
                 Section {
                     ForEach(visibleNotifications) { notification in
                         notificationLink(for: notification)
@@ -1231,6 +1255,7 @@ struct NotificationPreferencesView: View {
 struct NotificationFeatureDebugRootView: View {
     private let account: SignedInAccount
     @StateObject private var store: NotificationInboxStore
+    @StateObject private var messagingStore: MessagingInboxStore
 
     init() {
         let account = SignedInAccount(
@@ -1238,6 +1263,7 @@ struct NotificationFeatureDebugRootView: View {
             email: "client@example.com"
         )
         self.account = account
+        _messagingStore = StateObject(wrappedValue: MessagingInboxStore(account: account))
         _store = StateObject(
             wrappedValue: NotificationInboxStore(
                 accountID: account.id,
@@ -1276,7 +1302,7 @@ struct NotificationFeatureDebugRootView: View {
 
     var body: some View {
         NavigationStack {
-            NotificationInboxView(store: store)
+            NotificationInboxView(store: store, messagingStore: messagingStore)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         NavigationLink("Preferences") {
@@ -1319,7 +1345,9 @@ struct NotificationFeatureDebugRootView: View {
     )
 
     NavigationStack {
-        NotificationInboxView(store: store)
+        NotificationInboxView(store: store, messagingStore: MessagingInboxStore(
+            account: SignedInAccount(id: accountID, email: "client@example.com")
+        ))
     }
     .preferredColorScheme(.dark)
 }

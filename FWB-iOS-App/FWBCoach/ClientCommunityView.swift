@@ -136,7 +136,7 @@ private struct SocialMessagingToolbarLink: View {
         NavigationLink {
             SocialMessagesView(coachMessages: store)
         } label: {
-            SocialMessageBadge(unreadCount: store.unreadCount)
+            SocialMessageBadge(unreadCount: store.socialUnreadCount)
         }
         .accessibilityIdentifier("social.messages")
     }
@@ -153,17 +153,8 @@ private struct SocialMessageBadge: View {
                 .frame(width: 38, height: 38)
 
             if unreadCount > 0 {
-                Text(unreadCount > 99 ? "99+" : String(unreadCount))
-                    .font(FWBFont.sized(9).weight(.black))
-                    .foregroundStyle(Color.fwbBrandPrimaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(minWidth: 17, minHeight: 17)
-                    .padding(.horizontal, unreadCount > 9 ? 2 : 0)
-                    .background(Color.fwbAccentFill, in: Capsule())
-                    .overlay { Capsule().stroke(Color.fwbBackground, lineWidth: 2) }
+                UnreadMessageCountBadge(count: unreadCount)
                     .offset(x: 5, y: -3)
-                    .accessibilityHidden(true)
             }
         }
         .accessibilityLabel(

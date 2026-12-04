@@ -339,6 +339,22 @@ private struct MessageErrorBanner: View {
     }
 }
 
+struct UnreadMessageCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(count > 99 ? "99+" : String(count))
+            .font(FWBFont.sized(9).weight(.black))
+            .foregroundStyle(Color.fwbBrandPrimaryInk)
+            .lineLimit(1)
+            .frame(minWidth: 17, minHeight: 17)
+            .padding(.horizontal, count > 9 ? 2 : 0)
+            .background(Color.fwbAccentFill, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.fwbBackground, lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
 struct SocialMessagesView: View {
     @ObservedObject var coachMessages: MessagingInboxStore
     @State private var contacts: [SquadMessageContact] = []
@@ -372,7 +388,7 @@ struct SocialMessagesView: View {
 
                 ForEach(contacts) { contact in
                     NavigationLink {
-                        SquadMessageThreadView(contact: contact, repository: repository)
+                        SquadMessageThreadView(contact: contact, repository: repository, inbox: coachMessages)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(contact.name).font(FWBFont.headline)
@@ -382,6 +398,7 @@ struct SocialMessagesView: View {
                                 .lineLimit(1)
                         }
                     }
+                    .badge(coachMessages.squadUnreadCounts[contact.id, default: 0])
                 }
             }
         }
@@ -392,7 +409,11 @@ struct SocialMessagesView: View {
             await load()
             await coachMessages.refresh()
         }
-        .refreshable { await load() }
+        .refreshable {
+            async let contacts: Void = load()
+            async let counts: Void = coachMessages.refresh()
+            _ = await (contacts, counts)
+        }
     }
 
     private func load() async {
@@ -411,6 +432,9 @@ struct SocialMessagesView: View {
 private struct SquadMessageThreadView: View {
     let contact: SquadMessageContact
     let repository: SupabaseMessagingRepository
+    let inbox: MessagingInboxStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.clientNavigationTabIsSelected) private var tabIsSelected
     @State private var messages: [SquadMessage] = []
     @State private var draft = ""
     @State private var pending: (body: String, id: UUID)?
@@ -421,8 +445,14 @@ private struct SquadMessageThreadView: View {
     @State private var hasEarlier = false
     @State private var fetchedLatest: Int64?
     @State private var scrollToLatest = 0
+    @State private var isVisible = false
+    @State private var historyHeight: CGFloat = 0
+    @State private var visibleIncomingID: Int64?
+    @State private var readThroughID: Int64 = 0
+    @State private var isMarkingRead = false
 
     private var cleanDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isActive: Bool { isVisible && scenePhase == .active && tabIsSelected }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -437,9 +467,32 @@ private struct SquadMessageThreadView: View {
                             Text("Say hello to start the conversation.")
                                 .foregroundStyle(Color.fwbMuted)
                         }
-                        ForEach(messages) { message in bubble(message).id(message.id) }
+                        ForEach(messages) { message in
+                            bubble(message)
+                                .id(message.id)
+                                .background {
+                                    if message.senderID != repository.accountID {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(key: MessageFramePreference.self,
+                                                value: [message.id: geometry.frame(in: .named("squad-message-history"))])
+                                        }
+                                    }
+                                }
+                        }
                     }
                     .padding(16)
+                }
+                .coordinateSpace(name: "squad-message-history")
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.size.height
+                } action: { height in
+                    historyHeight = height
+                }
+                .onPreferenceChange(MessageFramePreference.self) { frames in
+                    visibleIncomingID = frames.filter { $0.value.maxY > 0 && $0.value.minY < historyHeight }.keys.max()
+                }
+                .onChange(of: visibleIncomingID) {
+                    Task { await markVisibleMessagesRead() }
                 }
                 .onChange(of: scrollToLatest) {
                     if let latest = messages.last { proxy.scrollTo(latest.id, anchor: .bottom) }
@@ -457,11 +510,30 @@ private struct SquadMessageThreadView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text(contact.name))
-        .task {
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+        .task(id: isActive) {
+            guard isActive else { return }
             await refresh()
+            await markVisibleMessagesRead()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(12)) } catch { return }
                 await refresh()
+                await markVisibleMessagesRead()
+            }
+        }
+    }
+
+    private func markVisibleMessagesRead() async {
+        guard !isMarkingRead else { return }
+        isMarkingRead = true
+        defer { isMarkingRead = false }
+        while isActive, !Task.isCancelled, let visibleIncomingID, visibleIncomingID > readThroughID {
+            do {
+                try await inbox.markSquadRead(connectionID: contact.id, throughID: visibleIncomingID)
+                readThroughID = visibleIncomingID
+            } catch {
+                return
             }
         }
     }
