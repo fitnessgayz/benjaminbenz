@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Supabase
+import UIKit
 
 enum OfflineWorkoutSaveResult: Equatable {
     case synced
@@ -143,7 +144,9 @@ struct OfflineWorkoutSession: Codable, Equatable {
         }
 
         var containsEntry: Bool {
-            !weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            (isCompleted && setType == .warmUp && exerciseCode == WorkoutWarmUpExercise.exerciseCode
+                && !exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
+                !weight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !duration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                 !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -160,9 +163,14 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let workoutTemplateID: UUID?
     let entryDate: String
     let workoutTitle: String
-    let gymName: String?
+    var gymName: String?
+    // Older drafts only stored the gym name, including any inherited default.
+    var gymWasChosen: Bool?
     let exercises: [ExerciseSnapshot]
     let sets: [SetSnapshot]
+    // Missing in older snapshots. Zero is an explicit Off, not an unset timer.
+    let restTimerOverrides: [String: Int]?
+    let warmUpExercises: [WorkoutWarmUpExercise]?
     let updatedAt: Date
     let baseRemoteUpdatedAt: Date?
     var isFinished: Bool
@@ -172,6 +180,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     let energyAfter: Int?
     // Optional for decoding recovery files written before explicit set logging.
     let loggedSetsOnly: Bool?
+    let isWatchImport: Bool?
 
     init(
         clientEmail: String,
@@ -180,9 +189,12 @@ struct OfflineWorkoutSession: Codable, Equatable {
         entryDate: String,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        restTimerOverrides: [String: Int] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         updatedAt: Date = Date(),
         baseRemoteUpdatedAt: Date? = nil,
         isFinished: Bool = false,
@@ -190,7 +202,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
         difficultyRating: Int? = nil,
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
-        loggedSetsOnly: Bool = false
+        loggedSetsOnly: Bool = false,
+        isWatchImport: Bool = false
     ) {
         self.clientEmail = clientEmail.lowercased()
         self.sessionID = sessionID
@@ -198,10 +211,13 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.entryDate = entryDate
         self.workoutTitle = workoutTitle
         self.gymName = WorkoutGym.cleaned(gymName)
+        self.gymWasChosen = gymWasChosen
         self.exercises = exercises.map {
             ExerciseSnapshot($0, assignment: groupAssignments[$0.id])
         }
         sets = drafts.map(SetSnapshot.init)
+        self.restTimerOverrides = restTimerOverrides.isEmpty ? nil : restTimerOverrides
+        self.warmUpExercises = warmUpExercises.isEmpty ? nil : warmUpExercises
         self.updatedAt = updatedAt
         self.baseRemoteUpdatedAt = baseRemoteUpdatedAt
         self.isFinished = isFinished
@@ -210,6 +226,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
         self.energyBefore = energyBefore
         self.energyAfter = energyAfter
         self.loggedSetsOnly = loggedSetsOnly
+        self.isWatchImport = isWatchImport ? true : nil
     }
 
     var id: String {
@@ -253,31 +270,47 @@ struct OfflineWorkoutSession: Codable, Equatable {
         })
     }
 
+    var restoredRestTimerOverrides: [String: Int] {
+        let exerciseCodes = Set(restoredExercisesIncludingLoggedSets.map(\.code))
+        return (restTimerOverrides ?? [:]).filter { exerciseCodes.contains($0.key) && $0.value >= 0 }
+    }
+
     var restoredDrafts: [WorkoutSetDraft] {
         let restoredExercises = restoredExercises
         return sets.map { $0.draft(exercises: restoredExercises) }
     }
 
     var containsEntry: Bool {
-        sets.contains(where: \.containsEntry)
+        sets.contains(where: \.containsEntry) || !(warmUpExercises ?? []).isEmpty
     }
 
     /// The full snapshot remains recoverable; only explicitly logged rows enter
     /// workout history when the new logger opts into this mode.
     var loggableSets: [SetSnapshot] {
+        loggableWorkoutSets + finishedWarmUpSets
+    }
+
+    private var loggableWorkoutSets: [SetSnapshot] {
         sets.filter { $0.containsEntry && (loggedSetsOnly != true || $0.isCompleted) }
+    }
+
+    private var finishedWarmUpSets: [SetSnapshot] {
+        guard isFinished else { return [] }
+        return (warmUpExercises ?? []).enumerated().compactMap { index, exercise in
+            exercise.loggedSet(at: index + 1).map(SetSnapshot.init)
+        }
     }
 
     /// Reopening a logged row makes it editable; it is not a delete. In explicit
     /// logging mode only a row removed from the complete snapshot can be deleted.
     func remoteDeletionCandidateIDs(from remoteSetIDs: [UUID]) -> Set<UUID> {
-        let retainedSets = loggedSetsOnly == true ? sets : loggableSets
+        let retainedSets = loggedSetsOnly == true ? sets + finishedWarmUpSets : loggableSets
         let retainedIDs = Set(retainedSets.map(\.stableID))
         return Set(remoteSetIDs).subtracting(retainedIDs)
     }
 
     var saveValidationMessage: String? {
-        let eligible = loggableSets
+        let eligible = loggableWorkoutSets
         if eligible.contains(where: { $0.setType == .timed && (Double($0.duration) ?? 0) <= 0 }) {
             return "Enter a duration for every timed set before saving."
         }
@@ -322,6 +355,7 @@ actor OfflineWorkoutRepository {
         var queue: [String: OfflineWorkoutSession] = [:]
         // Optional keeps older recovery files decodable. Keys include the owner.
         var deletedSessions: Set<String>?
+        var importedWatchSessions: Set<String>?
 
         mutating func normalizeQueueKeys() {
             var normalized: [String: OfflineWorkoutSession] = [:]
@@ -365,13 +399,13 @@ actor OfflineWorkoutRepository {
     }
 
     func saveDraft(_ session: OfflineWorkoutSession) throws {
-        var container = read()
+        var container = try readExistingContainer()
         guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
             throw DeletedWorkoutSessionError.deleted
         }
         if let existing = container.drafts[session.id],
            existing.stableSessionID == session.stableSessionID,
-           existing.updatedAt == session.updatedAt { return }
+           existing.updatedAt == session.updatedAt || (existing.isFinished && !session.isFinished) { return }
         container.drafts[session.id] = session
         try write(container)
     }
@@ -383,17 +417,26 @@ actor OfflineWorkoutRepository {
     }
 
     func enqueue(_ session: OfflineWorkoutSession) throws {
-        var container = read()
-        guard container.deletedSessions?.contains(deletionKey(session.stableSessionID, email: session.clientEmail)) != true else {
+        // A background save can overlap with device lock. Keep the queue intact
+        // whenever the protected file cannot be read.
+        var container = try readExistingContainer()
+        let ownerSessionKey = deletionKey(session.stableSessionID, email: session.clientEmail)
+        if session.isWatchImport == true, container.importedWatchSessions?.contains(ownerSessionKey) == true { return }
+        guard container.deletedSessions?.contains(ownerSessionKey) != true else {
             throw DeletedWorkoutSessionError.deleted
         }
         // Coalesce changes to one workout session while preserving a separate
         // same-day session created by Reset, even when the title is unchanged.
         let queueKey = session.stableSessionID.uuidString.lowercased()
-        if let existing = container.queue[queueKey], existing.updatedAt > session.updatedAt { return }
+        if let existing = container.queue[queueKey],
+           existing.updatedAt > session.updatedAt || (existing.isFinished && !session.isFinished) { return }
         container.queue[queueKey] = session
         if container.drafts[session.id].map({ $0.updatedAt <= session.updatedAt }) ?? true {
             container.drafts[session.id] = session
+        }
+        if session.isWatchImport == true {
+            // Persist the receipt identity with the queue in the same disk write.
+            container.importedWatchSessions = (container.importedWatchSessions ?? []).union([ownerSessionKey])
         }
         try write(container)
     }
@@ -408,7 +451,7 @@ actor OfflineWorkoutRepository {
         syncedSnapshot: OfflineWorkoutSession? = nil,
         clearDraft: Bool
     ) throws {
-        var container = read()
+        var container = try readExistingContainer()
         // Match the snapshot identity, including files written with legacy keys.
         // Do not acknowledge a newer edit that arrived during an in-flight sync.
         let matchingEntries = container.queue.filter { _, session in
@@ -460,12 +503,32 @@ actor OfflineWorkoutRepository {
         read().queue.count
     }
 
+    func removeAccountData(email: String) throws {
+        var container = try readExistingContainer()
+        let prefix = email + "|"
+        container.drafts = container.drafts.filter { ContinuitySync.normalize(email: $0.value.clientEmail) != email }
+        container.queue = container.queue.filter { ContinuitySync.normalize(email: $0.value.clientEmail) != email }
+        container.deletedSessions = container.deletedSessions?.filter { !$0.hasPrefix(prefix) }
+        container.importedWatchSessions = container.importedWatchSessions?.filter { !$0.hasPrefix(prefix) }
+        try write(container)
+    }
+
     private func read() -> Container {
+        (try? readExistingContainer()) ?? Container()
+    }
+
+    private func readExistingContainer() throws -> Container {
         guard let fileURL else { return memoryContainer }
-        guard let data = try? Data(contentsOf: fileURL),
-              var container = try? JSONDecoder.offlineWorkoutDecoder.decode(Container.self, from: data) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            let fileError = error as NSError
+            guard fileError.domain == NSCocoaErrorDomain,
+                  fileError.code == NSFileReadNoSuchFileError else { throw error }
             return Container()
         }
+        var container = try JSONDecoder.offlineWorkoutDecoder.decode(Container.self, from: data)
         container.normalizeQueueKeys()
         return container
     }
@@ -649,6 +712,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     private var isNetworkAvailable = true
     private var isSynchronizing = false
     private var needsFollowUpSync = false
+    private var backgroundSyncAssertion: UIBackgroundTaskIdentifier = .invalid
+    // Only a newly queued online finish may update its celebration or share.
+    // The on-disk queue encodes timestamps at second precision.
+    private var finishSyncCallbacks: [UUID: (savedSecond: Int, action: @MainActor () -> Void)] = [:]
 
     private init(
         client: SupabaseClient = AppConfiguration.supabase,
@@ -742,10 +809,13 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         workoutTemplateID: UUID?,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        restTimerOverrides: [String: Int] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         baseRemoteUpdatedAt: Date?
     ) async {
         let session = OfflineWorkoutSession(
@@ -755,9 +825,12 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             entryDate: entryDate,
             workoutTitle: workoutTitle,
             gymName: gymName,
+            gymWasChosen: gymWasChosen,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
+            restTimerOverrides: restTimerOverrides,
+            warmUpExercises: warmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt
         )
 
@@ -798,10 +871,12 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         workoutTemplateID: UUID?,
         workoutTitle: String,
         gymName: String? = nil,
+        gymWasChosen: Bool? = nil,
         entryDate: String,
         exercises: [Exercise],
         drafts: [WorkoutSetDraft],
         groupAssignments: [String: WorkoutGroupAssignment] = [:],
+        warmUpExercises: [WorkoutWarmUpExercise] = [],
         baseRemoteUpdatedAt: Date?,
         isFinished: Bool,
         workoutDurationSeconds: Int? = nil,
@@ -809,7 +884,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         energyBefore: Int? = nil,
         energyAfter: Int? = nil,
         loggedSetsOnly: Bool = false,
-        deferNetworkSync: Bool = false
+        deferNetworkSync: Bool = false,
+        onBackgroundSync: (@MainActor () -> Void)? = nil
     ) async -> OfflineWorkoutSaveResult {
         let session = OfflineWorkoutSession(
             clientEmail: email,
@@ -818,9 +894,11 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             entryDate: entryDate,
             workoutTitle: workoutTitle,
             gymName: gymName,
+            gymWasChosen: gymWasChosen,
             exercises: exercises,
             drafts: drafts,
             groupAssignments: groupAssignments,
+            warmUpExercises: warmUpExercises,
             baseRemoteUpdatedAt: baseRemoteUpdatedAt,
             isFinished: isFinished,
             workoutDurationSeconds: workoutDurationSeconds,
@@ -829,7 +907,18 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             energyAfter: energyAfter,
             loggedSetsOnly: loggedSetsOnly
         )
+        return await enqueueAndSync(session, deferNetworkSync: deferNetworkSync, onBackgroundSync: onBackgroundSync)
+    }
 
+    func importFinishedWatchWorkout(_ session: OfflineWorkoutSession) async -> OfflineWorkoutSaveResult {
+        await enqueueAndSync(session, deferNetworkSync: true)
+    }
+
+    private func enqueueAndSync(
+        _ session: OfflineWorkoutSession,
+        deferNetworkSync: Bool,
+        onBackgroundSync: (@MainActor () -> Void)? = nil
+    ) async -> OfflineWorkoutSaveResult {
         if let message = session.saveValidationMessage {
             state = .failed(message)
             return .invalid(message)
@@ -857,7 +946,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
         if deferNetworkSync {
             state = .queued(pendingCount)
-            Task { [weak self] in
+            if session.isFinished, let onBackgroundSync {
+                finishSyncCallbacks[session.stableSessionID] = (Int(session.updatedAt.timeIntervalSince1970), onBackgroundSync)
+            }
+            Task(priority: .utility) { [weak self] in
                 guard let self else { return }
                 _ = await self.synchronize(preferredSessionID: session.stableSessionID)
             }
@@ -865,7 +957,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         }
 
         let didSync = await synchronize(preferredSessionID: session.stableSessionID)
-        if await repository.isDeleted(sessionID: session.stableSessionID, email: email) {
+        if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) {
             let message = "This workout was deleted from your logs. Start a new workout to save new sets."
             state = .failed(message)
             return .invalid(message)
@@ -879,6 +971,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     }
 
     func retryPending() async {
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         guard isNetworkAvailable else {
             pendingCount = await repository.pendingCount()
             if pendingCount > 0 {
@@ -896,7 +989,15 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         }
         isSynchronizing = true
         state = .syncing
+        let worker = Task { await drainQueue(preferredSessionID: preferredSessionID) }
+        if coachAccountID == nil {
+            backgroundSyncAssertion = UIApplication.shared.beginBackgroundTask(withName: "GRUNTR workout sync") { [weak self] in
+                worker.cancel()
+                self?.endBackgroundSyncAssertion()
+            }
+        }
         defer {
+            endBackgroundSyncAssertion()
             isSynchronizing = false
             if needsFollowUpSync {
                 needsFollowUpSync = false
@@ -904,7 +1005,24 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             }
         }
 
+        return await worker.value
+    }
+
+    private func endBackgroundSyncAssertion() {
+        guard backgroundSyncAssertion != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundSyncAssertion)
+        backgroundSyncAssertion = .invalid
+    }
+
+    private func drainQueue(preferredSessionID: UUID?) async -> Bool {
         var queued = await repository.queuedSessions()
+        defer {
+            // A later retry must not replay a sharing decision from a failed pass.
+            for session in queued where finishSyncCallbacks[session.stableSessionID]?.savedSecond
+                == Int(session.updatedAt.timeIntervalSince1970) {
+                finishSyncCallbacks.removeValue(forKey: session.stableSessionID)
+            }
+        }
         if let preferredSessionID,
            let index = queued.firstIndex(where: { $0.stableSessionID == preferredSessionID }) {
             let preferred = queued.remove(at: index)
@@ -913,8 +1031,10 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
         var preferredDidSync = preferredSessionID == nil
         var remoteWins = 0
+        var uploadedClientFinish = false
 
         for session in queued {
+            guard !Task.isCancelled else { break }
             if await repository.isDeleted(sessionID: session.stableSessionID, email: session.clientEmail) { continue }
             do {
                 let identity = try await client.auth.session.user
@@ -925,7 +1045,9 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 } else {
                     guard identity.email?.lowercased() == session.clientEmail.lowercased() else { continue }
                 }
+                try Task.checkCancellation()
                 remoteWins += try await reconcile(session)
+                try Task.checkCancellation()
                 try await repository.removeQueuedSession(
                     sessionID: session.stableSessionID,
                     syncedUpdatedAt: session.updatedAt,
@@ -934,6 +1056,12 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 )
                 if session.isFinished {
                     await removeRemoteDraft(sessionID: session.stableSessionID)
+                    uploadedClientFinish = uploadedClientFinish || coachAccountID == nil
+                    if let callback = finishSyncCallbacks[session.stableSessionID],
+                       callback.savedSecond == Int(session.updatedAt.timeIntervalSince1970), !Task.isCancelled {
+                        finishSyncCallbacks.removeValue(forKey: session.stableSessionID)
+                        callback.action()
+                    }
                 } else {
                     await uploadRemoteDraft(session)
                 }
@@ -954,11 +1082,16 @@ final class WorkoutOfflineSyncStore: ObservableObject {
             }
         }
 
-        pendingCount = await repository.pendingCount()
+        if UIApplication.shared.isProtectedDataAvailable {
+            pendingCount = await repository.pendingCount()
+        }
         if pendingCount == 0 {
             state = remoteWins > 0 ? .conflictResolved(remoteWins) : .synced
         } else {
             state = .queued(pendingCount)
+        }
+        if uploadedClientFinish {
+            NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
         }
         return preferredDidSync
     }
@@ -1035,6 +1168,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 let value = Double((set.effort ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 return value.flatMap { scale.range.contains($0) ? $0 : nil }
             }
+            let isTimedCardio = set.exerciseCode == "CARDIO" && set.setType == .timed
             var payload = WorkoutLogPayload(
                 sessionID: session.stableSessionID,
                 setID: setID,
@@ -1046,8 +1180,8 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 exerciseName: set.exerciseName,
                 exerciseOrder: exerciseOrder[set.exerciseCode] ?? 0,
                 setNumber: set.setNumber,
-                weightUsed: Double(set.weight) ?? 0,
-                reps: set.setType == .timed ? nil : Double(set.reps),
+                weightUsed: isTimedCardio ? (Double(set.duration) ?? 0) / 60 : Double(set.weight) ?? 0,
+                reps: set.setType == .timed && !isTimedCardio ? nil : Double(set.reps),
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 source: ContinuitySync.source,
                 sourceVersion: ContinuitySync.sourceVersion,
@@ -1058,7 +1192,9 @@ final class WorkoutOfflineSyncStore: ObservableObject {
                 effortScale: effortValue == nil ? nil : set.effortScale,
                 effortValue: effortValue,
                 setType: set.setType,
-                durationSeconds: set.setType == .timed ? Double(set.duration) : nil,
+                durationSeconds: set.setType == .timed ||
+                    (set.setType == .warmUp && set.exerciseCode == WorkoutWarmUpExercise.exerciseCode)
+                    ? Double(set.duration) : nil,
                 progressionTarget: supportsProgression ? set.progressionTarget : nil,
                 gymName: session.gymName
             )
@@ -1188,7 +1324,7 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         guard coachAccountID == nil else { return }
         guard !session.isFinished,
               let currentDraft = await repository.draft(id: session.id),
-              currentDraft.stableSessionID == session.stableSessionID,
+              currentDraft.stableSessionID == session.stableSessionID, !currentDraft.isFinished,
               currentDraft.updatedAt <= session.updatedAt else { return }
         _ = try? await client
             .from("client_workout_drafts")

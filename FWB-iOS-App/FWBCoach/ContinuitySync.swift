@@ -203,6 +203,14 @@ actor ContinuityOutbox {
         try write(container)
     }
 
+    func removeAccountMeasurements(email: String) throws {
+        var container = read()
+        let remaining = container.measurements.filter { $0.value.clientEmail != email }
+        guard remaining.count != container.measurements.count else { return }
+        container.measurements = remaining
+        try write(container)
+    }
+
     private func measurementKey(email: String, date: String) -> String {
         "\(ContinuitySync.normalize(email: email))|\(date)"
     }

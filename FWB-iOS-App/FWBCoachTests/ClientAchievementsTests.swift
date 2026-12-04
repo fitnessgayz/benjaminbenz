@@ -237,7 +237,7 @@ final class ClientAchievementsTests: XCTestCase {
         XCTAssertEqual(result.workoutCount, 250)
         XCTAssertEqual(result.xp, 25_700)
         XCTAssertEqual(result.level.number, 8)
-        XCTAssertEqual(result.level.name, "FWB Legend")
+        XCTAssertEqual(result.level.name, "GRUNTR Legend")
         XCTAssertNil(result.level.nextXP)
         XCTAssertNil(result.level.nextName)
         XCTAssertEqual(result.level.progress, 1)

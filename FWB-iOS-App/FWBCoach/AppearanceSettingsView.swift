@@ -34,7 +34,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
 enum AppAppearancePreference {
     static let modeKey = "appAppearanceMode"
-    static let defaultMode = AppAppearanceMode.dark
+    static let defaultMode = AppAppearanceMode.system
 
     static func mode(for storedValue: String) -> AppAppearanceMode {
         AppAppearanceMode(rawValue: storedValue) ?? defaultMode
@@ -60,13 +60,14 @@ struct AppearanceSettingsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionHeading(kicker: "DISPLAY", title: "Appearance")
 
+                    FWBRule()
                     VStack(alignment: .leading, spacing: 16) {
                         Label("COLOR MODE", systemImage: "circle.lefthalf.filled")
                             .font(FWBFont.footnote.bold())
                             .tracking(1)
                             .foregroundStyle(Color.fwbLime)
 
-                        Text("Choose how FWB looks")
+                        Text("Choose how \(FWBBrand.productName) looks")
                             .font(FWBFont.title3.weight(.black))
                             .foregroundStyle(Color.fwbHeading)
 
@@ -84,13 +85,12 @@ struct AppearanceSettingsView: View {
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }
-                    .fwbCard()
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
-        .navigationTitle("Appearance")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Appearance"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
     }
 
@@ -98,7 +98,7 @@ struct AppearanceSettingsView: View {
         switch selectedMode.wrappedValue {
         case .light: "Light mode is on."
         case .dark: "Dark mode is on."
-        case .system: "Following your iPhone’s \(colorScheme == .light ? "Light" : "Dark") appearance."
+        case .system: "Following your device’s \(colorScheme == .light ? "Light" : "Dark") appearance."
         }
     }
 }

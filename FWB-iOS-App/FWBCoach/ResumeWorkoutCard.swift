@@ -36,7 +36,7 @@ private struct ActiveWorkoutResumeCard: View {
                                 .foregroundStyle(Color.fwbLime)
                                 .frame(width: 36, height: 36)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Resume workout")
+                                Text("Resume Workout")
                                     .font(FWBFont.subheadline.weight(.bold))
                                     .foregroundStyle(Color.fwbWarmWhite)
                                 Text(session.workout.title.fwbWorkoutDisplayTitle)
@@ -46,14 +46,12 @@ private struct ActiveWorkoutResumeCard: View {
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(Color.fwbLime)
+                                .accessibilityHidden(true)
                         }
+                        .padding(.vertical, 6)
                         .frame(minHeight: 44)
-                        .padding(10)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: FWBLayout.cardRadius)
-                                .strokeBorder(Color.fwbLine, lineWidth: 1)
-                        }
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("workout.resume")
@@ -73,7 +71,7 @@ private struct ActiveWorkoutResumeCard: View {
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
                         resumeAction(session: session) {
-                            Label("Resume workout", systemImage: "play.fill")
+                            Label("Resume Workout", systemImage: "play.fill")
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .accessibilityIdentifier("workout.resume")
@@ -81,7 +79,9 @@ private struct ActiveWorkoutResumeCard: View {
                             Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                         }
                     }
-                    .fwbCard(backgroundOpacity: 0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 12)
+                    .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
                 }
             }
         }

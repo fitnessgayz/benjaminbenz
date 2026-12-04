@@ -8,9 +8,12 @@ enum AppConfiguration {
     static let coachEmail = "benjaminbenz.fit@gmail.com"
 
     static let clientWebPortalURL = URL(string: "https://benjaminbenz.com/client-dashboard.html")!
+    static let publicWebsiteURL = URL(string: "https://gruntr.app/")!
     static let passwordResetURL = URL(string: "fwb://auth/password-reset")!
-    static let supportURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=FWB%20Training%20support")!
-    static let accountDeletionRequestURL = URL(string: "mailto:fwb@benjaminbenz.com?subject=FWB%20Training%20account%20deletion%20request")!
+    static let supportEmail = "support@gruntr.app"
+    static let supportURL = URL(string: "mailto:\(supportEmail)?subject=GRUNTR%20support")!
+    static let spotterSupportURL = URL(string: "mailto:\(supportEmail)?subject=GRUNTR%20Spotter%20support")!
+    static let accountDeletionURL = supabaseURL.appendingPathComponent("functions/v1/delete-account")
 
     static func isPasswordResetURL(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "fwb"

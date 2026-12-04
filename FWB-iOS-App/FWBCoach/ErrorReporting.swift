@@ -5,8 +5,8 @@ import Sentry
 /// nutrition, questionnaire, HealthKit, photo, request, or backend error text to Sentry.
 enum ErrorReporting {
     enum SettingsDestination: String {
-        case notifications, password, workoutSettings, sessions, nutrition, questionnaire
-        case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy
+        case notifications, password, deleteAccount, workoutSettings, sessions, nutrition, questionnaire
+        case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy, feedback
     }
 
     enum Operation: String, CaseIterable {
@@ -52,7 +52,9 @@ enum ErrorReporting {
                   environment["XCTestBundlePath"] == nil,
                   environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1",
                   environment["CLIENT_STATS_SMOKE"] != "1",
-                  !arguments.contains(where: { $0 == "--ui-audit" || $0.contains("-audit") || $0 == "--client-stats-smoke" }),
+                  !arguments.contains(where: {
+                      $0.contains("-audit") || $0 == "--client-stats-smoke" || $0 == "--profile-measurements-smoke"
+                  }),
                   !isDebug || environment["SENTRY_ENABLE_DEBUG"] == "1",
                   let dsn = validDSN(info["SentryDSN"] as? String) else { return nil }
 

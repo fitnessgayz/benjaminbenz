@@ -230,7 +230,7 @@ struct CoachClientLogsView: View {
                 CoachDataStatus(store: store, resource: "client_workout_logs", empty: logs.isEmpty, noun: "workouts", clientProgram: program)
                 if case .failure = decoded { Text("Some workout records could not be read. Refresh and try again.").foregroundStyle(.red) }
                 ForEach(sessions) { session in
-                    NavigationLink { WorkoutHistoryDetailView(session: session) } label: {
+                    NavigationLink { WorkoutHistoryDetailView(session: session, usesCoachCards: true) } label: {
                         VStack(alignment: .leading, spacing: 5) { Text(session.workoutTitle.fwbWorkoutDisplayTitle).bold(); Text("\(session.entryDate) · \(session.totalSets) sets · \(session.exercises.count) exercises").font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }

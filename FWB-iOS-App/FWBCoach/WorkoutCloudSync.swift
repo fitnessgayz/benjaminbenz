@@ -70,6 +70,11 @@ enum WorkoutCloudJournal {
         try write(try schedules(email: email).filter { $0 != mutation }, kind: "schedule", email: email)
     }
 
+    static func removeAccountData(email: String) throws {
+        try write([PlanMutation](), kind: "plans", email: email)
+        try write([ScheduleMutation](), kind: "schedule", email: email)
+    }
+
     static func json<T: Encodable>(_ value: T) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -157,7 +162,7 @@ private struct CloudScheduleRow: Codable {
 @MainActor
 final class WorkoutCloudSync {
     static let shared = WorkoutCloudSync()
-    static let savedPlansDidChange = Notification.Name("fwbSavedWorkoutPlansDidChange")
+    nonisolated static let savedPlansDidChange = Notification.Name("fwbSavedWorkoutPlansDidChange")
 
     private let client: SupabaseClient
     private var syncingPlans = false
@@ -289,6 +294,7 @@ final class WorkoutCloudSync {
     }
 
     private func verifyStillSignedIn(_ account: SignedInAccount) async throws {
+        try Task.checkCancellation()
         guard let current = client.auth.currentUser,
               current.id == account.id,
               current.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == account.email else {

@@ -88,6 +88,7 @@ final class MonthlyTrainingReportStore: ObservableObject {
 struct ProgressDashboardView: View {
     let clientEmail: String
     var statsAccount: SignedInAccount? = nil
+    var showsCloseButton = false
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var monthlyReports = MonthlyTrainingReportStore()
@@ -128,10 +129,8 @@ struct ProgressDashboardView: View {
                 }
             }
         }
-        .navigationTitle("Progress")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .fwbInlinePageTitle(Text("Progress"))
+        .clientCloseNavigation(showsCloseButton, accessibilityID: "progress.close")
         .refreshable {
             await store.reload(email: clientEmail)
             await monthlyReports.reload()
@@ -166,8 +165,13 @@ private struct ProgressDashboardContent: View {
     }()
     @State private var isShowingShare = false
 
+    private var exerciseIdentity: ExerciseHistoryIdentity {
+        ExerciseHistoryIdentity(approvedExercises: exerciseLibrary.exercises)
+    }
+
     private var snapshot: ProgressSnapshot {
-        ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal)
+        ProgressSnapshot(sessions: selectedRange.filter(sessions), weeklyGoal: weeklyWorkoutGoal,
+                         exerciseIdentity: exerciseIdentity)
     }
 
     init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?, monthlyReport: MonthlyTrainingReport?) {
@@ -178,14 +182,15 @@ private struct ProgressDashboardContent: View {
     }
 
     private var shareSummary: ProgressShareSummary {
-        let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal)
+        let snapshot = ProgressSnapshot(sessions: sessions, weeklyGoal: weeklyWorkoutGoal,
+                                        exerciseIdentity: exerciseIdentity)
         let weeklyCompleted = sessions.filter { session in
             guard let date = ProgressFormat.dateValue(session.entryDate) else { return false }
             return Calendar.current.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
         }.count
 
         var summary = ProgressShareSummary(
-            kicker: "MY FWB PROGRESS",
+            kicker: "MY \(FWBBrand.productName) PROGRESS",
             headline: "PROGRESS\nIN MOTION.",
             message: "Consistency is the win. Keep showing up.",
             stats: [
@@ -195,7 +200,7 @@ private struct ProgressDashboardContent: View {
             ],
             weeklyCompleted: weeklyCompleted,
             weeklyGoal: max(weeklyWorkoutGoal, 1),
-            caption: "Building consistency with FWB Training: \(snapshot.workoutCount) workouts completed and \(snapshot.personalBestCount) personal bests established."
+            caption: "Building consistency with \(FWBBrand.productName): \(snapshot.workoutCount) workouts completed and \(snapshot.personalBestCount) personal bests established."
         )
         let achievements = ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today)
         summary.badges = achievements.badges.filter(\.unlocked)
@@ -264,9 +269,10 @@ private struct ProgressDashboardContent: View {
 
                 switch selectedTab {
                 case .overview:
-                    ProgressOverviewGrid(snapshot: snapshot)
-                    TrainingVolumeCard(points: snapshot.volumePoints)
-                    ProgressLatestBests(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
+                    let progress = snapshot
+                    ProgressOverviewGrid(snapshot: progress)
+                    TrainingVolumeCard(points: progress.volumePoints)
+                    ProgressLatestBests(records: progress.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
                 case .lifts:
                     ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
                 case .body:
@@ -276,7 +282,6 @@ private struct ProgressDashboardContent: View {
                         Text("Measurements are available when your client profile is connected.")
                             .font(FWBFont.subheadline)
                             .foregroundStyle(Color.fwbMuted)
-                            .fwbCard()
                     }
                     if let monthlyReport {
                         MonthlyTrainingReportCard(report: monthlyReport)
@@ -285,6 +290,7 @@ private struct ProgressDashboardContent: View {
             }
             .padding(16)
         }
+        .observesClientTabDockScroll()
         .task { await exerciseLibrary.loadIfNeeded() }
         .sheet(isPresented: $isShowingShare) {
             ScrollView { ProgressSharePanel(summary: shareSummary).padding(16) }
@@ -324,16 +330,10 @@ private struct MonthlyTrainingReportCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(16)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 15))
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.fwbAccentFill)
-                    .frame(width: 4)
-                    .padding(.vertical, 6)
-            }
-            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.fwbLine) }
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("progress.monthlyReport")
@@ -341,6 +341,7 @@ private struct MonthlyTrainingReportCard: View {
             NavigationStack {
                 MonthlyTrainingReportDetail(report: report)
             }
+            .withoutClientTabDock()
         }
     }
 }
@@ -367,6 +368,7 @@ struct MonthlyTrainingReportView: View {
 }
 
 private struct MonthlyTrainingReportDetail: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let report: MonthlyTrainingReport
 
     private var focus: [String] {
@@ -392,15 +394,15 @@ private struct MonthlyTrainingReportDetail: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                     reportMetric("Workouts", report.workouts)
                     reportMetric("Working sets", report.workingSets)
                     reportMetric("Exercises", report.exerciseCount)
                     reportMetric("Active weeks", report.activeWeeks)
                 }
 
+                FWBRule(color: Color.fwbLine.opacity(0.6))
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Exercise Highlights")
                         .font(FWBFont.headline.weight(.bold))
@@ -420,8 +422,8 @@ private struct MonthlyTrainingReportDetail: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
 
+                FWBRule(color: Color.fwbLine.opacity(0.6))
                 VStack(alignment: .leading, spacing: 10) {
                     Text("\(report.nextMonthLabel) Focus")
                         .font(FWBFont.headline.weight(.bold))
@@ -433,7 +435,6 @@ private struct MonthlyTrainingReportDetail: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
 
                 Text("Based on working sets logged in \(report.monthLabel).")
                     .font(FWBFont.caption)
@@ -441,9 +442,9 @@ private struct MonthlyTrainingReportDetail: View {
             }
             .padding(16)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground)
-        .navigationTitle("Monthly Report")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Monthly Report"))
     }
 
     private func reportMetric(_ title: String, _ value: Int) -> some View {
@@ -455,8 +456,8 @@ private struct MonthlyTrainingReportDetail: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
-        .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-        .fwbCard()
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -536,6 +537,8 @@ private struct ProgressOverviewGrid: View {
                 value: "\(snapshot.personalBestCount)"
             )
         }
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
     }
 }
 
@@ -556,10 +559,7 @@ private struct ProgressMetricCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
         }
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .padding(12)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine) }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -648,7 +648,8 @@ private struct TrainingVolumeCard: View {
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
         }
-        .fwbCard()
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
     }
 }
 
@@ -681,7 +682,6 @@ private struct ProgressLatestBests: View {
                 Text("Log a working set to see your personal bests.")
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
-                    .fwbCard()
             } else {
                 ForEach(records.sorted { $0.latestDate > $1.latestDate }.prefix(2)) { record in
                     NavigationLink { ProgressExerciseDetailView(record: record) } label: {
@@ -691,11 +691,9 @@ private struct ProgressLatestBests: View {
                                 Text(record.name.fwbTitleCased)
                                     .font(FWBFont.subheadline.weight(.bold))
                                     .foregroundStyle(Color.fwbWarmWhite)
-                                    .lineLimit(1)
                                 Text("\(record.workoutCount) workouts · Last done \(ProgressFormat.displayDate(record.latestDate))")
                                     .font(FWBFont.caption)
                                     .foregroundStyle(Color.fwbMuted)
-                                    .lineLimit(1)
                             }
                             Spacer(minLength: 0)
                             Text(record.bestSetDescription.replacingOccurrences(of: " lb", with: "").replacingOccurrences(of: " reps", with: ""))
@@ -703,9 +701,10 @@ private struct ProgressLatestBests: View {
                                 .foregroundStyle(Color.fwbLime)
                                 .lineLimit(1)
                         }
-                        .padding(12)
+                        .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
                     }
                     .buttonStyle(.plain)
                 }
@@ -814,7 +813,7 @@ private struct ExerciseProgressSection: View {
                         Button { muscleFilter = filter; visibleCount = 12 } label: {
                             Text(filter)
                                 .font(FWBFont.footnote.weight(.semibold))
-                                .foregroundStyle(muscleFilter == filter ? Color.fwbGoldText : Color.fwbWarmWhite)
+                                .foregroundStyle(muscleFilter == filter ? Color.fwbActionTint : Color.fwbWarmWhite)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
                                 .background(muscleFilter == filter ? Color.fwbAccentFill.opacity(0.15) : Color.fwbSurface,
@@ -849,7 +848,6 @@ private struct ExerciseProgressSection: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
             } else {
                 ForEach(filteredRecords.prefix(visibleCount)) { record in
                     NavigationLink {
@@ -930,9 +928,9 @@ private struct ExerciseProgressComparisonCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(13)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine) }
+        .padding(.bottom, 10)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows complete exercise progress")
     }
@@ -981,7 +979,6 @@ private struct PersonalRecordsSection: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
             } else {
                 ForEach(records.prefix(6)) { record in
                     NavigationLink {
@@ -1027,7 +1024,9 @@ private struct PersonalRecordCard: View {
                 .foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows exercise progress")
     }
@@ -1103,8 +1102,8 @@ private struct ProgressExerciseDetailView: View {
                         ProgressDetailMetric(label: "Workouts", value: "\(record.workoutCount)")
                         ProgressDetailMetric(label: "Volume", value: ProgressFormat.compactWeight(record.totalVolume))
                     }
-                    .fwbCard()
 
+                    FWBRule(color: Color.fwbLine.opacity(0.6))
                     VStack(alignment: .leading, spacing: 16) {
                         adaptiveControlLayout {
                             ForEach(Metric.allCases) { option in
@@ -1163,8 +1162,8 @@ private struct ProgressExerciseDetailView: View {
                             .accessibilityLabel("\(metric.rawValue) trend for \(record.name)")
                         }
                     }
-                    .fwbCard()
 
+                    FWBRule(color: Color.fwbLine.opacity(0.6))
                     ProgressSectionHeading(
                         kicker: "Workout history",
                         title: "Recent performances",
@@ -1177,9 +1176,9 @@ private struct ProgressExerciseDetailView: View {
                 }
                 .padding(16)
             }
+            .observesClientTabDockScroll()
         }
-        .navigationTitle("Exercise Progress")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Exercise Progress"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .animation(.easeOut(duration: 0.18), value: metric)
@@ -1247,7 +1246,8 @@ private struct ProgressPerformanceRow: View {
                 .foregroundStyle(Color.fwbMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -1260,14 +1260,14 @@ private struct ProgressSnapshot {
     let volumePoints: [ProgressVolumePoint]
     let exerciseRecords: [ProgressExerciseRecord]
 
-    init(sessions: [WorkoutHistorySession], weeklyGoal: Int) {
+    init(sessions: [WorkoutHistorySession], weeklyGoal: Int, exerciseIdentity: ExerciseHistoryIdentity) {
         let sessions = sessions.filter { $0.records.contains { $0.completedAt != nil } }
         workoutCount = ClientAchievementEngine.evaluate(records: sessions.flatMap(\.records), today: AchievementDisplay.today).workoutCount
         totalSets = sessions.reduce(0) { $0 + $1.strengthSetCount }
         totalVolume = sessions.reduce(0) { $0 + $1.totalVolume }
 
         volumePoints = Self.makeVolumePoints(sessions: sessions)
-        exerciseRecords = Self.makeExerciseRecords(sessions: sessions)
+        exerciseRecords = Self.makeExerciseRecords(sessions: sessions, exerciseIdentity: exerciseIdentity)
         personalBestCount = exerciseRecords.filter { $0.bestWeight > 0 || $0.bestReps > 0 }.count
 
     }
@@ -1288,19 +1288,20 @@ private struct ProgressSnapshot {
         .sorted { $0.date < $1.date }
     }
 
-    private static func makeExerciseRecords(sessions: [WorkoutHistorySession]) -> [ProgressExerciseRecord] {
+    private static func makeExerciseRecords(sessions: [WorkoutHistorySession],
+                                            exerciseIdentity: ExerciseHistoryIdentity) -> [ProgressExerciseRecord] {
         struct Occurrence {
             let session: WorkoutHistorySession
             let exercise: WorkoutHistoryExercise
         }
 
         let occurrences = sessions.flatMap { session in
-            session.exercises
-                .filter { !$0.isCardio }
+            session.exercises(using: exerciseIdentity)
+                .filter { !$0.isCardio && WorkoutAssistance.kind($0.name) == nil }
                 .map { Occurrence(session: session, exercise: $0) }
         }
         let grouped = Dictionary(grouping: occurrences) { occurrence in
-            let name = occurrence.exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let name = exerciseIdentity.key(for: occurrence.exercise.name)
             return name.isEmpty ? occurrence.exercise.code.lowercased() : name
         }
 
@@ -1324,7 +1325,7 @@ private struct ProgressSnapshot {
                 .max() ?? 0
 
                 return ProgressExercisePoint(
-                    id: "\(occurrence.session.id)|\(occurrence.exercise.id)",
+                    id: "\(occurrence.session.id)|\(id)",
                     date: date,
                     workoutTitle: occurrence.session.workoutTitle,
                     maxWeight: maxWeight,

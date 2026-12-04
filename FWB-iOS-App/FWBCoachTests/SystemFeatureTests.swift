@@ -11,6 +11,51 @@ final class SystemFeatureTests: XCTestCase {
     }
     private let noon = Date(timeIntervalSince1970: 1_790_337_600)
 
+    func testWorkoutActivityRouteRequiresExactlyOneValidSessionID() {
+        let id = UUID()
+        let route = FWBSystemRoute.resumeWorkout(sessionID: id)
+        XCTAssertEqual(FWBSystemRoute.parse(route.url), route)
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=invalid")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=\(id)&session=\(id)")!))
+        XCTAssertNil(FWBSystemRoute.parse(URL(string: "fwb://resume-workout?session=\(id)&log=true")!))
+    }
+
+    func testProfileSharedActivityMatchesOnlyOwnExactWallIDs() {
+        let owner = UUID()
+        let session = UUID()
+        let day = "2026-11-21"
+        let gym = "gym:\(owner):\(day)"
+        XCTAssertEqual(ClientProfileSharedActivityKey.resolve(
+            eventID: gym, eventType: "gym_visit", isOwn: true, accountID: owner), .gymCheckIn(day))
+        XCTAssertEqual(ClientProfileSharedActivityKey.resolve(
+            eventID: "workout:\(owner):\(session)", eventType: "workout", isOwn: true, accountID: owner),
+            .workout(session))
+        for (eid, type, own, account) in [
+            (gym, "gym_visit", false, owner),
+            (gym, "gym_visit", true, UUID()),
+            (gym, "workout", true, owner),
+            ("gym:\(owner):\(day):extra", "gym_visit", true, owner),
+            ("gym:\(owner):yesterday", "gym_visit", true, owner),
+            ("pr:\(owner):\(session)", "pr", true, owner),
+            ("anonymous:\(owner):\(day)", "gym_visit", true, owner)
+        ] {
+            XCTAssertNil(ClientProfileSharedActivityKey.resolve(
+                eventID: eid, eventType: type, isOwn: own, accountID: account))
+        }
+    }
+
+    func testProfileSharedCommentsUseWallFreshnessWindow() {
+        let now = Date()
+        XCTAssertTrue(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(-72 * 60 * 60), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(-72 * 60 * 60 - 1), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(
+            occurredAt: now.addingTimeInterval(1), now: now))
+        XCTAssertFalse(ClientProfileSharedActivityKey.isCommentable(occurredAt: nil, now: now))
+    }
+
     func testWidgetOnlyShowsFreshSameDayAssignment() {
         let snapshot = FWBWidgetWorkoutSnapshot(title: "  Upper body  ", scheduledDate: noon, updatedAt: noon.addingTimeInterval(-60))
         XCTAssertEqual(snapshot.titleForToday(now: noon, calendar: calendar), "Upper body")
@@ -143,5 +188,59 @@ final class SystemFeatureTests: XCTestCase {
         guard case .goal(let workout) = plan.workout else { return XCTFail("Expected duration workout") }
         XCTAssertEqual(workout.activity, .running)
         XCTAssertEqual(workout.goal, .time(30, .minutes))
+    }
+}
+
+final class MondayCheckInReminderTests: XCTestCase {
+    func testEightAMBoundaryUsesLocalMondayRatherThanUTC() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        func date(_ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute)))
+        }
+        XCTAssertFalse(MondayCheckInReminder.availability(at: try date(22, 23), calendar: calendar))
+        XCTAssertFalse(MondayCheckInReminder.availability(at: try date(23, 7, 59), calendar: calendar))
+        XCTAssertTrue(MondayCheckInReminder.availability(at: try date(23, 8), calendar: calendar))
+        XCTAssertTrue(MondayCheckInReminder.availability(at: try date(23, 21), calendar: calendar))
+        XCTAssertFalse(MondayCheckInReminder.availability(at: try date(24, 8), calendar: calendar))
+        XCTAssertTrue(MondayCheckInReminder.availability(at: try date(30, 8), calendar: calendar))
+        XCTAssertNotEqual(WeeklyCheckInDate.weekStartKey(for: try date(23, 8), calendar: calendar),
+                          WeeklyCheckInDate.weekStartKey(for: try date(30, 8), calendar: calendar))
+    }
+
+    @MainActor
+    func testLocalInboxRowDeduplicatesAndReadReceiptIsPrivatePerAccountAndWeek() async throws {
+        let suite = "MondayCheckInReminderTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let account = UUID(), otherAccount = UUID()
+        let firstWeek = "2026-11-23", nextWeek = "2026-11-30"
+        let now = Date()
+        let inbox = NotificationInboxStore(accountID: account, defaults: defaults)
+        inbox.setLocalWeeklyReminder(week: firstWeek, date: now)
+        let row = try XCTUnwrap(inbox.localWeeklyReminder)
+        inbox.setLocalWeeklyReminder(week: firstWeek, date: now)
+        XCTAssertEqual(inbox.inboxNotifications.map(\.id), [row.id])
+        XCTAssertEqual(inbox.unreadCount, 1)
+        XCTAssertTrue(inbox.notifications.isEmpty)
+        await inbox.markRead(row.id)
+        XCTAssertEqual(inbox.unreadCount, 0)
+
+        let reopened = NotificationInboxStore(accountID: account, defaults: defaults)
+        reopened.setLocalWeeklyReminder(week: firstWeek, date: now)
+        XCTAssertEqual(reopened.localWeeklyReminder?.id, row.id)
+        XCTAssertEqual(reopened.unreadCount, 0)
+        let other = NotificationInboxStore(accountID: otherAccount, defaults: defaults)
+        other.setLocalWeeklyReminder(week: firstWeek, date: now)
+        XCTAssertEqual(other.unreadCount, 1)
+        XCTAssertEqual(other.localWeeklyReminder?.userID, otherAccount)
+        XCTAssertNotEqual(other.localWeeklyReminder?.id, row.id)
+        reopened.setLocalWeeklyReminder(week: nextWeek, date: now)
+        XCTAssertEqual(reopened.unreadCount, 1)
+        XCTAssertNotEqual(reopened.localWeeklyReminder?.id, row.id)
+        reopened.clearLocalWeeklyReminder(week: firstWeek)
+        XCTAssertNotNil(reopened.localWeeklyReminder)
+        reopened.clearLocalWeeklyReminder(week: nextWeek)
+        XCTAssertNil(reopened.localWeeklyReminder)
     }
 }

@@ -225,6 +225,12 @@ actor ReadinessCheckInRepository {
         }.count
     }
 
+    func removeAccountData(email: String) throws {
+        let records = try loadAll()
+        let remaining = records.filter { $0.clientEmail != email }
+        if remaining.count != records.count { try write(remaining) }
+    }
+
     private func loadAll() throws -> [ReadinessCheckIn] {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
         return try decoder.decode([ReadinessCheckIn].self, from: Data(contentsOf: fileURL))

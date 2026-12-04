@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Generates and previews a session without changing any workout or log.
 struct WorkoutGeneratorView: View {
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     let clientEmail: String
     let suggestedExercises: [Exercise]
     let plannedDate: Date?
@@ -95,12 +96,12 @@ struct WorkoutGeneratorView: View {
                     savedWorkouts
 
                     if !didLoad || isReloading {
-                        loadingCard
+                        loadingState
                     } else if library.isEmpty {
-                        unavailableCard
+                        unavailableState
                     } else {
-                        preferencesCard
-                        equipmentCard
+                        preferencesSection
+                        equipmentSection
                         if preferences.style == .strength {
                             WorkoutGenerationStructurePicker(
                                 format: Binding(get: { selectedFormat }, set: { selectedFormat = $0; preparedLaunch = nil }),
@@ -133,6 +134,7 @@ struct WorkoutGeneratorView: View {
                 }
                 .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll(hasPinnedBottomControls: plan != nil)
             .onChange(of: generationVersion) { _ in
                 withAnimation {
                     scrollProxy.scrollTo("workout.generator.preview", anchor: .top)
@@ -141,8 +143,10 @@ struct WorkoutGeneratorView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout"))
+        .toolbar {
+            if plan != nil { WorkoutMusicToolbarItem() }
+        }
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             if plan != nil {
@@ -159,6 +163,13 @@ struct WorkoutGeneratorView: View {
                             .buttonStyle(FWBSecondaryButtonStyle())
                             .accessibilityIdentifier("workout.generator.savePlan")
                             .disabled(preparedLaunch != nil || !canSaveSelectedFormat)
+                        if preparedLaunch != nil, plannedDate == nil {
+                            Text("Find it in GRUNTR Trainer → Generate Today’s Workout → Saved Generated Workouts.")
+                                .font(FWBFont.footnote)
+                                .foregroundStyle(Color.fwbMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("workout.generator.savedLocation")
+                        }
                         if onPlanSaved == nil {
                             Button("Use this workout", action: useWorkout)
                                 .buttonStyle(FWBPrimaryButtonStyle())
@@ -169,6 +180,7 @@ struct WorkoutGeneratorView: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .background(Color.fwbBackground)
+                .padding(.bottom, dockBottomClearance)
             }
         }
         .navigationDestination(isPresented: Binding(
@@ -234,18 +246,17 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var loadingCard: some View {
+    private var loadingState: some View {
         HStack(spacing: 12) {
             ProgressView().tint(Color.fwbLime)
             Text("Loading exercises and recent workouts…")
                 .font(FWBFont.subheadline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("workout.generator.loading")
     }
 
-    private var unavailableCard: some View {
+    private var unavailableState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(libraryStore.errorMessage == nil ? "No approved exercises yet" : "Exercises couldn’t load", systemImage: "dumbbell")
                 .font(FWBFont.headline.weight(.bold))
@@ -256,7 +267,7 @@ struct WorkoutGeneratorView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
                 .accessibilityIdentifier("workout.generator.retry")
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("workout.generator.empty")
     }
 
@@ -272,7 +283,6 @@ struct WorkoutGeneratorView: View {
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.generator.retrySaved")
             }
-            .fwbCard()
         }
         let active = savedLaunches.filter { !$0.isArchived }
         let archived = savedLaunches.filter(\.isArchived)
@@ -298,7 +308,8 @@ struct WorkoutGeneratorView: View {
                 .foregroundStyle(Color.fwbWarmWhite)
         }
         .tint(Color.fwbLime)
-        .fwbCard()
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         .accessibilityIdentifier(identifier)
     }
 
@@ -347,6 +358,7 @@ struct WorkoutGeneratorView: View {
             .accessibilityLabel("Options for \(launch.title), \(launch.createdAt.formatted(date: .abbreviated, time: .omitted))")
             .accessibilityIdentifier("workout.generator.saved.options.\(launch.id.uuidString)")
         }
+        .overlay(alignment: .bottom) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
     }
 
     private func setSavedWorkoutArchived(_ archived: Bool, launch: GeneratedWorkoutLaunch) {
@@ -357,6 +369,7 @@ struct WorkoutGeneratorView: View {
                 }
             } else {
                 savedLaunches = try GeneratedWorkoutLaunchStore().setArchived(archived, id: launch.id, clientEmail: clientEmail)
+                    .filter { !$0.isPlannedRoutine }
             }
             savedLaunchError = nil
             if !isPreview { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
@@ -373,6 +386,7 @@ struct WorkoutGeneratorView: View {
                 savedLaunches.removeAll { $0.id == launch.id }
             } else {
                 savedLaunches = try GeneratedWorkoutLaunchStore().delete(id: launch.id, clientEmail: clientEmail)
+                    .filter { !$0.isPlannedRoutine }
             }
             if preparedLaunch?.id == launch.id { preparedLaunch = nil }
             if selectedLaunch?.id == launch.id { selectedLaunch = nil }
@@ -383,7 +397,7 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var preferencesCard: some View {
+    private var preferencesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Today’s session")
                 .font(FWBFont.headline.weight(.bold))
@@ -440,6 +454,23 @@ struct WorkoutGeneratorView: View {
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
             }
+            if preferences.style == .strength && !preferences.isRecovery {
+                FWBRule()
+                preferenceRow("Fitness goal") {
+                    Picker("Fitness goal", selection: $preferences.trainingGoal) {
+                        Text("Use exercise defaults").tag(Optional<WorkoutProgramGoal>.none)
+                        ForEach(WorkoutProgramGoal.allCases) { goal in
+                            Text(goal.title).tag(Optional(goal))
+                        }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("workout.generator.fitnessGoal")
+                }
+                .onChange(of: preferences.trainingGoal) { _, _ in
+                    plan = nil
+                    preparedLaunch = nil
+                }
+            }
             FWBRule()
             preferenceRow("Time available") {
                 Picker("Time available", selection: $preferences.minutes) {
@@ -465,7 +496,6 @@ struct WorkoutGeneratorView: View {
         .font(FWBFont.body)
         .pickerStyle(.menu)
         .tint(Color.fwbLime)
-        .fwbCard()
     }
 
     /// Stack controls at accessibility sizes so long focus labels remain readable on iPhone.
@@ -481,7 +511,7 @@ struct WorkoutGeneratorView: View {
         }
     }
 
-    private var equipmentCard: some View {
+    private var equipmentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available equipment")
                 .font(FWBFont.headline.weight(.bold))
@@ -520,7 +550,6 @@ struct WorkoutGeneratorView: View {
                 }
             }
         }
-        .fwbCard()
     }
 
     @ViewBuilder
@@ -563,7 +592,8 @@ struct WorkoutGeneratorView: View {
             circuitSizePicker(currentPlan)
 
             ForEach(Array(currentPlan.exercises.enumerated()), id: \.element.id) { index, exercise in
-                exerciseCard(exercise, number: index + 1, in: currentPlan)
+                FWBRule()
+                exerciseSection(exercise, number: index + 1, in: currentPlan)
             }
 
             ForEach(Array(currentPlan.notes.enumerated()), id: \.offset) { _, note in
@@ -597,7 +627,7 @@ struct WorkoutGeneratorView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
             }
-            .fwbCard()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -606,7 +636,7 @@ struct WorkoutGeneratorView: View {
         return selectedFormat != .circuit || plan.exercises.count >= 3
     }
 
-    private func exerciseCard(
+    private func exerciseSection(
         _ generated: GeneratedWorkoutExercise,
         number: Int,
         in currentPlan: GeneratedWorkoutPlan
@@ -624,10 +654,8 @@ struct WorkoutGeneratorView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             WorkoutExercisePreviewCard(
-                exercise: exercise, approvedExercises: [generated.source]
+                exercise: exercise, approvedExercises: [generated.source], showsCard: false
             )
-            Text("Rest \(generated.rest) Between Sets")
-                .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
             HStack(spacing: 16) {
                 if let url = demoURL {
                     ExerciseVideoButton(exerciseName: generated.source.name, url: url) {
@@ -661,7 +689,6 @@ struct WorkoutGeneratorView: View {
             .foregroundStyle(Color.fwbLime)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
         .accessibilityIdentifier("workout.generator.exercise.\(number)")
     }
 
@@ -680,6 +707,12 @@ struct WorkoutGeneratorView: View {
         }
     }
 
+    private var sessionPreferences: WorkoutGenerationPreferences {
+        var session = preferences
+        if session.style != .strength { session.trainingGoal = nil }
+        return session
+    }
+
     private func generate() {
         generationError = nil
         launchError = nil
@@ -688,7 +721,7 @@ struct WorkoutGeneratorView: View {
             let generated = try WorkoutGenerator.generate(
                 library: library,
                 history: history,
-                preferences: preferences,
+                preferences: sessionPreferences,
                 seed: UInt64.random(in: .min ... .max),
                 now: Date()
             )
@@ -750,6 +783,7 @@ struct WorkoutGeneratorView: View {
         guard !isPreview else { return }
         do {
             savedLaunches = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+                .filter { !$0.isPlannedRoutine }
                 .sorted { $0.createdAt > $1.createdAt }
             savedLaunchError = nil
         } catch {
@@ -844,8 +878,7 @@ private struct WorkoutFocusSelectionSheet: View {
             }
             .background(Color.fwbBackground.ignoresSafeArea())
             .foregroundStyle(Color.fwbWarmWhite)
-            .navigationTitle("Workout focus")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Workout focus"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

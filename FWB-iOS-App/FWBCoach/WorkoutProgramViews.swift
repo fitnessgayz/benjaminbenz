@@ -2,13 +2,18 @@ import SwiftUI
 
 struct WorkoutProgramGeneratorView: View {
     let clientEmail: String
+    var initialFitnessGoals: ClientFitnessGoals? = nil
     var suggestedExercises: [Exercise] = []
     var previewMode = false
     var onSaved: ((GeneratedWorkoutProgram) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     @StateObject private var libraryStore = ExerciseLibraryStore()
     @State private var answers = WorkoutProgramAnswers()
+    @State private var didApplyFitnessGoals = false
     @State private var step = 0
+    @State private var bodyWeight = ""
+    @State private var acceptedHealthTerms = false
     @State private var libraryLoaded = false
     @State private var generatedProgram: GeneratedWorkoutProgram?
     @State private var savedProgram: GeneratedWorkoutProgram?
@@ -26,14 +31,15 @@ struct WorkoutProgramGeneratorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 introduction
-                Text("Step \(step + 1) Of 3")
+                Text("Step \(step + 1) of 4")
                     .font(FWBFont.caption.weight(.bold))
                     .foregroundStyle(Color.fwbLime)
                     .accessibilityIdentifier("workout.program.step")
                 switch step {
                 case 0: scheduleQuestions
                 case 1: focusQuestions
-                default: equipmentQuestions
+                case 2: equipmentQuestions
+                default: healthTerms
                 }
                 if let errorMessage {
                     Text(errorMessage)
@@ -51,12 +57,15 @@ struct WorkoutProgramGeneratorView: View {
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll(hasPinnedBottomControls: true)
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .navigationTitle("Generate Workout Plan")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) { navigationButtons }
+        .safeAreaInset(edge: .bottom) {
+            navigationButtons.padding(.bottom, dockBottomClearance)
+        }
         .sheet(item: $generatedProgram, onDismiss: finishSaving) { program in
             NavigationStack {
                 WorkoutProgramDetailView(
@@ -74,8 +83,16 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
+            .withoutClientTabDock()
         }
-        .task { await loadLibrary() }
+        .task {
+            if !didApplyFitnessGoals {
+                didApplyFitnessGoals = true
+                if let goal = initialFitnessGoals?.programGoal { answers.goal = goal }
+                if let experience = initialFitnessGoals?.programExperience { answers.experience = experience }
+            }
+            await loadLibrary()
+        }
     }
 
     private var introduction: some View {
@@ -135,6 +152,16 @@ struct WorkoutProgramGeneratorView: View {
                            id: "experience.\(experience.id)") { answers.experience = experience }
                 }
             }
+            VStack(alignment: .leading, spacing: 8) {
+                question("Current weight")
+                TextField("Weight in lb (optional)", text: $bodyWeight)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(FWBTextFieldStyle())
+                    .accessibilityIdentifier("workout.program.bodyWeight")
+                Text("For your review here. Your weight stays out of the saved plan.")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
         }
     }
 
@@ -162,6 +189,14 @@ struct WorkoutProgramGeneratorView: View {
                     }
                 }
             }
+            VStack(alignment: .leading, spacing: 12) {
+                question("Add cardio?")
+                ForEach(WorkoutProgramCardioPlacement.allCases) { placement in
+                    choice(
+                        placement.title, selected: answers.cardioPlacement == placement, id: "cardio.\(placement.id)"
+                    ) { answers.cardioPlacement = placement }
+                }
+            }
             if answers.trainingStyle == .strength {
                 WorkoutGenerationStructurePicker(
                     format: Binding(get: { answers.format }, set: { answers.format = $0 }),
@@ -171,14 +206,39 @@ struct WorkoutProgramGeneratorView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Plan Preferences").font(FWBFont.headline.weight(.bold))
-                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.trainingStyle.title) · \(answers.focus.title)\n\(answers.experience.title)"
+                Text("\(answers.daysPerWeek) days a week · \(answers.minutes) min per session\n\(answers.trainingStyle.title) · \(answers.focus.title)\n\(answers.experience.title) · \(answers.cardioPlacement.title)"
                     + (answers.trainingStyle == .strength ? " · \(answers.format.title)\n\(answers.selectedWarmUpCount) warm-up · \(answers.selectedWorkingSetCount) sets" : ""))
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .fwbCard()
+            .padding(.top, 12)
+            .overlay(alignment: .top) { FWBRule(color: Color.fwbLine.opacity(0.6)) }
         }
+    }
+
+    private var healthTerms: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            question("Health terms and policy")
+            Text("Talk with a healthcare professional before starting a new program if you have an injury or health condition. Choose activity that fits your health and fitness level.")
+                .foregroundStyle(Color.fwbMuted)
+            NavigationLink("Read the privacy policy") { PrivacyPolicyView() }
+                .font(FWBFont.subheadline.weight(.semibold))
+            if let currentWeight {
+                Text("Current weight for your review · \(currentWeight.formatted()) lb")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            Toggle("I’ve read and accept the health terms", isOn: $acceptedHealthTerms)
+                .tint(Color.fwbActionTint)
+                .accessibilityIdentifier("workout.program.acceptHealthTerms")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var currentWeight: Decimal? {
+        let value = Decimal(string: bodyWeight.trimmingCharacters(in: .whitespacesAndNewlines), locale: .current)
+        return value.flatMap { $0 > 0 ? $0 : nil }
     }
 
     private var navigationButtons: some View {
@@ -190,13 +250,13 @@ struct WorkoutProgramGeneratorView: View {
                         .buttonStyle(FWBSecondaryButtonStyle())
                         .accessibilityIdentifier("workout.program.back")
                 }
-                Button(step < 2 ? "Next" : "Generate Workout Plan") {
+                Button(step < 3 ? "Next" : "Generate Workout Plan") {
                     errorMessage = nil
-                    if step < 2 { step += 1 } else { generate() }
+                    if step < 3 { step += 1 } else { generate() }
                 }
                 .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(step == 2 && (!libraryLoaded || library.isEmpty))
-                .accessibilityIdentifier(step < 2 ? "workout.program.next" : "workout.program.generate")
+                .disabled(step == 3 && (!acceptedHealthTerms || !libraryLoaded || library.isEmpty))
+                .accessibilityIdentifier(step < 3 ? "workout.program.next" : "workout.program.generate")
             }
             .padding(.horizontal, FWBLayout.pagePadding)
             .padding(.bottom, 12)
@@ -251,6 +311,7 @@ struct WorkoutProgramGeneratorView: View {
     }
 
     private func generate() {
+        guard acceptedHealthTerms else { return }
         do { generatedProgram = try WorkoutProgramGenerator.generate(answers: answers, library: library) }
         catch { errorMessage = error.localizedDescription }
     }
@@ -310,7 +371,7 @@ struct WorkoutGenerationStructurePicker: View {
                 countMenu("Sets", value: $workingSetCount, options: 1...10)
             }
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func countMenu(_ title: String, value: Binding<Int>, options: ClosedRange<Int>) -> some View {
@@ -347,6 +408,7 @@ struct WorkoutGenerationStructurePicker: View {
 
 struct WorkoutProgramDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.clientTabDockBottomClearance) private var dockBottomClearance
     let program: GeneratedWorkoutProgram
     let clientEmail: String
     var suggestedExercises: [Exercise] = []
@@ -399,11 +461,12 @@ struct WorkoutProgramDetailView: View {
                 }
                 weeklySchedule
                 ForEach(program.sessions) { session in
-                    sessionCard(session)
+                    sessionSection(session)
                 }
             }
             .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll(hasPinnedBottomControls: !isSaved)
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .alert("Delete Workout Plan?", isPresented: $confirmsDeletion) {
@@ -420,6 +483,7 @@ struct WorkoutProgramDetailView: View {
         }
         .navigationTitle("Your Workout Plan")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { WorkoutMusicToolbarItem() }
         .onAppear {
             if !didInitializePreviews {
                 if let first = program.sessions.first { expandedSessions.insert(first.id) }
@@ -446,11 +510,12 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Save this plan to find its sessions in Workout calendar or Log Workout → Saved Generated Program.")
+                    Text("Find your saved plan under Workouts → Routines → Planned Routines. You can also schedule sessions in the Workout calendar.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
                 .background(Color.fwbBackground)
+                .padding(.bottom, dockBottomClearance)
             }
         }
     }
@@ -472,11 +537,12 @@ struct WorkoutProgramDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
         .accessibilityIdentifier("workout.program.schedule")
     }
 
-    private func sessionCard(_ session: GeneratedWorkoutProgram.Session) -> some View {
+    private func sessionSection(_ session: GeneratedWorkoutProgram.Session) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("\(session.dayTitle) · \(session.launch.title)").font(FWBFont.headline.weight(.bold))
             Text("\(session.launch.exercises.count) exercises · About \(session.launch.estimatedMinutes) min")
@@ -502,8 +568,9 @@ struct WorkoutProgramDetailView: View {
                     .foregroundStyle(Color.fwbMuted)
                     ForEach(Array(session.launch.workout.exercises.enumerated()), id: \.offset) { _, exercise in
                         WorkoutExercisePreviewCard(
-                            exercise: exercise, approvedExercises: previewExercises
+                            exercise: exercise, approvedExercises: previewExercises, showsCard: false
                         )
+                        Divider().overlay(Color.fwbLine.opacity(0.6))
                     }
                 }
                 .padding(.top, 10)
@@ -527,80 +594,453 @@ struct WorkoutProgramDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fwbCard()
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { Divider().overlay(Color.fwbLine.opacity(0.6)) }
     }
 }
 
-struct SavedWorkoutPlansView: View {
+struct PlannedRoutinesView: View {
     let clientEmail: String
-    var suggestedExercises: [Exercise] = []
-    var previewMode = false
+    let suggestedExercises: [Exercise]
+    let previewMode: Bool
+    @StateObject private var exerciseLibrary: ExerciseLibraryStore
     @State private var programs: [GeneratedWorkoutProgram] = []
+    @State private var routines: [GeneratedWorkoutLaunch]
+    @State private var recentlySavedRoutineID: UUID?
+    @State private var routineOrder: [UUID] = []
+    @State private var isEditingRoutines = false
+    @State private var planError: String?
+    @State private var routineError: String?
+    @State private var syncError: String?
     @State private var programToDelete: GeneratedWorkoutProgram?
-    @State private var errorMessage: String?
+    @State private var routineToDelete: GeneratedWorkoutLaunch?
+
+    init(clientEmail: String, suggestedExercises: [Exercise] = ExerciseLibrary.items.map(\.exercise),
+         exerciseLibrary: ExerciseLibraryStore? = nil,
+         previewMode: Bool, recentlySavedRoutine: GeneratedWorkoutLaunch? = nil) {
+        self.clientEmail = clientEmail
+        self.suggestedExercises = suggestedExercises
+        self.previewMode = previewMode
+        _exerciseLibrary = StateObject(wrappedValue: exerciseLibrary ?? ExerciseLibraryStore())
+        _routines = State(initialValue: recentlySavedRoutine.map { [$0] } ?? [])
+        _recentlySavedRoutineID = State(initialValue: recentlySavedRoutine?.id)
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let errorMessage {
-                    Text(errorMessage).font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
-                    Button("Retry", action: load).buttonStyle(FWBSecondaryButtonStyle())
-                } else if programs.isEmpty {
-                    Text("Your saved workout plans will appear here.")
-                        .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
-                }
-                ForEach(programs) { program in
-                    NavigationLink {
-                        WorkoutProgramDetailView(
-                            program: program, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                            previewMode: previewMode, initiallySaved: true
-                        )
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(program.title).font(FWBFont.headline.weight(.bold))
-                            Text("\(program.answers.daysPerWeek) Workouts Per Week · \(program.answers.focus.title)")
-                                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fwbCard()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workout.program.saved.\(program.id)")
-                    .contextMenu {
-                        Button("Delete Plan", role: .destructive) { programToDelete = program }
-                    }
-                }
-            }
-            .padding(FWBLayout.pagePadding)
+        Group {
+            if isEditingRoutines { routineEditingList }
+            else { routinesOverview }
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .foregroundStyle(Color.fwbWarmWhite)
-        .navigationTitle("Your Workout Plans")
+        .navigationTitle("Planned Routines")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(isEditingRoutines ? "Done" : "Edit") { isEditingRoutines.toggle() }
+                    .disabled(!isEditingRoutines && routines.isEmpty)
+                    .accessibilityIdentifier("workout.plannedRoutines.edit")
+            }
+        }
         .onAppear(perform: load)
+        .task { await sync() }
+        .task { if !previewMode { await exerciseLibrary.loadIfNeeded() } }
         .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in load() }
-        .refreshable { load() }
+        .refreshable {
+            load()
+            await sync()
+        }
         .alert("Delete Workout Plan?", isPresented: Binding(
             get: { programToDelete != nil }, set: { if !$0 { programToDelete = nil } }
         ), presenting: programToDelete) { program in
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                do {
-                    try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
-                    if !previewMode { Task { try? await WorkoutCloudSync.shared.syncPlans(email: clientEmail) } }
-                    load()
-                } catch { errorMessage = error.localizedDescription }
-            }
+            Button("Delete", role: .destructive) { deletePlan(program) }
         } message: { _ in
             Text("This removes the saved plan from your account. Your logged workouts will be kept.")
         }
+        .alert("Delete Routine?", isPresented: Binding(
+            get: { routineToDelete != nil }, set: { if !$0 { routineToDelete = nil } }
+        ), presenting: routineToDelete) { routine in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete(routine) }
+        } message: { routine in
+            Text("Remove \(routine.title) from your planned routines? Your workout history will be kept.")
+        }
+    }
+
+    private var routinesOverview: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let routine = routines.first(where: { $0.id == recentlySavedRoutineID }) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Saved \(routine.title) to My Routines", systemImage: "checkmark.circle.fill")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbSuccessText)
+                        Text("Find it in Workouts → Routines → Planned Routines.")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("workout.plannedRoutines.savedFromLog")
+                }
+                NavigationLink {
+                    editor(for: nil)
+                } label: {
+                    Label("New Routine", systemImage: "plus")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.plannedRoutines.new")
+
+                if let syncError {
+                    Text(syncError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                savedPlansSection
+                myRoutinesSection
+            }
+            .padding(FWBLayout.pagePadding)
+        }
+    }
+
+    private var routineEditingList: some View {
+        List {
+            Section {
+                if let routineError {
+                    Text(routineError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                ForEach(routines) { routine in
+                    HStack(spacing: 8) {
+                        Button(role: .destructive) {
+                            routineToDelete = routine
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(FWBFont.body.weight(.semibold))
+                                .foregroundStyle(Color.fwbRed)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete \(routine.title)")
+                        .accessibilityIdentifier("workout.plannedRoutines.delete.\(routine.id)")
+                        routineRow(routine, showsDisclosure: false)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                .onMove(perform: moveRoutines)
+            } header: {
+                sectionHeading("My Routines")
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
+    }
+
+    private var savedPlansSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("Saved Plans")
+            if let planError {
+                Text(planError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                Button("Retry", action: loadPlans).buttonStyle(FWBSecondaryButtonStyle())
+            } else if programs.isEmpty {
+                Text("Weekly plans you save from GRUNTR Trainer will appear here.")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(programs) { program in
+                NavigationLink {
+                    WorkoutProgramDetailView(
+                        program: program, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                        previewMode: previewMode, initiallySaved: true
+                    )
+                } label: {
+                    let days = program.answers.daysPerWeek
+                    WorkoutTrainingChoiceRow(
+                        title: program.title,
+                        description: "\(days) \(days == 1 ? "workout" : "workouts") per week · \(program.answers.focus.title)",
+                        icon: "bookmark"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.program.saved.\(program.id)")
+                .contextMenu {
+                    Button("Delete Plan", systemImage: "trash", role: .destructive) { programToDelete = program }
+                }
+            }
+        }
+    }
+
+    private var myRoutinesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("My Routines")
+            if let routineError {
+                Text(routineError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            } else if routines.isEmpty {
+                Text("Choose the exercises you want to do and save them for your next gym visit.")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+            }
+            ForEach(routines) { routine in
+                NavigationLink {
+                    editor(for: routine)
+                } label: {
+                    routineRow(routine)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Delete Routine", systemImage: "trash", role: .destructive) {
+                        routineToDelete = routine
+                    }
+                }
+            }
+        }
+    }
+
+    private func routineRow(_ routine: GeneratedWorkoutLaunch, showsDisclosure: Bool = true) -> some View {
+        let count = routine.exercises.count
+        return WorkoutTrainingChoiceRow(title: routine.title,
+                                        description: "\(count) \(count == 1 ? "exercise" : "exercises") · \(routine.format.title)",
+                                        icon: "list.bullet", showsDisclosure: showsDisclosure)
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(FWBFont.title3.weight(.bold))
+            .foregroundStyle(Color.fwbHeading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func editor(for routine: GeneratedWorkoutLaunch?) -> some View {
+        PlannedRoutineEditor(routine: routine, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                             exerciseLibrary: exerciseLibrary, previewMode: previewMode, onSave: save)
     }
 
     private func load() {
+        loadPlans()
+        guard !previewMode else { return }
+        routineOrder = PlannedRoutineOrder.load(clientEmail: clientEmail)
+        do {
+            let saved = try GeneratedWorkoutLaunchStore().load(clientEmail: clientEmail)
+                .filter { $0.isPlannedRoutine && !$0.isArchived }
+            routines = PlannedRoutineOrder.applying(routineOrder, to: saved)
+            routineError = nil
+        } catch {
+            routineError = "Your routines couldn’t load. Pull down to retry."
+        }
+    }
+
+    private func loadPlans() {
         do {
             programs = try GeneratedWorkoutProgramStore().load(clientEmail: clientEmail)
-            errorMessage = nil
-        } catch { errorMessage = error.localizedDescription }
+            planError = nil
+        } catch {
+            planError = error.localizedDescription
+        }
+    }
+
+    private func deletePlan(_ program: GeneratedWorkoutProgram) {
+        do {
+            try GeneratedWorkoutProgramStore().delete(id: program.id, clientEmail: clientEmail)
+            loadPlans()
+            if !previewMode { Task { await sync() } }
+        } catch {
+            planError = error.localizedDescription
+        }
+    }
+
+    private func save(_ routine: GeneratedWorkoutLaunch) throws {
+        if !previewMode { try GeneratedWorkoutLaunchStore().save(routine, clientEmail: clientEmail) }
+        let isNewRoutine = !routines.contains { $0.id == routine.id }
+        routines.removeAll { $0.id == routine.id }
+        routines.append(routine)
+        routines.sort { $0.createdAt > $1.createdAt }
+        routines = PlannedRoutineOrder.applying(routineOrder, to: routines)
+        if isNewRoutine { recentlySavedRoutineID = routine.id }
+        routineError = nil
+        if !previewMode { Task { await sync() } }
+    }
+
+    private func moveRoutines(from source: IndexSet, to destination: Int) {
+        routines.move(fromOffsets: source, toOffset: destination)
+        routineOrder = routines.map(\.id)
+        if !previewMode { PlannedRoutineOrder.save(routineOrder, clientEmail: clientEmail) }
+    }
+
+    private func delete(_ routine: GeneratedWorkoutLaunch) {
+        do {
+            if !previewMode { _ = try GeneratedWorkoutLaunchStore().delete(id: routine.id, clientEmail: clientEmail) }
+            routines.removeAll { $0.id == routine.id }
+            routineError = nil
+            if !previewMode { Task { await sync() } }
+        } catch {
+            routineError = "This routine couldn’t be deleted. Please try again."
+        }
+    }
+
+    private func sync() async {
+        guard !previewMode else { return }
+        do {
+            try await WorkoutCloudSync.shared.syncPlans(email: clientEmail)
+            syncError = nil
+        } catch {
+            syncError = "Cloud sync is unavailable. Plans and routines saved on this device are still available."
+        }
+    }
+}
+
+private struct PlannedRoutineEditor: View {
+    private struct ExerciseRow: Identifiable {
+        let id = UUID()
+        let name: String
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
+    @Environment(\.openClientWorkout) private var openClientWorkout
+    @ObservedObject var exerciseLibrary: ExerciseLibraryStore
+    let routine: GeneratedWorkoutLaunch?
+    let clientEmail: String
+    let suggestedExercises: [Exercise]
+    let previewMode: Bool
+    let onSave: (GeneratedWorkoutLaunch) throws -> Void
+
+    @State private var title: String
+    @State private var format: CustomWorkoutFormat
+    @State private var rows: [ExerciseRow]
+    @State private var draftID: UUID
+    @State private var createdAt: Date
+    @State private var showsPicker = false
+    @State private var showsActiveWorkout = false
+    @State private var errorMessage: String?
+    @State private var workoutToStart: Workout?
+
+    init(routine: GeneratedWorkoutLaunch?, clientEmail: String, suggestedExercises: [Exercise],
+         exerciseLibrary: ExerciseLibraryStore, previewMode: Bool, onSave: @escaping (GeneratedWorkoutLaunch) throws -> Void) {
+        self.routine = routine
+        self.clientEmail = clientEmail
+        self.suggestedExercises = suggestedExercises
+        self.exerciseLibrary = exerciseLibrary
+        self.previewMode = previewMode
+        self.onSave = onSave
+        _title = State(initialValue: routine?.title ?? "")
+        _format = State(initialValue: routine?.format ?? .single)
+        _rows = State(initialValue: routine?.exercises.map { ExerciseRow(name: $0.exercise.name) } ?? [])
+        _draftID = State(initialValue: routine?.id ?? UUID())
+        _createdAt = State(initialValue: routine?.createdAt ?? Date())
+    }
+
+    private var cleanedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var titleIsTooLong: Bool { cleanedTitle.unicodeScalars.count > GeneratedWorkoutLaunch.maximumRoutineTitleLength }
+    private var minimumExerciseCount: Int { WorkoutSequencePlanner.requiredCustomGroupSize(for: format) }
+    private var canSave: Bool {
+        !cleanedTitle.isEmpty && !titleIsTooLong && rows.count >= minimumExerciseCount
+    }
+    private var hasChanges: Bool {
+        cleanedTitle != routine?.title || format != routine?.format ||
+            rows.map(\.name) != routine?.exercises.map { $0.exercise.name }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Routine name", text: $title)
+                    .textInputAutocapitalization(.words)
+                    .accessibilityIdentifier("workout.plannedRoutine.name")
+                if titleIsTooLong {
+                    Text("Use \(GeneratedWorkoutLaunch.maximumRoutineTitleLength) characters or fewer.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+                }
+                Picker("Workout Format", selection: $format) {
+                    ForEach(CustomWorkoutFormat.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(Color.fwbLime)
+                .accessibilityIdentifier("workout.plannedRoutine.format")
+            }
+
+            Section {
+                ForEach(rows) { row in
+                    Text(row.name).accessibilityIdentifier("workout.plannedRoutine.exercise")
+                }
+                .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { rows.remove(atOffsets: $0) }
+
+                Button { showsPicker = true } label: {
+                    Label("Add Exercises", systemImage: "plus.circle")
+                }
+                .accessibilityIdentifier("workout.plannedRoutine.addExercises")
+            } header: {
+                Text("Exercises")
+            } footer: {
+                if format != .single && rows.count < minimumExerciseCount {
+                    Text("Add at least \(minimumExerciseCount) exercises for this format.")
+                }
+            }
+
+            if let errorMessage {
+                Text(errorMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+            if let routine, !hasChanges {
+                Button { start(routine) } label: {
+                    Label("Start Workout", systemImage: "play.fill")
+                }
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .accessibilityIdentifier("workout.plannedRoutine.start")
+                .listRowBackground(Color.clear)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .navigationTitle(routine == nil ? "New Routine" : "Routine")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !rows.isEmpty { EditButton() }
+                Button("Save", action: save)
+                    .disabled(!canSave || !hasChanges)
+                    .accessibilityIdentifier("workout.plannedRoutine.save")
+            }
+        }
+        .sheet(isPresented: $showsPicker) {
+            PlannedRoutineExercisePicker(suggestions: suggestedExercises, approvedExercises: exerciseLibrary.exercises) { names in
+                rows.append(contentsOf: names.map { ExerciseRow(name: $0) })
+            }
+        }
+        .alert("Workout in Progress", isPresented: $showsActiveWorkout) {
+            if let session = activeWorkoutStore?.session, let openClientWorkout {
+                Button("Resume Workout") { openClientWorkout(.resume(session)) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Finish your current workout before starting this routine.")
+        }
+        .navigationDestination(item: $workoutToStart) { workout in
+            WorkoutLoggingView(workout: workout, clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                               previewMode: previewMode, previewFormat: routine?.format, isGeneratedWorkout: true,
+                               generatedWarmUpCount: routine?.warmUpCount, generatedWorkingSetCount: routine?.workingSetCount,
+                               initialWorkoutTitle: routine?.title) { EmptyView() }
+                .navigationTitle("Log Workout")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func save() {
+        guard let updated = GeneratedWorkoutLaunch(routineTitle: cleanedTitle, exerciseNames: rows.map(\.name),
+                                                   format: format, createdAt: createdAt, id: draftID) else { return }
+        do {
+            try onSave(updated)
+            dismiss()
+        } catch {
+            errorMessage = "This routine couldn’t be saved. Please try again."
+        }
+    }
+
+    private func start(_ routine: GeneratedWorkoutLaunch) {
+        guard activeWorkoutStore?.session == nil else {
+            showsActiveWorkout = true
+            return
+        }
+        workoutToStart = routine.newRoutineWorkout()
     }
 }
 
@@ -608,6 +1048,8 @@ struct SavedWorkoutPlansView: View {
 struct ExerciseBrandedPreview: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
+    var showsName = false
+    var usesCompactThumbnail = false
     @State private var guide: ExerciseMediaViewerRequest?
     private var media: ExerciseMedia { .preview(for: exercise, approvedExercises: approvedExercises) }
 
@@ -615,18 +1057,36 @@ struct ExerciseBrandedPreview: View {
         Button {
             guide = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: media)
         } label: {
-            ZStack(alignment: .bottomTrailing) {
-                ExerciseBrandedArtwork(urls: media.thumbnailURLs, isBranded: media.cropsThumbnailToPhotoPanels)
-                    .frame(width: 76, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Image(systemName: "info")
-                    .font(FWBFont.sized(7).weight(.heavy))
-                    .foregroundStyle(Color.fwbBrandPrimary)
-                    .frame(width: 15, height: 15)
-                    .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
-                    .padding(2)
+            HStack(spacing: 6) {
+                Group {
+                    if usesCompactThumbnail {
+                        ExerciseCompactThumbnailArtwork(exerciseName: exercise.name, media: media)
+                    } else {
+                        ExercisePrimaryArtwork(media: media)
+                    }
+                }
+                .frame(width: usesCompactThumbnail ? 48 : 76, height: usesCompactThumbnail ? 48 : 50)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    if !usesCompactThumbnail {
+                        Image(systemName: "info")
+                            .font(FWBFont.sized(7).weight(.heavy))
+                            .foregroundStyle(Color.fwbBrandPrimary)
+                            .frame(width: 15, height: 15)
+                            .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
+                            .padding(2)
+                    }
+                }
+                if showsName {
+                    Text(exercise.name.fwbTitleCased)
+                        .font(FWBFont.footnote.weight(.semibold))
+                        .foregroundStyle(Color.fwbWarmWhite)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("View exercise card and instructions for \(exercise.name)")
@@ -637,6 +1097,7 @@ struct ExerciseBrandedPreview: View {
 
 struct ExercisePreviewPrescriptionBadge: View {
     let prescription: String
+    var rest: String = ""
 
     private var label: String {
         let parts = prescription.components(separatedBy: " x ")
@@ -646,9 +1107,28 @@ struct ExercisePreviewPrescriptionBadge: View {
         return prescription.isEmpty ? "—" : prescription.replacingOccurrences(of: " x ", with: " × ")
     }
 
+    static func restLabel(_ configuredRest: String) -> String? {
+        let rest = configuredRest.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rest.isEmpty else { return nil }
+        switch rest.lowercased() {
+        case "off", "0", "0 sec", "0 secs", "0 seconds", "0:00":
+            return "Rest off"
+        default:
+            return "Rest \(rest)"
+        }
+    }
+
     var body: some View {
-        Text(label)
-            .font(FWBFont.footnote.weight(.bold))
+        VStack(spacing: 3) {
+            Text(label)
+                .font(FWBFont.footnote.weight(.bold))
+            if let restLabel = Self.restLabel(rest) {
+                Text(restLabel)
+                    .font(FWBFont.caption2.weight(.semibold))
+                    .accessibilityIdentifier("workout.preview.rest")
+            }
+        }
+            .accessibilityElement(children: .combine)
             .multilineTextAlignment(.center)
             .foregroundStyle(Color.fwbBrandPrimaryInk)
             .padding(.horizontal, 8).padding(.vertical, 9)
@@ -660,19 +1140,20 @@ struct ExercisePreviewPrescriptionBadge: View {
 struct WorkoutExercisePreviewCard: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
+    var showsCard = true
 
     var body: some View {
         HStack(spacing: 6) {
-            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises)
-            Text(exercise.name.fwbTitleCased)
-                .font(FWBFont.footnote.weight(.semibold))
-                .foregroundStyle(Color.fwbWarmWhite)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            ExercisePreviewPrescriptionBadge(prescription: exercise.prescription)
+            ExerciseBrandedPreview(exercise: exercise, approvedExercises: approvedExercises, showsName: true)
+            ExercisePreviewPrescriptionBadge(prescription: exercise.prescription, rest: exercise.rest)
         }
-        .padding(.horizontal, 6).padding(.vertical, 6)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+        .padding(.horizontal, showsCard ? 6 : 0)
+        .padding(.vertical, 6)
+        .background {
+            if showsCard { RoundedRectangle(cornerRadius: 10).fill(Color.fwbCard) }
+        }
+        .overlay {
+            if showsCard { RoundedRectangle(cornerRadius: 10).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+        }
     }
 }

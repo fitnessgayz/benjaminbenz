@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 enum AchievementDisplay {
@@ -21,7 +22,12 @@ enum AchievementDisplay {
 
 struct ClientBadgesView: View {
     let clientEmail: String
-    @StateObject private var history = WorkoutHistoryStore()
+    @StateObject private var history: WorkoutHistoryStore
+
+    init(clientEmail: String, history: WorkoutHistoryStore? = nil) {
+        self.clientEmail = clientEmail
+        _history = StateObject(wrappedValue: history ?? WorkoutHistoryStore())
+    }
 
     var body: some View {
         ZStack {
@@ -44,6 +50,7 @@ struct ClientBadgesView: View {
                         )
                         .padding(16)
                     }
+                    .observesClientTabDockScroll()
                     .refreshable { await history.reload(email: clientEmail) }
                 } else {
                     VStack(spacing: 12) {
@@ -68,13 +75,277 @@ struct ClientBadgesView: View {
                 }
             }
         }
-        .navigationTitle("Your badges")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Your badges"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task { await history.loadIfNeeded(email: clientEmail) }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in
             Task { await history.reload(email: clientEmail) }
         }
+    }
+}
+
+struct ClientProfileEarnedBadgesView: View {
+    let badges: [ClientAchievementBadge]?
+    let clientEmail: String
+    let history: WorkoutHistoryStore
+    let isPreview: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selectedBadge: ClientAchievementBadge?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let badges {
+                    earnedGrid(badges)
+                } else if history.state == .idle || history.state == .loading {
+                    ProgressView("Loading badges")
+                } else {
+                    Text("Connect to refresh your earned badges.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                if !isPreview {
+                    NavigationLink {
+                        ClientBadgesView(clientEmail: clientEmail, history: history)
+                            .withoutClientTabDock()
+                    } label: {
+                        Text("View all badges")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .foregroundStyle(Color.fwbLime)
+                    .accessibilityIdentifier("profile.badges.viewAll")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(FWBLayout.pagePadding)
+        }
+        .foregroundStyle(Color.fwbWarmWhite)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .fwbInlinePageTitle(Text("Badges Earned"))
+        .accessibilityIdentifier("profile.badges.earned")
+        .sheet(item: $selectedBadge) { badge in
+            ClientAchievementDetail(badge: badge)
+        }
+    }
+
+    @ViewBuilder
+    private func earnedGrid(_ badges: [ClientAchievementBadge]) -> some View {
+        let earned = badges.sorted { ($0.earnedOn ?? "") > ($1.earnedOn ?? "") }
+        if earned.isEmpty {
+            Text("Your earned badges will appear here.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+        } else {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 8),
+                                count: dynamicTypeSize.isAccessibilitySize ? 1 : 3)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                ForEach(earned) { badge in
+                    Button { selectedBadge = badge } label: {
+                        VStack(spacing: 3) {
+                            ClientAchievementArtwork(badgeID: badge.id, size: 38)
+                            Text(badge.title)
+                                .font(FWBFont.caption.weight(.semibold))
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("View badge details")
+                    .accessibilityIdentifier("profile.badges.\(badge.id)")
+                }
+            }
+        }
+    }
+}
+
+struct ClientProfileTrainingSnapshot: View {
+    private enum Metric: String, CaseIterable {
+        case duration = "Duration"
+        case volume = "Volume"
+        case reps = "Reps"
+
+        func amount(for workout: WorkoutHistorySession) -> Double {
+            let amount: Double
+            switch self {
+            case .duration:
+                amount = workout.workoutDurationSeconds.map { $0 / 60 } ?? workout.totalCardioMinutes
+            case .volume:
+                amount = workout.totalVolume
+            case .reps:
+                amount = workout.totalReps
+            }
+            return amount.isFinite && amount > 0 ? amount : 0
+        }
+
+        func display(_ amount: Double) -> String {
+            let count = amount.formatted(.number.precision(.fractionLength(0)))
+            switch self {
+            case .duration:
+                let hours = (amount / 60).rounded(.down)
+                guard hours >= 1 else { return "\(count) min" }
+                let minutes = amount.truncatingRemainder(dividingBy: 60).rounded(.down)
+                return "\(hours.formatted()) hr \(minutes.formatted()) min"
+            case .volume:
+                return "\(count) lb"
+            case .reps:
+                return "\(count) reps"
+            }
+        }
+    }
+
+    private enum HistoryRange: Int, CaseIterable {
+        case month = 1
+        case threeMonths = 3
+        case sixMonths = 6
+
+        var label: String { self == .month ? "Last month" : "Last \(rawValue) months" }
+    }
+
+    private struct Week: Identifiable {
+        let start: Date
+        let amount: Double
+        var id: Date { start }
+    }
+
+    @ObservedObject var history: WorkoutHistoryStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var metric: Metric = .duration
+    @State private var range: HistoryRange = .threeMonths
+
+    var body: some View {
+        let weeks = weeklyTotals()
+        let currentWeekAmount = weeks.last?.amount ?? 0
+        let summary = history.hasCompleteHistory || currentWeekAmount > 0 ? metric.display(currentWeekAmount) : nil
+        ClientProfileInsightCard(
+            title: "Training Snapshot", icon: "chart.bar.xaxis", summary: summary,
+            summaryDescription: summary.map { "This week: \($0)" }, summaryColor: .fwbGoldText,
+            identifier: "profile.trainingSnapshot"
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                let headerLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                headerLayout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("This week")
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                        Text(metric.display(currentWeekAmount))
+                            .font(FWBFont.title2.weight(.bold))
+                            .foregroundStyle(Color.fwbGoldText)
+                            .monospacedDigit()
+                    }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    rangeMenu
+                }
+                metricPicker
+                if weeks.contains(where: { $0.amount > 0 }) {
+                    historyChart(weeks)
+                } else if history.state == .idle || history.state == .loading {
+                    ProgressView("Loading training history")
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                } else {
+                    Text(history.hasCompleteHistory ? "No \(metric.rawValue.lowercased()) logged in this range." :
+                        "Training history is unavailable.")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbMuted)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                }
+            }
+        }
+    }
+
+    private var rangeMenu: some View {
+        Menu {
+            Picker("History range", selection: $range) {
+                ForEach(HistoryRange.allCases, id: \.self) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(range.label)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(FWBFont.footnote.weight(.semibold))
+            .foregroundStyle(Color.fwbLime)
+            .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("profile.trainingSnapshot.range")
+    }
+
+    private var metricPicker: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            ForEach(Metric.allCases, id: \.self) { option in
+                Button(option.rawValue) { metric = option }
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(metric == option ? Color.fwbLime : Color.fwbWarmWhite)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(metric == option ? Color.fwbFocusSurface(opacity: 0.15) : Color.fwbSurfaceSoft, in: Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(metric == option ? .isSelected : [])
+                    .accessibilityIdentifier("profile.trainingSnapshot.metric.\(option.rawValue.lowercased())")
+            }
+        }
+    }
+
+    private func historyChart(_ weeks: [Week]) -> some View {
+        Chart(weeks) { week in
+            BarMark(x: .value("Week", week.start), y: .value(metric.rawValue, week.amount))
+                .cornerRadius(3)
+                .foregroundStyle(week.start == weeks.last?.start ? Color.fwbWorkoutAccent : Color.fwbLime)
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Color.fwbLine)
+                AxisValueLabel().foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .frame(height: 130)
+        .accessibilityLabel("Weekly \(metric.rawValue.lowercased()), \(range.label.lowercased())")
+    }
+
+    private func weeklyTotals() -> [Week] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        let today = calendar.startOfDay(for: Date())
+        guard let start = calendar.date(byAdding: .month, value: -range.rawValue, to: today),
+              let firstWeek = calendar.dateInterval(of: .weekOfYear, for: start)?.start,
+              let lastWeek = calendar.dateInterval(of: .weekOfYear, for: today)?.start else { return [] }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        var amounts: [Date: Double] = [:]
+        for session in history.sessions {
+            guard let date = formatter.date(from: session.entryDate), date >= start, date <= today,
+                  let week = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { continue }
+            amounts[week, default: 0] += metric.amount(for: session)
+        }
+
+        var weeks: [Week] = []
+        var date = firstWeek
+        while date <= lastWeek {
+            weeks.append(Week(start: date, amount: amounts[date, default: 0]))
+            guard let next = calendar.date(byAdding: .day, value: 7, to: date) else { break }
+            date = next
+        }
+        return weeks
     }
 }
 
@@ -243,7 +514,7 @@ struct ClientAchievementsSection: View {
             }
             DisclosureGroup("Explore all 8 levels") {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(zip(["Getting Started", "Finding Your Groove", "Momentum Maker", "Consistency Crew", "Dedicated", "Trailblazer", "All-Star", "FWB Legend"], [0, 300, 750, 1_500, 3_000, 5_000, 8_000, 12_000]).enumerated()), id: \.offset) { index, level in
+                    ForEach(Array(zip(["Getting Started", "Finding Your Groove", "Momentum Maker", "Consistency Crew", "Dedicated", "Trailblazer", "All-Star", "GRUNTR Legend"], [0, 300, 750, 1_500, 3_000, 5_000, 8_000, 12_000]).enumerated()), id: \.offset) { index, level in
                         HStack(alignment: .firstTextBaseline) {
                             Text("\(index + 1). \(level.0)").font(FWBFont.subheadline.weight(.semibold))
                             Spacer(minLength: 8)
@@ -307,7 +578,7 @@ private struct ClientAchievementDetail: View {
                     if let date = badge.earnedOn {
                         Label("Earned \(date)", systemImage: "checkmark.seal.fill")
                             .font(FWBFont.headline).foregroundStyle(Color.fwbLime)
-                        ShareLink(item: "I unlocked \(badge.title) on \(FWBBrand.shareName)! \(badge.detail)") {
+                        ShareLink(item: "I unlocked \(badge.title) on \(FWBBrand.productName)! \(badge.detail)") {
                             Label("Share your win", systemImage: "square.and.arrow.up")
                         }.buttonStyle(FWBPrimaryButtonStyle())
                     } else {
@@ -317,8 +588,7 @@ private struct ClientAchievementDetail: View {
                 }.padding(20)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Badge details")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Badge details"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }.tint(Color.fwbLime)
     }
@@ -339,8 +609,10 @@ struct ClientBadgeGoalHomeCard: View {
                 NavigationLink {
                     if previewMode {
                         ScrollView { ClientAchievementsSection(snapshot: snapshot).padding(16) }
-                            .background(Color.fwbBackground).navigationTitle("Progress")
-                    } else { ProgressDashboardView(clientEmail: clientEmail) }
+                            .background(Color.fwbBackground)
+                            .fwbInlinePageTitle(Text("Progress"))
+                            .clientCloseNavigation(true, accessibilityID: "progress.close")
+                    } else { ProgressDashboardView(clientEmail: clientEmail, showsCloseButton: true) }
                 } label: {
                     if let badge = featuredBadge(in: snapshot) {
                         HStack(spacing: 14) {

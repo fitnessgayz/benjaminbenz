@@ -186,6 +186,7 @@ final class RestTimerStore: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var remainingSeconds = 0
     @Published private(set) var exerciseName = ""
+    @Published private(set) var isMinimized = false
 
     private let notificationScheduler: any RestTimerNotificationScheduling
     private let notificationOwnerID = UUID()
@@ -194,6 +195,7 @@ final class RestTimerStore: ObservableObject {
     private var foregroundSubscription: AnyCancellable?
     private var hapticsEnabled = true
     private var endDate: Date?
+    private var countdownScaleSeconds = 1
     var companionSessionID: String?
     private var appleTimerID = UUID()
     private var appleDurationSeconds = 60
@@ -219,9 +221,15 @@ final class RestTimerStore: ObservableObject {
         String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
     }
 
+    var countdownProgress: Double {
+        Double(remainingSeconds) / Double(max(countdownScaleSeconds, remainingSeconds))
+    }
+
     func start(seconds: Int, exerciseName: String, hapticsEnabled: Bool) {
         countdownTask?.cancel()
+        setMinimized(false)
         remainingSeconds = min(max(seconds, 1), 86_400)
+        countdownScaleSeconds = remainingSeconds
         appleTimerID = UUID()
         appleDurationSeconds = remainingSeconds
         self.exerciseName = exerciseName
@@ -276,6 +284,7 @@ final class RestTimerStore: ObservableObject {
             appleTimerID = UUID()
             appleDurationSeconds = seconds
             remainingSeconds = seconds
+            countdownScaleSeconds = seconds
             endDate = now().addingTimeInterval(TimeInterval(seconds))
             phase = .running
             scheduleNotification()
@@ -283,17 +292,19 @@ final class RestTimerStore: ObservableObject {
         case .idle:
             break
         }
+        countdownScaleSeconds = max(countdownScaleSeconds, remainingSeconds)
         WorkoutHaptics.selection(isEnabled: hapticsEnabled)
         publishAppleState()
     }
 
-    func addThirtySeconds() {
-        adjust(seconds: 30)
+    func setMinimized(_ minimized: Bool) {
+        if isMinimized != minimized { isMinimized = minimized }
     }
 
     func dismiss() {
         countdownTask?.cancel()
         endDate = nil
+        setMinimized(false)
         phase = .idle
         remainingSeconds = 0
         exerciseName = ""
@@ -338,6 +349,10 @@ final class RestTimerStore: ObservableObject {
 
     func applyWatchSnapshot(_ snapshot: FWBWatchRestSnapshot) {
         countdownTask?.cancel()
+        if snapshot.id != appleTimerID {
+            setMinimized(false)
+            countdownScaleSeconds = max(snapshot.durationSeconds, 1)
+        }
         appleTimerID = snapshot.id
         appleDurationSeconds = snapshot.durationSeconds
         appleUpdatedAt = snapshot.updatedAt
@@ -345,6 +360,7 @@ final class RestTimerStore: ObservableObject {
         companionSessionID = snapshot.sessionID
         endDate = snapshot.deadline
         remainingSeconds = snapshot.remainingSeconds(at: now())
+        countdownScaleSeconds = max(countdownScaleSeconds, remainingSeconds)
         switch snapshot.phase {
         case .idle: phase = .idle
         case .running: phase = remainingSeconds > 0 ? .running : .complete
@@ -430,78 +446,262 @@ private enum WorkoutHaptics {
     }
 }
 
-struct RestTimerBanner: View {
+struct RestTimerCard: View {
     @ObservedObject var store: RestTimerStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .title2) private var ringDiameter: CGFloat = 88
+
+    private let cardShape = RoundedRectangle(cornerRadius: 20)
+
+    private var isComplete: Bool { store.phase == .complete }
+    private var isPaused: Bool { store.phase == .paused }
+
+    private var heading: LocalizedStringKey {
+        switch store.phase {
+        case .paused: "REST PAUSED"
+        case .complete: "REST COMPLETE"
+        case .idle, .running: "REST TIMER"
+        }
+    }
+
+    private var controlColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 6), count: dynamicTypeSize >= .xxLarge ? 2 : 4)
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: store.phase == .complete ? "checkmark.circle.fill" : "timer")
-                    .font(FWBFont.title3.weight(.bold))
-                    .foregroundStyle(store.phase == .complete ? Color.fwbLime : Color.fwbWarmWhite)
+        VStack(spacing: 12) {
+            Text(heading)
+                .font(FWBFont.footnote.bold())
+                .tracking(1.4)
+                .foregroundStyle(Color.fwbLime)
+                .multilineTextAlignment(.center)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.phase == .complete ? "REST COMPLETE" : "REST TIMER")
-                        .font(FWBFont.footnote.bold())
-                        .tracking(1)
-                        .foregroundStyle(Color.fwbLime)
-                    Text(store.exerciseName.fwbTitleCased)
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(1)
-                }
+            countdownRing
 
-                Spacer(minLength: 10)
-
-                Text(store.timeLabel)
-                    .font(.system(.title2, design: .monospaced).weight(.black))
-                    .foregroundStyle(Color.fwbWarmWhite)
-                    .accessibilityLabel("Rest time remaining")
-                    .accessibilityValue(store.timeLabel)
-            }
-
-            HStack(spacing: 10) {
+            LazyVGrid(columns: controlColumns, spacing: 6) {
                 Button {
                     store.togglePause()
                 } label: {
-                    Label(store.phase == .paused ? "Resume" : "Pause", systemImage: store.phase == .paused ? "play.fill" : "pause.fill")
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                        .foregroundStyle(Color.fwbLime)
                 }
-                .disabled(store.phase == .complete)
+                .accessibilityLabel(isPaused ? "Resume" : "Pause")
+                .disabled(isComplete)
 
-                Button("+30 sec") {
-                    store.addThirtySeconds()
+                Button("−15") {
+                    store.adjust(seconds: -15)
                 }
+                .accessibilityLabel("Subtract 15 seconds")
+                .disabled(isComplete)
 
-                Button("Skip") {
+                Button("+15") {
+                    store.adjust(seconds: 15)
+                }
+                .accessibilityLabel("Add 15 seconds")
+
+                Button {
                     store.dismiss()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
                 }
-                .accessibilityLabel("Skip rest timer")
+                .buttonStyle(RestTimerControlButtonStyle(isPrimary: true))
+                .accessibilityLabel("Done with rest timer")
             }
             .font(FWBFont.footnote.weight(.bold))
             .foregroundStyle(Color.fwbWarmWhite)
             .buttonStyle(RestTimerControlButtonStyle())
         }
-        .padding(14)
-        .background(Color.fwbCard, in: Rectangle())
-        .overlay {
-            Rectangle()
-                .stroke(store.phase == .complete ? Color.fwbLime : Color.fwbLine, lineWidth: 1)
+        .padding(12)
+        .frame(maxWidth: 238)
+        .background {
+            if reduceTransparency {
+                cardShape.fill(Color.fwbCard)
+            } else {
+                cardShape.fill(.regularMaterial)
+                    .overlay { cardShape.fill(Color.fwbCard.opacity(0.52)) }
+            }
         }
-        .shadow(color: .black.opacity(0.35), radius: 12, y: -3)
+        .overlay {
+            cardShape.strokeBorder(
+                isComplete ? Color.fwbBrandPrimary.opacity(0.65) : Color.fwbWarmWhite.opacity(0.2),
+                lineWidth: 1
+            )
+            .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.30), radius: 18, y: 8)
         .accessibilityElement(children: .contain)
+    }
+
+    private var countdownRing: some View {
+        let diameter = min(ringDiameter, 166)
+
+        return ZStack {
+            Circle()
+                .strokeBorder(Color.fwbWarmWhite.opacity(0.19), lineWidth: 3)
+                .accessibilityHidden(true)
+
+            if store.countdownProgress > 0 {
+                Circle()
+                    .inset(by: 1.5)
+                    .trim(from: 0, to: store.countdownProgress)
+                    .stroke(Color.fwbBrandPrimary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .accessibilityHidden(true)
+            }
+
+            Text(store.timeLabel)
+                .font(.system(.title2, design: .monospaced).weight(.black))
+                .foregroundStyle(Color.fwbWarmWhite)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: diameter - 14)
+                .accessibilityLabel("Rest time remaining")
+                .accessibilityValue(store.timeLabel)
+        }
+        .frame(width: diameter, height: diameter)
+    }
+}
+
+/// The logger reserves room for the tray below its workout controls.
+struct WorkoutRestTimerTray: View {
+    @ObservedObject var store: RestTimerStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isPaused: Bool { store.phase == .paused }
+    private var isComplete: Bool { store.phase == .complete }
+
+    private var title: String {
+        if isPaused { return String(localized: "Rest paused") }
+        if isComplete { return String(localized: "Rest complete") }
+        return String(localized: "Rest timer")
+    }
+
+    var body: some View {
+        Group {
+            if store.isVisible {
+                Group {
+                    if store.isMinimized {
+                        compactTray
+                    } else {
+                        expandedTray
+                    }
+                }
+                .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, FWBLayout.pagePadding)
+                .padding(.top, 3)
+                .padding(.bottom, 5)
+                .background {
+                    Color.fwbBackground.ignoresSafeArea(edges: .bottom)
+                }
+                .accessibilityIdentifier("workout.restTimerPanel")
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.isVisible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.isMinimized)
+    }
+
+    private var compactTray: some View {
+        Button {
+            store.setMinimized(false)
+        } label: {
+            HStack(spacing: 8) {
+                Label(title, systemImage: "timer")
+                    .font(FWBFont.footnote.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                Spacer(minLength: 3)
+                Text(store.timeLabel)
+                    .font(FWBFont.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Color.fwbInk)
+                Image(systemName: "chevron.up")
+                    .font(FWBFont.caption.weight(.semibold))
+                    .foregroundStyle(Color.fwbHeading)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .fwbCardSurface(cornerRadius: 16)
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Expand rest timer")
+        .accessibilityValue(Text("\(title), \(store.timeLabel)"))
+    }
+
+    private var expandedTray: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: dynamicTypeSize.isAccessibilitySize ? 2 : 5)
+        return VStack(spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(FWBFont.caption.bold())
+                    .textCase(.uppercase)
+                    .tracking(1)
+                    .foregroundStyle(Color.fwbHeading)
+                Spacer(minLength: 4)
+                Text(store.timeLabel)
+                    .font(.system(.title2, design: .monospaced).weight(.black))
+                    .lineLimit(1)
+                    .foregroundStyle(Color.fwbInk)
+                    .accessibilityLabel("Rest time remaining")
+                    .accessibilityValue(store.timeLabel)
+            }
+            .padding(.horizontal, 3)
+
+            LazyVGrid(columns: columns, spacing: 5) {
+                Button { store.togglePause() } label: {
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                }
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityLabel(isPaused ? "Resume rest timer" : "Pause rest timer")
+                .disabled(isComplete)
+
+                Button("−15") { store.adjust(seconds: -15) }
+                    .accessibilityLabel("Subtract 15 seconds")
+                    .disabled(isComplete)
+
+                Button("+15") { store.adjust(seconds: 15) }
+                    .accessibilityLabel("Add 15 seconds")
+
+                Button("Skip") { store.dismiss() }
+                    .foregroundStyle(Color.fwbHeading)
+                    .accessibilityLabel("Skip rest")
+                    .accessibilityIdentifier("workout.restTimer.skip")
+
+                Button { store.setMinimized(true) } label: {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                }
+                .buttonStyle(RestTimerControlButtonStyle(isPrimary: true))
+                .accessibilityLabel("Minimize rest timer")
+                .accessibilityIdentifier("workout.restTimer.minimize")
+            }
+            .font(FWBFont.footnote.weight(.bold))
+            .foregroundStyle(Color.fwbInk)
+            .buttonStyle(RestTimerControlButtonStyle())
+        }
+        .padding(8)
+        .fwbCardSurface(cornerRadius: 16)
     }
 }
 
 private struct RestTimerControlButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    var isPrimary = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 11)
+
         configuration.label
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .frame(minHeight: 36)
-            .background(Color.fwbSurface, in: Rectangle())
-            .overlay { Rectangle().stroke(Color.fwbLine, lineWidth: 1) }
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(isPrimary ? Color.fwbAccentFill : Color.fwbSurface, in: shape)
+            .overlay { shape.strokeBorder(Color.fwbWarmWhite.opacity(0.12), lineWidth: 1) }
+            .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
     }
 }

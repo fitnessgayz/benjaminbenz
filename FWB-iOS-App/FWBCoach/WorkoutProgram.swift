@@ -1,30 +1,35 @@
 import Foundation
 
 enum WorkoutProgramGoal: String, Codable, CaseIterable, Identifiable {
-    case strength, muscle, fitness
+    case strength, muscle, endurance, fitness
     case weightLoss = "weight_loss"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .strength: "Build Strength"
         case .muscle: "Build Muscle"
+        case .endurance: "Improve Muscular Endurance"
         case .fitness: "Improve General Fitness"
         case .weightLoss: "Weight Loss"
         }
     }
-    var reps: String {
+    func reps(for intensity: WorkoutGenerationIntensity) -> String {
+        let goal: ClientFitnessGoals.Goal
         switch self {
-        case .strength: "5-8"
-        case .muscle: "8-12"
-        case .fitness: "10-15"
-        case .weightLoss: "10-15"
+        case .strength: goal = .strength
+        case .muscle: goal = .muscle
+        case .endurance: goal = .endurance
+        case .fitness: goal = .general
+        case .weightLoss: return "10-15"
         }
+        let range = goal.repRange(experience: intensity == .easy ? .new : .regular)
+        return "\(range.lowerBound)-\(range.upperBound)"
     }
     var restSeconds: Int {
         switch self {
         case .strength: 120
         case .muscle: 90
-        case .fitness: 60
+        case .endurance, .fitness: 60
         case .weightLoss: 60
         }
     }
@@ -63,6 +68,20 @@ enum WorkoutProgramExperience: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum WorkoutProgramCardioPlacement: String, CaseIterable, Codable, Identifiable {
+    case off, before, after
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "No cardio"
+        case .before: "Before workout"
+        case .after: "After workout"
+        }
+    }
+    var minutes: Int { self == .off ? 0 : 5 }
+}
+
 struct WorkoutProgramAnswers: Codable, Equatable {
     var daysPerWeek = 3
     var goal: WorkoutProgramGoal = .muscle
@@ -75,6 +94,12 @@ struct WorkoutProgramAnswers: Codable, Equatable {
     var warmUpCount: Int? = nil
     var workingSetCount: Int? = nil
     var trainingStyleRaw: String? = nil
+    var cardioPlacementRaw: String? = nil
+
+    var cardioPlacement: WorkoutProgramCardioPlacement {
+        get { WorkoutProgramCardioPlacement(rawValue: cardioPlacementRaw ?? "") ?? .off }
+        set { cardioPlacementRaw = newValue.rawValue }
+    }
 
     var trainingStyle: WorkoutTrainingStyle {
         get { WorkoutTrainingStyle(rawValue: trainingStyleRaw ?? "") ?? .strength }
@@ -154,6 +179,7 @@ enum WorkoutProgramGenerator {
                 focus: focus, equipment: answers.equipment, minutes: answers.minutes,
                 intensity: answers.experience.intensity, style: answers.trainingStyle, trainingGoal: answers.goal
             )
+            preferences.reservedMinutes = answers.cardioPlacement.minutes
             // An emphasis adds required coverage without dropping the balanced
             // push/pull/leg coverage of a full-body session.
             if answers.focus == .glutes, focus != .upperBody {
@@ -188,6 +214,7 @@ enum WorkoutProgramGenerator {
                     warmUpCount: answers.trainingStyle == .hyrox ? 0 : answers.selectedWarmUpCount,
                     workingSetCount: answers.trainingStyle == .hyrox ? 1
                         : answers.trainingStyle == .crossfit ? namedPlan.exercises.first?.sets : answers.selectedWorkingSetCount,
+                    cardioPlacement: answers.cardioPlacement,
                     createdAt: now
                 ))
             } catch {
@@ -249,14 +276,20 @@ struct GeneratedWorkoutProgramStore {
         programs.removeAll { $0.id == program.id }
         programs.insert(program, at: 0)
         try write(programs, clientEmail: clientEmail)
-        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(program, deleted: false, email: clientEmail) }
+        if cloudSyncEnabled {
+            try WorkoutCloudSync.queueProgram(program, deleted: false, email: clientEmail)
+            NotificationCenter.default.post(name: WorkoutCloudSync.savedPlansDidChange, object: nil)
+        }
     }
     func delete(id: UUID, clientEmail: String) throws {
         var programs = try load(clientEmail: clientEmail)
         guard let removed = programs.first(where: { $0.id == id }) else { return }
         programs.removeAll { $0.id == id }
         try write(programs, clientEmail: clientEmail)
-        if cloudSyncEnabled { try WorkoutCloudSync.queueProgram(removed, deleted: true, email: clientEmail) }
+        if cloudSyncEnabled {
+            try WorkoutCloudSync.queueProgram(removed, deleted: true, email: clientEmail)
+            NotificationCenter.default.post(name: WorkoutCloudSync.savedPlansDidChange, object: nil)
+        }
     }
     func replaceFromCloud(_ programs: [GeneratedWorkoutProgram], clientEmail: String) throws {
         try write(programs.sorted { $0.createdAt > $1.createdAt }, clientEmail: clientEmail)

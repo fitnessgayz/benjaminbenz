@@ -2,7 +2,7 @@ import SafariServices
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ClientDexaEntryCard: View {
+struct ClientDexaEntrySection: View {
     let openReports: () -> Void
 
     var body: some View {
@@ -31,7 +31,7 @@ struct ClientDexaEntryCard: View {
                 .foregroundStyle(Color.fwbLime)
                 .frame(minHeight: 44)
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -71,13 +71,13 @@ struct ClientDexaReportsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     uploadSection
                     statusSection
+                    FWBRule()
                     reportHistory
                 }
-                .padding(16)
+                .padding(FWBLayout.pagePadding)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("DEXA reports")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("DEXA reports"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -164,7 +164,7 @@ struct ClientDexaReportsView: View {
                 .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbMuted)
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -208,13 +208,19 @@ struct ClientDexaReportsView: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
             }
-            ForEach(activeReports) { report in reportRow(report) }
+            ForEach(activeReports) { report in
+                FWBRule()
+                reportRow(report)
+            }
             if !archivedReports.isEmpty {
+                FWBRule()
                 DisclosureGroup("Archived reports (\(archivedReports.count))", isExpanded: $archivedExpanded) {
-                    VStack(spacing: 12) {
-                        ForEach(archivedReports) { report in reportRow(report) }
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(archivedReports) { report in
+                            FWBRule()
+                            reportRow(report)
+                        }
                     }
                     .padding(.top, 12)
                 }
@@ -271,7 +277,7 @@ struct ClientDexaReportsView: View {
             .foregroundStyle(Color.fwbLime)
             .frame(minHeight: 44)
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(busy)
     }
 
@@ -386,8 +392,7 @@ private struct ClientDexaReviewView: View {
                 .disabled(store.isWorking)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Review DEXA scan")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Review DEXA scan"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Cancel") { dismiss() }.disabled(store.isWorking)

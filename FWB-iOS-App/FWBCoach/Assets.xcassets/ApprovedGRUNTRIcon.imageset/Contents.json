@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "GRUNTR-Pulse-Light-1024.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "appearances" : [
+        { "appearance" : "luminosity", "value" : "dark" }
+      ],
+      "filename" : "GRUNTR-Pulse-Dark-1024.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

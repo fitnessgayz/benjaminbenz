@@ -234,12 +234,14 @@ private struct DailyWorkoutRecommendationView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(workout.title.fwbWorkoutDisplayTitle).font(FWBFont.title3.bold())
             ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, exercise in
+                FWBRule()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(exercise.name).font(FWBFont.headline)
                     Text(exercise.prescription).font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
                 }
             }
-        }.fwbCard()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     @ViewBuilder private var generator: some View {
         #if DEBUG

@@ -18,6 +18,7 @@ protocol SessionAuthenticating {
     func resetPassword(email: String) async throws
     func recoverPassword(from url: URL) async throws
     func updatePassword(_ password: String) async throws
+    func deleteAccount(id: UUID) async throws
     func signOut() async throws
 }
 
@@ -28,6 +29,7 @@ extension SessionAuthenticating {
     }
     func recoverPassword(from url: URL) async throws { throw AuthError.sessionMissing }
     func updatePassword(_ password: String) async throws { throw AuthError.sessionMissing }
+    func deleteAccount(id: UUID) async throws { throw AuthError.sessionMissing }
 }
 
 /// This receipt permits only a previously verified client shell during a network outage.
@@ -58,6 +60,22 @@ final class VerifiedClientSessionStore {
         return SignedInAccount(id: receipt.accountID, email: email, role: .client)
     }
     func clear() { receipt = nil; defaults?.removeObject(forKey: Self.key) }
+}
+
+struct AccountDeletionResponse: Decodable {
+    private let deleted: Bool
+
+    static func requireConfirmation(statusCode: Int?, data: Data) throws {
+        if statusCode == 401 { throw AuthError.sessionMissing }
+        guard statusCode == 200,
+              try JSONDecoder().decode(Self.self, from: data).deleted else {
+            throw ConfirmationError.notConfirmed
+        }
+    }
+
+    private enum ConfirmationError: Error {
+        case notConfirmed
+    }
 }
 
 private enum SessionAccessError: Error {
@@ -117,6 +135,24 @@ private struct SupabaseSessionAuthentication: SessionAuthenticating {
         try await client.auth.update(user: UserAttributes(password: password))
     }
 
+    func deleteAccount(id: UUID) async throws {
+        let session = try await client.auth.session
+        guard session.user.id == id, client.auth.currentSession?.user.id == id else {
+            throw AuthError.sessionMissing
+        }
+
+        // Pin the request to the account the user confirmed. The shared Functions
+        // client's transport otherwise replaces Authorization with the latest session.
+        var request = URLRequest(url: AppConfiguration.accountDeletionURL, timeoutInterval: 150)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(AppConfiguration.supabasePublishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try AccountDeletionResponse.requireConfirmation(statusCode: (response as? HTTPURLResponse)?.statusCode, data: data)
+    }
+
     func signOut() async throws {
         // The SDK removes persisted local credentials before attempting the network request.
         try await client.auth.signOut(scope: .local)
@@ -138,6 +174,7 @@ final class SessionStore: ObservableObject {
 
     @Published private(set) var state: State = .restoring
     @Published private(set) var isSubmitting = false
+    @Published private(set) var isDeletingAccount = false
     @Published private(set) var canRetryAccess = false
     @Published private(set) var passwordMessage: String?
     @Published var message: String?
@@ -150,6 +187,7 @@ final class SessionStore: ObservableObject {
     // The shipping client app cannot open the coach workspace, including on restore.
     private let requiredRole: AccountRole?
     private let prepareForSignOut: @MainActor () async -> Void
+    private let clearDeletedAccountData: @MainActor (SignedInAccount) async -> Bool
     private let recordClientLogin: @MainActor () async -> Void
     private let verifiedClients: VerifiedClientSessionStore
     private var didRestore = false
@@ -169,16 +207,22 @@ final class SessionStore: ObservableObject {
             RestTimerNotificationManager.shared.cancel()
             await PushRegistrationCoordinator.shared.deactivateCurrentDeviceToken()
         }
+        clearDeletedAccountData = Self.purgeDeletedAccountData
         recordClientLogin = {
             _ = try? await AppConfiguration.supabase.rpc("record_client_login_notification").execute()
         }
     }
 
-    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil, verifiedClients: VerifiedClientSessionStore? = nil, prepareForSignOut: @escaping @MainActor () async -> Void = {}, recordClientLogin: @escaping @MainActor () async -> Void = {}) {
+    init(authentication: any SessionAuthenticating, requiredRole: AccountRole? = nil,
+         verifiedClients: VerifiedClientSessionStore? = nil,
+         prepareForSignOut: @escaping @MainActor () async -> Void = {},
+         recordClientLogin: @escaping @MainActor () async -> Void = {},
+         clearDeletedAccountData: @escaping @MainActor (SignedInAccount) async -> Bool = { _ in true }) {
         self.authentication = authentication
         self.requiredRole = requiredRole
         self.verifiedClients = verifiedClients ?? VerifiedClientSessionStore()
         self.prepareForSignOut = prepareForSignOut
+        self.clearDeletedAccountData = clearDeletedAccountData
         self.recordClientLogin = recordClientLogin
     }
 
@@ -188,6 +232,7 @@ final class SessionStore: ObservableObject {
         requiredRole = .client
         verifiedClients = VerifiedClientSessionStore()
         prepareForSignOut = {}
+        clearDeletedAccountData = { _ in true }
         recordClientLogin = {}
         state = .signedIn(previewAccount)
         didRestore = true
@@ -234,7 +279,7 @@ final class SessionStore: ObservableObject {
         intent: AccountRole = .client,
         keepSignedIn: Bool = true
     ) async {
-        guard !isSubmitting, !isSigningOut, pendingSessionCleanups == 0 else { return }
+        guard !isSubmitting, !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0 else { return }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedEmail.isEmpty, !password.isEmpty else {
             message = "Enter your email and password."
@@ -273,7 +318,7 @@ final class SessionStore: ObservableObject {
 
     func handleIncomingURL(_ url: URL) async -> Bool {
         guard AppConfiguration.isPasswordResetURL(url) else { return false }
-        guard !isSigningOut, pendingSessionCleanups == 0 else { return true }
+        guard !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0 else { return true }
         didRestore = true
         observeAuthentication()
         operationVersion += 1
@@ -336,7 +381,36 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// A failed or unconfirmed response leaves the active account available for retry.
+    func deleteAccount() async -> String? {
+        guard !isSubmitting, !isSigningOut, !isDeletingAccount, pendingSessionCleanups == 0,
+              case .signedIn(let account) = state, !account.isCoach else {
+            return "Account deletion is unavailable. Sign in and try again."
+        }
+
+        isDeletingAccount = true
+        isSubmitting = true
+        defer { isDeletingAccount = false }
+        do {
+            try await authentication.deleteAccount(id: account.id)
+        } catch AuthError.sessionMissing {
+            isSubmitting = false
+            return "Your session could not be verified. Sign in again and retry."
+        } catch {
+            isSubmitting = false
+            return "GRUNTR could not confirm deletion. Try again in a moment."
+        }
+
+        await endSession(deletedAccount: account)
+        return nil
+    }
+
     func signOut() async {
+        guard !isDeletingAccount else { return }
+        await endSession()
+    }
+
+    private func endSession(deletedAccount: SignedInAccount? = nil) async {
         guard !isSigningOut else { return }
         isSigningOut = true
         acceptsSessionEvents = false
@@ -345,7 +419,9 @@ final class SessionStore: ObservableObject {
         let version = operationVersion
         let pending = accessTask
         pending?.cancel()
-        state = .signedOut
+        // Keep the deleting view in its progress state until account-scoped
+        // local data is removed. Ordinary sign-out still switches immediately.
+        if deletedAccount == nil { state = .signedOut }
         canRetryAccess = false
         isSubmitting = true
         message = nil
@@ -356,12 +432,49 @@ final class SessionStore: ObservableObject {
         do {
             try await clearStoredSession()
         } catch {
-            if version == operationVersion { message = "You were signed out on this device." }
+            if version == operationVersion && deletedAccount == nil {
+                message = "You were signed out on this device."
+            }
+        }
+        if let deletedAccount {
+            let cleared = await clearDeletedAccountData(deletedAccount)
+            message = cleared
+                ? "Your GRUNTR account was deleted."
+                : "Your GRUNTR account was deleted. Some cached data couldn’t be removed from this device."
+            state = .signedOut
         }
         guard version == operationVersion else { return }
         accessTask = nil
         isSigningOut = false
         isSubmitting = false
+    }
+
+    private static func purgeDeletedAccountData(_ account: SignedInAccount) async -> Bool {
+        var cleared = true
+        if RememberedProfileStore.shared.profile?.accountID == account.id {
+            cleared = RememberedProfileStore.shared.forget()
+        }
+        AppleHealthImportStore.shared.clearLocalData()
+        AppleCompanionCoordinator.shared.clearAccount()
+
+        let email = ContinuitySync.normalize(email: account.email)
+        // Each store owns its lookup and removes data only for this account.
+        let removals: [() async throws -> Void] = [
+            { try await OfflineWorkoutRepository.shared.removeAccountData(email: email) },
+            { try await ReadinessCheckInRepository.shared.removeAccountData(email: email) },
+            { try await WorkoutHistoryCache.shared.removeAccountData(email: email) },
+            { try await ClientRefreshCache.shared.clear(accountID: account.id) },
+            { try await ContinuityOutbox.shared.removeAccountMeasurements(email: email) },
+            { try WorkoutCloudJournal.removeAccountData(email: email) },
+            { try GeneratedWorkoutLaunchStore().replaceFromCloud([], clientEmail: email) },
+            { try GeneratedWorkoutProgramStore().replaceFromCloud([], clientEmail: email) },
+            { try CalendarWorkoutStorage.replaceFromCloud([], clientEmail: email) },
+            { try ActiveWorkoutSessionStore.removeAccountData(email: email) }
+        ]
+        for remove in removals {
+            do { try await remove() } catch { cleared = false }
+        }
+        return cleared
     }
 
     /// Supabase sends this when a session expires or is revoked outside this screen.
@@ -403,7 +516,7 @@ final class SessionStore: ObservableObject {
             if acceptsSessionEvents { sessionWasRevoked() }
             if event == .userDeleted, authentication.currentSession != nil { try? await clearStoredSession() }
         case .passwordRecovery:
-            guard !isSigningOut, acceptsSessionEvents else { return }
+            guard !isSigningOut, !isDeletingAccount, acceptsSessionEvents else { return }
             operationVersion += 1
             accessTask?.cancel()
             accessTask = nil
@@ -413,7 +526,7 @@ final class SessionStore: ObservableObject {
             passwordMessage = nil
             state = .passwordRecovery
         case .signedIn, .tokenRefreshed, .userUpdated, .mfaChallengeVerified:
-            guard accessTask == nil, !isSigningOut else { return }
+            guard accessTask == nil, !isSigningOut, !isDeletingAccount else { return }
             guard acceptsSessionEvents else {
                 // Clear a late SDK refresh rather than letting it resurrect credentials.
                 if authentication.currentSession != nil { try? await clearStoredSession() }
@@ -512,7 +625,7 @@ final class SessionStore: ObservableObject {
                 return
             }
             if case SessionAccessError.clientRequired = error {
-                await clearRejectedSession(message: "This is the FWB client app. Use FWB Coach or the coach website for your coach account.", version: version)
+                await clearRejectedSession(message: "This is the GRUNTR client app. Use GCoach or the coach website for your coach account.", version: version)
                 return
             }
             if Self.requiresSignIn(error) {
@@ -617,6 +730,9 @@ final class ClientProgramStore: ObservableObject {
     let isPreview: Bool
     private var activeWorkoutLayoutSave: UUID?
     private var programReadGeneration = 0
+    private var lastRefreshStartedAt: Date?
+    private var isReloadingPrograms = false
+    private var lastAppliedProgramSnapshotAt: Date = .distantPast
 
     init(client: SupabaseClient = AppConfiguration.supabase) {
         self.client = client
@@ -638,6 +754,11 @@ final class ClientProgramStore: ObservableObject {
         await reload()
     }
 
+    func refreshAfterResume() async {
+        if let lastRefreshStartedAt, Date().timeIntervalSince(lastRefreshStartedAt) < 30 { return }
+        await reload()
+    }
+
     func selectProgram(_ programID: UUID) {
         guard let selected = availablePrograms.first(where: { $0.id == programID }),
               program?.id != selected.id else { return }
@@ -653,49 +774,98 @@ final class ClientProgramStore: ObservableObject {
     }
 
     func reload() async {
-        guard !isPreview, activeWorkoutLayoutSave == nil else { return }
+        guard !isPreview, activeWorkoutLayoutSave == nil, !isReloadingPrograms else { return }
+        isReloadingPrograms = true
+        defer { isReloadingPrograms = false }
+        let previousState = state
         programReadGeneration += 1
         let generation = programReadGeneration
-        state = .loading
+        let fetchedAt = Date()
+        lastRefreshStartedAt = fetchedAt
+        let accountID = client.auth.currentUser?.id
+        let saved: (programs: [ClientProgram], fetchedAt: Date)? = if let accountID {
+            await ClientRefreshCache.shared.programs(for: accountID)
+        } else {
+            nil
+        }
+        guard generation == programReadGeneration, !Task.isCancelled,
+              client.auth.currentUser?.id == accountID else { return }
+        if let saved, saved.fetchedAt > lastAppliedProgramSnapshotAt {
+            applyPrograms(saved.programs)
+            lastAppliedProgramSnapshotAt = saved.fetchedAt
+            state = .loaded
+        } else if state != .loaded {
+            state = .loading
+        }
 
         do {
             let session = try await client.auth.session
+            try Task.checkCancellation()
+            guard generation == programReadGeneration else { return }
             guard let accountEmail = session.user.email.map({ ContinuitySync.normalize(email: $0) }),
                   !accountEmail.isEmpty else {
                 state = .failed("Your account email is missing. Sign in again and retry.")
                 return
             }
-            let escapedEmail = accountEmail.replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
-            let programs: [ClientProgram] = try await client
-                .from("client_programs")
-                .select()
-                .ilike("client_email", pattern: escapedEmail)
-                .eq("active", value: true)
-                .or("client_archived.is.null,client_archived.eq.false")
-                .order("updated_at", ascending: false, nullsFirst: false)
-                .order("created_at", ascending: false, nullsFirst: false)
-                .order("id", ascending: false)
-                .execute()
-                .value
+            let (data, programs) = try await fetchPrograms(email: accountEmail)
 
             try Task.checkCancellation()
-            guard generation == programReadGeneration else { return }
-            let selectedID = program?.id
-            availablePrograms = programs
-            program = programs.first(where: { $0.id == selectedID }) ?? programs.first
+            guard generation == programReadGeneration, client.auth.currentUser?.id == session.user.id else { return }
+            applyPrograms(programs)
+            lastAppliedProgramSnapshotAt = fetchedAt
+            state = .loaded
+            try? await ClientRefreshCache.shared.savePrograms(data, fetchedAt: fetchedAt, for: session.user.id)
+            guard generation == programReadGeneration, client.auth.currentUser?.id == session.user.id else { return }
             if let programID = program?.id,
-               let pending = await ContinuityOutbox.shared.nutritionMutation(programID: programID) {
+               let pending = await ContinuityOutbox.shared.nutritionMutation(programID: programID),
+               generation == programReadGeneration, client.auth.currentUser?.id == session.user.id, !Task.isCancelled {
                 _ = await synchronizeNutrition(pending)
             }
-            state = .loaded
-        } catch is CancellationError {
-            return
         } catch {
             guard generation == programReadGeneration else { return }
+            if error is CancellationError || Task.isCancelled {
+                if state == .loading { state = previousState }
+                lastRefreshStartedAt = nil
+                return
+            }
+            if state == .loaded { return }
             ErrorReporting.capture(error, operation: .loadPrograms)
             state = .failed("Your training plan could not be loaded. Check your connection and try again.")
         }
+    }
+
+    func refreshForBackground(_ account: SignedInAccount) async -> Bool {
+        let fetchedAt = Date()
+        do {
+            let (data, _) = try await fetchPrograms(email: account.email)
+            guard client.auth.currentUser?.id == account.id, !Task.isCancelled else { return false }
+            try await ClientRefreshCache.shared.savePrograms(data, fetchedAt: fetchedAt, for: account.id)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func applyPrograms(_ programs: [ClientProgram]) {
+        let selectedID = program?.id
+        availablePrograms = programs
+        program = programs.first(where: { $0.id == selectedID }) ?? programs.first
+    }
+
+    private func fetchPrograms(email: String) async throws -> (Data, [ClientProgram]) {
+        let escapedEmail = email.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
+        let response: PostgrestResponse<[ClientProgram]> = try await client
+            .from("client_programs")
+            .select()
+            .ilike("client_email", pattern: escapedEmail)
+            .eq("active", value: true)
+            .or("client_archived.is.null,client_archived.eq.false")
+            .order("updated_at", ascending: false, nullsFirst: false)
+            .order("created_at", ascending: false, nullsFirst: false)
+            .order("id", ascending: false)
+            .execute()
+        return (response.data, response.value)
     }
 
     @discardableResult
@@ -881,6 +1051,7 @@ final class ClientProgramStore: ObservableObject {
     }
 
     private func replaceAvailableProgram(_ updated: ClientProgram) {
+        lastAppliedProgramSnapshotAt = .now
         if let index = availablePrograms.firstIndex(where: { $0.id == updated.id }) {
             availablePrograms[index] = updated
         }
@@ -1025,6 +1196,7 @@ private actor WorkoutHistoryCache {
     private struct Container: Codable {
         var schemaVersion = 1
         var recordsByClient: [String: [WorkoutHistoryRecord]] = [:]
+        var refreshedAtByClient: [String: Date]?
     }
 
     private let fileManager: FileManager
@@ -1049,9 +1221,27 @@ private actor WorkoutHistoryCache {
         read().recordsByClient[email] ?? []
     }
 
-    func store(_ records: [WorkoutHistoryRecord], email: String) throws {
+    func snapshot(email: String) -> (records: [WorkoutHistoryRecord], fetchedAt: Date?) {
+        let stored = read()
+        return (stored.recordsByClient[email] ?? [], stored.refreshedAtByClient?[email])
+    }
+
+    func store(_ records: [WorkoutHistoryRecord], email: String, fetchedAt: Date? = nil) throws {
         var container = read()
+        if let fetchedAt {
+            guard fetchedAt >= (container.refreshedAtByClient?[email] ?? .distantPast) else { return }
+            var dates = container.refreshedAtByClient ?? [:]
+            dates[email] = fetchedAt
+            container.refreshedAtByClient = dates
+        }
         container.recordsByClient[email] = records
+        try write(container)
+    }
+
+    func removeAccountData(email: String) throws {
+        var container = read()
+        guard container.recordsByClient.removeValue(forKey: email) != nil else { return }
+        container.refreshedAtByClient?.removeValue(forKey: email)
         try write(container)
     }
 
@@ -1154,9 +1344,11 @@ struct WorkoutHistorySetCorrection: Encodable {
     let notes: String?
     let source: String
     let updatedAt: String
+    var durationSeconds: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case weightUsed = "weight_used", reps, notes, source, updatedAt = "updated_at"
+        case durationSeconds = "duration_seconds"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1166,6 +1358,7 @@ struct WorkoutHistorySetCorrection: Encodable {
         try values.encode(notes, forKey: .notes)
         try values.encode(source, forKey: .source)
         try values.encode(updatedAt, forKey: .updatedAt)
+        try values.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
     }
 }
 
@@ -1204,8 +1397,9 @@ final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionSer
     init(client: SupabaseClient = AppConfiguration.supabase) { self.client = client }
 
     func correct(_ record: WorkoutHistoryRecord, email: String, weightUsed: Double, reps: Double?, notes: String?) async throws -> WorkoutHistoryRecord {
+        let isTimedCardio = record.isCardio && record.resolvedSetType == .timed
         guard let rowID = record.rowID, let originalUpdatedAt = record.updatedAt,
-              weightUsed.isFinite, weightUsed >= 0,
+              weightUsed.isFinite, isTimedCardio ? weightUsed > 0 : weightUsed >= 0,
               reps == nil || (reps!.isFinite && reps! >= 0) else {
             throw WorkoutHistoryCorrectionError.unavailable
         }
@@ -1236,7 +1430,8 @@ final class SupabaseWorkoutHistoryCorrectionService: WorkoutHistoryCorrectionSer
         let nextUpdatedAt = max(Date(), serverUpdatedAt.addingTimeInterval(0.001))
         let correction = WorkoutHistorySetCorrection(
             weightUsed: weightUsed, reps: reps, notes: notes, source: "client_log_correction",
-            updatedAt: ContinuityDateCoding.string(from: nextUpdatedAt)
+            updatedAt: ContinuityDateCoding.string(from: nextUpdatedAt),
+            durationSeconds: isTimedCardio ? weightUsed * 60 : nil
         )
         let changed: [WorkoutHistoryRecord] = try await client.from("client_workout_logs")
             .update(correction)
@@ -1320,22 +1515,34 @@ final class WorkoutHistoryStore: ObservableObject {
     private var locallyDeletedSessionIDs: Set<UUID> = []
 
     private let client: SupabaseClient
+    private let currentAccountID: @MainActor () -> UUID?
     private let cache: WorkoutHistoryCache
     private let offlineRepository: OfflineWorkoutRepository
     private let deletionService: WorkoutHistoryDeletionService
     private let refreshPending: @MainActor () async -> Void
 
     init(client: SupabaseClient = AppConfiguration.supabase,
+         currentAccountID: (@MainActor () -> UUID?)? = nil,
          deletionService: WorkoutHistoryDeletionService? = nil,
          offlineRepository: OfflineWorkoutRepository = .shared,
          cacheURL: URL? = nil,
          refreshPending: @escaping @MainActor () async -> Void = { await WorkoutOfflineSyncStore.shared.refreshPendingCount() }) {
         self.client = client
+        self.currentAccountID = currentAccountID ?? { client.auth.currentUser?.id }
         self.deletionService = deletionService ?? SupabaseWorkoutHistoryDeletionService(client: client)
         self.offlineRepository = offlineRepository
         self.refreshPending = refreshPending
         self.cache = cacheURL.map { WorkoutHistoryCache(fileURL: $0) } ?? .shared
     }
+
+    #if DEBUG
+    convenience init(previewSessions: [WorkoutHistorySession]) {
+        self.init()
+        sessions = previewSessions
+        state = .loaded
+        hasCompleteHistory = true
+    }
+    #endif
 
     func dismissDeletionError() { deletionError = nil }
 
@@ -1356,6 +1563,7 @@ final class WorkoutHistoryStore: ObservableObject {
         loadRevision = UUID()
         defer { deletingSessionID = nil }
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let accountID = currentAccountID()
         do {
             let result = try await deletionService.delete(target, email: normalizedEmail)
             if !sharedSessionID, let id = result.sessionID { locallyDeletedSessionIDs.insert(id) }
@@ -1371,6 +1579,7 @@ final class WorkoutHistoryStore: ObservableObject {
                 if !sharedSessionID, let id = result.sessionID {
                     try await offlineRepository.markDeleted(sessionID: id, email: normalizedEmail)
                 }
+                if let accountID { try? await ClientRefreshCache.shared.invalidateRecentHistory(for: accountID) }
                 let cached = await cache.records(email: normalizedEmail)
                 try await cache.store(cached.filter { record in
                     !target.includes(record) && !(record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
@@ -1380,14 +1589,12 @@ final class WorkoutHistoryStore: ObservableObject {
             }
             await refreshPending()
             NotificationCenter.default.post(name: .fwbForegroundRefresh, object: nil)
-            if sharedSessionID { await reload(email: normalizedEmail) }
             return true
         } catch {
             ErrorReporting.capture(error, operation: .deleteWorkoutHistory)
-            if error is WorkoutHistoryDeletionError {
+            let databaseCode = (error as? PostgrestError)?.code
+            if error is WorkoutHistoryDeletionError || databaseCode == "42501" || databaseCode == "22023" {
                 deletionError = "Your account or this log changed. Refresh your logs and try again."
-            } else if (error as? PostgrestError)?.code == "22023" {
-                deletionError = "This workout could not be identified safely. Refresh your logs and try again."
             } else {
                 deletionError = "The workout could not be deleted. Check your connection and try again."
             }
@@ -1404,6 +1611,8 @@ final class WorkoutHistoryStore: ObservableObject {
     func reload(email: String) async {
         guard deletingSessionID == nil else { return }
         let revision = UUID()
+        let fetchedAt = Date()
+        let accountID = currentAccountID()
         loadRevision = revision
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if loadedEmail != normalizedEmail {
@@ -1418,12 +1627,21 @@ final class WorkoutHistoryStore: ObservableObject {
         }
         state = .loading
         locallyDeletedSessionIDs.formUnion(await offlineRepository.deletedSessionIDs(email: normalizedEmail))
-        let cachedRecords = await cache.records(email: normalizedEmail).filter { record in
+        let local = await cache.snapshot(email: normalizedEmail)
+        var recent: RecentClientHistory?
+        if let accountID {
+            recent = await ClientRefreshCache.shared.recentHistory(for: accountID)
+            if recent?.email != normalizedEmail { recent = nil }
+        }
+        let savedRecords = recent?.merging(with: local.records, fullHistoryFetchedAt: local.fetchedAt) ?? local.records
+        let cachedRecords = savedRecords.filter { record in
             !(record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false)
         }
-        guard loadRevision == revision else { return }
-        if !cachedRecords.isEmpty {
+        guard !Task.isCancelled, loadRevision == revision,
+              accountID == nil || currentAccountID() == accountID else { return }
+        if !cachedRecords.isEmpty || recent != nil {
             sessions = Self.makeSessions(from: cachedRecords)
+            state = .loaded
         }
 
         do {
@@ -1445,10 +1663,11 @@ final class WorkoutHistoryStore: ObservableObject {
                 offset += pageSize
             }
 
-            guard loadRevision == revision else { return }
+            guard loadRevision == revision, !Task.isCancelled,
+                  accountID == nil || currentAccountID() == accountID else { return }
             allRecords.removeAll { record in record.sessionID.map { locallyDeletedSessionIDs.contains($0) } ?? false }
             sessions = Self.makeSessions(from: allRecords)
-            try? await cache.store(allRecords, email: normalizedEmail)
+            try? await cache.store(allRecords, email: normalizedEmail, fetchedAt: fetchedAt)
             guard loadRevision == revision else { return }
             hasCompleteHistory = incompleteHistoryRevision != revision
             state = .loaded
@@ -1463,14 +1682,47 @@ final class WorkoutHistoryStore: ObservableObject {
         }
     }
 
-    private func loadHistoryPage(email: String, from: Int, to: Int, revision: UUID) async throws -> [WorkoutHistoryRecord] {
+    func refreshRecentForBackground(_ account: SignedInAccount) async -> Bool {
+        let now = Date()
+        guard let since = Calendar.current.date(byAdding: .day, value: -6, to: now) else { return false }
+        let startingDay = ReadinessCheckIn.localDateKey(for: since)
         do {
-            return try await client
-                .from("client_workout_logs")
-                .select(
+            var records: [WorkoutHistoryRecord] = []
+            for offset in stride(from: 0, to: 2_000, by: 500) {
+                try Task.checkCancellation()
+                guard currentAccountID() == account.id else { return false }
+                let page = try await loadHistoryPage(
+                    email: account.email, from: offset, to: offset + 499,
+                    revision: loadRevision, startingDay: startingDay
+                )
+                records.append(contentsOf: page)
+                if page.count < 500 {
+                    guard !Task.isCancelled, currentAccountID() == account.id else { return false }
+                    let snapshot = RecentClientHistory(email: account.email, startingDay: startingDay,
+                                                       fetchedAt: now, records: records)
+                    try await ClientRefreshCache.shared.saveRecentHistory(snapshot, for: account.id)
+                    return true
+                }
+            }
+        } catch {
+            return false
+        }
+        return false
+    }
+
+    private func loadHistoryPage(email: String, from: Int, to: Int, revision: UUID,
+                                 startingDay: String? = nil) async throws -> [WorkoutHistoryRecord] {
+        func query(_ columns: String) -> PostgrestFilterBuilder {
+            let builder = client.from("client_workout_logs").select(columns).eq("client_email", value: email)
+            if let startingDay {
+                return builder.gte("entry_date", value: startingDay)
+            }
+            return builder
+        }
+        do {
+            return try await query(
                     "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,workout_duration_seconds,progression_target"
                 )
-                .eq("client_email", value: email)
                 .order("entry_date", ascending: false)
                 .order("updated_at", ascending: false)
                 .order("id", ascending: true)
@@ -1480,12 +1732,9 @@ final class WorkoutHistoryStore: ObservableObject {
         } catch {
             guard WorkoutProgressionIntegration.isMissingTargetColumn(error) else { throw error }
             do {
-                return try await client
-                    .from("client_workout_logs")
-                    .select(
+                return try await query(
                         "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,gym_name,exercise_order,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at,effort_scale,effort_value,set_type,duration_seconds,workout_duration_seconds"
                     )
-                    .eq("client_email", value: email)
                     .order("entry_date", ascending: false)
                     .order("updated_at", ascending: false)
                     .order("id", ascending: true)
@@ -1496,12 +1745,9 @@ final class WorkoutHistoryStore: ObservableObject {
                 // Legacy fallback is useful for logs, but cannot prove achievement eligibility.
                 if loadRevision == revision { incompleteHistoryRevision = revision }
                 do {
-                    return try await client
-                        .from("client_workout_logs")
-                        .select(
+                    return try await query(
                             "id,session_id,set_id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes,source,source_version,updated_at,completed_at"
                         )
-                        .eq("client_email", value: email)
                         .order("entry_date", ascending: false)
                         .order("updated_at", ascending: false)
                         .order("id", ascending: true)
@@ -1509,10 +1755,7 @@ final class WorkoutHistoryStore: ObservableObject {
                         .execute()
                         .value
                 } catch {
-                    return try await client
-                        .from("client_workout_logs")
-                        .select("id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
-                        .eq("client_email", value: email)
+                    return try await query("id,entry_date,workout_title,exercise_code,exercise_name,set_number,weight_used,reps,notes")
                         .order("entry_date", ascending: false)
                         .order("workout_title", ascending: true)
                         .order("exercise_code", ascending: true)
@@ -1619,7 +1862,8 @@ final class WorkoutLogStore: ObservableObject {
         email: String,
         workoutTitle: String,
         entryDate: String,
-        excludedExerciseCodes: Set<String> = []
+        excludedExerciseCodes: Set<String> = [],
+        includesTimedCardio: Bool = false
     ) async -> [WorkoutLogRecord] {
         state = .loading
         remoteSessionID = nil
@@ -1684,8 +1928,10 @@ final class WorkoutLogStore: ObservableObject {
             remoteSessionID = sessionRecords.compactMap(\.sessionID).first
             baseRemoteUpdatedAt = sessionRecords.compactMap(\.updatedAt).max()
             completedAt = sessionRecords.compactMap(\.completedAt).max()
-            let visibleRecords = sessionRecords.filter {
-                !excludedExerciseCodes.contains($0.exerciseCode.uppercased())
+            let visibleRecords = sessionRecords.filter { record in
+                let code = record.exerciseCode.uppercased()
+                return !excludedExerciseCodes.contains(code)
+                    || (includesTimedCardio && code == "CARDIO" && record.resolvedSetType == .timed)
             }
             loadedKeys = Set(visibleRecords.map(\.key))
             state = .ready

@@ -242,20 +242,17 @@ struct WarmUpSetPlan: Identifiable, Equatable {
     let id: UUID
     var weight: Double
     var reps: Int
-    let percentage: Double
     let isBarOnly: Bool
 
     init(
         id: UUID = UUID(),
         weight: Double,
         reps: Int,
-        percentage: Double,
         isBarOnly: Bool
     ) {
         self.id = id
         self.weight = weight
         self.reps = reps
-        self.percentage = percentage
         self.isBarOnly = isBarOnly
     }
 }
@@ -268,6 +265,12 @@ enum WarmUpCalculator {
         (0.80, 3),
         (0.90, 1)
     ]
+
+    static func loadFraction(weight: Double, workingWeight: Double) -> Double? {
+        guard weight.isFinite, weight > 0, workingWeight.isFinite, workingWeight > 0 else { return nil }
+        let fraction = weight / workingWeight
+        return fraction.isFinite ? fraction : nil
+    }
 
     static func generate(
         workingWeight: Double,
@@ -295,7 +298,6 @@ enum WarmUpCalculator {
                 WarmUpSetPlan(
                     weight: load,
                     reps: step.reps,
-                    percentage: load / workingWeight,
                     isBarOnly: abs(load - barWeight) < 0.001
                 )
             )
@@ -378,16 +380,51 @@ enum OneRepMaxCalculator {
     }
 }
 
+struct WorkoutPRLoadEstimate {
+    static let warmUpPercentages = [40, 50, 60]
+    static let workingPercentages = OneRepMaxCalculator.trainingPercentages
+
+    let oneRepMax: Double
+
+    init?(exerciseName: String, record: WorkoutHistoryRecord) {
+        guard record.countsTowardWorkingMetrics,
+              WorkoutAssistance.kind(exerciseName) == nil,
+              WorkoutAssistance.kind(record.exerciseName) == nil,
+              record.weightUsed.isFinite, record.weightUsed > 0,
+              let recordedReps = record.reps, let reps = Int(exactly: recordedReps),
+              (1...10).contains(reps),
+              let estimate = OneRepMaxCalculator.estimate(weight: record.weightUsed, reps: reps),
+              estimate.isFinite else { return nil }
+
+        oneRepMax = estimate
+    }
+
+    func weight(at percentage: Int) -> Double {
+        let load = oneRepMax * (Double(percentage) / 100)
+        guard load.isFinite, load > 0 else { return 0 }
+        if load < 10 { return (load * 100).rounded() / 100 }
+        let rounded = OneRepMaxCalculator.roundedToNearestFive(load)
+        return rounded.isFinite ? rounded : load
+    }
+}
+
 enum WorkoutCalculatorKind: String, Identifiable {
     case plates
     case warmUp
     case oneRepMax
+    case exerciseTools
 
     var id: String { rawValue }
 }
 
 struct WorkoutCalculatorSheet: View {
+    private enum Tool: Hashable {
+        case plates, calculator, oneRepMax
+    }
+
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTool = Tool.plates
+    @State private var calculator = SimpleWorkoutCalculator()
 
     let kind: WorkoutCalculatorKind
     let exerciseName: String
@@ -413,23 +450,33 @@ struct WorkoutCalculatorSheet: View {
                         }
                     )
                 case .oneRepMax:
-                    OneRepMaxCalculatorView(
-                        exerciseName: exerciseName,
-                        initialWeight: suggestedWorkingWeight,
-                        initialReps: suggestedReps,
-                        sources: oneRepMaxSources,
-                        recommendedRepRange: recommendedRepRange,
-                        onUseRecommendedWeight: onUseRecommendedWeight.map { action in
-                            { weight, exerciseName in
-                                action(weight, exerciseName)
-                                dismiss()
-                            }
+                    oneRepMaxContent
+                case .exerciseTools:
+                    VStack(spacing: 0) {
+                        Picker("Calculator", selection: $selectedTool) {
+                            Text("Plates").tag(Tool.plates)
+                            Text("Calculator").tag(Tool.calculator)
+                            Text("1RM").tag(Tool.oneRepMax)
                         }
-                    )
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("workout.calculator.toolPicker")
+                        .padding(.horizontal, FWBLayout.pagePadding)
+                        .padding(.vertical, 8)
+
+                        TabView(selection: $selectedTool) {
+                            PlateCalculatorView(initialTargetWeight: suggestedWorkingWeight)
+                                .tag(Tool.plates)
+                            SimpleWorkoutCalculatorView(calculator: $calculator)
+                                .tag(Tool.calculator)
+                            oneRepMaxContent
+                                .tag(Tool.oneRepMax)
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                    }
+                    .background(Color.fwbBackground)
                 }
             }
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text(navigationTitle))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -443,12 +490,182 @@ struct WorkoutCalculatorSheet: View {
         .accessibilityIdentifier("workout.calculator.\(kind.rawValue)")
     }
 
+    private var oneRepMaxContent: some View {
+        OneRepMaxCalculatorView(
+            exerciseName: exerciseName,
+            initialWeight: suggestedWorkingWeight,
+            initialReps: suggestedReps,
+            sources: oneRepMaxSources,
+            recommendedRepRange: recommendedRepRange,
+            onUseRecommendedWeight: onUseRecommendedWeight.map { action in
+                { weight, exerciseName in
+                    action(weight, exerciseName)
+                    dismiss()
+                }
+            }
+        )
+    }
+
     private var navigationTitle: String {
         switch kind {
         case .plates: return "Plate Calculator"
         case .warmUp: return "Warm-up Sets"
         case .oneRepMax: return "1RM Calculator"
+        case .exerciseTools: return "Workout Calculators"
         }
+    }
+}
+
+struct SimpleWorkoutCalculator {
+    private var terms: [String] = []
+    private var entry = ""
+    private var result: String?
+
+    var display: String { result ?? (entry.isEmpty ? (terms.last ?? "0") : entry) }
+
+    var expression: String {
+        if result != nil { return terms.joined(separator: " + ") }
+        guard !terms.isEmpty else { return "" }
+        let pending = terms.joined(separator: " + ") + " +"
+        return entry.isEmpty ? pending : pending + " " + entry
+    }
+
+    mutating func digit(_ digit: Int) {
+        if result != nil { self = Self() }
+        guard entry.count < 16 else { return }
+        if entry == "0" { entry = "" }
+        entry.append(String(digit))
+    }
+
+    mutating func decimal() {
+        if result != nil { self = Self() }
+        guard !entry.contains("."), entry.count < 16 else { return }
+        if entry.isEmpty { entry = "0" }
+        entry.append(".")
+    }
+
+    mutating func add() {
+        if let result {
+            terms = [result]
+            self.result = nil
+        } else if !entry.isEmpty {
+            terms.append(entry)
+            entry = ""
+        }
+    }
+
+    mutating func backspace() {
+        guard result == nil, !entry.isEmpty else { return }
+        entry.removeLast()
+    }
+
+    mutating func equals() {
+        guard result == nil, !terms.isEmpty || !entry.isEmpty else { return }
+        add()
+        let total = terms.reduce(Decimal.zero) { partial, operand in
+            let normalized = operand.hasSuffix(".") ? String(operand.dropLast()) : operand
+            return partial + (Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
+        }
+        result = NSDecimalNumber(decimal: total).stringValue
+    }
+}
+
+private struct SimpleWorkoutCalculatorView: View {
+    @Binding var calculator: SimpleWorkoutCalculator
+    @Environment(\.locale) private var locale
+
+    private var separator: String { locale.decimalSeparator ?? "." }
+
+    var body: some View {
+        calculatorScroll {
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(verbatim: localized(calculator.expression))
+                    .font(.title3)
+                    .foregroundStyle(Color.fwbMuted)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .accessibilityHidden(true)
+                Text(verbatim: localized(calculator.display))
+                    .font(.system(size: 58, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.fwbInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.28)
+                    .accessibilityLabel("Calculator display")
+                    .accessibilityValue(localized(calculator.display))
+                    .accessibilityIdentifier("workout.calculator.display")
+            }
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20).strokeBorder(Color.fwbLine)
+            }
+
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    digit(7)
+                    digit(8)
+                    digit(9)
+                    key("AC", label: "Clear") { calculator = SimpleWorkoutCalculator() }
+                }
+                GridRow {
+                    digit(4)
+                    digit(5)
+                    digit(6)
+                    key("delete.left", label: "Delete last digit", systemImage: true) { calculator.backspace() }
+                }
+                GridRow {
+                    digit(1)
+                    digit(2)
+                    digit(3)
+                    key("+", label: "Plus", color: .fwbActionTint) { calculator.add() }
+                }
+                GridRow {
+                    digit(0).gridCellColumns(2)
+                    key(separator, label: "Decimal point") { calculator.decimal() }
+                    key("=", label: "Equals", color: .black, fill: .fwbAccentFill) { calculator.equals() }
+                }
+            }
+        }
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func localized(_ value: String) -> String {
+        value.replacingOccurrences(of: ".", with: separator)
+    }
+
+    private func digit(_ value: Int) -> some View {
+        key(String(value)) { calculator.digit(value) }
+    }
+
+    private func key(
+        _ title: String,
+        label: String? = nil,
+        systemImage: Bool = false,
+        color: Color = .fwbInk,
+        fill: Color = .fwbSurface,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if systemImage {
+                    Image(systemName: title)
+                } else {
+                    Text(verbatim: title)
+                }
+            }
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(fill, in: RoundedRectangle(cornerRadius: 15))
+            .contentShape(RoundedRectangle(cornerRadius: 15))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label ?? title)
     }
 }
 
@@ -855,7 +1072,7 @@ private struct WarmUpCalculatorView: View {
                 Text("WARM-UP SETS")
                     .calculatorSectionHeading()
                 Spacer()
-                Text("EDIT BEFORE INSERTING")
+                Text("% OF WORKING WEIGHT")
                     .font(FWBFont.caption2.bold())
                     .tracking(0.6)
                     .foregroundStyle(Color.fwbMuted)
@@ -869,7 +1086,7 @@ private struct WarmUpCalculatorView: View {
             }
 
             ForEach($sets) { $set in
-                WarmUpEditorRow(set: $set) {
+                WarmUpEditorRow(set: $set, workingWeight: Double(workingWeight), barWeight: Double(barWeight)) {
                     sets.removeAll { $0.id == set.id }
                 }
             }
@@ -979,12 +1196,20 @@ private struct EditableWarmUpNumber: View {
     let title: String
     let suffix: String
     @Binding var value: Double
+    var workingWeightFraction: Double?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(title)
-                .font(FWBFont.caption2.bold())
-                .foregroundStyle(Color.fwbMuted)
+            HStack(spacing: 4) {
+                Text(title)
+                if let workingWeightFraction {
+                    Text(workingWeightFraction, format: .percent.precision(.fractionLength(0)))
+                        .foregroundStyle(Color.fwbWorkoutAccent)
+                        .accessibilityLabel(Text("\(workingWeightFraction, format: .percent.precision(.fractionLength(0))) of working weight"))
+                }
+            }
+            .font(FWBFont.caption2.bold())
+            .foregroundStyle(Color.fwbMuted)
             HStack(spacing: 3) {
                 TextField("0", value: $value, format: .number.precision(.fractionLength(0...2)))
                     .keyboardType(.decimalPad)
@@ -1027,6 +1252,8 @@ private struct EditableWarmUpReps: View {
 private struct WarmUpEditorRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var set: WarmUpSetPlan
+    let workingWeight: Double?
+    let barWeight: Double?
     let onDelete: () -> Void
 
     var body: some View {
@@ -1035,7 +1262,7 @@ private struct WarmUpEditorRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     header
                     HStack(spacing: 8) {
-                        EditableWarmUpNumber(title: "WEIGHT", suffix: "lb", value: $set.weight)
+                        weightField
                         EditableWarmUpReps(value: $set.reps)
                         deleteButton
                     }
@@ -1043,7 +1270,7 @@ private struct WarmUpEditorRow: View {
             } else {
                 HStack(spacing: 10) {
                     header.frame(width: 54, alignment: .leading)
-                    EditableWarmUpNumber(title: "WEIGHT", suffix: "lb", value: $set.weight)
+                    weightField
                     Text("×")
                         .font(FWBFont.headline.bold())
                         .foregroundStyle(Color.fwbMuted)
@@ -1055,15 +1282,22 @@ private struct WarmUpEditorRow: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(set.isBarOnly ? "BAR" : "\(Int((set.percentage * 100).rounded()))%")
-                .font(FWBFont.caption.bold())
-                .tracking(0.5)
-                .foregroundStyle(Color.fwbLime)
-            Text("WARM-UP")
-                .font(FWBFont.caption2.bold())
-                .foregroundStyle(Color.fwbMuted)
+        let barOnly = barWeight.map { abs(set.weight - $0) < 0.001 } ?? set.isBarOnly
+        return Text(barOnly ? "BAR" : "WARM-UP")
+            .font(FWBFont.caption2.bold())
+            .foregroundStyle(Color.fwbMuted)
+    }
+
+    private var weightField: some View {
+        let fraction = workingWeight.flatMap {
+            WarmUpCalculator.loadFraction(weight: set.weight, workingWeight: $0)
         }
+        return EditableWarmUpNumber(
+            title: "WEIGHT",
+            suffix: "lb",
+            value: $set.weight,
+            workingWeightFraction: fraction
+        )
     }
 
     private var deleteButton: some View {

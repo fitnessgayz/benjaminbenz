@@ -4,22 +4,25 @@ struct NutritionTargetsView: View {
     @ObservedObject var store: ClientProgramStore
 
     var body: some View {
-        ZStack {
-            Color.fwbBackground.ignoresSafeArea()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                targets
 
-            switch store.state {
-            case .idle, .loading:
-                NutritionTargetsPlaceholder()
-            case .loaded:
-                loadedContent
-            case .failed(let message):
-                FWBErrorState(message: message) {
-                    Task { await store.reload() }
+                if case .loaded = store.state, let program = store.program {
+                    FWBRule()
+                    NutritionCalculatorSection(
+                        store: store,
+                        programID: program.id,
+                        plan: program.nutritionPlan ?? NutritionPlan()
+                    )
                 }
             }
+            .padding(FWBLayout.pagePadding)
         }
-        .navigationTitle("Nutrition")
-        .navigationBarTitleDisplayMode(.inline)
+        .observesClientTabDockScroll()
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .fwbInlinePageTitle(Text("Nutrition"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload()
@@ -27,19 +30,24 @@ struct NutritionTargetsView: View {
     }
 
     @ViewBuilder
-    private var loadedContent: some View {
-        if let program = store.program {
-            NutritionTargetsContent(
-                store: store,
-                programID: program.id,
-                plan: program.nutritionPlan ?? NutritionPlan()
-            )
-        } else {
-            FWBEmptyState(
-                icon: "chart.bar",
-                title: "Nutrition setup is on the way",
-                message: "Your calculator will appear after your active training program is available."
-            )
+    private var targets: some View {
+        switch store.state {
+        case .idle, .loading:
+            NutritionTargetsPlaceholder()
+        case .loaded:
+            if let program = store.program {
+                NutritionTargetsContent(plan: program.nutritionPlan ?? NutritionPlan())
+            } else {
+                FWBEmptyState(
+                    icon: "chart.bar",
+                    title: "Nutrition setup is on the way",
+                    message: "Your calculator will appear after your active training program is available."
+                )
+            }
+        case .failed(let message):
+            FWBErrorState(message: message) {
+                Task { await store.reload() }
+            }
         }
     }
 }
@@ -47,8 +55,6 @@ struct NutritionTargetsView: View {
 private struct NutritionTargetsContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @ObservedObject var store: ClientProgramStore
-    let programID: UUID
     let plan: NutritionPlan
 
     private var columns: [GridItem] {
@@ -59,54 +65,42 @@ private struct NutritionTargetsContent: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Nutrition")
-                            .font(FWBFont.caption.weight(.semibold))
-                            .foregroundStyle(Color.fwbMuted)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Nutrition")
+                        .font(FWBFont.caption.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
 
-                        Text("Calories and macros")
-                            .font(FWBFont.title.weight(.bold))
-                            .tracking(-0.6)
-                            .foregroundStyle(Color.fwbWarmWhite)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Text(plan.statusLabel)
-                        .font(FWBFont.caption.weight(.bold))
+                    Text("Calories and macros")
+                        .font(FWBFont.title.weight(.bold))
+                        .tracking(-0.6)
                         .foregroundStyle(Color.fwbWarmWhite)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                LazyVGrid(columns: columns, spacing: 12) {
-                    NutritionTargetCard(title: "Calories", value: plan.calories)
-                    NutritionTargetCard(title: "Protein", value: plan.protein)
-                    NutritionTargetCard(title: "Carbs", value: plan.carbs)
-                    NutritionTargetCard(title: "Fat", value: plan.fat)
-                }
-
-                NutritionCalculatorCard(
-                    store: store,
-                    programID: programID,
-                    plan: plan
-                )
+                Text(plan.statusLabel)
+                    .font(FWBFont.caption.weight(.bold))
+                    .foregroundStyle(Color.fwbLime)
             }
-            .padding(16)
+
+            FWBRule()
+            LazyVGrid(columns: columns, spacing: 12) {
+                NutritionTargetMetric(title: "Calories", value: plan.calories)
+                NutritionTargetMetric(title: "Protein", value: plan.protein)
+                NutritionTargetMetric(title: "Carbs", value: plan.carbs)
+                NutritionTargetMetric(title: "Fat", value: plan.fat)
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 }
 
-private struct NutritionTargetCard: View {
+private struct NutritionTargetMetric: View {
     let title: String
     let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(FWBFont.caption.weight(.semibold))
                 .foregroundStyle(Color.fwbMuted)
@@ -117,8 +111,8 @@ private struct NutritionTargetCard: View {
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(displayValue)")
     }
@@ -129,7 +123,7 @@ private struct NutritionTargetCard: View {
     }
 }
 
-private struct NutritionCalculatorCard: View {
+private struct NutritionCalculatorSection: View {
     private enum Field: Hashable {
         case age
         case heightFeet
@@ -306,7 +300,6 @@ private struct NutritionCalculatorCard: View {
                 .font(FWBFont.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .fwbCard()
     }
 
     private var columns: [GridItem] {
@@ -465,45 +458,39 @@ private extension View {
 }
 
 private struct NutritionTargetsPlaceholder: View {
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Nutrition")
-                    Text("Calories and macros")
-                        .font(FWBFont.title.weight(.bold))
-                }
-
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .frame(width: 110, height: 32)
-
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .frame(minHeight: 94)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Nutrition")
+                Text("Calories and macros")
+                    .font(FWBFont.title.weight(.bold))
             }
-            .padding(16)
-            .foregroundStyle(Color.fwbCard)
-            .redacted(reason: .placeholder)
+
+            FWBRule()
+            LazyVGrid(columns: columns, spacing: 12) {
+                NutritionTargetMetric(title: "Calories", value: "0 kcal")
+                NutritionTargetMetric(title: "Protein", value: "0 g")
+                NutritionTargetMetric(title: "Carbs", value: "0 g")
+                NutritionTargetMetric(title: "Fat", value: "0 g")
+            }
         }
+        .redacted(reason: .placeholder)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading nutrition targets")
     }
 }
 
+#if DEBUG
 #Preview("Calories and macros") {
     NavigationStack {
-        NutritionTargetsContent(
-            store: ClientProgramStore(),
-            programID: ClientProgram.preview.id,
-            plan: ClientProgram.preview.nutritionPlan ?? NutritionPlan()
-        )
-            .navigationTitle("Nutrition")
+        NutritionTargetsView(store: ClientProgramStore(previewProgram: .preview))
     }
     .preferredColorScheme(.light)
 }
+#endif

@@ -1,6 +1,87 @@
 import XCTest
 @testable import FWBCoach
 
+final class SquadNotificationRoutingTests: XCTestCase {
+    func testOnlyTheRecipientCanRouteTheExactSquadRequestAction() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let url = "/client-dashboard.html?tab=community&squad=1"
+        func notification(kind: String = "general", path: String? = nil, owner: UUID? = nil) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: owner ?? account.id, kind: kind, title: "Squad request",
+                               body: "Review the request", createdAt: "2026-11-22T12:00:00Z", readAt: nil,
+                               webURL: path)
+        }
+
+        XCTAssertTrue(notification(path: url).opensSquadRequests(for: account))
+        XCTAssertFalse(notification(path: url, owner: UUID()).opensSquadRequests(for: account))
+        XCTAssertFalse(notification(kind: "achievement", path: url).opensSquadRequests(for: account))
+        XCTAssertFalse(notification().opensSquadRequests(for: account))
+        for path in ["https://example.invalid" + url, "//example.invalid" + url,
+                     url + "&squad=0", "/client-dashboard.html?tab=community"] {
+            XCTAssertFalse(notification(path: path).opensSquadRequests(for: account), path)
+        }
+    }
+
+    func testPushOnlySuppliesAValidCandidateID() {
+        let id = UUID()
+        XCTAssertEqual(SquadNotificationTapRouter.candidateID(["kind": "general", "notification_id": id.uuidString]), id)
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "general", "notification_id": "invalid"]))
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "coach_reply", "notification_id": id.uuidString]))
+        XCTAssertNil(SquadNotificationTapRouter.candidateID(["kind": "general", "web_url": "/client-dashboard.html?tab=community&squad=1"]))
+    }
+}
+
+final class SpotterNotificationRoutingTests: XCTestCase {
+    func testOnlyTheClientRecipientCanOpenTheExactSpotterRequestRoute() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let otherClient = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        let coach = SignedInAccount(id: account.id, email: account.email, role: .coach)
+        let route = "/client-spotter.html#requests"
+
+        func notification(kind: String = "general", url: String?) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: account.id, kind: kind, title: "Spotter connection request",
+                               body: "Review the request", createdAt: "2026-11-28T12:00:00Z", readAt: nil,
+                               webURL: url)
+        }
+
+        let request = notification(url: route)
+        XCTAssertEqual(request.category, .spotterRequest)
+        XCTAssertTrue(request.opensSpotterRequests(for: account))
+        XCTAssertFalse(request.opensSquadRequests(for: account))
+        XCTAssertFalse(request.opensSpotterRequests(for: otherClient))
+        XCTAssertFalse(request.opensSpotterRequests(for: coach))
+        XCTAssertFalse(notification(kind: "achievement", url: route).opensSpotterRequests(for: account))
+        XCTAssertFalse(notification(kind: "spotter_request", url: route).opensSpotterRequests(for: account))
+        XCTAssertFalse(notification(url: nil).opensSpotterRequests(for: account))
+        for url in ["https://example.invalid" + route, "//example.invalid" + route, "/client-spotter.html",
+                    "/client-spotter.html#discover", "/client-spotter.html?x=1#requests",
+                    "/client-dashboard.html?tab=community&squad=1"] {
+            XCTAssertFalse(notification(url: url).opensSpotterRequests(for: account), url)
+        }
+    }
+}
+
+final class FeedbackNotificationRoutingTests: XCTestCase {
+    func testOnlyTheClientRecipientCanOpenTheExactFeedbackRoute() {
+        let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
+        let otherClient = SignedInAccount(id: UUID(), email: "other@example.invalid")
+        let coach = SignedInAccount(id: account.id, email: account.email, role: .coach)
+        let route = "/client-dashboard.html?tab=profile&feedback=1"
+
+        func notification(kind: String = "general", url: String?) -> ClientNotification {
+            ClientNotification(id: UUID(), userID: account.id, kind: kind, title: "Thanks for testing GRUNTR",
+                               body: "Share your feedback", createdAt: "2026-12-03T12:00:00Z", readAt: nil,
+                               webURL: url)
+        }
+
+        XCTAssertTrue(notification(url: route).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: route).opensFeedback(for: otherClient))
+        XCTAssertFalse(notification(url: route).opensFeedback(for: coach))
+        XCTAssertFalse(notification(kind: "program_update", url: route).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: nil).opensFeedback(for: account))
+        XCTAssertFalse(notification(url: "https://example.invalid" + route).opensFeedback(for: account))
+    }
+}
+
 final class CoachNotificationRoutingTests: XCTestCase {
     private let id = UUID(uuidString: "A1100000-0000-0000-0000-000000000001")!
 

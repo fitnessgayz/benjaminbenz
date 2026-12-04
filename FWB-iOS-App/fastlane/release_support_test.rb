@@ -142,6 +142,47 @@ class ReleaseSupportTest < Minitest::Test
     assert_raises(RuntimeError) { FWBRelease.require_private_client_qa!(env.merge("GITHUB_REPOSITORY" => "other/repo"), private_event) }
   end
 
+  def test_expected_client_build_denies_missing_or_noncanonical_triplets
+    [nil, "", "1356.1", "1356.1.0 ", "0135.1.0", "1356.01.0", "1356.1.000", "1356.100.0", "10000.1.0", "0.1.0"].each do |value|
+      assert_raises(RuntimeError) { FWBRelease.validate_expected_client_build!(value) }
+    end
+    assert_equal "1356.1.0", FWBRelease.validate_expected_client_build!("1356.1.0")
+  end
+
+  def test_exact_client_build_only_allows_first_attempt
+    assert FWBRelease.require_first_client_qa_attempt!("1")
+    [nil, "", "0", "2", "3", "01"].each do |attempt|
+      assert_raises(RuntimeError) { FWBRelease.require_first_client_qa_attempt!(attempt) }
+    end
+  end
+
+  def test_exact_client_build_is_independent_of_the_workflow_run_number
+    expected = "1356.1.0"
+    assert_equal "1357.1.0", FWBRelease.next_build_number(latest: "1355.1.0", run_number: 357, run_attempt: 1)
+    assert_equal expected, FWBRelease.allocate_exact_client_build!(
+      expected: expected, existing_builds: ["1348.1.0", "1355.1.0", "1000"]
+    )
+  end
+
+  def test_exact_client_build_rejects_equal_newer_or_unknown_results
+    expected = "1356.1.0"
+    [["1355.1.0", "1356.1.0"], ["1356.1"], ["1356.1.1"], ["1357"], [nil], ["bad"], [], ["0"], ["1355.1.0", "0.0.0"]].each do |known|
+      assert_raises(RuntimeError) { FWBRelease.allocate_exact_client_build!(expected: expected, existing_builds: known) }
+    end
+  end
+
+  def test_expected_client_build_is_only_enforced_on_client_qa_upload_and_rechecked_after_archive
+    lane = File.read(File.expand_path("Fastfile", __dir__))
+    assert_match(/lane :client_qa do.*?validate_expected_client_build!.*?require_first_client_qa_attempt!.*?archive_and_upload_client\(upload_only: true, expected_build: expected_build\)/m, lane)
+    assert_match(/exact_client_upload = upload_only && ENV\["GITHUB_REF"\] == FWBRelease::CLIENT_QA_REF.*?allocate_exact_client_build!.*?build_app\(/m, lane)
+    assert_match(/build_app\(.*?if exact_client_upload.*?allocate_exact_client_build!.*?upload_to_testflight\(.*?skip_submission: true/m, lane)
+    assert_match(/get_build_uploads\(\s*app_id: app.id, filter: \{ platform: "IOS" \}\s*\).all_pages.flat_map\(&:to_models\)/m, lane)
+    assert_match(/builds = app.get_builds.*?uploads.empty\? \|\| builds.empty\?.*?uploads.map\(&:cf_build_version\) \+ builds.map\(&:version\)/m, lane)
+    workflow = File.read(File.expand_path("../../.github/workflows/ios.yml", __dir__))
+    assert_match(/expected_client_build:.*?required: false\s+type: string/m, workflow)
+    assert_match(/EXPECTED_CLIENT_BUILD: \$\{\{ inputs\.expected_client_build \}\}/, workflow)
+  end
+
   def test_existing_client_qa_build_is_distributed_only_to_approved_group
     assert_equal "1216.1.0", FWBRelease::CLIENT_QA_BUILD
     assert_equal "FWB Client Ben Only", FWBRelease::CLIENT_QA_GROUP

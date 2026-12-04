@@ -156,6 +156,33 @@ module FWBRelease
     [ordinal / 10_000, (ordinal / 100) % 100, ordinal % 100].join(".")
   end
 
+  def self.validate_expected_client_build!(expected)
+    unless expected.is_a?(String) && expected.match?(/\A[1-9]\d{0,3}\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)\z/)
+      raise "Client QA upload requires an explicit exact TestFlight build triplet."
+    end
+    expected
+  end
+
+  def self.require_first_client_qa_attempt!(attempt)
+    raise "Exact client QA upload only runs on the first attempt; do not rerun." unless attempt == "1"
+    true
+  end
+
+  def self.allocate_exact_client_build!(expected:, existing_builds:)
+    requested = validate_expected_client_build!(expected)
+    requested_ordinal = build_ordinal(requested)
+    raise "Client QA upload stopped: App Store Connect returned no known build numbers." if existing_builds.empty?
+    known_ordinals = existing_builds.map do |number|
+      ordinal = build_ordinal(number)
+      raise "Client QA upload stopped: App Store Connect returned a zero build number." if ordinal.zero?
+      ordinal
+    end
+    if known_ordinals.max >= requested_ordinal
+      raise "Client QA upload stopped: build #{requested} is not newer than all known App Store Connect builds."
+    end
+    requested
+  end
+
   def self.decode_secret!(env, name, path)
     bytes = Base64.strict_decode64(env.fetch(name).gsub(/\s/, ""))
     raise ArgumentError if bytes.empty?

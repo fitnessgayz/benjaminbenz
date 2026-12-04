@@ -4,9 +4,46 @@ import XCTest
 @testable import FWBCoach
 
 final class WorkoutParityTests: XCTestCase {
+
+    func testKeyboardLogUsesExactNumericDraftAndExcludesNoteOrSetName() {
+        let earlier = UUID()
+        let selected = UUID()
+        XCTAssertEqual(WorkoutLogFocus.weight(earlier).numericDraftID, earlier)
+        XCTAssertEqual(WorkoutLogFocus.reps(selected).numericDraftID, selected)
+        XCTAssertEqual(WorkoutLogFocus.duration(selected).numericDraftID, selected)
+        XCTAssertEqual(WorkoutLogFocus.effort(selected).numericDraftID, selected)
+        XCTAssertNil(WorkoutLogFocus.note(selected).numericDraftID)
+        XCTAssertNil(WorkoutLogFocus.set(selected).numericDraftID)
+        XCTAssertEqual(WorkoutParityField.weight(earlier).draftID, earlier)
+        XCTAssertEqual(WorkoutParityField.reps(selected).draftID, selected)
+        XCTAssertEqual(WorkoutParityField.duration(selected).draftID, selected)
+    }
     private let press = Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 × 8–10")
     private let row = Exercise(code: "A2", name: "Dumbbell Row", prescription: "2 × 10")
     private let squat = Exercise(code: "B1", name: "Goblet Squat", prescription: "4 × 8")
+
+    func testFirstWorkoutTourTargetsTheMatchingLayoutAndOptionalIPadEffort() {
+        let working = WorkoutSetDraft(exercise: press, setNumber: 1, setType: .working)
+        let exercises = [press, row]
+        let phone = FirstWorkoutTourStep.steps(exercises: exercises, drafts: [working],
+                                              usesDuo: false, showsRepsInReserve: false).map(\.target)
+        let duo = FirstWorkoutTourStep.steps(exercises: exercises, drafts: [working],
+                                             usesDuo: true, showsRepsInReserve: true).map(\.target)
+
+        XCTAssertEqual(phone.first, .exercise(press.id))
+        XCTAssertTrue(phone.contains(.exercise(row.id)))
+        XCTAssertFalse(phone.contains(.repsInReserve(working.id)))
+        XCTAssertEqual(duo.first, .sidebarExercise(press.id))
+        XCTAssertEqual(Array(duo.suffix(2)), [.sidebarExercise(row.id), .finish])
+        XCTAssertTrue(duo.contains(.repsInReserve(working.id)))
+        XCTAssertEqual(FirstWorkoutTourTarget.repsInReserve(working.id).exerciseID(in: [working]), press.id)
+    }
+
+    func testEmptyDuoTourPointsToTheSidebarExercisePicker() {
+        let steps = FirstWorkoutTourStep.steps(exercises: [], drafts: [], usesDuo: true, showsRepsInReserve: true)
+        XCTAssertEqual(steps.map(\.target), [.sidebarAddExercise])
+        XCTAssertEqual(steps.first?.target.opensExercisePicker, true)
+    }
 
     func testNumericEntryAdvancesWeightToRepsThenEnds() {
         let id = UUID()
@@ -26,10 +63,110 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertNil(WorkoutParityField.next(after: .reps(id)))
     }
 
+    func testKeyboardLogSkipsCompletedRowsButFocusesWeightOfFilledNextSet() {
+        let logged = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "80", reps: "8", isCompleted: true)
+        let completed = WorkoutSetDraft(exercise: press, setNumber: 2, isCompleted: true)
+        let filled = WorkoutSetDraft(exercise: press, setNumber: 3, weight: "85", reps: "8")
+        let blank = WorkoutSetDraft(exercise: press, setNumber: 4)
+        let nextExercise = WorkoutSetDraft(exercise: squat, setNumber: 1)
+        let groups = WorkoutParityModel.groups(exercises: [press, squat], assignments: [:])
+        let drafts = [nextExercise, blank, logged, filled, completed]
+
+        XCTAssertEqual(
+            WorkoutParityModel.nextKeyboardSetField(after: logged.id, groups: groups, drafts: drafts),
+            .weight(filled.id)
+        )
+        XCTAssertEqual(
+            WorkoutParityModel.nextKeyboardSetField(
+                after: logged.id, groups: groups, drafts: drafts, excluding: [filled.id, blank.id]
+            ),
+            .weight(nextExercise.id)
+        )
+        XCTAssertNil(WorkoutParityModel.nextKeyboardSetField(after: nextExercise.id, groups: groups, drafts: drafts))
+    }
+
+    func testExtraSetPromptWaitsForTheLastWorkingSetOfThatExercise() {
+        let warmUp = WorkoutSetDraft(exercise: press, setNumber: 0, setType: .warmUp)
+        var earlier = WorkoutSetDraft(exercise: press, setNumber: 1)
+        let later = WorkoutSetDraft(exercise: press, setNumber: 2, isCompleted: true)
+        let partner = WorkoutSetDraft(exercise: squat, setNumber: 1)
+        let timed = WorkoutSetDraft(exercise: squat, setNumber: 2, isCompleted: true, setType: .timed)
+        let drafts = [warmUp, earlier, later, partner, timed]
+
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: later.id, drafts: drafts))
+        var loggedWarmUp = warmUp
+        loggedWarmUp.isCompleted = true
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: loggedWarmUp.id, drafts: [loggedWarmUp, later]))
+        XCTAssertFalse(WorkoutParityModel.canPromptForAnotherSet(after: timed.id, drafts: [timed]))
+        earlier.isCompleted = true
+        XCTAssertTrue(WorkoutParityModel.canPromptForAnotherSet(after: earlier.id, drafts: [warmUp, earlier, later, partner]))
+    }
+
+    func testKeyboardAdjustsOnlySelectedWeightOrRepsAndClampsAtZero() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "80.5", reps: "8")
+        WorkoutParityMetric.weight.adjustKeyboardValue(in: &draft, increasing: true)
+        WorkoutParityMetric.reps.adjustKeyboardValue(in: &draft, increasing: false)
+        XCTAssertEqual(draft.weight, "85.5")
+        XCTAssertEqual(draft.reps, "7")
+
+        draft.weight = "2"
+        draft.reps = ""
+        WorkoutParityMetric.weight.adjustKeyboardValue(in: &draft, increasing: false)
+        WorkoutParityMetric.reps.adjustKeyboardValue(in: &draft, increasing: true)
+        XCTAssertEqual(draft.weight, "0")
+        XCTAssertEqual(draft.reps, "1")
+
+        let cardio = WorkoutSetDraft(exercise: Exercise(code: "CARDIO", name: "Running"), setNumber: 1, setType: .timed)
+        XCTAssertNil(WorkoutParityField.reps(cardio.id).keyboardAdjustment(for: cardio))
+        XCTAssertNil(WorkoutParityField.duration(cardio.id).keyboardAdjustment(for: cardio))
+    }
+
     func testTimedParityEntryAdvancesWeightToDurationThenEnds() {
         let id = UUID()
         XCTAssertEqual(WorkoutParityField.next(after: .weight(id), isTimedSet: true), .duration(id))
         XCTAssertNil(WorkoutParityField.next(after: .duration(id)))
+    }
+
+    func testParityEntryAdvancesFromRepsToRIRWhenAvailable() {
+        let id = UUID()
+        XCTAssertEqual(WorkoutParityField.rir(id).draftID, id)
+        XCTAssertEqual(WorkoutParityField.next(after: .reps(id), canEditRIR: true), .rir(id))
+        XCTAssertNil(WorkoutParityField.next(after: .rir(id), canEditRIR: true))
+        XCTAssertNil(WorkoutParityField.next(after: .reps(id), isTimedSet: true, canEditRIR: true))
+    }
+
+    func testOptionalRIRUsesTheExistingEffortFieldsAndValidation() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, weight: "30", reps: "8")
+        draft.setRepsInReserve("2,5")
+        XCTAssertEqual(draft.effortScale, .rir)
+        XCTAssertEqual(draft.validatedEffortValue, 2.5)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+
+        draft.setRepsInReserve("6")
+        XCTAssertEqual(WorkoutParityModel.validationMessage(for: draft), "RIR must be 0 to 5.")
+
+        draft.setRepsInReserve("")
+        XCTAssertNil(draft.effortScale)
+        XCTAssertNil(draft.validatedEffortValue)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+    }
+
+    func testRIRPreservesExistingRPEAndCompletedValues() {
+        var draft = WorkoutSetDraft(exercise: press, setNumber: 1, effortScale: .rpe, effort: "8")
+        draft.setRepsInReserve("2")
+        XCTAssertEqual(draft.effortScale, .rpe)
+        XCTAssertEqual(draft.effort, "8")
+
+        draft.effortScale = .rir
+        draft.effort = "1"
+        draft.isCompleted = true
+        draft.setRepsInReserve("3")
+        XCTAssertEqual(draft.effort, "1")
+
+        var timed = WorkoutSetDraft(exercise: press, setNumber: 1, setType: .timed)
+        timed.setRepsInReserve("3")
+        XCTAssertNil(timed.effortScale)
+        XCTAssertTrue(timed.effort.isEmpty)
     }
 
     func testPRWeightIsAPlaceholderAndWarmUpsUseTheirOwnHistory() {
@@ -49,6 +186,7 @@ final class WorkoutParityTests: XCTestCase {
             )
             XCTAssertEqual(guidance.weight, "0")
             XCTAssertEqual(guidance.reps, expected)
+            XCTAssertEqual(guidance.planRepTarget, expected)
             XCTAssertNil(guidance.previous)
             XCTAssertFalse(draft.containsEntry)
             XCTAssertFalse(draft.isCompleted)
@@ -66,8 +204,10 @@ final class WorkoutParityTests: XCTestCase {
         let fourth = WorkoutSetFieldGuidance.make(for: press, draft: drafts[3], drafts: drafts, previousRecords: history)
         XCTAssertEqual(first.weight, "35")
         XCTAssertEqual(first.reps, "10")
+        XCTAssertNil(first.planRepTarget)
         XCTAssertEqual(fourth.weight, "40")
         XCTAssertEqual(fourth.reps, "9")
+        XCTAssertNil(fourth.planRepTarget)
         XCTAssertEqual(fourth.previous?.setNumber, 2)
         XCTAssertTrue(drafts.allSatisfy { !$0.containsEntry && !$0.isCompleted })
     }
@@ -85,6 +225,7 @@ final class WorkoutParityTests: XCTestCase {
         let warmUpGuidance = WorkoutSetFieldGuidance.make(for: press, draft: warmUp, drafts: [warmUp], previousRecords: history)
         XCTAssertEqual(warmUpGuidance.weight, "0")
         XCTAssertEqual(warmUpGuidance.reps, "0")
+        XCTAssertNil(warmUpGuidance.planRepTarget)
         XCTAssertNil(warmUpGuidance.previous)
         XCTAssertFalse(warmUp.containsEntry)
     }
@@ -94,6 +235,7 @@ final class WorkoutParityTests: XCTestCase {
         let guidance = WorkoutSetFieldGuidance.make(for: row, draft: draft, drafts: [draft], previousRecords: [:])
         XCTAssertEqual(guidance.weight, "0")
         XCTAssertEqual(guidance.reps, "10")
+        XCTAssertEqual(guidance.planRepTarget, "10")
         let logged = guidance.applyingToBlankFields(of: draft)
         XCTAssertEqual(logged.weight, "0")
         XCTAssertEqual(logged.reps, "10")
@@ -120,6 +262,18 @@ final class WorkoutParityTests: XCTestCase {
             .applyingToBlankFields(of: typed)
         XCTAssertEqual(unchanged.weight, "60")
         XCTAssertEqual(unchanged.reps, "8")
+    }
+
+    func testSetSpecificPlanTargetsComeFromTheCorrectSet() {
+        let exercise = Exercise(code: "A1", name: "Dumbbell Press", prescription: "3 × 12, 10, 8")
+        let drafts = (1...3).map { WorkoutSetDraft(exercise: exercise, setNumber: $0) }
+        let guidance = drafts.map {
+            WorkoutSetFieldGuidance.make(for: exercise, draft: $0, drafts: drafts, previousRecords: [:])
+        }
+
+        XCTAssertEqual(guidance.map(\.reps), ["12", "10", "8"])
+        XCTAssertEqual(guidance.compactMap(\.planRepTarget), ["12", "10", "8"])
+        XCTAssertTrue(drafts.allSatisfy { $0.reps.isEmpty })
     }
 
     func testStraightSetsKeepEachExerciseAndStableIdentityAfterReorder() {
@@ -647,7 +801,7 @@ final class WorkoutParityTests: XCTestCase {
     func testGymLocationKeepsMachineRecordsSeparate() {
         let downtown = record(press, weight: 80, reps: 8, gym: "Downtown Gym")
         let uptown = record(press, weight: 120, reps: 8, gym: "Uptown Gym")
-        let legacy = record(press, weight: 150, reps: 8)
+        let legacy = record(press, weight: 150, reps: 5)
         let history = [downtown, uptown, legacy]
 
         XCTAssertEqual(WorkoutParityModel.personalRecord(for: press, history: history, gymName: " downtown  gym "), downtown)
@@ -659,6 +813,33 @@ final class WorkoutParityTests: XCTestCase {
         let snapshot = WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
             approvedExercises: [], historyNames: [], history: [source], gymName: "Downtown Gym")
         XCTAssertEqual(snapshot.personalRecord(for: press, setType: .working), downtown)
+        XCTAssertEqual(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: " downtown  gym "), downtown)
+        XCTAssertNil(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Uptown Gym"))
+        XCTAssertNil(snapshot.displayedPersonalRecord(for: press, setType: .working, selectedGym: nil))
+        XCTAssertEqual(snapshot.historyForDisplay(selectedGym: "Downtown Gym").flatMap(\.records), [downtown])
+        XCTAssertTrue(snapshot.historyForDisplay(selectedGym: "Uptown Gym").isEmpty)
+        XCTAssertEqual(snapshot.displayedPreviousRecords(for: press, selectedGym: " downtown  gym ")[1], downtown)
+        XCTAssertTrue(snapshot.displayedPreviousRecords(for: press, selectedGym: "Uptown Gym").isEmpty)
+        XCTAssertTrue(snapshot.displayedPreviousRecords(for: press, selectedGym: nil).isEmpty)
+
+        func displayedSnapshot(_ gym: String?) -> WorkoutEntryReferenceData {
+            WorkoutEntryReferenceData.make(exercises: [press], suggestedExercises: [],
+                approvedExercises: [], historyNames: [], history: [source], gymName: gym)
+        }
+
+        let moved = displayedSnapshot("Uptown Gym")
+        XCTAssertEqual(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Uptown Gym"), uptown)
+        XCTAssertNil(moved.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Downtown Gym"))
+        XCTAssertEqual(moved.historyForDisplay(selectedGym: "Uptown Gym").flatMap(\.records), [uptown])
+        XCTAssertEqual(moved.displayedPreviousRecords(for: press, selectedGym: "Uptown Gym")[1], uptown)
+        let unknown = displayedSnapshot("Unknown Gym")
+        XCTAssertNil(unknown.displayedPersonalRecord(for: press, setType: .working, selectedGym: "Unknown Gym"))
+        XCTAssertTrue(unknown.historyForDisplay(selectedGym: "Unknown Gym").isEmpty)
+        let unset = displayedSnapshot("  ")
+        XCTAssertEqual(unset.displayedPersonalRecord(for: press, setType: .working, selectedGym: nil), legacy)
+        XCTAssertEqual(unset.historyForDisplay(selectedGym: nil).flatMap(\.records), history)
+        let mismatchedMovement = Exercise(code: press.code, name: "Different movement")
+        XCTAssertNil(moved.displayedPersonalRecord(for: mismatchedMovement, setType: .working, selectedGym: "Uptown Gym"))
 
         let group = WorkoutParityModel.groups(exercises: [press], assignments: [:])[0]
         let copy = WorkoutParityModel.copyPersonalRecords(group: group, round: 1,
@@ -743,10 +924,14 @@ final class WorkoutParityTests: XCTestCase {
             before: "2026-09-27", sessions: [downtownOld, downtownNew, uptown, legacy, today],
             currentGym: "Downtown Gym")
 
-        XCTAssertEqual(sources.count, 3)
-        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 150, 120])
-        XCTAssertEqual(sources.map(\.gymName), ["downtown gym", nil, "Uptown Gym"])
-        XCTAssertEqual(sources[0].records.count, 1)
+        XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80])
+        XCTAssertEqual(sources.map(\.gymName), ["downtown gym"])
+        XCTAssertEqual(sources.first?.records.count, 1)
+        XCTAssertTrue(WorkoutCopyHistory.recentExercises(for: press, before: "2026-09-27",
+            sessions: [downtownOld, downtownNew, uptown, legacy, today], currentGym: "Home").isEmpty)
+        XCTAssertEqual(WorkoutCopyHistory.recentExercises(for: press, before: "2026-09-27",
+            sessions: [downtownOld, downtownNew, uptown, legacy, today], currentGym: nil)
+            .map { $0.records.first?.weightUsed }, [150, 120, 80])
     }
 
     func testCopyRecommendationsDoNotMixGymWeightsWithinOneSession() {
@@ -761,6 +946,12 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertEqual(sources.map { $0.records.first?.weightUsed }, [80, 120])
         XCTAssertEqual(sources.map { $0.records.count }, [1, 1])
         XCTAssertEqual(sources.map(\.gymName), ["Downtown Gym", "Uptown Gym"])
+
+        let previous = WorkoutCopyHistory.previousExercise(for: press, workoutTitle: session.workoutTitle,
+            before: "2026-09-25", sessions: [session], gymName: " uptown gym ")
+        XCTAssertEqual(previous?.records.map(\.weightUsed), [120])
+        XCTAssertNil(WorkoutCopyHistory.previousExercise(for: press, workoutTitle: session.workoutTitle,
+            before: "2026-09-25", sessions: [session], gymName: "Home"))
     }
 
     func testCopyRecommendationsInheritUnambiguousSessionGym() {
@@ -1191,7 +1382,11 @@ final class WorkoutParityTests: XCTestCase {
                 ExerciseNameIdentity.canonicalName(for: $0, approvedExercises: approved)
             }
 
-        XCTAssertEqual(snapshot.suggestionNames, ExerciseSuggestionLibrary.merged([originalRawNames]))
+        let originalNames = ExerciseSuggestionLibrary.merged([originalRawNames])
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 != "Assisted Pull-Up" }, originalNames)
+        XCTAssertEqual(snapshot.suggestionNames, ExerciseSuggestionLibrary.merged([originalNames, ["Assisted Pull-Up"]]))
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 == "Assisted Dip" }.count, 1)
+        XCTAssertEqual(snapshot.suggestionNames.filter { $0 == "Assisted Pull-Up" }.count, 1)
         XCTAssertTrue(snapshot.suggestionNames.contains("Coach Press"))
         XCTAssertFalse(snapshot.suggestionNames.contains("Dumbbell Bench Press"))
         XCTAssertFalse(snapshot.suggestionNames.contains("Shared Alias"))
@@ -1334,6 +1529,163 @@ final class WorkoutParityTests: XCTestCase {
             equipment: "dumbbell", recentOnly: true).count, 0)
         XCTAssertEqual(catalog.entries.first?.recentRank, 0)
         XCTAssertEqual(catalog.entries.first?.substitutionGroup, "hip_hinge")
+    }
+
+    func testExerciseLibrarySimplifiesDisplayNamesAcrossEquipmentPositions() {
+        let examples = [
+            "Machine Chest Press": "Chest Press (Machine)",
+            "Hip Thrust Smith Machine": "Hip Thrust (Smith Machine)",
+            "Incline Machine Chest Press": "Incline Chest Press (Machine)",
+            "Incline Dumbbell Press": "Incline Bench Press (Dumbbell)",
+            "Decline Dumbbell Chest Press": "Decline Bench Press (Dumbbell)",
+            "Barbell Back Squat": "Squat (Barbell)",
+            "Trap-Bar Deadlift": "Deadlift (Trap Bar)",
+            "EZ-Bar Skull Crusher": "Skull Crusher (EZ Bar)",
+            "Goblet Squat": "Goblet Squat",
+            "Bench Press (Dumbbell)": "Bench Press (Dumbbell)"
+        ]
+        for (name, label) in examples {
+            XCTAssertEqual(WorkoutExerciseBrowseCatalog.displayName(for: name), label)
+        }
+    }
+
+    func testInclineBarbellBenchAliasesUseOnePickerEntryAndKeepEquipmentVariants() throws {
+        let old = approvedExercise("Incline bench press", primaryMuscle: "chest", equipment: "bench")
+        let barbell = approvedExercise("Incline Barbell Bench Press", primaryMuscle: "chest", equipment: "barbell")
+        let dumbbell = approvedExercise("Incline Dumbbell Press", primaryMuscle: "chest", equipment: "dumbbell")
+        let machine = approvedExercise("Incline Machine Chest Press", primaryMuscle: "chest", equipment: "machine")
+        let smith = approvedExercise("Smith Machine Incline Bench Press", primaryMuscle: "chest", equipment: "smith")
+        let ambiguous = approvedExercise("Incline Chest Press", primaryMuscle: "chest", equipment: "bench")
+        let alternate = "Incline Bench Press (Barbell)"
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: [old.name, alternate, barbell.name, dumbbell.name, machine.name, smith.name, ambiguous.name],
+            approvedExercises: [old, barbell, dumbbell, machine, smith, ambiguous],
+            recentNames: [old.name, barbell.name, alternate, dumbbell.name]
+        )
+
+        XCTAssertEqual(catalog.entries.count, 5)
+        let entry = try XCTUnwrap(catalog.exactMatch(for: old.name))
+        XCTAssertEqual(entry.canonicalName, barbell.name)
+        XCTAssertEqual(entry.displayName, alternate)
+        XCTAssertEqual(entry.equipment, "barbell")
+        XCTAssertEqual(entry.recentRank, 0)
+        XCTAssertEqual(entry.useCount, 3)
+        XCTAssertEqual(catalog.exactMatch(for: alternate)?.id, entry.id)
+        XCTAssertEqual(catalog.exactMatch(for: "Barbell Incline Bench Press")?.id, entry.id)
+        XCTAssertEqual(catalog.visible(query: "BB incline bench", category: "All", muscle: nil).map(\.id), [entry.id])
+        XCTAssertEqual(catalog.exactMatch(for: ambiguous.name)?.id, ambiguous.name)
+        XCTAssertEqual(catalog.visible(query: "incline bench press", category: "All", muscle: "Chest",
+            equipment: "barbell").map(\.id), [entry.id])
+        let offline = WorkoutExerciseBrowseCatalog(names: [old.name, alternate], approvedExercises: [old])
+        XCTAssertEqual(offline.entries.map(\.displayName), [alternate])
+        XCTAssertEqual(offline.entries.first?.equipment, "barbell")
+    }
+
+    func testExactDuplicatesAndApprovedAliasesShareOnePickerEntry() {
+        let curl = approvedExercise("Dumbbell Curl", aliases: ["Dumbbell Biceps Curl"],
+            primaryMuscle: "biceps", equipment: "dumbbell")
+        let catalog = WorkoutExerciseBrowseCatalog(
+            names: ["DB Curl", "Dumbbell-Curl", "Dumbbell Curl", "Dumbbell Biceps Curl", "Cable Curl", "Cable Curl"],
+            approvedExercises: [curl],
+            recentNames: ["DB Curl", "Dumbbell Biceps Curl", "Cable Curl"]
+        )
+
+        XCTAssertEqual(catalog.entries.map(\.name), ["Dumbbell Curl", "Cable Curl"])
+        XCTAssertEqual(catalog.exactMatch(for: "Dumbbell Biceps Curl")?.useCount, 2)
+        XCTAssertEqual(catalog.visible(query: "biceps curl", category: "All", muscle: nil).map(\.name), [curl.name])
+    }
+
+    func testInclineBarbellBenchKeepsCanonicalMediaAndLegacyRecord() throws {
+        var retired = approvedExercise("Incline bench press", primaryMuscle: "chest", equipment: "bench")
+        retired.imageURL = "https://example.com/old.webp"
+        var barbell = approvedExercise("Incline Barbell Bench Press", primaryMuscle: "chest", equipment: "barbell")
+        let origin = AppConfiguration.supabaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        barbell.imageURL = origin + "/storage/v1/object/public/exercise-images/anatomy/2026-11-23/incline-barbell-bench-press.webp"
+        barbell.motionURL = origin + "/storage/v1/object/public/exercise-images/approved/2026-11-21/motion-webp/incline-barbell-bench-press.webp"
+        let savedExercise = Exercise(code: "A3", name: retired.name)
+        let oldRecord = record(savedExercise, weight: 145, reps: 6)
+        let selected = Exercise(code: "A1", name: barbell.name)
+        let dumbbellRecord = record(Exercise(code: "A1", name: "Incline Dumbbell Press"), weight: 160, reps: 6)
+
+        XCTAssertEqual(ExerciseMedia.approvedMatch(for: retired.name, in: [retired, barbell])?.id, barbell.id)
+        XCTAssertEqual(ExerciseMedia.approvedMatch(for: retired.name, in: [retired])?.id, retired.id)
+        let media = ExerciseMedia.preview(for: savedExercise, approvedExercises: [retired, barbell])
+        XCTAssertEqual(media.primaryStaticArtwork, .catalogIllustration(try XCTUnwrap(URL(string: barbell.imageURL ?? ""))))
+        XCTAssertEqual(media.motionURL?.absoluteString, barbell.motionURL)
+        let personalRecord = try XCTUnwrap(WorkoutParityModel.personalRecord(for: selected, history: [oldRecord, dumbbellRecord]))
+        XCTAssertEqual(personalRecord, oldRecord)
+        XCTAssertEqual(personalRecord.exerciseName, retired.name)
+        XCTAssertEqual(personalRecord.exerciseCode, savedExercise.code)
+        let session = WorkoutHistorySession(entryDate: oldRecord.entryDate, workoutTitle: oldRecord.workoutTitle,
+            records: [oldRecord, dumbbellRecord])
+        let previous = PreviousWorkoutResults.sets(for: selected, before: "9999-12-31", in: [session])
+        XCTAssertEqual(previous[oldRecord.setNumber], PreviousWorkoutResult(record: oldRecord))
+    }
+
+    func testApprovedAliasesShareHistorySuggestionsPersonalRecordsAndCopy() throws {
+        let canonical = approvedExercise("Seated Dumbbell Shoulder Press", aliases: ["DB Shoulder Press"],
+            equipment: "dumbbell")
+        let selected = Exercise(code: "A1", name: canonical.name)
+        let legacy = record(Exercise(code: "C2", name: "DB Shoulder Press"), weight: 65, reps: 8, gym: "Downtown")
+        let second = record(selected, weight: 60, reps: 10, set: 2, gym: "Downtown")
+        let standing = record(Exercise(code: "A1", name: "Standing Dumbbell Shoulder Press"),
+            weight: 85, reps: 8, gym: "Downtown")
+        let otherGym = record(Exercise(code: "B1", name: "DB Shoulder Press"),
+            weight: 80, reps: 8, gym: "Uptown")
+        let session = WorkoutHistorySession(entryDate: legacy.entryDate, workoutTitle: legacy.workoutTitle,
+            records: [legacy, second, standing, otherGym])
+        let reference = WorkoutEntryReferenceData.make(exercises: [selected], suggestedExercises: [],
+            approvedExercises: [canonical], historyNames: [], history: [session], gymName: "Downtown",
+            before: "2026-09-25")
+        let identity = reference.exerciseIdentity
+        let grouped = try XCTUnwrap(session.exercises(using: identity).first { $0.name == canonical.name })
+
+        XCTAssertEqual(grouped.records.count, 3)
+        XCTAssertTrue(grouped.records.contains(legacy))
+        XCTAssertFalse(grouped.records.contains(standing))
+        XCTAssertEqual(reference.previousRecord(for: selected, setNumber: 1), legacy)
+        XCTAssertEqual(reference.previousRecord(for: selected, setNumber: 2), second)
+        XCTAssertEqual(reference.personalRecord(for: selected, setType: .working), legacy)
+        XCTAssertEqual(PreviousWorkoutResults.sets(for: selected, before: "2026-09-25", in: [session],
+            gymName: "Downtown", exerciseIdentity: identity)[1]?.firstValue, 65)
+
+        let target = draft(selected, set: 1)
+        let copied = WorkoutParityModel.copyHistoryRecord(legacy, to: target.id, drafts: [target],
+            exerciseIdentity: identity)
+        XCTAssertEqual(copied.drafts.first?.weight, "65")
+        XCTAssertTrue(WorkoutParityModel.copyHistoryRecord(standing, to: target.id, drafts: [target],
+            exerciseIdentity: identity).changes.isEmpty)
+    }
+
+    func testApprovedHistoryAliasesRespectCanonicalNamesAndAmbiguity() {
+        let narrow = approvedExercise("Narrow-Grip Seated Cable Row", aliases: ["Seated Neutral Grip Row", "Seated Row"])
+        let wide = approvedExercise("Wide-Grip Seated Cable Row", aliases: ["Seated Row", narrow.name])
+        let identity = ExerciseHistoryIdentity(approvedExercises: [wide, narrow])
+
+        XCTAssertTrue(identity.matches(narrow.name, "Seated Neutral Grip Row"))
+        XCTAssertTrue(identity.searchLabels(for: narrow.name).contains("seated neutral grip row"))
+        XCTAssertFalse(identity.matches(narrow.name, wide.name))
+        XCTAssertFalse(identity.matches(narrow.name, "Seated Row"))
+        XCTAssertFalse(identity.matches(wide.name, "Seated Row"))
+        XCTAssertFalse(identity.matches("", ""))
+    }
+
+    func testReadableExerciseSearchAndExactSelectionKeepCatalogIdentity() {
+        let names = ["Incline Dumbbell Press", "Dumbbell Bench Press", "Bench Press", "Barbell Deadlift"]
+        let catalog = WorkoutExerciseBrowseCatalog(names: names, approvedExercises: [
+            approvedExercise("Incline Dumbbell Press", aliases: ["Incline DB Press"], primaryMuscle: "chest", equipment: "dumbbell"),
+            approvedExercise("Barbell Deadlift", primaryMuscle: "quads", equipment: "barbell")
+        ])
+
+        let visible = catalog.visible(query: "Incline Bench Press (Dumbbell)", category: "All", muscle: "Chest", equipment: "dumbbell")
+        XCTAssertEqual(visible.map(\.displayName), ["Incline Bench Press (Dumbbell)"])
+        XCTAssertEqual(visible.map(\.canonicalName), ["Incline Dumbbell Press"])
+        XCTAssertEqual(catalog.exactMatch(for: "incline bench press (dumbbell)")?.canonicalName, "Incline Dumbbell Press")
+        XCTAssertEqual(catalog.exactMatch(for: "Incline DB Press")?.canonicalName, "Incline Dumbbell Press")
+        XCTAssertNil(catalog.exactMatch(for: "Incline Bench Press"))
+        XCTAssertEqual(catalog.visible(query: "Bench Press", category: "All", muscle: nil).map(\.name),
+            ["Bench Press", "Dumbbell Bench Press", "Incline Dumbbell Press"])
+        XCTAssertTrue(catalog.muscles(for: catalog.entries).contains("Full Body"))
     }
 
     func testCardioIntervalsAndMetricsSurviveTheSharedWorkoutNotes() {
@@ -1503,14 +1855,28 @@ final class WorkoutParityTests: XCTestCase {
     }
 
     @MainActor
-    func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() {
-        let images = WorkoutMuscleTarget.allCases.compactMap { target -> Data? in
-            let renderer = ImageRenderer(content: ExerciseMuscleBadge(target: target, fallbackSymbol: "dumbbell"))
-            renderer.scale = 3
-            return renderer.uiImage?.pngData()
+    func testMuscleBadgesRenderDistinctHighlightsForEveryTarget() throws {
+        let size = 128
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        var highlights = Set<Data>()
+        for target in WorkoutMuscleTarget.allCases {
+            // Draw the same clipped highlight as the badge with a software bitmap.
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.setFillColor(gray: 0, alpha: 1)
+            context.fill(bounds)
+            context.addPath(ExerciseMuscleBadge.silhouette.cgPath)
+            context.clip()
+            context.setFillColor(gray: 1, alpha: 1)
+            context.addPath(ExerciseMuscleBadge.highlight(for: target).cgPath)
+            context.fillPath()
+
+            let pixels = Data(bytes: try XCTUnwrap(context.data), count: size * size)
+            XCTAssertTrue(pixels.contains { $0 > 0 }, "\(target.rawValue) has no visible highlight")
+            XCTAssertTrue(highlights.insert(pixels).inserted, "\(target.rawValue) repeats another highlight")
         }
-        XCTAssertEqual(images.count, WorkoutMuscleTarget.allCases.count)
-        XCTAssertEqual(Set(images).count, WorkoutMuscleTarget.allCases.count)
     }
 
     private func approvedExercise(_ name: String, aliases: [String] = [], primaryMuscle: String = "", secondaryMuscles: [String] = [],
@@ -1678,4 +2044,99 @@ private final class ExerciseLibraryURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+extension WorkoutParityTests {
+    func testAssistedExerciseRecognitionIsExplicit() {
+        XCTAssertEqual(WorkoutAssistance.kind("Machine Assisted Dip"), .dip)
+        XCTAssertEqual(WorkoutAssistance.kind("Assisted Pull-Up"), .pullUp)
+        XCTAssertNil(WorkoutAssistance.kind("Weighted Dip"))
+        XCTAssertNil(WorkoutAssistance.kind("Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Band-Assisted Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Assisted Chin-Up"))
+    }
+
+    func testAssistanceRecordsKeepComparableSameGymCompletedBaseline() {
+        func saved(_ date: String, _ name: String, _ load: Double, _ reps: Double,
+                   gym: String = "Downtown", completed: Bool = true) -> WorkoutHistoryRecord {
+            WorkoutHistoryRecord(entryDate: date, workoutTitle: "Training", exerciseCode: "A1",
+                                 exerciseName: name, gymName: gym, setNumber: 1, weightUsed: load, reps: reps,
+                                 notes: nil, completedAt: completed ? Date(timeIntervalSince1970: 1) : nil, setType: .working)
+        }
+        let first = saved("2026-11-01", "Assisted Pull-Up", 60, 8)
+        let less = saved("2026-11-03", "Assisted Pull-Ups", 50, 8)
+        let more = saved("2026-11-05", "Machine Assisted Pull-Up", 50, 9)
+        let incomparable = saved("2026-11-07", "Assisted Pull-Up", 55, 12)
+        let rows = [incomparable, less, first, more,
+                    saved("2026-11-02", "Pull-Up", 0, 20),
+                    saved("2026-11-04", "Assisted Dip", 0, 20),
+                    saved("2026-11-08", "Assisted Pull-Up", 0, 20, gym: "Uptown"),
+                    saved("2026-11-09", "Assisted Pull-Up", 0, 20, completed: false)]
+        XCTAssertEqual(WorkoutAssistance.record(for: .pullUp, in: rows, gym: "downtown"), more)
+        XCTAssertNil(WorkoutAssistance.record(for: .pullUp, in: rows, gym: nil))
+        XCTAssertTrue(WorkoutAssistance.improves(assistance: 0, reps: 9, over: more))
+        XCTAssertTrue(WorkoutAssistance.improves(assistance: 50, reps: 10, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 51, reps: 9, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 51, reps: 10, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: 50, reps: 9, over: more))
+        XCTAssertFalse(WorkoutAssistance.improves(assistance: -1, reps: 20, over: more))
+        XCTAssertEqual(more.volume, 0)
+        XCTAssertGreaterThan(saved("2026-11-02", "Weighted Pull-Up", 25, 10).volume, 0)
+    }
+}
+
+extension WorkoutParityTests {
+    func testAssistedHomePRNeverPromotesHigherAssistance() {
+        func row(_ id: UUID, day: String, name: String = "Assisted Dip", assistance: Double,
+                 source: String = ContinuitySync.source, gym: String = "Downtown") -> WorkoutHistoryRecord {
+            WorkoutHistoryRecord(sessionID: id, setID: UUID(), entryDate: day, workoutTitle: "Training",
+                                 exerciseCode: "A1", exerciseName: name, gymName: gym, setNumber: 1,
+                                 weightUsed: assistance, reps: 8, notes: nil, source: source,
+                                 sourceVersion: ContinuitySync.sourceVersion, completedAt: .now, setType: .working)
+        }
+        let betterID = UUID()
+        let rows = [
+            row(UUID(), day: "2026-11-01", assistance: 0, source: "legacy"),
+            row(UUID(), day: "2026-11-02", assistance: 40),
+            row(betterID, day: "2026-11-03", name: "Assisted Dips", assistance: 35),
+            row(UUID(), day: "2026-11-04", assistance: 45),
+            row(UUID(), day: "2026-11-05", assistance: 20, gym: "Uptown"),
+            row(UUID(), day: "2026-11-06", name: "Dip", assistance: 0)
+        ]
+        let events = ClientAchievementEngine.evaluate(records: rows, today: "2026-11-07")
+            .events.filter { $0.kind == .pr }
+        XCTAssertEqual(events.count, 1)
+        XCTAssertTrue(events.first?.detail.contains("35 lb assistance") == true)
+        XCTAssertFalse(WorkoutAssistance.canUse(rows[0]))
+        XCTAssertTrue(WorkoutAssistance.canUse(row(UUID(), day: "2026-11-07", assistance: 0)))
+    }
+}
+
+extension WorkoutParityTests {
+    func testSwitchToAssistedCannotReinterpretExistingLoads() {
+        XCTAssertEqual(WorkoutAssistance.assistedAlternative(to: "Weighted Dip"), "Assisted Dip")
+        XCTAssertEqual(WorkoutAssistance.assistedAlternative(to: "Pull-Up"), "Assisted Pull-Up")
+        XCTAssertNil(WorkoutAssistance.assistedAlternative(to: "Unassisted Chin-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Unassisted Pull-Up"))
+        XCTAssertNil(WorkoutAssistance.kind("Assisted"))
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Dip", to: "Assisted Dip", hasExistingValues: false), .replaceBlank)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Dip", to: "Assisted Dip", hasExistingValues: true), .keepOriginal)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Assisted Dip", to: "Weighted Dip", hasExistingValues: true), .keepOriginal)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Assisted Dip", to: "Assisted Dips", hasExistingValues: true), .unchangedMode)
+        XCTAssertEqual(WorkoutAssistance.switchDisposition(from: "Bench Press", to: "Dumbbell Press", hasExistingValues: true), .unchangedMode)
+    }
+}
+
+extension WorkoutParityTests {
+    func testSeatedDipMachineIsSelectableWithoutAssistanceSemantics() {
+        XCTAssertEqual(ExerciseLibrary.items.filter { $0.exercise.name == "Seated Dip Machine" }.map(\.exercise.code),
+                       ["LIB-SEATED-DIP-MACHINE"])
+        XCTAssertEqual(ExerciseLibrary.items.first { $0.exercise.name == "Assisted Dip" }?.exercise.code,
+                       "LIB-ASSISTED-DIP")
+        XCTAssertEqual(ExerciseLibrary.items.first { $0.exercise.name == "Pull-Up" }?.exercise.code,
+                       "LIB-PULL-UP")
+        XCTAssertNil(WorkoutAssistance.kind("Seated Dip Machine"))
+        XCTAssertNil(WorkoutAssistance.kind("Seated Dip"))
+        XCTAssertEqual(WorkoutAssistance.kind("Assisted Dip"), .dip)
+    }
 }

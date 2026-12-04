@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 private struct MessagingInboxKey: EnvironmentKey {
     static let defaultValue: MessagingInboxStore? = nil
@@ -22,7 +23,7 @@ struct MessageCoachCard: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(FWBFont.title2).foregroundStyle(Color.fwbLime)
                     .frame(width: 46, height: 46)
-                    .background(Color.fwbLime.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.fwbFocusSurface(opacity: 0.1), in: RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Message coach").font(FWBFont.headline.weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
                     Text(inbox.unreadCount > 0 ? "You have a new reply" : "Questions, updates, or a little support.")
@@ -86,7 +87,7 @@ private struct MessageInboxRow: View {
             Text(String(item.displayName.prefix(1)).uppercased())
                 .font(FWBFont.headline.bold()).foregroundStyle(Color.fwbLime)
                 .frame(width: 42, height: 42)
-                .background(Color.fwbLime.opacity(0.1), in: Circle())
+                .background(Color.fwbFocusSurface(opacity: 0.1), in: Circle())
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(item.displayName).font(FWBFont.headline).foregroundStyle(Color.fwbWarmWhite)
@@ -311,7 +312,7 @@ private struct MessageBubble: View {
                 }.font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
             }
             .padding(13)
-            .background(isOwn ? Color.fwbLime.opacity(0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
+            .background(isOwn ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(isOwn ? Color.fwbLime.opacity(0.35) : Color.fwbLine))
             if !isOwn { Spacer(minLength: 36) }
         }.accessibilityElement(children: .combine)
@@ -335,5 +336,241 @@ private struct MessageErrorBanner: View {
             Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             Button("Try again", action: retry).font(FWBFont.footnote.weight(.semibold))
         }.frame(maxWidth: .infinity, alignment: .leading).modifier(FWBCardModifier())
+    }
+}
+
+struct SocialMessagesView: View {
+    @ObservedObject var coachMessages: MessagingInboxStore
+    @State private var contacts: [SquadMessageContact] = []
+    @State private var isLoading = true
+    @State private var loadFailed = false
+
+    private var repository: SupabaseMessagingRepository {
+        SupabaseMessagingRepository(accountID: coachMessages.account.id)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    MessageConversationView(store: coachMessages.conversation())
+                } label: {
+                    Label("GRUNTR Coach", systemImage: "message")
+                        .badge(coachMessages.unreadCount)
+                }
+            }
+
+            Section("Squad") {
+                if isLoading {
+                    ProgressView()
+                } else if loadFailed {
+                    Button("Couldn’t load Squad. Try again.") { Task { await load() } }
+                } else if contacts.isEmpty {
+                    Text("Accepted Squad members will appear here.")
+                        .foregroundStyle(Color.fwbMuted)
+                }
+
+                ForEach(contacts) { contact in
+                    NavigationLink {
+                        SquadMessageThreadView(contact: contact, repository: repository)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(contact.name).font(FWBFont.headline)
+                            Text(contact.preview ?? "Start a conversation")
+                                .foregroundStyle(Color.fwbMuted)
+                                .font(FWBFont.subheadline)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.fwbBackground)
+        .fwbInlinePageTitle(Text("Messages"))
+        .task {
+            await load()
+            await coachMessages.refresh()
+        }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        defer { isLoading = false }
+        do {
+            contacts = try await repository.squadContacts()
+            loadFailed = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            contacts = []
+            loadFailed = true
+        }
+    }
+}
+
+private struct SquadMessageThreadView: View {
+    let contact: SquadMessageContact
+    let repository: SupabaseMessagingRepository
+    @State private var messages: [SquadMessage] = []
+    @State private var draft = ""
+    @State private var pending: (body: String, id: UUID)?
+    @State private var errorText = ""
+    @State private var isLoaded = false
+    @State private var sending = false
+    @State private var isRefreshing = false
+    @State private var hasEarlier = false
+    @State private var fetchedLatest: Int64?
+    @State private var scrollToLatest = 0
+
+    private var cleanDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        if hasEarlier {
+                            Button("Load earlier messages") { Task { await refresh(before: messages.first?.id) } }
+                                .disabled(isRefreshing)
+                        }
+                        if messages.isEmpty && isLoaded {
+                            Text("Say hello to start the conversation.")
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        ForEach(messages) { message in bubble(message).id(message.id) }
+                    }
+                    .padding(16)
+                }
+                .onChange(of: scrollToLatest) {
+                    if let latest = messages.last { proxy.scrollTo(latest.id, anchor: .bottom) }
+                }
+                .refreshable { await refresh() }
+            }
+            if !errorText.isEmpty {
+                Text(errorText)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+            }
+            composer
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .fwbInlinePageTitle(Text(contact.name))
+        .task {
+            await refresh()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(12)) } catch { return }
+                await refresh()
+            }
+        }
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            TextField("Message…", text: $draft, axis: .vertical)
+                .lineLimit(1...4)
+                .padding(10)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
+                .disabled(sending || !isLoaded)
+            Button {
+                Task { await send() }
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(FWBFont.headline)
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(Color.fwbBrandPrimaryInk)
+                    .background(Color.fwbAccentFill, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending || isRefreshing || !isLoaded || cleanDraft.isEmpty || cleanDraft.unicodeScalars.count > 4000)
+            .accessibilityLabel("Send message")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.fwbBackground)
+    }
+
+    private func bubble(_ message: SquadMessage) -> some View {
+        let own = message.senderID == repository.accountID
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(message.body).textSelection(.enabled)
+            if let date = CheckInDateCoding.date(from: message.createdAt) {
+                Text(date.formatted(date: .omitted, time: .shortened)).font(FWBFont.caption)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .foregroundStyle(own ? Color.fwbBrandPrimaryInk : Color.fwbHeading)
+        .background(own ? Color.fwbAccentFill : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
+        .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(own ? "You" : contact.name): \(message.body)"))
+    }
+
+    private func refresh(before: Int64? = nil) async {
+        guard !isRefreshing, !sending else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        do {
+            var page = try await repository.squadHistory(connectionID: contact.id, before: before)
+            if !isLoaded || before != nil { hasEarlier = page.count == 50 }
+            var incoming = page
+            while before == nil, let fetchedLatest, page.count == 50,
+                  let earliest = page.last?.id, earliest > fetchedLatest {
+                page = try await repository.squadHistory(connectionID: contact.id, before: earliest)
+                incoming += page
+            }
+            guard !Task.isCancelled else { return }
+            if before == nil {
+                fetchedLatest = max(fetchedLatest ?? 0, incoming.map(\.id).max() ?? 0)
+            }
+            let initialLoad = !isLoaded
+            merge(incoming)
+            isLoaded = true
+            if pending == nil { errorText = "" }
+            if initialLoad { scrollToLatest += 1 }
+        } catch {
+            guard !Task.isCancelled else { return }
+            handleFailure(error, fallback: "Couldn’t refresh the conversation. Pull down to try again.")
+        }
+    }
+
+    private func send() async {
+        let body = cleanDraft
+        guard isLoaded, !isRefreshing, !sending, !body.isEmpty else { return }
+        let id = pending.flatMap { $0.body == body ? $0.id : nil } ?? UUID()
+        pending = (body, id)
+        sending = true
+        defer { sending = false }
+        do {
+            let message = try await repository.squadSend(connectionID: contact.id, body: body, requestID: id)
+            merge([message])
+            draft = ""
+            pending = nil
+            errorText = ""
+            scrollToLatest += 1
+        } catch {
+            handleFailure(error, fallback: "Couldn’t confirm delivery. Try Send again.")
+        }
+    }
+
+    private func merge(_ incoming: [SquadMessage]) {
+        messages = Dictionary(messages.map { ($0.id, $0) } + incoming.map { ($0.id, $0) },
+                              uniquingKeysWith: { _, latest in latest }).values.sorted { $0.id < $1.id }
+    }
+
+    private func handleFailure(_ error: Error, fallback: String) {
+        if (error as? PostgrestError)?.code == "42501" {
+            messages = []
+            hasEarlier = false
+            isLoaded = false
+            pending = nil
+            draft = ""
+            fetchedLatest = nil
+            errorText = "This conversation is unavailable."
+        } else {
+            errorText = fallback
+        }
     }
 }

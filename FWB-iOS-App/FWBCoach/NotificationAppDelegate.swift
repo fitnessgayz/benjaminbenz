@@ -9,6 +9,7 @@ extension Notification.Name {
     static let fwbNotificationInboxShouldOpen = Notification.Name(
         "fwbNotificationInboxShouldOpen"
     )
+    static let fwbSquadNotificationTap = Notification.Name("fwbSquadNotificationTap")
 }
 
 final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -17,6 +18,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        ClientBackgroundRefresh.register()
         // Fixture/test launches must never read a person's Health data.
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
             && !ProcessInfo.processInfo.arguments.contains(where: { $0.contains("audit") || $0.contains("smoke") }) {
@@ -84,6 +86,9 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
                       let rawID = info["session_id"] as? String,
                       let sessionID = UUID(uuidString: rawID) else { return }
                 WorkoutIdleReminderRouter.shared.enqueue(sessionID)
+            } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+                      let id = SquadNotificationTapRouter.candidateID(info) {
+                SquadNotificationTapRouter.shared.enqueue(id)
             } else {
                 NotificationCenter.default.post(name: .fwbNotificationInboxShouldOpen, object: nil)
             }

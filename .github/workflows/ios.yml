@@ -18,16 +18,26 @@ on:
         options:
           - upload
           - distribute
+          - audit_beta_release
+          - release_beta
+          - release_to_benjamin
           - audit_testers
           - resend_pending
           - add_jim
           - notify_build
+      expected_client_build:
+        description: 'Exact TestFlight build for upload or beta release'
+        required: false
+        type: string
+      client_beta_notes:
+        description: 'What to Test text for the selected build'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   FASTLANE_SKIP_UPDATE_CHECK: 'true'
   FASTLANE_OPT_OUT_USAGE: 'true'
   FASTLANE_HIDE_CHANGELOG: 'true'
@@ -37,7 +47,9 @@ jobs:
   tests:
     name: Unsigned simulator tests
     if: github.event_name != 'workflow_dispatch' || contains(fromJSON('["upload","distribute"]'), inputs.qa_action)
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -79,7 +91,9 @@ jobs:
        (github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
         github.event_name == 'workflow_dispatch' &&
         inputs.qa_action == 'upload'))
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 120
     # Repository-scoped secrets support private repositories on GitHub Free.
     # Private/main/event checks also run inside the release lane before upload.
@@ -115,6 +129,7 @@ jobs:
         working-directory: FWB-iOS-App
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_CLIENT_BUILD: ${{ inputs.expected_client_build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
@@ -150,6 +165,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       inputs.qa_action == 'distribute'
     runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 90
     concurrency:
       group: ios-testflight-fwb-client
@@ -172,6 +189,43 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
         run: bundle exec fastlane ios distribute_client_qa
+
+  release_uploaded_client_beta:
+    name: Verify or release existing TestFlight build
+    if: >-
+      github.repository == 'fitnessgayz/fwb-ios' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/codex/compact-workout-log-fix' &&
+      github.event_name == 'workflow_dispatch' &&
+      ((contains(fromJSON('["1375.1.0","1378.1.0","1379.1.0","1380.1.0","1382.1.0","1383.1.0","1384.1.0","1388.1.0","1390.1.0","1391.1.0","1392.1.0","1393.1.0","1394.1.0","1397.1.0","1398.1.0","1399.1.0","1402.1.0","1405.1.0","1407.1.0","1408.1.0","1409.1.0","1410.1.0","1411.1.0","1414.1.0","1415.1.0","1416.1.0","1418.1.0"]'), inputs.expected_client_build) &&
+        contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
+       (inputs.expected_client_build == '1379.1.0' && inputs.qa_action == 'release_to_benjamin'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ios-testflight-fwb-client
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: '3.3.11'
+          bundler: '2.5.22'
+          bundler-cache: true
+          working-directory: FWB-iOS-App
+      - name: Check App Store Connect and release the selected build
+        working-directory: FWB-iOS-App
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_P8_BASE64: ${{ secrets.ASC_PRIVATE_KEY_P8_BASE64 }}
+          TESTFLIGHT_ACTION: ${{ inputs.qa_action }}
+          EXPECTED_CLIENT_BUILD: ${{ inputs.expected_client_build }}
+          CLIENT_BETA_NOTES: ${{ inputs.client_beta_notes }}
+        run: bundle exec fastlane ios release_uploaded_client_beta
 
   audit_client_testflight:
     name: Audit client TestFlight access

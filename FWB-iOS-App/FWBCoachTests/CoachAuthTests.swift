@@ -42,13 +42,25 @@ final class CoachAuthTests: XCTestCase {
         XCTAssertEqual(AppConfiguration.requiredAccountRole, .client)
     }
 
+    func testMemberInviteShareUsesOnlyTheGRUNTRAccountSetupLink() throws {
+        let fragment = "invite=" + String(repeating: "a", count: 64)
+        let valid = "https://benjaminbenz.com/client-access-request.html#\(fragment)"
+        for link in [valid, "https://benjaminbenz.com.example.test/client-access-request.html#\(fragment)",
+                     "https://benjaminbenz.com/client-access-request.html?redirect=other#\(fragment)",
+                     "https://benjaminbenz.com/client-access-request.html#invite=invalid"] {
+            let payload = try JSONEncoder().encode(["inviteUrl": link])
+            let response = try JSONDecoder().decode(MemberInviteResponse.self, from: payload)
+            XCTAssertEqual(response.verifiedInviteURL?.absoluteString, link == valid ? valid : nil)
+        }
+    }
+
     func testClientAppRejectsCoachSignInAndClearsSession() async {
         let auth = MockSessionAuthentication(role: .coach)
         let store = SessionStore(authentication: auth, requiredRole: .client)
         await store.signIn(email: "coach@example.com", password: "password")
         XCTAssertEqual(store.state, .signedOut)
         XCTAssertEqual(auth.signOutCount, 1)
-        XCTAssertTrue(store.message?.contains("Use FWB Coach") == true)
+        XCTAssertTrue(store.message?.contains("Use GCoach") == true)
         XCTAssertFalse(store.canRetryAccess)
     }
 

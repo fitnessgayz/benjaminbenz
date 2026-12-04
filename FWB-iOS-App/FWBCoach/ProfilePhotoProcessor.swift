@@ -28,7 +28,7 @@ enum ProfilePhotoProcessor {
         }
     }
 
-    static func jpegData(from data: Data) throws -> Data {
+    static func jpegData(from data: Data, cropToAvatar: Bool = true) throws -> Data {
         guard data.count <= maximumInputBytes else {
             throw ProcessingError.imageTooLarge
         }
@@ -46,10 +46,10 @@ enum ProfilePhotoProcessor {
 
         // Aim for a 512-pixel short edge, while also bounding unusually wide panoramas.
         let scale = min(1, Double(maximumAvatarDimension) / min(width, height))
-        let thumbnailDimension = Int(min(
-            Double(maximumDecodedDimension),
-            max(1, ceil(max(width, height) * scale))
-        ))
+        let thumbnailLimit = cropToAvatar
+            ? min(Double(maximumDecodedDimension), max(width, height) * scale)
+            : min(1_280, max(width, height))
+        let thumbnailDimension = Int(max(1, ceil(thumbnailLimit)))
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -68,26 +68,28 @@ enum ProfilePhotoProcessor {
             width: cropDimension,
             height: cropDimension
         )
-        let outputDimension = min(maximumAvatarDimension, cropDimension)
-        guard let cropped = thumbnail.cropping(to: cropRect),
+        let renderImage = cropToAvatar ? thumbnail.cropping(to: cropRect) : thumbnail
+        let outputWidth = cropToAvatar ? min(maximumAvatarDimension, cropDimension) : thumbnail.width
+        let outputHeight = cropToAvatar ? outputWidth : thumbnail.height
+        guard let renderImage,
               let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                 data: nil,
-                width: outputDimension,
-                height: outputDimension,
+                width: outputWidth,
+                height: outputHeight,
                 bitsPerComponent: 8,
-                bytesPerRow: outputDimension * 4,
+                bytesPerRow: outputWidth * 4,
                 space: colorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
               ) else {
             throw ProcessingError.conversionFailed
         }
 
-        let outputRect = CGRect(x: 0, y: 0, width: outputDimension, height: outputDimension)
+        let outputRect = CGRect(x: 0, y: 0, width: outputWidth, height: outputHeight)
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         context.fill(outputRect)
         context.interpolationQuality = .high
-        context.draw(cropped, in: outputRect)
+        context.draw(renderImage, in: outputRect)
         guard let image = context.makeImage() else {
             throw ProcessingError.conversionFailed
         }

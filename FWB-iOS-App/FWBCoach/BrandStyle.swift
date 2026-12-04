@@ -2,9 +2,8 @@ import SwiftUI
 import UIKit
 
 enum FWBBrand {
-    static let productName = "FWB Training"
-    static let shareName = "GRUNTR"
-    static let promise = "Train with intention. Feel your progress."
+    static let productName = "GRUNTR"
+    static let promise = "Lift hard. Grunt harder."
 }
 
 extension String {
@@ -61,6 +60,35 @@ extension String {
     }
 }
 
+/// Semantic foregrounds and control outlines with contrast in both appearances.
+enum FWBContrastPalette {
+    struct Adaptive {
+        let light: UInt32
+        let dark: UInt32
+    }
+
+    static let attention = Adaptive(light: 0x145989, dark: 0x80CCFF)
+    static let warmUp = Adaptive(light: 0x743900, dark: 0xFFAD59)
+    static let drop = Adaptive(light: 0x006171, dark: 0x66DBEF)
+    static let timed = Adaptive(light: 0x66319B, dark: 0xCFADFF)
+    static let danger = Adaptive(light: 0x911922, dark: 0xFF8583)
+    static let success = Adaptive(light: 0x434343, dark: 0x75DEAA)
+    static let inputBorder = Adaptive(light: 0x777974, dark: 0x83878F)
+    static let headingHighlight = Adaptive(light: 0xD8D7D2, dark: 0x444951)
+    static let goldText = Adaptive(light: 0x72500B, dark: 0xFFDB38)
+}
+
+private extension Color {
+    static func fwbAdaptive(_ palette: FWBContrastPalette.Adaptive) -> Color {
+        Color(UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? palette.dark : palette.light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+}
+
 extension Color {
     // Canonical cross-platform brand roles. Values live in Assets.xcassets so
     // launch, SwiftUI, UIKit, widgets, and future extensions share one source.
@@ -71,46 +99,50 @@ extension Color {
     static let fwbCanvas = Color("Canvas")
     static let fwbSurfaceSoft = Color("SurfaceSoft")
     static let fwbSurfaceRaised = Color("Surface")
+    static let fwbSurfaceHighlight = Color("SurfaceHighlight")
     static let fwbTextMuted = Color("TextMuted")
     static let fwbBorder = Color("Border")
     static let fwbFocus = Color("Focus")
     static let fwbSecondaryAccent = Color("SecondaryAccent")
     static let fwbWarmAccent = Color("WarmAccent")
 
-    // Client headings use electric blue on dark surfaces and a deeper blue on
-    // light surfaces. Gold remains the fill for primary actions.
-    static let fwbAccentFill = fwbBrandPrimary
-    // Workout plan guidance uses readable blue on light surfaces and the
-    // established electric gold accent in dark appearance.
-    static let fwbWorkoutAccent = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
+    static let fwbAccentFill = Color("ActionFill")
+    static let fwbActionTint = Color("AccentColor")
+    private static let lightControlIcon = UIColor(white: 77 / 255, alpha: 1)
+    static let fwbLightControlIcon = Color(uiColor: lightControlIcon)
+    static let fwbActionSurfaceIcon = Color(uiColor: UIColor { traits in
+        guard traits.userInterfaceStyle == .dark else { return lightControlIcon }
+        return (UIColor(named: "AccentColor") ?? .systemYellow).resolvedColor(with: traits)
     })
-    static let fwbWorkoutAccentInk = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .black : .white
-    })
-    // Gold remains bright for filled controls, with a darker ink for text on light cards.
-    static let fwbGoldText = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 212 / 255, blue: 0, alpha: 1)
-            : UIColor(red: 118 / 255, green: 88 / 255, blue: 0, alpha: 1)
-    })
-    static let fwbLime = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 90 / 255, green: 169 / 255, blue: 232 / 255, alpha: 1)
-            : UIColor(red: 7 / 255, green: 92 / 255, blue: 232 / 255, alpha: 1)
-    })
-    static let fwbHeading = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 69 / 255, green: 180 / 255, blue: 1, alpha: 1)
-            : UIColor(red: 7 / 255, green: 81 / 255, blue: 199 / 255, alpha: 1)
-    })
-    static let fwbRed = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1)
-            : UIColor(red: 0.72, green: 0.08, blue: 0.06, alpha: 1)
-    })
+    static let fwbActionSurface = fwbNeutralLightSurface(darkTint: "AccentColor", opacity: 0.12)
+
+    static func fwbFocusSurface(opacity: CGFloat) -> Color {
+        fwbNeutralLightSurface(darkTint: "Focus", opacity: opacity)
+    }
+
+    private static func fwbNeutralLightSurface(darkTint: String, opacity: CGFloat) -> Color {
+        Color(uiColor: UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return (UIColor(named: darkTint) ?? .systemBlue)
+                    .resolvedColor(with: traits)
+                    .withAlphaComponent(opacity)
+            }
+            return (UIColor(named: "SurfaceSoft") ?? .secondarySystemBackground).resolvedColor(with: traits)
+        })
+    }
+
+    static let fwbWorkoutAccent = fwbActionTint
+    static let fwbGoldText = fwbAdaptive(FWBContrastPalette.goldText)
+    static let fwbLime = fwbFocus
+    static let fwbHeading = fwbFocus
+    static let fwbRed = fwbAdaptive(FWBContrastPalette.danger)
+    static let fwbAttentionText = fwbAdaptive(FWBContrastPalette.attention)
+    static let fwbSetWarmUpText = fwbAdaptive(FWBContrastPalette.warmUp)
+    static let fwbSetDropText = fwbAdaptive(FWBContrastPalette.drop)
+    static let fwbSetTimedText = fwbAdaptive(FWBContrastPalette.timed)
+    static let fwbSuccessText = fwbAdaptive(FWBContrastPalette.success)
+    static let fwbInputBorder = fwbAdaptive(FWBContrastPalette.inputBorder)
+    static let fwbHeadingHighlight = fwbAdaptive(FWBContrastPalette.headingHighlight)
     static let fwbBackground = fwbCanvas
     static let fwbCard = fwbSurfaceRaised
     static let fwbSurface = fwbSurfaceSoft
@@ -119,16 +151,63 @@ extension Color {
     static let fwbLine = fwbBorder
 }
 
+extension Text {
+    @ViewBuilder
+    func fwbPageTitleHighlight() -> some View {
+        if #available(iOS 18.0, *) {
+            textRenderer(FWBPageTitleRenderer())
+        } else {
+            underline(color: .fwbHeadingHighlight)
+        }
+    }
+}
+
+extension View {
+    func fwbInlinePageTitle(_ title: Text) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    title
+                        .fwbPageTitleHighlight()
+                        .font(FWBFont.headline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct FWBPageTitleRenderer: TextRenderer {
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            let bounds = line.typographicBounds
+            let height = bounds.ascent + bounds.descent
+            let marker = CGRect(
+                x: bounds.origin.x,
+                y: bounds.origin.y - height * 0.12,
+                width: bounds.width,
+                height: height * 0.26
+            )
+            context.fill(Path(marker), with: .color(.fwbHeadingHighlight))
+            context.draw(line)
+        }
+    }
+}
+
 struct FWBMark: View {
     var size: CGFloat = 72
+    var assetName = "BrandMark"
 
     var body: some View {
-        Image("BrandMark")
+        Image(assetName)
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-            .accessibilityLabel("FWB Training")
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+            .accessibilityLabel(FWBBrand.productName)
     }
 }
 
@@ -212,24 +291,107 @@ enum FWBLayout {
     static let pagePadding: CGFloat = 16
 }
 
+@MainActor
+struct ClientDuoLayout: DynamicProperty {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var measurement = DuoMeasurement(width: 0, fold: nil)
+
+    var measuredWidth: CGFloat { measurement.width }
+    private var fold: DuoMeasurement.Fold? { measurement.fold }
+
+    // Keep the existing fixed-to-fold columns for browsing surfaces.
+    var columnSpacing: CGFloat { fold.map { max(44, $0.frame.width + 32) } ?? 24 }
+
+    var leadingColumnWidth: CGFloat? {
+        guard let fold, measuredWidth >= 700 else { return nil }
+        let width = fold.frame.midX - columnSpacing / 2
+        guard width >= 260, measuredWidth - width - columnSpacing >= 260 else { return nil }
+        return width
+    }
+
+    // Give the trailing pane more room when the display is open. In a book
+    // pose, place the editor outside the system's reserved area.
+    func expandedColumns(leadingFraction: CGFloat) -> (leadingWidth: CGFloat, spacing: CGFloat)? {
+        guard let fold, measuredWidth >= 700 else { return nil }
+        let preferredWidth = (measuredWidth * leadingFraction).rounded(.down)
+        let spacing: CGFloat = 12
+        guard fold.isActive else { return (preferredWidth, spacing) }
+        let leadingWidth = min(preferredWidth, fold.frame.minX)
+        return (leadingWidth, max(spacing, fold.frame.maxX - leadingWidth))
+    }
+
+    static func fold(in geometry: GeometryProxy) -> CGRect? {
+        Self.division(in: geometry)?.frame
+    }
+
+    static func activeDivision(in geometry: GeometryProxy) -> CGRect? {
+        guard let division = Self.division(in: geometry), division.isActive else { return nil }
+        return division.frame
+    }
+
+    private static func division(in geometry: GeometryProxy) -> DuoMeasurement.Fold? {
+        if #available(iOS 27.1, *),
+           let region = geometry.reservedRegions(kind: .division, options: .includeInactive).first {
+            return .init(frame: region.frame, isActive: region.isActive)
+        }
+        return nil
+    }
+
+    var showsColumns: Bool {
+        !dynamicTypeSize.isAccessibilitySize && showsLoggerColumns
+    }
+
+    var showsLoggerColumns: Bool {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return measuredWidth >= 700 && !dynamicTypeSize.isAccessibilitySize
+        }
+        return horizontalSizeClass == .regular
+    }
+
+    var showsExpandedColumns: Bool {
+        guard showsColumns else { return false }
+        guard let fold else { return true }
+        guard measuredWidth >= 700 else { return false }
+        guard fold.isActive else { return true }
+        return fold.frame.height > fold.frame.width
+            && fold.frame.minX >= 210 && measuredWidth - fold.frame.maxX >= 260
+    }
+
+    func measuring<Content: View>(_ content: Content) -> some View {
+        content.onGeometryChange(for: DuoMeasurement.self) { geometry in
+            DuoMeasurement(width: geometry.size.width, fold: Self.division(in: geometry))
+        } action: { updated in
+            measurement = updated
+        }
+    }
+}
+
+private struct DuoMeasurement: Equatable {
+    struct Fold: Equatable {
+        let frame: CGRect
+        let isActive: Bool
+    }
+
+    let width: CGFloat
+    let fold: Fold?
+}
+
 struct FWBCardModifier: ViewModifier {
     var backgroundOpacity: Double = 1
 
     func body(content: Content) -> some View {
         content
             .padding(16)
-            .background(Color.fwbCard.opacity(backgroundOpacity), in: RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: FWBLayout.cardRadius, style: .continuous)
-                    .strokeBorder(Color.fwbLine, lineWidth: 1)
-            }
+            .fwbCardSurface(opacity: backgroundOpacity)
             .shadow(color: .black.opacity(0.025), radius: 10, y: 4)
     }
 }
 
 struct FWBPrimaryButtonStyle: ButtonStyle {
     var fill: Color = .fwbAccentFill
-    var ink: Color = .black
+    var ink: Color = .fwbBrandPrimaryInk
+    var expands = true
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.clientMotionDisabled) private var clientMotionDisabled
@@ -238,8 +400,8 @@ struct FWBPrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(FWBFont.headline.weight(.bold))
             .foregroundStyle(ink)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(maxWidth: expands ? .infinity : nil)
+            .frame(minHeight: expands ? 52 : 44)
             .padding(.horizontal, 16)
             .background(fill, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
@@ -308,7 +470,7 @@ struct FWBTextFieldStyle: TextFieldStyle {
             .background(Color.fwbSurface, in: RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: FWBLayout.controlRadius, style: .continuous)
-                    .stroke(Color.fwbLine, lineWidth: 1)
+                    .stroke(Color.fwbInputBorder, lineWidth: 1)
             }
     }
 }
@@ -316,6 +478,17 @@ struct FWBTextFieldStyle: TextFieldStyle {
 extension View {
     func fwbCard(backgroundOpacity: Double = 1) -> some View {
         modifier(FWBCardModifier(backgroundOpacity: backgroundOpacity))
+    }
+
+    func fwbCardSurface(cornerRadius: CGFloat = FWBLayout.cardRadius, opacity: Double = 1) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let gradient = LinearGradient(
+            colors: [Color.fwbSurfaceHighlight, Color.fwbCard],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return background(gradient.opacity(opacity), in: shape)
+            .overlay { shape.strokeBorder(Color.fwbLine).allowsHitTesting(false) }
     }
 }
 
@@ -327,7 +500,7 @@ struct FWBLoadingState: View {
         VStack(spacing: 14) {
             ProgressView()
                 .controlSize(.large)
-                .tint(Color.fwbBrandPrimary)
+                .tint(Color.fwbActionTint)
                 .accessibilityHidden(true)
             Text(title)
                 .font(FWBFont.title3.weight(.bold))
@@ -347,9 +520,11 @@ struct FWBLoadingState: View {
 }
 
 struct FWBBrandPromise: View {
+    var markAssetName = "BrandMark"
+
     var body: some View {
         HStack(spacing: 10) {
-            FWBMark(size: 34)
+            FWBMark(size: 34, assetName: markAssetName)
             VStack(alignment: .leading, spacing: 2) {
                 Text(FWBBrand.productName)
                     .font(FWBFont.footnote.weight(.bold))

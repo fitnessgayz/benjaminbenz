@@ -32,6 +32,32 @@ final class AppleHealthImportTests: XCTestCase {
         XCTAssertNil(AppleHealthImportRules.minutesInUnion([], clippedTo: window))
     }
 
+    func testHomeSleepFindsMainBoutAndDoesNotCountGapsOrDuplicateSources() {
+        func interval(endingHoursAgo hours: Double, lasting duration: Double) -> DateInterval {
+            DateInterval(start: date.addingTimeInterval(-(hours + duration) * 3600), duration: duration * 3600)
+        }
+        let sleep = [interval(endingHoursAgo: 8, lasting: 3.5),
+                     interval(endingHoursAgo: 8.5, lasting: 1),
+                     interval(endingHoursAgo: 3, lasting: 4),
+                     interval(endingHoursAgo: 0.25, lasting: 0.5),
+                     interval(endingHoursAgo: 30, lasting: 8)]
+        XCTAssertEqual(AppleHealthHomeSnapshot.recentSleep(in: sleep, asOf: date), 450)
+        XCTAssertNil(AppleHealthHomeSnapshot.recentSleep(in: [sleep[3]], asOf: date))
+    }
+
+    func testHomeIntensityAndStepGoalUseOnlyAvailableReadings() {
+        let short = AppleHealthHomeSnapshot(date: date, recentSleepMinutes: 419, todaySteps: 3500, yesterdaySteps: 6100)
+        XCTAssertEqual(short.suggestedIntensity, .easy)
+        XCTAssertEqual(short.stepsRemaining, 2600)
+        let reached = AppleHealthHomeSnapshot(date: date, recentSleepMinutes: 420, todaySteps: 6500, yesterdaySteps: 6100)
+        XCTAssertEqual(reached.suggestedIntensity, .moderate)
+        XCTAssertEqual(reached.stepsRemaining, 0)
+        let missing = AppleHealthHomeSnapshot(date: date, recentSleepMinutes: nil, todaySteps: nil, yesterdaySteps: 6100)
+        XCTAssertNil(missing.suggestedIntensity)
+        XCTAssertNil(missing.stepsRemaining)
+        XCTAssertNil(AppleHealthHomeSnapshot(date: date, recentSleepMinutes: nil, todaySteps: 400, yesterdaySteps: nil).stepsRemaining)
+    }
+
     func testFilteringRemovesUnselectedDataWithoutInventingValues() {
         let row = AppleHealthDailySummary(date: "2026-09-25", steps: 5000, sleepMinutes: 420, restingHeartRate: 60, hrvMS: 55, bodyWeightKG: 80, bodyWeightSampleID: UUID())
         let activity = row.filtered(to: [.activity])

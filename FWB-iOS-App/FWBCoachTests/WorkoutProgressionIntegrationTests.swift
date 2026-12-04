@@ -9,6 +9,26 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
                 repMin: 8, repMax: 12, plannedSets: 3, targetRIR: 2, increment: 2.5, unit: "lb"))
     }
 
+    func testLoggerRecommendationIgnoresOtherGymsAndTheOpenWorkout() throws {
+        let press = exercise()
+        let activeID = UUID()
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T12:00:00Z"))
+        let completedAt = now.addingTimeInterval(-86_400)
+        let entries: [(String, Double, UUID)] = [("Home Gym", 30, UUID()), ("Gym B", 85, UUID()), ("Home Gym", 95, activeID)]
+        let sessions = entries.map { gym, weight, id in
+            let records = (1...3).map { number in
+                WorkoutHistoryRecord(sessionID: id, entryDate: "2026-11-19", workoutTitle: "Press", exerciseCode: press.code,
+                    exerciseName: press.name, gymName: gym, setNumber: number, weightUsed: weight,
+                    reps: 10, notes: nil, completedAt: completedAt, setType: .working)
+            }
+            return WorkoutHistorySession(entryDate: "2026-11-19", workoutTitle: "Press", records: records)
+        }
+        let drafts = (1...3).map { WorkoutSetDraft(exercise: press, setNumber: $0) }
+        let recommendation = WorkoutProgressionIntegration.loggerRecommendations(exercises: [press], drafts: drafts,
+            sessions: sessions, gym: "Home Gym", goals: nil, sessionID: activeID, historyComplete: true, now: now)[press.code]
+        XCTAssertEqual(recommendation?.targets.map(\.weight), [30, 30, 30])
+    }
+
     func testApplyingTargetsOnlyFillsEmptyUnfinishedNormalWorkingFields() {
         let exercise = exercise()
         let drafts = [
@@ -72,6 +92,42 @@ final class WorkoutProgressionIntegrationTests: XCTestCase {
         XCTAssertEqual((1...3).compactMap { WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: ladder, drafts: ladderDrafts, setNumber: $0) }, ["12", "10", "8"])
         let timed = Exercise(code: "A3", name: "Plank", prescription: "30 sec x 3 sets")
         XCTAssertNil(WorkoutProgressionIntegration.recommendedRepsPlaceholder(for: timed, drafts: []))
+    }
+
+    func testResumingQuickWorkoutClearsCatalogTargetsButKeepsLoggedRepsAndExplicitTargets() throws {
+        let added = Exercise(code: "ADD01", name: "Dumbbell Shoulder Press",
+                             prescription: "3 x 8–12", rest: "90 sec", instructions: ["Keep your wrists stacked."])
+        let explicitConfig = try XCTUnwrap(exercise().progression)
+        let configured = Exercise(code: "ADD02", name: added.name, prescription: "3 x 8–12", progression: explicitConfig)
+        let completed = WorkoutSetDraft(exercise: added, setNumber: 1, weight: "30", reps: "9",
+                                        isCompleted: true, progressionTarget: explicitConfig)
+        let empty = WorkoutSetDraft(exercise: added, setNumber: 2, progressionTarget: explicitConfig)
+        let configuredDraft = WorkoutSetDraft(exercise: configured, setNumber: 1, progressionTarget: explicitConfig)
+        let snapshot = OfflineWorkoutSession(clientEmail: "preview@example.invalid", entryDate: "2026-09-26",
+            workoutTitle: "Custom Workout", exercises: [added, configured], drafts: [completed, empty, configuredDraft])
+
+        let restored = WorkoutProgressionIntegration.removingLegacyQuickWorkoutTargets(
+            exercises: snapshot.restoredExercisesIncludingLoggedSets, drafts: snapshot.restoredDrafts
+        )
+        let restoredAdded = try XCTUnwrap(restored.exercises.first(where: { $0.code == added.code }))
+        XCTAssertTrue(restoredAdded.prescription.isEmpty)
+        XCTAssertEqual(restoredAdded.rest, added.rest)
+        XCTAssertEqual(restoredAdded.instructions, added.instructions)
+        XCTAssertEqual(restored.exercises.first(where: { $0.code == configured.code }), configured)
+        let restoredCompleted = try XCTUnwrap(restored.drafts.first(where: { $0.id == completed.id }))
+        XCTAssertTrue(restoredCompleted.isCompleted)
+        XCTAssertEqual(restoredCompleted.weight, "30")
+        XCTAssertEqual(restoredCompleted.reps, "9")
+        XCTAssertNil(restoredCompleted.progressionTarget)
+        XCTAssertEqual(restored.drafts.first(where: { $0.id == configuredDraft.id }), configuredDraft)
+
+        let resumedDraft = try XCTUnwrap(restored.drafts.first(where: { $0.id == empty.id }))
+        let guidance = WorkoutSetFieldGuidance.make(
+            for: restoredAdded, draft: resumedDraft, drafts: restored.drafts, previousRecords: [:]
+        )
+        XCTAssertNil(resumedDraft.progressionTarget)
+        XCTAssertNil(guidance.planRepTarget)
+        XCTAssertTrue(guidance.applyingToBlankFields(of: resumedDraft).reps.isEmpty)
     }
 
     func testFrozenPlanAndConfigurationSurviveOfflineAndActiveSessionRoundTrip() throws {

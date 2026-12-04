@@ -74,6 +74,42 @@ struct AppleHealthImportSnapshot: Equatable {
     }
 }
 
+/// A device-only snapshot for Home. Cloud sharing uses AppleHealthImportSnapshot.
+struct AppleHealthHomeSnapshot: Equatable {
+    let date: Date
+    let recentSleepMinutes: Int?
+    let todaySteps: Int?
+    let yesterdaySteps: Int?
+
+    var suggestedIntensity: WorkoutGenerationIntensity? {
+        recentSleepMinutes.map { $0 < 7 * 60 ? .easy : .moderate }
+    }
+
+    var stepsRemaining: Int? {
+        guard let todaySteps, let yesterdaySteps, yesterdaySteps > 0 else { return nil }
+        return max(yesterdaySteps - todaySteps, 0)
+    }
+
+    static func recentSleep(in intervals: [DateInterval], asOf date: Date) -> Int? {
+        let window = DateInterval(start: date.addingTimeInterval(-24 * 60 * 60), end: date)
+        let intervals = intervals.filter { $0.end > window.start && $0.start < date }
+            .sorted { $0.start < $1.start }
+        var bouts: [[DateInterval]] = []
+        var lastEnd = Date.distantPast
+        for interval in intervals {
+            if bouts.isEmpty || interval.start.timeIntervalSince(lastEnd) > 2 * 60 * 60 {
+                bouts.append([])
+            }
+            bouts[bouts.count - 1].append(interval)
+            lastEnd = max(lastEnd, interval.end)
+        }
+        guard let longest = bouts.compactMap({
+            AppleHealthImportRules.minutesInUnion($0, clippedTo: window)
+        }).max(), longest >= 60 else { return nil }
+        return Int(longest.rounded(.down))
+    }
+}
+
 enum AppleHealthImportRules {
     static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()

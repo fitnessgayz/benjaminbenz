@@ -17,10 +17,12 @@ final class RememberedProfileStore: ObservableObject {
     static let shared = RememberedProfileStore()
 
     @Published private(set) var profile: RememberedClientProfile?
+    private(set) var photoUpdatedAt: Date = .distantPast
 
     private let fileURL: URL
     private let photoProcessor: @Sendable (Data) async throws -> Data
     private var photoGeneration = 0
+    private var photoRequestedAt: Date = .distantPast
     private static let maximumPhotoBytes = 1_024 * 1_024
     private static let maximumCacheBytes = 1_500_000
 
@@ -43,7 +45,11 @@ final class RememberedProfileStore: ObservableObject {
         let email = account.email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !email.isEmpty, email.utf8.count <= 320 else { return }
         let sameAccount = profile?.accountID == account.id
-        if !sameAccount { photoGeneration += 1 }
+        if !sameAccount {
+            photoGeneration += 1
+            photoRequestedAt = .distantPast
+            photoUpdatedAt = .distantPast
+        }
         let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         profile = RememberedClientProfile(
             accountID: account.id,
@@ -55,8 +61,9 @@ final class RememberedProfileStore: ObservableObject {
         persist()
     }
 
-    func updatePhoto(_ data: Data?, accountID: UUID) async {
-        guard profile?.accountID == accountID else { return }
+    func updatePhoto(_ data: Data?, accountID: UUID, requestedAt: Date = .now) async {
+        guard profile?.accountID == accountID, requestedAt >= photoRequestedAt, !Task.isCancelled else { return }
+        photoRequestedAt = requestedAt
         photoGeneration += 1
         let generation = photoGeneration
         let thumbnail: Data?
@@ -71,8 +78,9 @@ final class RememberedProfileStore: ObservableObject {
         } else {
             thumbnail = nil
         }
-        guard generation == photoGeneration, let current = profile,
+        guard !Task.isCancelled, generation == photoGeneration, let current = profile,
               current.accountID == accountID else { return }
+        photoUpdatedAt = requestedAt
         profile = RememberedClientProfile(
             accountID: current.accountID,
             email: current.email,
@@ -86,6 +94,8 @@ final class RememberedProfileStore: ObservableObject {
     @discardableResult
     func forget() -> Bool {
         photoGeneration += 1
+        photoRequestedAt = .distantPast
+        photoUpdatedAt = .distantPast
         profile = nil
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return true }
         do {

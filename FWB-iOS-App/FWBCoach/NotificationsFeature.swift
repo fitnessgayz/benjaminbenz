@@ -33,8 +33,45 @@ struct ClientNotification: Codable, Identifiable, Equatable {
 
     var isUnread: Bool { readAt == nil }
 
+    var isSquadRequest: Bool {
+        kind == "general" && webURL == "/client-dashboard.html?tab=community&squad=1"
+    }
+
+    var isSpotterRequest: Bool {
+        kind == "general" && webURL == "/client-spotter.html#requests"
+    }
+
+    var isSpotterMatch: Bool {
+        kind == "general" && webURL == "/client-spotter.html#matches"
+    }
+
+    func opensFitnessGoals(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && kind == "general"
+            && webURL == "/client-dashboard.html?tab=profile&fitness_goals=1"
+    }
+
+    func opensFeedback(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && kind == "general"
+            && webURL == "/client-dashboard.html?tab=profile&feedback=1"
+    }
+
+    func opensSquadRequests(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && isSquadRequest
+    }
+
+    func opensSpotterRequests(for account: SignedInAccount) -> Bool {
+        !account.isCoach && userID == account.id && isSpotterRequest
+    }
+
+    func opensSpotter(for account: SignedInAccount) -> Bool {
+        opensSpotterRequests(for: account) || (!account.isCoach && userID == account.id && isSpotterMatch)
+    }
+
     var category: ClientNotificationCategory {
-        ClientNotificationCategory(rawValue: kind) ?? .general
+        if isSquadRequest { return .squadRequest }
+        if isSpotterMatch { return .spotterMatch }
+        if isSpotterRequest { return .spotterRequest }
+        return ClientNotificationCategory(rawValue: kind) ?? .general
     }
 
     var relativeDateLabel: String {
@@ -45,6 +82,11 @@ struct ClientNotification: Codable, Identifiable, Equatable {
     }
 }
 
+struct SpotterNotificationRoute: Equatable {
+    let id = UUID()
+    let opensSavedInterests: Bool
+}
+
 enum ClientNotificationCategory: String, CaseIterable {
     case coachReply = "coach_reply"
     case programUpdate = "program_update"
@@ -52,6 +94,9 @@ enum ClientNotificationCategory: String, CaseIterable {
     case achievement
     case weeklyCheckIn = "weekly_check_in"
     case monthlyReport = "monthly_report"
+    case squadRequest = "squad_request"
+    case spotterRequest = "spotter_request"
+    case spotterMatch = "spotter_match"
     case general
 
     var label: String {
@@ -62,7 +107,10 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "Achievement"
         case .weeklyCheckIn: "Weekly check-in"
         case .monthlyReport: "Monthly report"
-        case .general: "FWB Training update"
+        case .squadRequest: "Squad request"
+        case .spotterRequest: "Spotter request"
+        case .spotterMatch: "Spotter match"
+        case .general: "\(FWBBrand.productName) update"
         }
     }
 
@@ -74,8 +122,32 @@ enum ClientNotificationCategory: String, CaseIterable {
         case .achievement: "trophy.fill"
         case .weeklyCheckIn: "checklist"
         case .monthlyReport: "chart.bar.doc.horizontal"
+        case .squadRequest, .spotterRequest: "person.badge.plus"
+        case .spotterMatch: "link"
         case .general: "bell.fill"
         }
+    }
+}
+
+@MainActor
+final class SquadNotificationTapRouter {
+    static let shared = SquadNotificationTapRouter()
+    private var pendingID: UUID?
+
+    nonisolated static func candidateID(_ payload: [AnyHashable: Any]) -> UUID? {
+        // APNs carries only an ID and kind. The owning inbox row must supply the action.
+        guard payload["kind"] as? String == "general", let id = payload["notification_id"] as? String else { return nil }
+        return UUID(uuidString: id)
+    }
+
+    func enqueue(_ id: UUID) {
+        pendingID = id
+        NotificationCenter.default.post(name: .fwbSquadNotificationTap, object: nil)
+    }
+
+    func consume() -> UUID? {
+        defer { pendingID = nil }
+        return pendingID
     }
 }
 
@@ -110,11 +182,14 @@ final class NotificationInboxStore: ObservableObject {
 
     @Published private(set) var state: LoadState = .idle
     @Published private(set) var notifications: [ClientNotification]
+    @Published private(set) var localWeeklyReminder: ClientNotification?
+    private var localWeeklyReminderWeek: String?
 
     private let accountID: UUID
     private let client: SupabaseClient
     private let defaults: UserDefaults
     private var pendingReadIDs: Set<UUID>
+    private var lastHydratedAt: Date = .distantPast
 
     init(
         accountID: UUID,
@@ -130,10 +205,38 @@ final class NotificationInboxStore: ObservableObject {
         notifications = previewNotifications.isEmpty ? cached : previewNotifications
         pendingReadIDs = Self.loadPendingReadIDs(accountID: accountID, defaults: defaults)
         state = previewNotifications.isEmpty ? .idle : .loaded
+        lastHydratedAt = cachedAt
     }
 
-    var unreadCount: Int {
-        notifications.filter(\.isUnread).count
+    var inboxNotifications: [ClientNotification] {
+        guard let reminder = localWeeklyReminder else { return notifications }
+        return ([reminder] + notifications).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var unreadCount: Int { inboxNotifications.filter(\.isUnread).count }
+
+    func setLocalWeeklyReminder(week: String, date: Date) {
+        let key = MondayCheckInReminder.key(accountID: accountID, purpose: "notification")
+        let readKey = MondayCheckInReminder.key(accountID: accountID, purpose: "read")
+        let saved = defaults.stringArray(forKey: key) ?? []
+        let id = (saved.first == week ? saved.dropFirst().first.flatMap(UUID.init(uuidString:)) : nil) ?? UUID()
+        let monday = WeeklyCheckInDate.weekStart(for: date)
+        let deliveryDate = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: monday) ?? date
+        let timestamp = ISO8601DateFormatter().string(from: deliveryDate)
+        let reminder = ClientNotification(id: id, userID: accountID, kind: ClientNotificationCategory.weeklyCheckIn.rawValue,
+            title: "Weekly coach check-in", body: "Take a moment to complete this week’s check-in.",
+            createdAt: timestamp, readAt: defaults.string(forKey: readKey) == week ? timestamp : nil)
+        if saved.first != week || saved.dropFirst().first != id.uuidString {
+            defaults.set([week, id.uuidString], forKey: key)
+        }
+        localWeeklyReminderWeek = week
+        if localWeeklyReminder != reminder { localWeeklyReminder = reminder }
+    }
+
+    func clearLocalWeeklyReminder(week: String? = nil) {
+        guard week == nil || localWeeklyReminderWeek == week, localWeeklyReminder != nil else { return }
+        localWeeklyReminder = nil
+        localWeeklyReminderWeek = nil
     }
 
     func loadIfNeeded() async {
@@ -141,7 +244,25 @@ final class NotificationInboxStore: ObservableObject {
         await reload()
     }
 
+    func refreshOnOpen(for account: SignedInAccount?) async {
+        if account?.id == accountID, client.auth.currentUser?.id == accountID {
+            await reload()
+        } else {
+            await loadIfNeeded()
+        }
+    }
+
     func reload() async {
+        _ = await refresh(background: false)
+    }
+
+    func refreshForBackground() async -> Bool {
+        await refresh(background: true)
+    }
+
+    private func refresh(background: Bool) async -> Bool {
+        let requestedAt = Date()
+        hydrateIfNewer()
         if notifications.isEmpty {
             state = .loading
         }
@@ -156,17 +277,26 @@ final class NotificationInboxStore: ObservableObject {
                 .execute()
                 .value
 
+            try Task.checkCancellation()
+            if background, client.auth.currentUser?.id != accountID { return false }
+            guard requestedAt >= cachedAt else {
+                hydrateIfNewer()
+                state = .loaded
+                return true
+            }
+            pendingReadIDs.formUnion(Self.loadPendingReadIDs(accountID: accountID, defaults: defaults))
             let pendingTimestamp = ISO8601DateFormatter().string(from: Date())
             for index in records.indices where pendingReadIDs.contains(records[index].id) {
                 records[index].readAt = pendingTimestamp
             }
 
             notifications = records
-            saveCache()
+            saveCache(at: requestedAt)
             state = .loaded
-            await retryPendingReadReceipts()
+            if !background { await retryPendingReadReceipts() }
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
             if notifications.isEmpty {
                 state = .failed(
@@ -175,10 +305,20 @@ final class NotificationInboxStore: ObservableObject {
             } else {
                 state = .loaded
             }
+            return false
         }
     }
 
     func markRead(_ notificationID: UUID) async {
+        hydrateIfNewer()
+        if var reminder = localWeeklyReminder, reminder.id == notificationID,
+           let week = localWeeklyReminderWeek {
+            guard reminder.isUnread else { return }
+            reminder.readAt = reminder.createdAt
+            defaults.set(week, forKey: MondayCheckInReminder.key(accountID: accountID, purpose: "read"))
+            localWeeklyReminder = reminder
+            return
+        }
         guard let index = notifications.firstIndex(where: { $0.id == notificationID }),
               notifications[index].isUnread else { return }
 
@@ -191,10 +331,29 @@ final class NotificationInboxStore: ObservableObject {
     }
 
     func markAllRead() async {
-        let unreadIDs = notifications.filter(\.isUnread).map(\.id)
+        let unreadIDs = inboxNotifications.filter(\.isUnread).map(\.id)
         for id in unreadIDs {
             await markRead(id)
         }
+    }
+
+    // Fetch by ID rather than relying on the newest 100 entries in the inbox.
+    func loadNotificationForTap(_ notificationID: UUID, account: SignedInAccount) async -> ClientNotification? {
+        guard account.id == accountID, !account.isCoach, client.auth.currentUser?.id == accountID else { return nil }
+        if let cached = notifications.first(where: { $0.id == notificationID && $0.userID == accountID }) {
+            return cached
+        }
+        let result: ClientNotification? = try? await client.from("client_notifications")
+            .select("id,user_id,kind,title,body,created_at,read_at,web_url")
+            .eq("id", value: notificationID.uuidString)
+            .eq("user_id", value: accountID.uuidString)
+            .maybeSingle().execute().value
+        guard !Task.isCancelled, client.auth.currentUser?.id == accountID,
+              let result, result.id == notificationID, result.userID == accountID else { return nil }
+        if !notifications.contains(where: { $0.id == result.id }) {
+            notifications.insert(result, at: 0)
+        }
+        return result
     }
 
     private func retryPendingReadReceipts() async {
@@ -224,10 +383,22 @@ final class NotificationInboxStore: ObservableObject {
 
     private var cacheKey: String { "notificationInbox.\(accountID.uuidString)" }
     private var pendingReadKey: String { "notificationPendingReads.\(accountID.uuidString)" }
+    private var fetchedAtKey: String { "notificationInboxFetchedAt.\(accountID.uuidString)" }
+    private var cachedAt: Date { defaults.object(forKey: fetchedAtKey) as? Date ?? .distantPast }
 
-    private func saveCache() {
+    private func hydrateIfNewer() {
+        let date = cachedAt
+        guard date > lastHydratedAt else { return }
+        notifications = Self.loadCachedNotifications(accountID: accountID, defaults: defaults)
+        pendingReadIDs = Self.loadPendingReadIDs(accountID: accountID, defaults: defaults)
+        lastHydratedAt = date
+    }
+
+    private func saveCache(at date: Date = .now) {
         guard let data = try? JSONEncoder().encode(notifications) else { return }
         defaults.set(data, forKey: cacheKey)
+        defaults.set(date, forKey: fetchedAtKey)
+        lastHydratedAt = date
     }
 
     private func savePendingReadIDs() {
@@ -342,7 +513,7 @@ final class NotificationPreferenceStore: ObservableObject {
             if let row = rows.first {
                 preferences = row.preferences
                 persistLocally()
-                syncMessage = "Preferences are synced with your FWB Training account."
+                syncMessage = "Preferences are synced with your \(FWBBrand.productName) account."
             } else {
                 await sync()
             }
@@ -375,7 +546,7 @@ final class NotificationPreferenceStore: ObservableObject {
                     onConflict: "user_id"
                 )
                 .execute()
-            syncMessage = "Preferences are synced with your FWB Training account."
+            syncMessage = "Preferences are synced with your \(FWBBrand.productName) account."
         } catch is CancellationError {
             return
         } catch {
@@ -413,11 +584,11 @@ final class SystemNotificationPermissionStore: ObservableObject {
     var authorizationDetail: String {
         switch authorizationStatus {
         case .authorized, .provisional, .ephemeral:
-            "FWB Training can show local alerts and is ready to register this device when remote push is activated."
+            "\(FWBBrand.productName) can show local alerts and is ready to register this device when remote push is activated."
         case .denied:
-            "FWB Training cannot show local or future coaching alerts unless you allow notifications in iPhone Settings."
+            "\(FWBBrand.productName) cannot show local or future coaching alerts unless you allow notifications in iPhone Settings."
         case .notDetermined:
-            "Choose Allow Notifications when you’re ready. FWB Training asks only after you tap the button below."
+            "Choose Allow Notifications when you’re ready. \(FWBBrand.productName) asks only after you tap the button below."
         @unknown default:
             "Your current notification permission could not be confirmed."
         }
@@ -468,13 +639,16 @@ struct NotificationInboxView: View {
         var id: String { rawValue }
     }
 
+    @Environment(\.openClientSpotterNotification) private var openSpotterNotification
     @ObservedObject var store: NotificationInboxStore
+    var account: SignedInAccount? = nil
+    var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
     @State private var filter: Filter = .all
 
     private var visibleNotifications: [ClientNotification] {
         switch filter {
-        case .all: store.notifications
-        case .unread: store.notifications.filter(\.isUnread)
+        case .all: store.inboxNotifications
+        case .unread: store.inboxNotifications.filter(\.isUnread)
         }
     }
 
@@ -490,6 +664,7 @@ struct NotificationInboxView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Notifications")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
             if store.unreadCount > 0 {
@@ -504,7 +679,7 @@ struct NotificationInboxView: View {
             }
         }
         .task {
-            await store.loadIfNeeded()
+            await store.refreshOnOpen(for: account)
         }
     }
 
@@ -512,7 +687,7 @@ struct NotificationInboxView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBLoadingState(
                     title: "Loading your updates",
                     message: "Training updates, reminders, and replies will appear here."
@@ -521,7 +696,7 @@ struct NotificationInboxView: View {
                 inboxList
             }
         case .failed(let message):
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBErrorState(message: message) {
                     Task { await store.reload() }
                 }
@@ -529,7 +704,7 @@ struct NotificationInboxView: View {
                 inboxList
             }
         case .loaded:
-            if store.notifications.isEmpty {
+            if store.inboxNotifications.isEmpty {
                 FWBEmptyState(
                     icon: "bell.slash",
                     title: "You’re all caught up",
@@ -576,23 +751,19 @@ struct NotificationInboxView: View {
             } else {
                 Section {
                     ForEach(visibleNotifications) { notification in
-                        NavigationLink {
-                            NotificationDetailView(notification: notification, store: store)
-                        } label: {
-                            NotificationRow(notification: notification)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.fwbCard)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            if notification.isUnread {
-                                Button {
-                                    Task { await store.markRead(notification.id) }
-                                } label: {
-                                    Label("Mark Read", systemImage: "envelope.open.fill")
+                        notificationLink(for: notification)
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.fwbBackground)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                if notification.isUnread {
+                                    Button {
+                                        Task { await store.markRead(notification.id) }
+                                    } label: {
+                                        Label("Mark Read", systemImage: "envelope.open.fill")
+                                    }
+                                    .tint(Color.fwbLime)
                                 }
-                                .tint(Color.fwbLime)
                             }
-                        }
                     }
                 } header: {
                     Text("LATEST")
@@ -604,8 +775,66 @@ struct NotificationInboxView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .observesClientTabDockScroll()
         .refreshable {
             await store.reload()
+        }
+    }
+
+    @ViewBuilder
+    private func notificationLink(for notification: ClientNotification) -> some View {
+        if let account, notification.opensSpotter(for: account), let openSpotterNotification {
+            Button {
+                guard openSpotterNotification(notification) else { return }
+                Task { await store.markRead(notification.id) }
+            } label: {
+                NotificationRow(notification: notification)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHint(notification.isSpotterMatch ? "Opens your Spotter matches" : "Opens your saved interests")
+            .accessibilityIdentifier(notification.isSpotterMatch ? "notifications.openSpotterMatches" : "notifications.openSpotterRequests")
+        } else if let account, notification.opensFitnessGoals(for: account) {
+            VStack(alignment: .leading, spacing: 4) {
+                NotificationRow(notification: notification)
+                HStack(spacing: 16) {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                            .task { await store.markRead(notification.id) }
+                    } label: {
+                        Text("Update fitness goals")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("notifications.updateFitnessGoals")
+                    if notification.isUnread {
+                        Button {
+                            Task { await store.markRead(notification.id) }
+                        } label: {
+                            Text("Skip")
+                                .font(FWBFont.subheadline)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .tint(Color.fwbMuted)
+                            .accessibilityIdentifier("notifications.skipFitnessGoals")
+                    }
+                }
+            }
+        } else {
+            NavigationLink {
+                if let account, notification.opensSquadRequests(for: account) {
+                    ClientCommunityView(account: account, opensSquadRequests: true)
+                        .task { await store.markRead(notification.id) }
+                } else {
+                    NotificationDetailView(
+                        notification: notification, store: store, account: account,
+                        onWeeklyCheckInCompleted: onWeeklyCheckInCompleted
+                    )
+                }
+            } label: {
+                NotificationRow(notification: notification)
+            }
         }
     }
 }
@@ -664,6 +893,8 @@ private struct NotificationRow: View {
 private struct NotificationDetailView: View {
     let notification: ClientNotification
     @ObservedObject var store: NotificationInboxStore
+    let account: SignedInAccount?
+    let onWeeklyCheckInCompleted: (String) -> Void
 
     var body: some View {
         ZStack {
@@ -700,7 +931,28 @@ private struct NotificationDetailView: View {
                         .foregroundStyle(Color.fwbWarmWhite.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if notification.kind == "monthly_report" {
+                    if notification.category == .weeklyCheckIn,
+                       let account, !account.isCoach, notification.userID == account.id {
+                        NavigationLink {
+                            NotificationWeeklyCheckInView(
+                                clientEmail: account.email, onCompleted: onWeeklyCheckInCompleted
+                            )
+                        } label: {
+                            Label("Open weekly check-in", systemImage: "checklist")
+                                .font(FWBFont.headline.weight(.bold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("notifications.openWeeklyCheckIn")
+                    } else if let account, notification.opensFeedback(for: account) {
+                        NavigationLink {
+                            ClientFeedbackView()
+                        } label: {
+                            Label("Report a bug or suggestion", systemImage: "text.bubble")
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("notifications.openFeedback")
+                    } else if notification.category == .monthlyReport {
                         NavigationLink {
                             MonthlyTrainingReportView(monthKey: notification.webURL
                                 .flatMap { URLComponents(string: $0)?.queryItems?.first(where: { $0.name == "report" })?.value })
@@ -709,15 +961,13 @@ private struct NotificationDetailView: View {
                                 .font(FWBFont.headline.weight(.bold))
                                 .frame(maxWidth: .infinity, minHeight: 48)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.fwbAccentFill)
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
+                        .buttonStyle(FWBPrimaryButtonStyle())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fwbCard()
-                .padding(20)
+                .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Update")
         .navigationBarTitleDisplayMode(.inline)
@@ -725,11 +975,45 @@ private struct NotificationDetailView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Update")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
         }
         .task {
             await store.markRead(notification.id)
+        }
+    }
+}
+
+private struct NotificationWeeklyCheckInView: View {
+    @StateObject private var store: WeeklyCoachCheckInStore
+    let onCompleted: (String) -> Void
+
+    init(clientEmail: String, onCompleted: @escaping (String) -> Void) {
+        _store = StateObject(wrappedValue: WeeklyCoachCheckInStore(clientEmail: clientEmail))
+        self.onCompleted = onCompleted
+    }
+
+    var body: some View {
+        ZStack {
+            Color.fwbBackground.ignoresSafeArea()
+
+            switch store.state {
+            case .idle, .loading:
+                FWBLoadingState(title: "Loading weekly check-in", message: "Getting this week’s check-in.")
+            case .failed(let message):
+                FWBErrorState(message: message) {
+                    Task { await store.load() }
+                }
+            case .loaded:
+                WeeklyCoachCheckInView(store: store, onCompleted: onCompleted)
+            }
+        }
+        .navigationTitle("Weekly Check-In")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+        .task {
+            if store.state == .idle { await store.load() }
         }
     }
 }
@@ -749,12 +1033,16 @@ struct NotificationPreferencesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionHeading(kicker: "STAY IN THE LOOP", title: "Notification Preferences")
-                    permissionCard
-                    categoryCard
-                    deliveryFoundationCard
+                    FWBRule()
+                    permissionSection
+                    FWBRule()
+                    categorySection
+                    FWBRule()
+                    deliveryFoundationSection
                 }
-                .padding(20)
+                .padding(FWBLayout.pagePadding)
             }
+            .observesClientTabDockScroll()
         }
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
@@ -762,6 +1050,7 @@ struct NotificationPreferencesView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("Notifications")
+                    .fwbPageTitleHighlight()
                     .font(FWBFont.headline.weight(.semibold))
             }
         }
@@ -771,7 +1060,7 @@ struct NotificationPreferencesView: View {
         }
     }
 
-    private var permissionCard: some View {
+    private var permissionSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: permissionIcon)
@@ -824,10 +1113,9 @@ struct NotificationPreferencesView: View {
                 .buttonStyle(FWBSecondaryButtonStyle())
             }
         }
-        .fwbCard()
     }
 
-    private var categoryCard: some View {
+    private var categorySection: some View {
         VStack(alignment: .leading, spacing: 15) {
             Label("WHAT YOU RECEIVE", systemImage: "slider.horizontal.3")
                 .font(FWBFont.footnote.bold())
@@ -875,10 +1163,9 @@ struct NotificationPreferencesView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("notifications.preferenceSyncStatus")
         }
-        .fwbCard()
     }
 
-    private var deliveryFoundationCard: some View {
+    private var deliveryFoundationSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("REMOTE DELIVERY STATUS", systemImage: "antenna.radiowaves.left.and.right")
                 .font(FWBFont.footnote.bold())
@@ -900,7 +1187,6 @@ struct NotificationPreferencesView: View {
             .font(FWBFont.footnote)
             .foregroundStyle(Color.fwbWarmWhite)
         }
-        .fwbCard()
     }
 
     private var permissionIcon: String {

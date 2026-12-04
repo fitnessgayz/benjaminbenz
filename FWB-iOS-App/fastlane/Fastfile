@@ -12,7 +12,7 @@ platform :ios do
       project: File.join(APP_DIRECTORY, "FWBCoach.xcodeproj"),
       scheme: "FWBCoach",
       configuration: "Debug",
-      devices: ["iPhone 17 (26.5)"],
+      devices: [ENV.fetch("GRUNTR_TEST_DEVICE", "iPhone 17 (27.2)")],
       ensure_devices_found: true,
       clean: true,
       disable_package_automatic_updates: true,
@@ -40,7 +40,9 @@ platform :ios do
   desc "Manually upload the compact workout fix branch for controlled TestFlight review"
   lane :client_qa do
     FWBRelease.require_private_client_qa!
-    archive_and_upload_client(upload_only: true)
+    expected_build = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
+    FWBRelease.require_first_client_qa_attempt!(ENV["GITHUB_RUN_ATTEMPT"])
+    archive_and_upload_client(upload_only: true, expected_build: expected_build)
   end
 
   desc "Distribute the already uploaded client QA build only to the approved external group"
@@ -87,6 +89,176 @@ platform :ios do
     end
   end
 
+  desc "Verify or release an approved exact iOS build to FWB Client Beta"
+  lane :release_uploaded_client_beta do
+    FWBRelease.require_private_client_qa!
+    FWBRelease.validate_source_commit!
+    action = ENV.fetch("TESTFLIGHT_ACTION")
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin].include?(action)
+    build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
+    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0]
+    UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
+    version = FWBRelease::MARKETING_VERSION
+    group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
+
+    Dir.mktmpdir("fwb-client-beta-", ENV.fetch("RUNNER_TEMP")) do |directory|
+      key_path = FWBRelease.decode_secret!(
+        ENV, "ASC_PRIVATE_KEY_P8_BASE64", File.join(directory, "app-store-connect.p8")
+      )
+      api_key = app_store_connect_api_key(
+        key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+        key_filepath: key_path, duration: 1200, in_house: false
+      )
+      app = Spaceship::ConnectAPI::App.find(FWBRelease::APP_ID)
+      UI.user_error!("Expected client App Store Connect app is missing.") unless app && app.id == "6818409888"
+      builds = Spaceship::ConnectAPI::Build.all(
+        app_id: app.id, version: version, build_number: build_number, platform: "IOS"
+      )
+      UI.user_error!("Expected exactly one iOS build #{version} (#{build_number}).") unless builds.one?
+      build = builds.first
+      detail = build.build_beta_detail
+      UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
+
+      request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
+      if action == "release_to_benjamin"
+        assign_testflight_build_to_benjamin(app: app, build: build, client: request_client, version: version)
+        next
+      end
+      raw_group = request_client.get("v1/betaGroups/#{group_id}").body.fetch("data")
+      group_attributes = raw_group.fetch("attributes")
+      unless raw_group.fetch("id") == group_id && group_attributes["name"] == FWBRelease::TESTFLIGHT_GROUP && group_attributes["isInternalGroup"] == false
+        UI.user_error!("Expected external FWB Client Beta group was not found.")
+      end
+      groups = app.get_beta_groups.select { |candidate| candidate.is_internal_group == false }
+      group = groups.find { |candidate| candidate.id == group_id }
+      UI.user_error!("Expected beta group is not listed for this app.") unless group
+      roster = request_client.get("v1/betaGroups/#{group.id}/betaTesters")
+      tester_count = roster.all_pages.sum { |page| page.body.fetch("data").size }
+      UI.user_error!("FWB Client Beta has no testers.") unless tester_count.positive?
+      assigned_groups = groups.select { |candidate| candidate.fetch_builds.any? { |entry| entry.id == build.id } }
+      individual_testers = request_client.get("v1/builds/#{build.id}/individualTesters")
+      UI.user_error!("The build has direct tester assignments.") unless individual_testers.all_pages.all? { |page| page.body.fetch("data").empty? }
+      UI.message("App Store Connect build ID: #{build.id}")
+      UI.message("External group #{group.name}: #{tester_count} testers; public link enabled: #{group_attributes['publicLinkEnabled'].inspect}.")
+      UI.message("Assigned external groups: #{assigned_groups.map(&:name).join(', ')}")
+      UI.user_error!("The build is assigned to another external group.") unless (assigned_groups.map(&:id) - [group.id]).empty?
+
+      if action == "release_beta"
+        notes = ENV.fetch("CLIENT_BETA_NOTES").strip
+        UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
+        testing = detail.external_build_state == "IN_BETA_TESTING"
+        auto_notify_pending = %w[WAITING_FOR_BETA_REVIEW IN_BETA_REVIEW].include?(detail.external_build_state) &&
+          detail.auto_notify_enabled
+        already_released = assigned_groups.any? && (testing || auto_notify_pending)
+        unless already_released
+          options = FWBRelease.testflight_distribution_options(build_number: build_number, version: version)
+          upload_to_testflight(
+            api_key: api_key, app_identifier: FWBRelease::APP_ID, app_platform: "ios", distribute_only: true,
+            **options.merge(changelog: notes, groups: [group.id])
+          )
+        end
+        confirmed_groups = app.get_beta_groups.select do |candidate|
+          candidate.is_internal_group == false && candidate.fetch_builds.any? { |entry| entry.id == build.id }
+        end
+        unless confirmed_groups.map(&:id) == [group.id]
+          UI.user_error!("App Store Connect has not confirmed exclusive assignment to the selected beta group.")
+        end
+        detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+        UI.user_error!("App Store Connect has not confirmed notifications.") unless
+          detail&.auto_notify_enabled || detail&.did_notify || detail&.external_build_state == "IN_BETA_TESTING"
+        UI.success("Assigned #{version} (#{build_number}) to #{group.name} (#{tester_count} testers).")
+      end
+      UI.message("Build #{version} (#{build_number}): #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
+    end
+  end
+
+  private_lane :assign_testflight_build_to_benjamin do |options|
+    app = options.fetch(:app)
+    build = options.fetch(:build)
+    client = options.fetch(:client)
+    notes = ENV.fetch("CLIENT_BETA_NOTES").strip
+    UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
+
+    roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
+    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    matches = roster.select do |tester|
+      OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
+    end
+    if matches.empty?
+      expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
+      matches = roster.select do |tester|
+        name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
+        expected_names.include?(name)
+      end
+    end
+    UI.user_error!("Could not uniquely identify Benjamin in the app's current TestFlight roster (#{matches.size} matches).") unless matches.one?
+    tester_id = matches.first.id
+
+    individuals = "v1/builds/#{build.id}/individualTesters"
+    assert_audience = lambda do |report = false|
+      assigned_groups = app.get_beta_groups.select { |group| group.fetch_builds.any? { |entry| entry.id == build.id } }
+      internal_access = false
+      group_ids = assigned_groups.flat_map do |group|
+        members = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map { |page| page.body.fetch("data") }
+        ids = members.map { |tester| tester.fetch("id") }.uniq
+        if report
+          UI.message("Existing group #{group.name}: #{ids.size} tester records, Benjamin included: #{ids.include?(tester_id)}, internal: #{group.is_internal_group}.")
+        end
+        UI.user_error!("Existing TestFlight group #{group.name} gives access beyond Benjamin.") if
+          group.public_link_enabled || (ids - [tester_id]).any?
+        internal_access ||= group.is_internal_group && ids.include?(tester_id)
+        ids
+      end
+      assigned_ids = client.get(individuals).all_pages.flat_map do |page|
+        page.body.fetch("data").map { |tester| tester.fetch("id") }
+      end
+      UI.user_error!("The build has unexpected individual testers.") unless (assigned_ids - [tester_id]).empty?
+      [(assigned_ids + group_ids).uniq, internal_access]
+    end
+    existing_audience, internal_access = assert_audience.call(true)
+
+    localized_notes = build.get_beta_build_localizations.find { |entry| entry.locale == "en-US" }
+    if localized_notes
+      Spaceship::ConnectAPI.patch_beta_build_localizations(localization_id: localized_notes.id, attributes: { whatsNew: notes })
+    else
+      Spaceship::ConnectAPI.post_beta_build_localizations(build_id: build.id, attributes: { locale: "en-US", whatsNew: notes })
+    end
+    unless existing_audience.include?(tester_id)
+      client.post("v1/builds/#{build.id}/relationships/individualTesters", { data: [{ type: "betaTesters", id: tester_id }] })
+    end
+    UI.user_error!("App Store Connect has not confirmed Benjamin's assignment.") unless assert_audience.call.first == [tester_id]
+
+    detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+    unless internal_access
+      Spaceship::ConnectAPI.patch_build_beta_details(build_beta_details_id: detail.id, attributes: { autoNotifyEnabled: true }) unless detail.auto_notify_enabled
+      build.post_beta_app_review_submission if detail.ready_for_beta_submission?
+      detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+      if %w[READY_FOR_BETA_TESTING BETA_APPROVED].include?(detail.external_build_state) && !detail.did_notify
+        UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call.first == [tester_id]
+        client.post("v1/buildBetaNotifications", { data: { type: "buildBetaNotifications", relationships: {
+          build: { data: { type: "builds", id: build.id } }
+        } } })
+        detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
+      end
+    end
+    UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call.first == [tester_id]
+    UI.success("Verified GRUNTR #{options.fetch(:version)} (#{build.version}) is assigned only to Benjamin.")
+    UI.message("App Store Connect build ID: #{build.id}; internal state: #{detail.internal_build_state}; external state: #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
+  end
+
+  private_lane :client_build_numbers do |options|
+    app = options.fetch(:app)
+    # The BuildUploads endpoint includes reserved/processing/failed uploads that
+    # may not be present in the Build list. Intentionally do not filter upload state.
+    uploads = Spaceship::ConnectAPI.get_build_uploads(
+      app_id: app.id, filter: { platform: "IOS" }
+    ).all_pages.flat_map(&:to_models)
+    builds = app.get_builds
+    # This is an existing shipping app; either empty inventory is ambiguous.
+    UI.user_error!("Could not verify client builds and upload reservations in App Store Connect.") if uploads.empty? || builds.empty?
+    uploads.map(&:cf_build_version) + builds.map(&:version)
+  end
+
   private_lane :archive_and_upload_client do |options|
     upload_only = options.fetch(:upload_only)
     FWBRelease.validate_configuration!
@@ -113,16 +285,24 @@ platform :ios do
       UI.user_error!("The new client App Store Connect entry is missing.") unless app && app.id == "6818409888"
       group = app.get_beta_groups.find { |candidate| candidate.name == FWBRelease::TESTFLIGHT_GROUP }
       UI.user_error!("Create the external FWB Client Beta group on the new client app first.") unless group && !group.is_internal_group
-      latest = latest_testflight_build_number(
-        api_key: api_key,
-        app_identifier: FWBRelease::APP_ID,
-        initial_build_number: 0
-      )
-      build_number = FWBRelease.next_build_number(
-        latest: latest,
-        run_number: ENV.fetch("GITHUB_RUN_NUMBER"),
-        run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
-      )
+      exact_client_upload = upload_only && ENV["GITHUB_REF"] == FWBRelease::CLIENT_QA_REF
+      if exact_client_upload
+        # The compact-branch upload uses the reviewed number, never the run-number allocator.
+        build_number = FWBRelease.allocate_exact_client_build!(
+          expected: options[:expected_build], existing_builds: client_build_numbers(app: app)
+        )
+      else
+        latest = latest_testflight_build_number(
+          api_key: api_key,
+          app_identifier: FWBRelease::APP_ID,
+          initial_build_number: 0
+        )
+        build_number = FWBRelease.next_build_number(
+          latest: latest,
+          run_number: ENV.fetch("GITHUB_RUN_NUMBER"),
+          run_attempt: ENV.fetch("GITHUB_RUN_ATTEMPT")
+        )
+      end
       UI.message("Building #{version} (#{build_number}) for TestFlight")
       signing.configure_project!(project)
       project.save
@@ -147,7 +327,7 @@ platform :ios do
         disable_package_automatic_updates: true,
         xcargs: Shellwords.join(arguments),
         export_options: {
-          # Fastlane 2.240.1 requires this alias, which Xcode 26.6 still accepts.
+          # Fastlane 2.240.1 requires this alias, which Xcode 27 still accepts.
           method: "app-store",
           signingStyle: "manual",
           signingCertificate: signing.identity,
@@ -159,12 +339,27 @@ platform :ios do
       )
       dsym_directory = File.join(OUTPUT_DIRECTORY, "FWBCoach.xcarchive", "dSYMs")
       UI.user_error!("Archive has no dSYMs; refusing an unsymbolicated release.") if Dir.glob(File.join(dsym_directory, "*.dSYM")).empty?
-      sh(ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait", dsym_directory)
+      symbol_upload = [ENV.fetch("SENTRY_CLI_PATH"), "debug-files", "upload", "--wait-for", "600", dsym_directory]
+      begin
+        sh(*symbol_upload)
+      rescue FastlaneCore::Interface::FastlaneShellError => error
+        raise unless error.message.include?("An unknown error occurred") &&
+          error.message.include?("some symbols did not process correctly")
+        UI.important("Sentry did not confirm processing. Retrying the same archive's symbols once.")
+        sh(*symbol_upload)
+      end
       if upload_only
         if ENV.fetch("GITHUB_REF") == FWBRelease::CLIENT_QA_REF
           FWBRelease.require_private_client_qa!
         else
           FWBRelease.require_private_voice_qa!
+        end
+        if exact_client_upload
+          # Catch an intervening delivery after archive. Transporter remains the final
+          # uniqueness check if another sender starts after this refreshed read.
+          FWBRelease.allocate_exact_client_build!(
+            expected: build_number, existing_builds: client_build_numbers(app: app)
+          )
         end
         upload_to_testflight(
           api_key: api_key,

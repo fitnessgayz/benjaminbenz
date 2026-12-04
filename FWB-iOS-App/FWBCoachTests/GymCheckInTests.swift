@@ -143,6 +143,110 @@ final class GymCheckInTests: XCTestCase {
         XCTAssertEqual(backend.writes.count, 1)
     }
 
+    func testRecentGymsCombineHistoricCheckInsAndWorkoutHistoryForTheCurrentAccount() async {
+        let preferences = UserDefaults(suiteName: "gym-history-test.\(UUID())")!
+        WorkoutGym.remember("Home Studio", for: account.email, defaults: preferences)
+        WorkoutGym.remember("Other Gym", for: "other@example.com", defaults: preferences)
+        WorkoutGym.forget("Hidden Gym", for: account.email, defaults: preferences)
+        let backend = GymBackend(account: account)
+        backend.rows = [GymVisit(clientEmail: account.email, entryDate: "2026-09-24", gymName: "Chop Shop")]
+        backend.namedRows = [
+            GymVisit(clientEmail: account.email, entryDate: "2026-08-30", gymName: "  FLEX  GYM  "),
+            GymVisit(clientEmail: account.email, entryDate: "2026-08-29", gymName: "flex gym"),
+            GymVisit(clientEmail: account.email, entryDate: "2026-08-28", gymName: "Hidden Gym")
+        ]
+        let store = makeStore(backend, preferences: preferences)
+        await store.refresh()
+        await store.loadRecentNamedVisits()
+        await store.loadRecentNamedVisits()
+        XCTAssertEqual(store.recentGymNames, ["Chop Shop", "FLEX GYM", "Home Studio"])
+        XCTAssertEqual(backend.namedReads, 1)
+        XCTAssertTrue(backend.writes.isEmpty)
+
+        backend.currentAccount = SignedInAccount(id: UUID(), email: "other@example.com")
+        XCTAssertTrue(store.recentGymNames.isEmpty)
+        XCTAssertNil(store.todayVisit)
+    }
+
+    func testOnlyConfirmedGymIsRememberedWithoutChangingTheDefault() async {
+        let preferences = UserDefaults(suiteName: "gym-history-test.\(UUID())")!
+        WorkoutGym.setDefault("My Default", for: account.email, defaults: preferences)
+        let backend = GymBackend(account: account)
+        let store = makeStore(backend, preferences: preferences)
+        backend.writeError = URLError(.notConnectedToInternet)
+        let failed = await store.confirmCheckIn(gymName: "Failed Gym")
+        XCTAssertNil(failed)
+        XCTAssertTrue(WorkoutGym.recent(for: account.email, defaults: preferences).isEmpty)
+
+        backend.writeError = nil
+        let confirmed = GymVisit(clientEmail: account.email, entryDate: "2026-09-25", gymName: "Confirmed Gym")
+        backend.confirmedVisit = confirmed
+        let result = await store.confirmCheckIn(gymName: "Different Input")
+        XCTAssertEqual(result, confirmed)
+        XCTAssertEqual(WorkoutGym.recent(for: account.email, defaults: preferences), ["Confirmed Gym"])
+        XCTAssertEqual(WorkoutGym.defaultName(for: account.email, defaults: preferences), "My Default")
+    }
+
+    func testWorkoutGymUsesOnlyANamedVisitForTheMatchingAccountAndLocalWorkoutDate() {
+        let today = date("2026-09-25")
+        let named = GymVisit(clientEmail: account.email, entryDate: "2026-09-25", gymName: "  Gym  Name ")
+        XCTAssertEqual(WorkoutGymCheckInContext.gymName(for: named, email: "  CLIENT@example.com ",
+                                                        workoutDate: today, now: today, calendar: calendar), "Gym Name")
+        XCTAssertNil(WorkoutGymCheckInContext.gymName(for: named, email: "other@example.com",
+                                                      workoutDate: today, now: today, calendar: calendar))
+        XCTAssertNil(WorkoutGymCheckInContext.gymName(for: named, email: account.email,
+                                                      workoutDate: date("2026-09-24"), now: today, calendar: calendar))
+        XCTAssertNil(WorkoutGymCheckInContext.gymName(for: visit("2026-09-25"), email: account.email,
+                                                      workoutDate: today, now: today, calendar: calendar))
+        XCTAssertNil(WorkoutGymCheckInContext.gymName(for: named, email: account.email,
+                                                      workoutDate: date("2026-09-26"), now: date("2026-09-26"), calendar: calendar))
+    }
+
+    func testConfirmedCheckInTargetsTheActiveSessionOrTheVisibleLogger() {
+        let today = date("2026-09-25")
+        let named = GymVisit(clientEmail: account.email, entryDate: "2026-09-25", gymName: "Gym Name")
+        let loggerID = UUID()
+        let activeID = UUID()
+        let otherSessionID = UUID()
+        let activeSelection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                         activeSessionID: activeID, visit: named)
+        let visibleSelection = WorkoutGymCheckInSelection(accountID: account.id, loggerID: loggerID,
+                                                          activeSessionID: nil, visit: named)
+
+        func gym(_ selection: WorkoutGymCheckInSelection, accountID: UUID, logger: UUID, session: UUID) -> String? {
+            selection.gymName(accountID: accountID, loggerID: logger, sessionID: session, email: account.email,
+                              workoutDate: today, now: today, calendar: calendar)
+        }
+
+        XCTAssertEqual(gym(activeSelection, accountID: account.id, logger: UUID(), session: activeID), "Gym Name")
+        XCTAssertNil(gym(activeSelection, accountID: account.id, logger: loggerID, session: otherSessionID))
+        XCTAssertNil(gym(activeSelection, accountID: UUID(), logger: loggerID, session: activeID))
+        XCTAssertEqual(gym(visibleSelection, accountID: account.id, logger: loggerID, session: otherSessionID), "Gym Name")
+        XCTAssertNil(gym(visibleSelection, accountID: account.id, logger: UUID(), session: otherSessionID))
+    }
+
+    func testExistingUnnamedAndDefaultGymsCanBePrefilledWithoutReplacingADifferentGym() {
+        XCTAssertTrue(WorkoutGymCheckInContext.isInheritedGym(nil, defaultGym: "Alex Fitness"))
+        XCTAssertTrue(WorkoutGymCheckInContext.isInheritedGym(" alex FITNESS ", defaultGym: "Alex Fitness"))
+        XCTAssertFalse(WorkoutGymCheckInContext.isInheritedGym("Home Studio", defaultGym: "Alex Fitness"))
+        XCTAssertFalse(WorkoutGymCheckInContext.isInheritedGym("Home Studio", defaultGym: nil))
+    }
+
+    func testAnInFlightRefreshKeepsAVisitJustConfirmedByAnotherView() async {
+        let backend = GymBackend(account: account)
+        let gate = GymGate()
+        backend.beforeRead = { await gate.wait() }
+        let store = makeStore(backend)
+        let refresh = Task { await store.refresh() }
+        await waitUntil { backend.reads.count == 1 }
+        let confirmed = GymVisit(clientEmail: account.email, entryDate: "2026-09-25", gymName: "Gym Name")
+        store.observeConfirmedVisit(confirmed)
+        gate.resume()
+        await refresh.value
+        XCTAssertEqual(store.todayVisit, confirmed)
+        XCTAssertTrue(store.isCheckedInToday)
+    }
+
     func testMismatchedServerConfirmationCannotShowSuccess() async {
         for row in [GymVisit(clientEmail: "other@example.com", entryDate: "2026-09-25"), visit("2026-09-24")] {
             let backend = GymBackend(account: account)
@@ -311,8 +415,10 @@ final class GymCheckInTests: XCTestCase {
         XCTAssertEqual(receivedAccounts, [account.id])
     }
 
-    private func makeStore(_ backend: GymBackend, account: SignedInAccount? = nil) -> GymCheckInStore {
-        GymCheckInStore(account: account ?? self.account, backend: backend, now: { self.date("2026-09-25") }, calendar: { self.calendar })
+    private func makeStore(_ backend: GymBackend, account: SignedInAccount? = nil,
+                           preferences: UserDefaults? = nil) -> GymCheckInStore {
+        GymCheckInStore(account: account ?? self.account, backend: backend, now: { self.date("2026-09-25") },
+                        calendar: { self.calendar }, preferences: preferences ?? UserDefaults(suiteName: "gym-history-test.\(UUID())")!)
     }
     private func visit(_ day: String) -> GymVisit { GymVisit(clientEmail: account.email, entryDate: day) }
     private func date(_ day: String) -> Date {
@@ -339,6 +445,8 @@ private final class GymBackend: GymCheckInBackend {
     }
     var currentAccount: SignedInAccount?
     var rows: [GymVisit] = []
+    var namedRows: [GymVisit] = []
+    var namedReads = 0
     var writes: [GymVisit] = []
     var reads: [Read] = []
     var events: [String] = []
@@ -360,14 +468,19 @@ private final class GymBackend: GymCheckInBackend {
         await beforeRead?()
         return result
     }
+    func recentNamedVisits(account: SignedInAccount, through end: String) async throws -> [GymVisit] {
+        namedReads += 1
+        return namedRows
+    }
     func saveVisit(account: SignedInAccount, date: String, gymName: String?) async throws -> GymVisit {
         events.append("save")
         let row = GymVisit(clientEmail: account.email, entryDate: date, gymName: gymName)
         writes.append(row)
         await beforeWrite?()
         if let writeError { throw writeError }
-        if !rows.contains(row) { rows.append(row) }
-        return confirmedVisit ?? row
+        let saved = confirmedVisit ?? row
+        if !rows.contains(where: { $0.clientEmail == saved.clientEmail && $0.entryDate == saved.entryDate }) { rows.append(saved) }
+        return saved
     }
 }
 

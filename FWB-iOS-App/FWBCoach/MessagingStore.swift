@@ -397,3 +397,61 @@ final class MessageConversationStore: ObservableObject {
         sendError = nil
     }
 }
+
+struct SquadMessageContact: Decodable, Identifiable {
+    let id: UUID
+    let name: String
+    let preview: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "connection_id", name = "display_name", preview = "last_message_body"
+    }
+}
+
+struct SquadMessage: Decodable, Identifiable {
+    let id: Int64
+    let senderID: UUID
+    let body: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, body, senderID = "sender_user_id", createdAt = "created_at"
+    }
+}
+
+extension SupabaseMessagingRepository {
+    func squadContacts() async throws -> [SquadMessageContact] {
+        let transport = try await authenticatedTransport()
+        let contacts: [SquadMessageContact] = try await transport.rpc("squad_message_inbox").execute().value
+        try verifyAccount()
+        return contacts
+    }
+
+    func squadHistory(connectionID: UUID, before: Int64? = nil) async throws -> [SquadMessage] {
+        struct Parameters: Encodable {
+            let p_connection_id: UUID
+            let p_before_id: Int64?
+        }
+        let transport = try await authenticatedTransport()
+        let messages: [SquadMessage] = try await transport.rpc("squad_message_history", params: Parameters(
+            p_connection_id: connectionID, p_before_id: before
+        )).execute().value
+        try verifyAccount()
+        return messages
+    }
+
+    func squadSend(connectionID: UUID, body: String, requestID: UUID) async throws -> SquadMessage {
+        struct Parameters: Encodable {
+            let p_connection_id: UUID
+            let p_body: String
+            let p_request_id: UUID
+        }
+        let transport = try await authenticatedTransport()
+        let messages: [SquadMessage] = try await transport.rpc("squad_message_send", params: Parameters(
+            p_connection_id: connectionID, p_body: body, p_request_id: requestID
+        )).execute().value
+        try verifyAccount()
+        guard let message = messages.first else { throw URLError(.badServerResponse) }
+        return message
+    }
+}

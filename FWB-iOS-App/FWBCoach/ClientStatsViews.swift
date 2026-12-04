@@ -716,6 +716,9 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
     case leanMass
     case waist
     case chest
+    case hips
+    case arm
+    case thigh
 
     var id: String { rawValue }
 
@@ -727,6 +730,9 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .leanMass: "DEXA lean mass"
         case .waist: "Waist"
         case .chest: "Chest"
+        case .hips: "Hips"
+        case .arm: "Arm"
+        case .thigh: "Thigh"
         }
     }
 
@@ -736,8 +742,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .bodyfat: "Body fat"
         case .muscleMass: "Muscle"
         case .leanMass: "Lean mass"
-        case .waist: "Waist"
-        case .chest: "Chest"
+        case .waist, .chest, .hips, .arm, .thigh: title
         }
     }
 
@@ -745,7 +750,7 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         switch self {
         case .bodyweight, .muscleMass, .leanMass: "lb"
         case .bodyfat: "%"
-        case .waist, .chest: "in"
+        case .waist, .chest, .hips, .arm, .thigh: "in"
         }
     }
 
@@ -757,16 +762,259 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         case .leanMass: entry.leanMass
         case .waist: entry.measurements["waist"]
         case .chest: entry.measurements["chest"]
+        case .hips: entry.measurements["hips"]
+        case .arm: entry.measurements["arm"] ?? entry.measurements["arms"]
+        case .thigh: entry.measurements["thigh"] ?? entry.measurements["thighs"]
         }
+    }
+
+    @MainActor
+    func points(in entries: [ClientMeasurementEntry]) -> [ClientStatsPoint] {
+        entries.compactMap { entry in
+            guard let date = ClientStatsStore.apiDateFormatter.date(from: entry.entryDate),
+                  let value = value(in: entry), value.isFinite else { return nil }
+            return ClientStatsPoint(id: entry.id, date: date, value: value)
+        }
+        .sorted { $0.date < $1.date }
     }
 }
 
 private struct ClientStatsPoint: Identifiable {
-    let entry: ClientMeasurementEntry
+    let id: UUID
     let date: Date
     let value: Double
+}
 
-    var id: UUID { entry.id }
+private struct ClientMeasurementTrendChart: View {
+    let metric: ClientStatsMetric
+    let points: [ClientStatsPoint]
+
+    var body: some View {
+        Chart(points) { point in
+            LineMark(
+                x: .value("Date", point.date),
+                y: .value(metric.title, point.value)
+            )
+            .foregroundStyle(Color.fwbLime)
+            .lineStyle(StrokeStyle(lineWidth: 3))
+            .interpolationMethod(.catmullRom)
+
+            PointMark(
+                x: .value("Date", point.date),
+                y: .value(metric.title, point.value)
+            )
+            .foregroundStyle(Color.fwbLime)
+            .symbolSize(42)
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Color.fwbLine.opacity(0.45))
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) { _ in
+                AxisGridLine().foregroundStyle(Color.fwbLine.opacity(0.45))
+                AxisValueLabel().foregroundStyle(Color.fwbMuted)
+            }
+        }
+    }
+}
+
+struct ClientProfileInsightCard<Details: View>: View {
+    let title: String
+    let icon: String
+    let summary: String?
+    let summaryDescription: String?
+    var summaryColor: Color = .fwbMuted
+    let identifier: String
+    @ViewBuilder let details: () -> Details
+
+    @State private var isExpanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: icon)
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbHeading)
+                        .accessibilityHidden(true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            titleText.fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            summaryText.fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            titleText
+                            summaryText
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(FWBFont.caption2.weight(.semibold))
+                        .foregroundStyle(Color.fwbMuted)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .padding(.vertical, 8)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue([summaryDescription ?? summary, isExpanded ? "Expanded" : "Collapsed"]
+                .compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("\(identifier).disclosure")
+
+            if isExpanded {
+                details()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
+            }
+            FWBRule()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Color.fwbWarmWhite)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var titleText: some View {
+        Text(title).font(FWBFont.footnote.weight(.semibold))
+    }
+
+    @ViewBuilder private var summaryText: some View {
+        if let summary {
+            Text(summary)
+                .font(FWBFont.caption.weight(.semibold))
+                .foregroundStyle(summaryColor)
+                .monospacedDigit()
+        }
+    }
+
+}
+
+@MainActor
+struct ClientProfileMeasurementsCard: View {
+    let account: SignedInAccount
+    private let dexaStore: ClientDexaStore?
+
+    @Environment(\.clientNavigationTabIsSelected) private var isSelected
+    @StateObject private var store: ClientStatsStore
+    @State private var selectedMetric: ClientStatsMetric = .bodyweight
+    @State private var isEditing = false
+
+    init(account: SignedInAccount, store: ClientStatsStore? = nil, dexaStore: ClientDexaStore? = nil) {
+        self.account = account
+        self.dexaStore = dexaStore
+        _store = StateObject(wrappedValue: store ?? ClientStatsStore())
+    }
+
+    var body: some View {
+        let metrics = ClientStatsMetric.allCases.compactMap { metric in
+            store.measurements.lazy.compactMap { metric.value(in: $0) }.first.map { (metric: metric, value: $0) }
+        }
+        let selected = metrics.first(where: { $0.metric == selectedMetric }) ?? metrics.first
+        let summary = selected.map { display($0.value, metric: $0.metric) }
+        ClientProfileInsightCard(
+            title: "Stats & Measurements", icon: "ruler", summary: summary,
+            summaryDescription: selected.map { "\($0.metric.title): \(display($0.value, metric: $0.metric))" },
+            identifier: "profile.measurements"
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let metric = selected?.metric {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(metrics, id: \.metric) { item in
+                                Button {
+                                    selectedMetric = item.metric
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.metric.shortTitle)
+                                            .font(FWBFont.caption.weight(.semibold))
+                                            .foregroundStyle(Color.fwbMuted)
+                                        Text(display(item.value, metric: item.metric))
+                                            .font(FWBFont.footnote.weight(.bold))
+                                            .monospacedDigit()
+                                    }
+                                    .frame(minWidth: 72, minHeight: 44, alignment: .leading)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .strokeBorder(item.metric == metric ? Color.fwbLime : Color.fwbLine)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(item.metric == metric ? .isSelected : [])
+                            }
+                        }
+                    }
+                    ClientMeasurementTrendChart(metric: metric, points: metric.points(in: store.measurements))
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .frame(height: 110)
+                        .accessibilityLabel("\(metric.title) trend")
+                } else {
+                    switch store.state {
+                    case .idle, .loading: ProgressView("Loading measurements")
+                    case .loaded: message("Add a measurement to start tracking your progress.")
+                    case .offline(let reason), .failed(let reason): message(reason)
+                    }
+                }
+
+                if let feedback = store.message { message(feedback) }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { editButton; fullPageLink }
+                    VStack(alignment: .leading, spacing: 0) { editButton; fullPageLink }
+                }
+                .buttonStyle(.plain)
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbLime)
+            }
+        }
+        .task(id: isSelected) {
+            guard isSelected else { return }
+            await store.reload(email: account.email)
+        }
+        .sheet(isPresented: $isEditing) {
+            MeasurementEntrySheet(account: account, store: store)
+        }
+    }
+
+    private var editButton: some View {
+        Button { isEditing = true } label: {
+            Label("Update Measurements", systemImage: "square.and.pencil")
+                .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("profile.measurements.update")
+    }
+
+    private var fullPageLink: some View {
+        NavigationLink {
+            ClientStatsView(account: account, store: store, dexaStore: dexaStore)
+        } label: {
+            Text("View Full Stats").frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("profile.measurements.fullPage")
+    }
+
+    private func display(_ value: Double, metric: ClientStatsMetric) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(metric.unit)"
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(FWBFont.footnote)
+            .foregroundStyle(Color.fwbMuted)
+    }
 }
 
 @MainActor
@@ -820,8 +1068,7 @@ struct ClientStatsSnapshotView: View {
                                     .foregroundStyle(Color.fwbMuted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color.fwbSurfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                            .padding(.vertical, 6)
                         }
                     }
                 case .offline(let message), .failed(let message):
@@ -841,11 +1088,11 @@ struct ClientStatsSnapshotView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.fwbLime)
             }
-            .padding(20)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .background(Color.fwbBackground)
-        .navigationTitle("Progress snapshot")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Progress snapshot"))
         .task { await store.loadIfNeeded(email: account.email) }
     }
 }
@@ -853,7 +1100,12 @@ struct ClientStatsSnapshotView: View {
 @MainActor
 struct ClientStatsPreviewCard: View {
     let account: SignedInAccount
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var store = ClientStatsStore()
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     private struct MetricPreview: Identifiable {
         let metric: ClientStatsMetric
@@ -899,19 +1151,15 @@ struct ClientStatsPreviewCard: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
             case .loaded:
-                HStack(alignment: .top, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(latestMetrics) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.metric.shortTitle)
                                 .font(FWBFont.caption)
                                 .foregroundStyle(Color.fwbMuted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
                             Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.metric.unit)")
                                 .font(FWBFont.footnote.weight(.bold))
                                 .foregroundStyle(Color.fwbHeading)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -922,7 +1170,7 @@ struct ClientStatsPreviewCard: View {
                     .foregroundStyle(Color.fwbMuted)
             }
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task { await store.loadIfNeeded(email: account.email) }
     }
 }
@@ -949,12 +1197,7 @@ struct ClientStatsView: View {
     }
 
     private var chartPoints: [ClientStatsPoint] {
-        store.measurements.compactMap { entry in
-            guard let date = ClientStatsStore.apiDateFormatter.date(from: entry.entryDate),
-                  let value = selectedMetric.value(in: entry) else { return nil }
-            return ClientStatsPoint(entry: entry, date: date, value: value)
-        }
-        .sorted { $0.date < $1.date }
+        selectedMetric.points(in: store.measurements)
     }
 
     var body: some View {
@@ -987,8 +1230,7 @@ struct ClientStatsView: View {
                 }
             }
         }
-        .navigationTitle("Stats & measurements")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Stats & measurements"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1062,19 +1304,20 @@ struct ClientStatsView: View {
                         .font(FWBFont.footnote.weight(.semibold))
                         .foregroundStyle(statusColor(for: message))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
                 }
 
-                ClientDexaEntryCard { presentedSheet = .dexa }
+                FWBRule()
+                ClientDexaEntrySection { presentedSheet = .dexa }
+                FWBRule()
                 progressPhotosSection
+                FWBRule()
                 measurementChartSection
+                FWBRule()
                 measurementHistorySection
             }
-            .padding(16)
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll()
         .refreshable {
             await store.reload(email: account.email)
         }
@@ -1106,9 +1349,7 @@ struct ClientStatsView: View {
                     .font(FWBFont.footnote.weight(.semibold))
                     .foregroundStyle(Color.fwbLime)
                 }
-                .padding(12)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                .padding(.vertical, 8)
             }
 
             if store.photos.isEmpty {
@@ -1128,10 +1369,7 @@ struct ClientStatsView: View {
                         }
                         .foregroundStyle(Color.fwbLime)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 26)
-                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                        .padding(.vertical, 16)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1197,9 +1435,7 @@ struct ClientStatsView: View {
                         .foregroundStyle(Color.fwbMuted)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 190)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
+                .padding(.vertical, 16)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let latest = chartPoints.last {
@@ -1212,40 +1448,9 @@ struct ClientStatsView: View {
                         }
                     }
 
-                    Chart(chartPoints) { point in
-                        LineMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.title, point.value)
-                        )
-                        .foregroundStyle(Color.fwbLime)
-                        .lineStyle(StrokeStyle(lineWidth: 3))
-                        .interpolationMethod(.catmullRom)
-
-                        PointMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.title, point.value)
-                        )
-                        .foregroundStyle(Color.fwbLime)
-                        .symbolSize(42)
-                    }
-                    .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                            AxisGridLine().foregroundStyle(Color.fwbLine.opacity(0.45))
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                    }
-                    .chartYAxis {
-                        AxisMarks(position: .leading) { _ in
-                            AxisGridLine().foregroundStyle(Color.fwbLine.opacity(0.45))
-                            AxisValueLabel().foregroundStyle(Color.fwbMuted)
-                        }
-                    }
-                    .frame(height: 210)
+                    ClientMeasurementTrendChart(metric: selectedMetric, points: chartPoints)
+                        .frame(height: 210)
                 }
-                .padding(18)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
             }
         }
     }
@@ -1259,7 +1464,6 @@ struct ClientStatsView: View {
                     .font(FWBFont.subheadline)
                     .foregroundStyle(Color.fwbMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fwbCard()
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(store.measurements.prefix(12).enumerated()), id: \.element.id) { index, entry in
@@ -1269,8 +1473,6 @@ struct ClientStatsView: View {
                         }
                     }
                 }
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.fwbLine, lineWidth: 1) }
             }
         }
     }
@@ -1361,11 +1563,11 @@ private struct MeasurementHistoryRow: View {
                 Text(summary)
                     .font(FWBFont.footnote)
                     .foregroundStyle(Color.fwbMuted)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
         }
-        .padding(16)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1467,8 +1669,7 @@ private struct MeasurementEntrySheet: View {
                 .padding(16)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Add measurements")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Add measurements"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1659,8 +1860,7 @@ private struct ProgressPhotoEntrySheet: View {
                 .padding(16)
             }
             .background(Color.fwbBackground)
-            .navigationTitle("Add photo")
-            .navigationBarTitleDisplayMode(.inline)
+            .fwbInlinePageTitle(Text("Add photo"))
             .toolbarBackground(Color.fwbBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1715,9 +1915,11 @@ struct ClientStatsSmokeHarness: View {
         id: UUID(uuidString: "c0a7f519-d71a-4d9f-bb4e-63a77e402dde")!,
         email: "stats-smoke@example.invalid"
     )
+    private let showsProfile: Bool
     @StateObject private var store: ClientStatsStore
 
-    init() {
+    init(showsProfile: Bool = false) {
+        self.showsProfile = showsProfile
         let initialMutation = PendingMeasurementMutation(
             clientEmail: "stats-smoke@example.invalid",
             entryDate: "2026-08-25",
@@ -1732,14 +1934,33 @@ struct ClientStatsSmokeHarness: View {
             id: UUID(uuidString: "ba2146f1-eb5e-41ae-9c38-131d5a4f55cc")!,
             mutation: initialMutation
         )
+        var measurements = [initialEntry]
+        if showsProfile {
+            let earlierMutation = PendingMeasurementMutation(
+                clientEmail: initialMutation.clientEmail,
+                entryDate: "2026-07-25",
+                bodyweight: 166,
+                bodyfat: 15,
+                muscleMass: nil,
+                measurements: ["waist": 32.5],
+                goalNote: "",
+                expectedRemoteUpdatedAt: nil
+            )
+            measurements.append(ClientMeasurementEntry(id: earlierMutation.id, mutation: earlierMutation))
+        }
 
         _store = StateObject(
             wrappedValue: ClientStatsStore(
-                measurementLoader: { _ in [initialEntry] },
+                client: SupabaseClient(supabaseURL: URL(string: "https://stats-smoke.example.invalid")!, supabaseKey: "smoke"),
+                measurementLoader: { _ in measurements },
                 photoLoader: { _ in [] },
-                signedPhotoURLLoader: { _ in URL(string: "https://example.invalid/photo.jpg")! },
                 measurementSynchronizer: { mutation in
-                    ClientMeasurementEntry(id: mutation.id, mutation: mutation)
+                    let previous = measurements.first { $0.entryDate == mutation.entryDate }
+                    let saved = ClientMeasurementEntry(id: previous?.id ?? mutation.id, mutation: mutation, preserving: previous)
+                    measurements.removeAll { $0.entryDate == saved.entryDate }
+                    measurements.append(saved)
+                    measurements.sort { $0.entryDate > $1.entryDate }
+                    return saved
                 },
                 retriesPendingMeasurements: false
             )
@@ -1747,11 +1968,21 @@ struct ClientStatsSmokeHarness: View {
     }
 
     var body: some View {
+        let dexaStore = ClientDexaStore(accountID: account.id, email: account.email, repository: ClientDexaAuditRepository())
         NavigationStack {
-            ClientStatsView(
-                account: account, store: store,
-                dexaStore: ClientDexaStore(accountID: account.id, email: account.email, repository: ClientDexaAuditRepository())
-            )
+            if showsProfile {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Sample Profile").font(FWBFont.title2.weight(.bold))
+                        ClientProfileMeasurementsCard(account: account, store: store, dexaStore: dexaStore)
+                    }
+                    .padding(FWBLayout.pagePadding)
+                }
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .fwbInlinePageTitle(Text("Profile"))
+            } else {
+                ClientStatsView(account: account, store: store, dexaStore: dexaStore)
+            }
         }
     }
 }

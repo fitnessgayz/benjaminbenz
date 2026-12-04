@@ -150,7 +150,7 @@ enum WorkoutSequencePlanner {
         return labels
     }
 
-    private static func groupLetter(_ number: Int) -> String {
+    static func groupLetter(_ number: Int) -> String {
         var number = max(number, 1)
         var letter = ""
         while number > 0 {
@@ -204,6 +204,7 @@ enum WorkoutSequencePlanner {
         for format: CustomWorkoutFormat,
         exercises: [Exercise]
     ) -> [String: WorkoutGroupAssignment] {
+        let exercises = exercises.filter { $0.code != "CARDIO" }
         switch format {
         case .single:
             return [:]
@@ -269,9 +270,10 @@ enum WorkoutSequencePlanner {
     static func inferredAssignments(for workout: Workout) -> [String: WorkoutGroupAssignment] {
         let format = workout.format.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        if format == WorkoutGroupKind.circuit.rawValue, workout.exercises.count > 1 {
+        let strengthExercises = workout.exercises.filter { $0.code.caseInsensitiveCompare("CARDIO") != .orderedSame }
+        if format == WorkoutGroupKind.circuit.rawValue, strengthExercises.count > 1 {
             let assignment = WorkoutGroupAssignment(id: "CIRCUIT", kind: .circuit, label: "Circuit")
-            return Dictionary(uniqueKeysWithValues: workout.exercises.map { ($0.id, assignment) })
+            return Dictionary(uniqueKeysWithValues: strengthExercises.map { ($0.id, assignment) })
         }
 
         guard format == WorkoutGroupKind.superset.rawValue || format.isEmpty else { return [:] }

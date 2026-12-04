@@ -41,7 +41,7 @@ struct ProfilePhotoAccountCard: View {
                             .foregroundStyle(Color.fwbBackground)
                             .frame(width: 24, height: 24)
                             .background(Color.fwbLime, in: Circle())
-                            .overlay { Circle().stroke(Color.fwbCard, lineWidth: 2) }
+                            .overlay { Circle().stroke(Color.fwbBackground, lineWidth: 2) }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text((clientName?.isEmpty == false ? clientName : nil) ?? account.email)
@@ -100,7 +100,7 @@ struct ProfilePhotoAccountCard: View {
                 }
             }
         }
-        .fwbCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: account.id) { await store.load() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await store.load() } }

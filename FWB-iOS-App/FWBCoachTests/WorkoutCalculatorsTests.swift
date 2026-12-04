@@ -3,6 +3,144 @@ import UIKit
 @testable import FWBCoach
 
 final class WorkoutCalculatorsTests: XCTestCase {
+    func testSimpleCalculatorAddsPlateWeightsExactlyAsEntered() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(4)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(2)
+        calculator.digit(5)
+        calculator.add()
+        calculator.digit(5)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "45 + 25 + 5")
+        XCTAssertEqual(calculator.display, "75")
+    }
+
+    func testSimpleCalculatorKeepsDecimalsExactAndEditsCurrentEntry() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.decimal()
+        calculator.digit(1)
+        calculator.digit(9)
+        calculator.backspace()
+        calculator.add()
+        calculator.add()
+        calculator.decimal()
+        calculator.decimal()
+        calculator.digit(2)
+        calculator.equals()
+
+        XCTAssertEqual(calculator.expression, "0.1 + 0.2")
+        XCTAssertEqual(calculator.display, "0.3")
+    }
+
+    func testSimpleCalculatorCanContinueFromAResultOrStartFresh() {
+        var calculator = SimpleWorkoutCalculator()
+
+        calculator.digit(5)
+        calculator.add()
+        calculator.equals()
+        calculator.equals()
+        XCTAssertEqual(calculator.display, "5")
+
+        calculator.add()
+        calculator.digit(2)
+        calculator.equals()
+        XCTAssertEqual(calculator.expression, "5 + 2")
+        XCTAssertEqual(calculator.display, "7")
+
+        calculator.digit(3)
+        XCTAssertEqual(calculator.display, "3")
+        XCTAssertEqual(calculator.expression, "")
+    }
+
+    func testInlineCardioSavesDistanceAndCaloriesUsingTheExistingTimedRecord() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Treadmill walk", minutes: "12", seconds: "30"))
+        let draft = try XCTUnwrap(entry.draft(distance: "1,25", calories: "110"))
+        XCTAssertEqual(draft.exerciseCode, "CARDIO")
+        XCTAssertEqual(draft.exerciseName, "Treadmill walk")
+        XCTAssertEqual(draft.setType, .timed)
+        XCTAssertEqual(draft.durationValue, 750)
+        XCTAssertEqual(draft.repsValue, 1.25)
+        XCTAssertEqual(CardioLogCodec.parseNotes(draft.notes).calories, "110")
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+    }
+
+    func testInlineCardioCanSkipBothDetailsAndRejectInvalidInput() throws {
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Bike", minutes: "", seconds: "45"))
+        let skipped = try XCTUnwrap(entry.draft(distance: "", calories: ""))
+        XCTAssertEqual(skipped.durationValue, 45)
+        XCTAssertTrue(skipped.reps.isEmpty)
+        XCTAssertTrue(skipped.notes.isEmpty)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: skipped))
+        XCTAssertNil(entry.draft(distance: "-1", calories: ""))
+        XCTAssertNil(entry.draft(distance: "", calories: "text"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "0", seconds: "0"))
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Bike", minutes: "1", seconds: "60"))
+    }
+
+    func testInlineCardioOffersIndoorAndOutdoorRunAndPreservesCustomNames() throws {
+        for name in ["Indoor run", "Outdoor run"] {
+            XCTAssertTrue(WorkoutInlineCardioEntry.activities.contains(name))
+            let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: name, minutes: "1", seconds: ""))
+            XCTAssertEqual(entry.exercise.name, name)
+        }
+        XCTAssertFalse(WorkoutInlineCardioEntry.activities.contains("Run"))
+        XCTAssertEqual(WorkoutInlineCardioEntry(activity: "Run", minutes: "1", seconds: "")?.exercise.name, "Run")
+        XCTAssertNil(WorkoutInlineCardioEntry(activity: "Other", minutes: "1", seconds: "", customName: " \n"))
+        let custom = try XCTUnwrap(
+            WorkoutInlineCardioEntry(activity: "Other", minutes: "1", seconds: "", customName: " HIIT ")
+        )
+        XCTAssertEqual(custom.exercise.name, "HIIT")
+        XCTAssertTrue(custom.supportsDistance)
+    }
+
+    func testInlineHIITCompletesWithoutAFinalRestAndLogsIntervalDetails() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let plan = FWBHIITPlan(workSeconds: 40, restSeconds: 20, rounds: 8)
+        let session = FWBHIITSession(plan: plan, startedAt: start)
+        XCTAssertEqual(session.progress(at: start).phase, .work)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(40)).phase, .rest)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(459)).round, 8)
+        XCTAssertEqual(session.progress(at: start.addingTimeInterval(459)).phase, .work)
+
+        let summary = try XCTUnwrap(session.summary(at: start.addingTimeInterval(460)))
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(completedHIIT: summary))
+        let draft = try XCTUnwrap(entry.draft(distance: "2.0", calories: "140"))
+        XCTAssertFalse(entry.supportsDistance)
+        XCTAssertEqual(draft.exerciseName, "HIIT")
+        XCTAssertEqual(draft.setType, .timed)
+        XCTAssertEqual(draft.durationValue, 460)
+        XCTAssertTrue(draft.reps.isEmpty)
+        XCTAssertNil(WorkoutParityModel.validationMessage(for: draft))
+        let details = CardioLogCodec.parseDetails(draft.notes)
+        XCTAssertEqual(details.mode, "intervals")
+        XCTAssertEqual(details.workSeconds, "40")
+        XCTAssertEqual(details.restSeconds, "20")
+        XCTAssertEqual(details.rounds, "8")
+        XCTAssertEqual(details.calories, "140")
+        XCTAssertNotNil(entry.draft(distance: "", calories: ""))
+    }
+
+    func testInlineHIITWithZeroRestCuesSeparateSetsAndSkipsIncompleteSessions() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let plan = FWBHIITPlan(workSeconds: 3, restSeconds: 0, rounds: 2)
+        var session = FWBHIITSession(plan: plan, startedAt: start)
+        let first = session.progress(at: start)
+        let second = session.progress(at: start.addingTimeInterval(3))
+        XCTAssertEqual(second.phase, .work)
+        XCTAssertEqual(second.round, 2)
+        XCTAssertNotEqual(first.intervalIndex, second.intervalIndex)
+        XCTAssertNotNil(session.summary(at: start.addingTimeInterval(6)).flatMap(WorkoutInlineCardioEntry.init(completedHIIT:)))
+
+        session.end(at: start.addingTimeInterval(3))
+        let partial = try XCTUnwrap(session.summary(at: start.addingTimeInterval(6)))
+        XCTAssertNil(WorkoutInlineCardioEntry(completedHIIT: partial))
+    }
+
     func testOneRepMaxUsesEpleyFormula() throws {
         let estimate = try XCTUnwrap(OneRepMaxCalculator.estimate(weight: 225, reps: 5))
 
@@ -36,6 +174,83 @@ final class WorkoutCalculatorsTests: XCTestCase {
     func testRepBasedRecommendationRejectsUnsupportedRanges() {
         XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 0, repRange: 8...12))
         XCTAssertNil(OneRepMaxCalculator.recommendation(oneRepMax: 200, repRange: 31...35))
+    }
+
+    func testPRLoadsUseActualHipThrustBestForWarmUpsAndWorkingSets() throws {
+        let name = "Hip Thrust Machine"
+        let estimate = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: name, record: prRecord(exerciseName: name, weight: 410, reps: 6)
+        ))
+
+        XCTAssertEqual(estimate.oneRepMax, 492, accuracy: 0.001)
+        XCTAssertEqual(WorkoutPRLoadEstimate.warmUpPercentages, [40, 50, 60])
+        XCTAssertEqual(WorkoutPRLoadEstimate.workingPercentages, [70, 75, 80, 85, 90])
+        XCTAssertEqual(WorkoutPRLoadEstimate.warmUpPercentages.map { estimate.weight(at: $0) }, [195, 245, 295])
+        XCTAssertEqual(WorkoutPRLoadEstimate.workingPercentages.map { estimate.weight(at: $0) }, [345, 370, 395, 420, 445])
+    }
+
+    func testPRLoadsKeepSmallWeightsAndRoundHeavyWeightsToFivePounds() throws {
+        let light = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 8.76, reps: 1)
+        ))
+        XCTAssertEqual(light.oneRepMax, 8.76)
+        XCTAssertEqual(light.weight(at: 85), 7.45, accuracy: 0.001)
+
+        let mixed = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 24, reps: 1)
+        ))
+        XCTAssertEqual(mixed.weight(at: 40), 9.6, accuracy: 0.001)
+        XCTAssertEqual(mixed.weight(at: 50), 10)
+
+        let heavy = try XCTUnwrap(WorkoutPRLoadEstimate(
+            exerciseName: "Bench Press", record: prRecord(weight: 525, reps: 10)
+        ))
+        XCTAssertEqual(heavy.oneRepMax, 700, accuracy: 0.001)
+        XCTAssertEqual(heavy.weight(at: 90), 630)
+    }
+
+    func testPRLoadsRejectInvalidOrUnsupportedSourceMetrics() {
+        let records = [
+            prRecord(weight: 0),
+            prRecord(weight: -5),
+            prRecord(weight: .nan),
+            prRecord(weight: .infinity),
+            prRecord(weight: .greatestFiniteMagnitude, reps: 6),
+            prRecord(reps: nil),
+            prRecord(reps: 0),
+            prRecord(reps: 2.5),
+            prRecord(reps: 11),
+            prRecord(reps: .infinity),
+            prRecord(reps: .nan),
+            prRecord(setType: .timed),
+            prRecord(setType: .warmUp),
+            prRecord(exerciseCode: "CARDIO")
+        ]
+        for record in records {
+            XCTAssertNil(WorkoutPRLoadEstimate(exerciseName: record.exerciseName, record: record))
+        }
+    }
+
+    func testPRLoadsRejectAssistanceFromEitherExerciseName() {
+        XCTAssertNil(WorkoutPRLoadEstimate(
+            exerciseName: "Dip", record: prRecord(exerciseName: "Machine Assisted Dip")
+        ))
+        XCTAssertNil(WorkoutPRLoadEstimate(
+            exerciseName: "Assisted Pull-Up", record: prRecord(exerciseName: "Pull-Up")
+        ))
+    }
+
+    private func prRecord(
+        exerciseName: String = "Bench Press",
+        weight: Double = 225,
+        reps: Double? = 5,
+        setType: WorkoutSetType = .working,
+        exerciseCode: String = "A1"
+    ) -> WorkoutHistoryRecord {
+        WorkoutHistoryRecord(
+            entryDate: "2026-11-08", workoutTitle: "Strength", exerciseCode: exerciseCode,
+            exerciseName: exerciseName, setNumber: 1, weightUsed: weight, reps: reps, notes: nil, setType: setType
+        )
     }
 
     func testPoundPlateBreakdownIsPerSideAndExact() {
@@ -599,7 +814,68 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         XCTAssertEqual(first.session, session)
     }
 
-    func testSeedPreservesSetValuesButNeverSourceSetIdentityOrCompletion() throws {
+    func testRepeatedWorkoutShowsSavedHistoryAndPRBeforeFullHistoryLoads() throws {
+        let priorSet = record(gym: "Downtown Gym")
+        let source = sourceSession(records: [priorSet])
+        let exercise = try XCTUnwrap(WorkoutHistoryCopyPlan(session: source).workout.exercises.first)
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home")
+        let history = WorkoutHistoryCopyPlan.referenceHistory([], including: source)
+        let reference = WorkoutEntryReferenceData.make(exercises: [exercise], suggestedExercises: [],
+            approvedExercises: [], historyNames: [], history: history, gymName: initialGym.name,
+            before: source.entryDate, excluding: UUID())
+
+        XCTAssertEqual(initialGym.name, "Downtown Gym")
+        XCTAssertTrue(initialGym.wasChosen)
+        XCTAssertNotEqual(exercise.code, priorSet.exerciseCode)
+        XCTAssertEqual(reference.historyForDisplay(selectedGym: initialGym.name), [source])
+        XCTAssertEqual(reference.previousRecord(for: exercise, setNumber: 1), priorSet)
+        XCTAssertEqual(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: initialGym.name), priorSet)
+        XCTAssertNil(reference.displayedPersonalRecord(for: exercise, setType: .working, selectedGym: "Home"))
+        XCTAssertEqual(WorkoutHistoryCopyPlan.referenceHistory([source], including: source), [source])
+    }
+
+    func testRepeatWithoutASavedGymDoesNotApplyAnUnrelatedDefault() {
+        let source = sourceSession(records: [record()])
+        let repeated = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home")
+        let fresh = WorkoutHistoryCopyPlan.initialGym(for: nil, defaultGym: "Home")
+        XCTAssertEqual(repeated.name, "")
+        XCTAssertFalse(repeated.wasChosen)
+        XCTAssertEqual(fresh.name, "Home")
+        XCTAssertFalse(fresh.wasChosen)
+    }
+
+    func testRepeatPreservesUnambiguousGymWithUntaggedLegacySets() {
+        let source = sourceSession(records: [
+            record(gym: " "),
+            record(setNumber: 2, gym: " Downtown  Gym "),
+            record(setNumber: 3, gym: "downtown gym")
+        ])
+        let initialGym = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Uptown Gym")
+        XCTAssertEqual(initialGym.name, "Downtown Gym")
+        XCTAssertTrue(initialGym.wasChosen)
+
+        let mixed = sourceSession(records: source.records + [record(setNumber: 4, gym: "Uptown Gym")])
+        let mixedGym = WorkoutHistoryCopyPlan.initialGym(for: mixed, defaultGym: "Uptown Gym")
+        XCTAssertEqual(mixedGym.name, "")
+        XCTAssertFalse(mixedGym.wasChosen)
+    }
+
+    func testRepeatGymConfirmationOverridesTheSourceWithoutChangingItsHistory() {
+        let source = sourceSession(records: [record(gym: "Downtown Gym")])
+        let plan = WorkoutHistoryCopyPlan(session: source, confirmedGym: " Uptown  Gym ")
+        let chosenGym = WorkoutHistoryCopyPlan.initialGym(
+            for: plan.session, defaultGym: "Home", confirmedGym: plan.confirmedGym
+        )
+        XCTAssertEqual(chosenGym.name, "Uptown Gym")
+        XCTAssertTrue(chosenGym.wasChosen)
+        XCTAssertEqual(plan.session.gymName, "Downtown Gym")
+
+        let skipped = WorkoutHistoryCopyPlan.initialGym(for: source, defaultGym: "Home", confirmedGym: "")
+        XCTAssertEqual(skipped.name, "")
+        XCTAssertTrue(skipped.wasChosen)
+    }
+
+    func testSeedPreservesSetTypeWithBlankValuesAndFreshIdentity() throws {
         let sourceID = UUID()
         let source = record(setID: sourceID, setType: .timed, duration: 45)
         let session = sourceSession(records: [source])
@@ -607,12 +883,12 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         let draft = try XCTUnwrap(WorkoutHistoryCopyPlan.seedDrafts(session: session, exercises: plan.workout.exercises).first)
         XCTAssertNotEqual(draft.id, sourceID)
         XCTAssertFalse(draft.isCompleted)
-        XCTAssertEqual(draft.weight, "25")
-        XCTAssertEqual(draft.reps, "8")
-        XCTAssertEqual(draft.duration, "45")
-        XCTAssertEqual(draft.notes, "Controlled tempo")
-        XCTAssertEqual(draft.effortScale, .rir)
-        XCTAssertEqual(draft.effort, "2")
+        XCTAssertTrue(draft.weight.isEmpty)
+        XCTAssertTrue(draft.reps.isEmpty)
+        XCTAssertTrue(draft.duration.isEmpty)
+        XCTAssertTrue(draft.notes.isEmpty)
+        XCTAssertNil(draft.effortScale)
+        XCTAssertTrue(draft.effort.isEmpty)
         XCTAssertEqual(draft.setType, .timed)
         XCTAssertEqual(draft.exerciseCode, plan.workout.exercises.first?.code)
     }
@@ -666,10 +942,10 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout", records: records)
     }
 
-    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1, setType: WorkoutSetType = .working, duration: Double? = nil) -> WorkoutHistoryRecord {
+    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1, setType: WorkoutSetType = .working, duration: Double? = nil, gym: String? = nil) -> WorkoutHistoryRecord {
         WorkoutHistoryRecord(
             sessionID: UUID(), setID: setID, entryDate: "2026-09-20", workoutTitle: "Custom workout",
-            exerciseCode: code, exerciseName: name, setNumber: setNumber, weightUsed: 25, reps: 8,
+            exerciseCode: code, exerciseName: name, gymName: gym, setNumber: setNumber, weightUsed: 25, reps: 8,
             notes: "Controlled tempo", completedAt: Date(), effortScale: .rir, effortValue: 2,
             setType: setType, durationSeconds: duration
         )
@@ -677,6 +953,35 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
 }
 
 final class ExerciseMediaTests: XCTestCase {
+    func testMotionURLAcceptsOnlyApprovedProjectArtwork() {
+        let approved = "\(AppConfiguration.supabaseURL.absoluteString)/storage/v1/object/public/exercise-images/approved/2026-11-12/"
+        XCTAssertNotNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-webp/hip-thrust-machine-benjamin.webp"))
+        XCTAssertNotNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-gif/fixture.gif"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved + "webp-768/hip-thrust-machine-benjamin.webp"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved + "motion-webp/fixture.webp?redirect=example.com"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL(approved.replacingOccurrences(of: AppConfiguration.supabaseURL.host!, with: "other.supabase.co") + "motion-webp/fixture.webp"))
+        XCTAssertNil(ExerciseMediaURL.approvedMotionURL("file:///tmp/fixture.webp"))
+    }
+
+    func testMotionDecodesTimedWebPAndGIFFrames() throws {
+        // Two different 2×2 frames, lasting 100 ms and 300 ms.
+        let fixtures = [
+            "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAAAsAQAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA",
+            "R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBHgABACwAAAAAAgACAIEAAP8AAAAAAAAAAAAIBgABCAQQEAA7"
+        ]
+        for fixture in fixtures {
+            let data = try XCTUnwrap(Data(base64Encoded: fixture))
+            let clip = try XCTUnwrap(ExerciseMotionClip.decode(data: data))
+            XCTAssertEqual(clip.frames.count, 2)
+            XCTAssertEqual(clip.duration, 0.4, accuracy: 0.002)
+            XCTAssertEqual(clip.frameIndex(at: 0.05), 0)
+            XCTAssertEqual(clip.frameIndex(at: 0.15), 1)
+            XCTAssertEqual(clip.frameIndex(at: 0.45), 0)
+        }
+        XCTAssertNil(ExerciseMotionClip.decode(data: Data(repeating: 0, count: ExerciseMotionClip.maximumBytes + 1)))
+        XCTAssertNil(ExerciseMotionClip.decode(data: Data("bad image".utf8)))
+    }
+
     func testPhotoBoundsKeepBothPosesAndRemovePaddedWhiteMatte() throws {
         let first = CGRect(x: 30, y: 54, width: 208, height: 292)
         let second = CGRect(x: 246, y: 54, width: 214, height: 292)
@@ -688,6 +993,59 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertEqual(crop.maxX, 460 / 800.0, accuracy: 0.002)
         XCTAssertEqual(crop.minY, 54 / 400.0, accuracy: 0.002)
         XCTAssertEqual(crop.maxY, 346 / 400.0, accuracy: 0.002)
+    }
+
+    func testCompactArtworkKeepsOnlyTheFirstRecognizedPhotoPanel() throws {
+        let first = CGRect(x: 30, y: 54, width: 208, height: 292)
+        let second = CGRect(x: 246, y: 54, width: 214, height: 292)
+        let pair = try photoBoundsFixture(background: .white, panels: [first, second])
+        let crop = try XCTUnwrap(ExercisePhotoPanelBounds.normalizedCropRect(in: pair, firstPoseOnly: true))
+
+        XCTAssertEqual(crop.minX, first.minX / 800, accuracy: 0.002)
+        XCTAssertGreaterThanOrEqual(crop.maxX, first.maxX / 800)
+        XCTAssertLessThanOrEqual(crop.maxX, second.minX / 800)
+
+        let single = try photoBoundsFixture(background: .white, panels: [first.union(second)])
+        XCTAssertEqual(ExercisePhotoPanelBounds.normalizedCropRect(in: single, firstPoseOnly: true),
+                       ExercisePhotoPanelBounds.normalizedCropRect(in: single))
+    }
+
+    func testCompactAnatomyCropsReviewedPairsAndLeavesSinglePosesIntact() throws {
+        let startPose = CGRect(x: 70, y: 40, width: 260, height: 320)
+        let endPose = CGRect(x: 450, y: 40, width: 260, height: 320)
+        let pair = try photoBoundsFixture(background: .white, panels: [startPose, endPose])
+        let singleWide = try photoBoundsFixture(background: .white, panels: [startPose.union(endPose)])
+        let singleSquare = try photoBoundsFixture(background: .white, panels: [startPose], size: CGSize(width: 400, height: 400))
+        let reviewedAsset = try XCTUnwrap(UIImage(named: "ExerciseAnatomy-56-hip-thrust-machine")?.cgImage)
+        let firstHalf = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+
+        XCTAssertEqual(ExercisePhotoPanelBounds.illustrationFirstPose(in: pair), firstHalf)
+        XCTAssertEqual(ExercisePhotoPanelBounds.illustrationFirstPose(in: reviewedAsset, reviewedPair: true), firstHalf)
+        XCTAssertNil(ExercisePhotoPanelBounds.illustrationFirstPose(in: singleWide))
+        XCTAssertNil(ExercisePhotoPanelBounds.illustrationFirstPose(in: singleSquare, reviewedPair: true))
+    }
+
+    func testCompactThumbnailUsesKnownMuscleAndBundledDefaultForUnknownExercises() {
+        XCTAssertEqual(ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Custom Exercise", primaryMuscle: " glutes "),
+                       "Muscle-glutes")
+        XCTAssertEqual(ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Seated Cable Row - Overhand", primaryMuscle: nil),
+                       "Muscle-back")
+        let generic = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Custom Exercise", primaryMuscle: nil)
+        XCTAssertEqual(generic, "Muscle-full_body")
+        XCTAssertNotNil(UIImage(named: generic))
+    }
+
+    @MainActor
+    func testUnroutableThumbnailLeavesMuscleArtworkAvailable() async throws {
+        let invalidURL = try XCTUnwrap(URL(string: "invalid-workout-artwork://thumbnail"))
+        let loader = ExerciseRemoteImageLoader()
+        await loader.load(urls: [invalidURL], animated: false)
+
+        XCTAssertNil(loader.image)
+        XCTAssertFalse(loader.isLoading)
+        let fallback = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: "Cable Row", primaryMuscle: "back")
+        XCTAssertEqual(fallback, "Muscle-back")
+        XCTAssertNotNil(UIImage(named: fallback))
     }
 
     func testPhotoBoundsKeepFullHeightPosesWithoutCroppingTheirEnds() throws {
@@ -978,56 +1336,74 @@ final class ExerciseMediaTests: XCTestCase {
     }
 
     func testExerciseVideoPlaybackUsesNativePlayerForUploadedMP4() throws {
-        let url = try XCTUnwrap(URL(string: "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.mp4"))
+        let url = try XCTUnwrap(URL(string: "\(AppConfiguration.supabaseURL.absoluteString)/storage/v1/object/public/exercise-videos/press/demo.mp4"))
         XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .native(url))
     }
 
-    func testExerciseVideoPlaybackEmbedsYouTubeInsideApp() throws {
-        let watchURL = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
-        let embedURL = try XCTUnwrap(ExerciseVideoPlayback.youtubeEmbedURL(for: watchURL))
-
-        XCTAssertEqual(embedURL.host, "www.youtube-nocookie.com")
-        XCTAssertEqual(embedURL.path, "/embed/abc123XYZ_0")
-        XCTAssertEqual(
-            URLComponents(url: embedURL, resolvingAgainstBaseURL: false)?.queryItems,
-            [
-                URLQueryItem(name: "autoplay", value: "1"),
-                URLQueryItem(name: "loop", value: "1"),
-                URLQueryItem(name: "playlist", value: "abc123XYZ_0"),
-                URLQueryItem(name: "playsinline", value: "1"),
-                URLQueryItem(name: "rel", value: "0")
-            ]
-        )
-        XCTAssertEqual(ExerciseVideoPlayback.destination(for: watchURL), .web(embedURL))
-    }
-
-    func testExerciseVideoPlaybackKeepsWebMInsideEmbeddedPlayer() throws {
-        let url = try XCTUnwrap(URL(string: "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.webm"))
-        XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .web(url))
-    }
-
-    func testYouTubeWebRequestsIdentifyTheAppToPreventMissingReferrerErrors() throws {
-        let watchURL = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
-        let embedURL = try XCTUnwrap(ExerciseVideoPlayback.youtubeEmbedURL(for: watchURL))
-
-        for url in [watchURL, embedURL] {
-            let request = ExerciseVideoPlayback.webRequest(for: url, bundleIdentifier: "com.BenjaminBenz.FWB")
-            XCTAssertEqual(request.url, url)
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://com.benjaminbenz.fwb")
+    func testEverySavedYouTubeVariantOpensAnExternalWatchPage() throws {
+        let entries = [
+            "https://www.youtube.com/watch?v=abc123XYZ_0",
+            "https://youtu.be/abc123XYZ_0",
+            "https://www.youtu.be/abc123XYZ_0",
+            "https://m.youtube.com/shorts/abc123XYZ_0",
+            "https://www.youtube.com/live/abc123XYZ_0",
+            "https://www.youtube-nocookie.com/embed/abc123XYZ_0?autoplay=1&loop=1",
+            "http://www.youtube.com/v/abc123XYZ_0"
+        ]
+        let expected = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
+        for entry in entries {
+            let url = try XCTUnwrap(URL(string: entry))
+            XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .external(expected), entry)
         }
     }
 
-    func testNonYouTubeWebRequestsPreserveTheURLWithoutAnAppReferrer() throws {
-        let urls = [
+    func testExternalDemoKeepsTimestampAndPlaylistButDropsShareParameter() throws {
+        let value = "https://youtu.be/abc123XYZ_0?t=18&list=PL123&index=2&si=share-token"
+        let url = try XCTUnwrap(URL(string: value))
+        let expected = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0&t=18&list=PL123&index=2"))
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .external(expected))
+    }
+
+    func testFirstPartyWebMKeepsUploadedVideoPlayer() throws {
+        let url = try XCTUnwrap(URL(string: "\(AppConfiguration.supabaseURL.absoluteString)/storage/v1/object/public/exercise-videos/press/demo.webm"))
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .uploadedWebM(url))
+    }
+
+    func testFallbackAndUntrustedPagesNeverUseAnInlinePlayer() throws {
+        for value in [
+            "https://www.youtube.com/results?search_query=bench%20press",
+            "https://www.youtube-nocookie.com/embed/bad",
             "https://example.com/demo?exercise=press",
-            "https://project.supabase.co/storage/v1/object/public/exercise-videos/press/demo.webm",
-            "https://www.youtube.com.example.com/embed/abc123XYZ_0"
-        ]
-        for value in urls {
+            "https://www.youtube.com.example.com/embed/abc123XYZ_0",
+            "https://example.com/demo.mp4",
+            "https://another-project.supabase.co/storage/v1/object/public/exercise-videos/demo.webm",
+            "https://another-project.supabase.co/storage/v1/object/public/exercise-videos/demo.mp4",
+            "https://\(AppConfiguration.supabaseURL.host!):8443/storage/v1/object/public/exercise-videos/demo.webm",
+            "https://project.supabase.co.example.com/storage/v1/object/public/exercise-videos/demo.webm"
+        ] {
             let url = try XCTUnwrap(URL(string: value))
-            let request = ExerciseVideoPlayback.webRequest(for: url, bundleIdentifier: "com.benjaminbenz.fwb")
-            XCTAssertEqual(request.url, url)
-            XCTAssertNil(request.value(forHTTPHeaderField: "Referer"))
+            XCTAssertEqual(ExerciseVideoPlayback.destination(for: url), .external(url))
+        }
+        for value in ["javascript:alert(1)", "file:///tmp/demo.mp4", "https://user@www.youtube.com/watch?v=abc123XYZ_0"] {
+            let url = try XCTUnwrap(URL(string: value))
+            XCTAssertNil(ExerciseVideoPlayback.destination(for: url))
+        }
+    }
+
+    func testUploadedWebMDocumentConfinesRedirectsAndRemoteNavigation() throws {
+        let host = try XCTUnwrap(AppConfiguration.supabaseURL.host)
+        let validURL = try XCTUnwrap(URL(string: "https://\(host):443/storage/v1/object/public/exercise-videos/demo.webm"))
+        let offOrigin = try XCTUnwrap(URL(string: "https://another-project.supabase.co/storage/v1/object/public/exercise-videos/demo.webm"))
+        let youtube = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc123XYZ_0"))
+        XCTAssertEqual(ExerciseVideoPlayback.destination(for: validURL), .uploadedWebM(validURL))
+        let html = try XCTUnwrap(ExerciseVideoPlayback.uploadedWebMDocument(for: validURL))
+        XCTAssertTrue(html.contains("default-src 'none'; media-src https://\(host):443"))
+        XCTAssertTrue(html.contains(validURL.absoluteString))
+        XCTAssertNil(ExerciseVideoPlayback.uploadedWebMDocument(for: offOrigin))
+        XCTAssertNil(ExerciseVideoPlayback.uploadedWebMDocument(for: youtube))
+        XCTAssertTrue(ExerciseVideoPlayback.allowsUploadedWebMNavigation(to: URL(string: "about:blank")))
+        for remoteNavigation in [validURL, offOrigin, youtube] {
+            XCTAssertFalse(ExerciseVideoPlayback.allowsUploadedWebMNavigation(to: remoteNavigation))
         }
     }
 }

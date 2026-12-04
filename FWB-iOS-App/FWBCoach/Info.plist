@@ -2,10 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.benjaminbenz.fwb.client-refresh</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>FWB Training</string>
+	<string>GRUNTR</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -37,12 +41,14 @@
 	<string>public.app-category.healthcare-fitness</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>GRUNTR uses Apple Music to show your playlists and control playback during workouts.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>With your permission, FWB reads your workouts, steps, sleep, heart-rate trends, and body weight to show your fitness history. You choose separately whether to share selected data with your FWB account and coach.</string>
+	<string>GRUNTR reads the health data you allow to show your fitness history and suggest workout intensity and step goals. You choose separately whether to share supported fitness data with your GRUNTR account and coach.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>FWB Training saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
+	<string>GRUNTR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>FWB uses your location only when you search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
+	<string>GRUNTR uses your location when you choose to find your training area in Spotter or search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SentryDSN</key>
@@ -53,16 +59,31 @@
 	<array>
 		<string>Inter.ttf</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string>InkDeep</string>
+		<string>Canvas</string>
+		<key>UIImageName</key>
+		<string>LaunchPulseMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<false/>
 	</dict>
 	<key>UIRequiresFullScreen</key>
 	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

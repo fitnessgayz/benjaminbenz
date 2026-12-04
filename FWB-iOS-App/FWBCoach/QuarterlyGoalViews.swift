@@ -104,6 +104,16 @@ struct QuarterlyGoalsPanel: View {
         self.badgesOnly = badgesOnly
     }
     var body: some View {
+        Group {
+            if badgesOnly { content.fwbCard() }
+            else { content }
+        }
+        .task { await store.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in guard editor == nil else { return }; Task { await store.load() } }
+        .sheet(item: $editor) { goal in QuarterlyGoalEditor(store: store, goal: goal) }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(badgesOnly ? "Quarterly goal badges" : "Goals for the quarter", systemImage: "target")
                 .font(FWBFont.sized(22).weight(.bold)).foregroundStyle(Color.fwbWarmWhite)
@@ -129,10 +139,7 @@ struct QuarterlyGoalsPanel: View {
                 }
                 if let message = store.message { Text(message).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).fwbCard()
-        .task { await store.load() }
-        .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in guard editor == nil else { return }; Task { await store.load() } }
-        .sheet(item: $editor) { goal in QuarterlyGoalEditor(store: store, goal: goal) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

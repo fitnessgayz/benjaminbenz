@@ -122,7 +122,7 @@ enum ClientAchievementEngine {
     private static let levels: [(xp: Int, name: String)] = [
         (0, "Getting Started"), (300, "Finding Your Groove"), (750, "Momentum Maker"),
         (1_500, "Consistency Crew"), (3_000, "Dedicated"), (5_000, "Trailblazer"),
-        (8_000, "All-Star"), (12_000, "FWB Legend")
+        (8_000, "All-Star"), (12_000, "GRUNTR Legend")
     ]
 
     static func evaluate(records: [WorkoutHistoryRecord], today: String) -> AchievementSnapshot {
@@ -138,6 +138,7 @@ enum ClientAchievementEngine {
         var previousWeek: Date?
         var consecutiveWeeks = 0
         var bestByExercise: [String: ExerciseBest] = [:]
+        var assistanceByExercise: [String: WorkoutHistoryRecord] = [:]
         var earned: [String: Earned] = [:]
         var events: [ClientAchievementEvent] = []
 
@@ -183,6 +184,24 @@ enum ClientAchievementEngine {
                     weight: max(current.weight, previous?.weight ?? 0),
                     weightReps: current.weight >= (previous?.weight ?? 0) ? current.weightReps : previous?.weightReps ?? 0,
                     bodyweightReps: max(current.bodyweightReps, previous?.bodyweightReps ?? 0))
+            }
+
+            let assisted = Dictionary(grouping: session.records.compactMap { row in
+                WorkoutAssistance.key(for: row).map { ($0, row) }
+            }, by: { $0.0 })
+            for key in assisted.keys.sorted() {
+                let rows = (assisted[key] ?? []).map { $0.1 }
+                guard let example = rows.first, let kind = WorkoutAssistance.kind(example.exerciseName) else { continue }
+                let prior = assistanceByExercise[key]
+                guard let best = WorkoutAssistance.record(for: kind, in: rows, gym: example.gymName, baseline: prior) else { continue }
+                assistanceByExercise[key] = best
+                guard let prior, let reps = best.reps,
+                      WorkoutAssistance.improves(assistance: best.weightUsed, reps: reps, over: prior) else { continue }
+                prCount += 1
+                events.append(ClientAchievementEvent(
+                    id: "pr:\(session.id):\(key)", kind: .pr, sessionID: session.id,
+                    date: session.date, title: "New PR · \(best.exerciseName)",
+                    detail: "\(number(best.weightUsed)) lb assistance × \(number(reps)) reps", badgeID: nil))
             }
 
             for definition in definitions where earned[definition.id] == nil {
@@ -284,7 +303,7 @@ enum ClientAchievementEngine {
     private static func exerciseBests(_ records: [WorkoutHistoryRecord]) -> [String: ExerciseBest] {
         var result: [String: ExerciseBest] = [:]
         for record in records {
-            guard !isWarmUp(record), !isCardio(record), !isMobility(record), !isYoga(record), record.resolvedSetType != .timed,
+            guard WorkoutAssistance.kind(record.exerciseName) == nil, !isWarmUp(record), !isCardio(record), !isMobility(record), !isYoga(record), record.resolvedSetType != .timed,
                   !(record.durationSeconds.map { $0.isFinite && $0 > 0 } ?? false),
                   record.weightUsed.isFinite, record.weightUsed >= 0,
                   let reps = record.reps, reps.isFinite, reps > 0 else { continue }

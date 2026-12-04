@@ -1,8 +1,12 @@
 import SwiftUI
+import UIKit
 
 struct CoachAppView: View {
+    var appColorScheme: ColorScheme? = nil
+
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var sessionStore = SessionStore()
+    @State private var hasResolvedInitialRoute = false
     @StateObject private var workoutSyncStore = WorkoutOfflineSyncStore.shared
     @StateObject private var readinessSyncStore = ReadinessSyncStore.shared
 
@@ -11,19 +15,26 @@ struct CoachAppView: View {
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tutorial-audit") {
                 ClientTutorialDismissalAuditView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) {
                 MessagingAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--apple-features-audit") {
                 AppleFeaturesAuditView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--workout-input-audit") {
                 WorkoutInputAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.arguments.contains("--workout-group-scroll-audit") {
                 WorkoutGroupScrollAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.environment["FWB_NOTIFICATIONS_PREVIEW"] == "1" {
                 NotificationFeatureDebugRootView()
+                    .preferredColorScheme(appColorScheme)
             } else if ProcessInfo.processInfo.environment["FWB_UI_AUDIT"] == "1"
                 || ProcessInfo.processInfo.arguments.contains("--ui-audit") {
                 ClientFeatureAuditRootView()
+                    .preferredColorScheme(appColorScheme)
             } else {
                 authenticatedContent
             }
@@ -43,27 +54,38 @@ struct CoachAppView: View {
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
+            guard UIApplication.shared.applicationState != .background else { return }
+            await WorkoutReminderManager.refreshLegacyPendingCopy()
             await sessionStore.restoreSession()
             await activateAccountServices()
         }
         .onChange(of: sessionStore.state) { previous, state in
+            if state != .restoring { hasResolvedInitialRoute = true }
             guard case .signedIn = state else {
                 if case .signedOut = state {
+                    ClientBackgroundRefresh.cancel()
                     // A cold notification tap may arrive before sign-in restoration.
                     // Keep its opaque destination through the initial login screen.
                     AppleCompanionCoordinator.shared.clearAccount(preservingHealthWorkout: previous == .restoring)
                 }
                 return
             }
+            ClientBackgroundRefresh.schedule()
             Task { await activateAccountServices() }
         }
-        .onChange(of: scenePhase) { phase in
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            guard case .signedIn(let account) = sessionStore.state, !account.isCoach else { return }
+            Task(priority: .utility) { await workoutSyncStore.retryPending() }
+        }
+        .onChange(of: scenePhase) { _, phase in
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--apple-features-audit")
                 || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--messaging-audit=") }) { return }
 #endif
+            if phase == .background { ClientBackgroundRefresh.schedule() }
             guard phase == .active else { return }
             Task {
+                await sessionStore.restoreSession()
                 await sessionStore.refreshSession()
                 await activateAccountServices()
                 if case .signedIn(let account) = sessionStore.state, !account.isCoach {
@@ -81,7 +103,7 @@ struct CoachAppView: View {
             AppleCompanionCoordinator.shared.clearAccount()
             await WorkoutOfflineSyncStore.coachStore(accountID: account.id).retryPending()
         } else {
-            await workoutSyncStore.retryPending()
+            Task(priority: .utility) { await workoutSyncStore.retryPending() }
             await readinessSyncStore.activate(clientEmail: account.email)
             try? await WorkoutCloudSync.shared.syncPlans(email: account.email)
             try? await WorkoutCloudSync.shared.syncSchedule(email: account.email)
@@ -92,7 +114,15 @@ struct CoachAppView: View {
     private var authenticatedContent: some View {
         switch sessionStore.state {
         case .restoring:
-            LaunchView()
+            if hasResolvedInitialRoute {
+                ProgressView("Opening your password reset link…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.fwbCanvas.ignoresSafeArea())
+                    .preferredColorScheme(.dark)
+            } else {
+                LaunchView()
+                    .preferredColorScheme(appColorScheme)
+            }
         case .signedOut:
             LoginView(sessionStore: sessionStore)
         case .passwordRecovery:
@@ -104,6 +134,7 @@ struct CoachAppView: View {
             } else {
                 ClientRootView(sessionStore: sessionStore, account: account)
                     .id(account.id)
+                    .preferredColorScheme(appColorScheme)
             }
         }
     }
@@ -186,6 +217,7 @@ private struct ClientFeatureAuditRootView: View {
         _sessionStore = StateObject(wrappedValue: SessionStore(previewAccount: account))
         initialTab = switch ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--audit-tab=") }) {
         case "--audit-tab=workouts": .workouts
+        case "--audit-tab=spotter": .spotter
         case "--audit-tab=logs": .logs
         case "--audit-tab=progress": .progress
         case "--audit-tab=community": .community
@@ -212,27 +244,55 @@ private struct ClientFeatureAuditRootView: View {
 #endif
 
 private struct LaunchView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var slowLoadStartedAt: Date?
+
     var body: some View {
         ZStack {
-            Color.fwbInkDeep.ignoresSafeArea()
+            Color.fwbCanvas
 
-            VStack(spacing: 18) {
-                FWBMark(size: 76)
-                Text("FWB Training")
-                    .font(FWBFont.title2.weight(.black))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.white)
-                Text("Train with intention. Feel your progress.")
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .multilineTextAlignment(.center)
-                ProgressView()
-                    .tint(.fwbBrandPrimary)
+            // Match the center and width of the system launch image in Info.plist.
+            // The loading label is an overlay, so its appearance never shifts the logo.
+            TimelineView(.animation(
+                minimumInterval: 1.0 / 30,
+                paused: slowLoadStartedAt == nil || reduceMotion || scenePhase != .active
+            )) { context in
+                Image("LaunchPulseMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+                    .scaleEffect(logoScale(at: context.date))
             }
-            .padding(32)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("FWB Training. Preparing your training.")
+            .accessibilityLabel(FWBBrand.productName)
+            .accessibilityHidden(slowLoadStartedAt != nil)
+
+            if slowLoadStartedAt != nil {
+                Text("Getting your workouts ready…")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .offset(y: 92)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("app.launch.loading")
+            }
         }
+        .ignoresSafeArea()
+        // This delay controls only optional feedback. Auth still routes immediately.
+        // SwiftUI cancels the task as soon as this startup view leaves the hierarchy.
+        .task {
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            slowLoadStartedAt = .now
+        }
+    }
+
+    private func logoScale(at date: Date) -> CGFloat {
+        guard let slowLoadStartedAt, !reduceMotion, scenePhase == .active else { return 1 }
+        let elapsed = max(0, date.timeIntervalSince(slowLoadStartedAt))
+        return 1 + 0.025 * CGFloat(1 - cos(2 * .pi * elapsed / 1.6))
     }
 }
 

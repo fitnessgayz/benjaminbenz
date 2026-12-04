@@ -3,6 +3,50 @@ import Supabase
 
 /// Planned targets belong to the session, not to the number of sets left after editing.
 enum WorkoutProgressionIntegration {
+    static func withGoalTargets(_ exercise: Exercise, drafts: [WorkoutSetDraft], goals: ClientFitnessGoals?) -> Exercise {
+        guard let goals, exercise.prescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              exercise.progression == nil, !exercise.hasInvalidProgression else { return exercise }
+        let workingSets = drafts.filter { $0.exerciseCode == exercise.code &&
+            $0.exerciseName == exercise.name && $0.setType == .working }.count
+        guard let progression = goals.progression(for: exercise, sets: max(1, workingSets)) else { return exercise }
+        return Exercise(code: exercise.code, name: exercise.name, rest: exercise.rest,
+                        instructions: exercise.instructions, video: exercise.video, progression: progression)
+    }
+
+    static func loggerRecommendations(exercises: [Exercise], drafts: [WorkoutSetDraft],
+                                      sessions: [WorkoutHistorySession], gym: String?,
+                                      goals: ClientFitnessGoals?, sessionID: UUID,
+                                      historyComplete: Bool, now: Date = Date()) -> [String: WorkoutProgressionRecommendation] {
+        var recordsByExercise: [String: [WorkoutHistoryRecord]] = [:]
+        if historyComplete {
+            for session in sessions {
+                guard !Task.isCancelled else { return [:] }
+                for record in session.records where WorkoutGym.matches(record.gymName, selectedGym: gym) {
+                    recordsByExercise[WorkoutProgression.exerciseKey(record.exerciseName), default: []].append(record)
+                }
+            }
+        }
+        var recommendations: [String: WorkoutProgressionRecommendation] = [:]
+        for exercise in exercises where !exercise.name.isEmpty {
+            guard !Task.isCancelled else { return [:] }
+            let plannedExercise = withGoalTargets(exercise, drafts: drafts, goals: goals)
+            guard let config = config(for: plannedExercise, drafts: drafts) else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "Add a reps-per-set target to this exercise to build comparable progression history.", targets: [])
+                continue
+            }
+            guard config.enabled else { continue }
+            // The workout entry screen uses pounds.
+            guard config.unit == "lb" else {
+                recommendations[exercise.code] = WorkoutProgressionRecommendation(kind: "baseline", reason: "This plan uses kilograms. Review its targets with your coach before entering weights in this pounds-based logger.", targets: [])
+                continue
+            }
+            recommendations[exercise.code] = WorkoutProgression.recommend(config: config,
+                history: recordsByExercise[config.exerciseKey] ?? [], now: now, excludedSessionID: sessionID,
+                historyComplete: historyComplete, goalBased: exercise.progression == nil && plannedExercise.progression != nil)
+        }
+        return recommendations
+    }
+
     static func recommendedRepRange(for exercise: Exercise, drafts: [WorkoutSetDraft]) -> ClosedRange<Int>? {
         guard let config = config(for: exercise, drafts: drafts), config.enabled else { return nil }
         return config.repMin...config.repMax
@@ -39,6 +83,28 @@ enum WorkoutProgressionIntegration {
         if let frozen = rows.compactMap(\.progressionTarget).first { return frozen }
         guard !rows.contains(where: \.isCompleted) else { return nil }
         return WorkoutProgression.defaultConfig(for: exercise, plannedSets: rows.count)
+    }
+
+    /// Older quick-workout snapshots saved library prescriptions with manually added exercises.
+    static func removingLegacyQuickWorkoutTargets(
+        exercises: [Exercise], drafts: [WorkoutSetDraft]
+    ) -> (exercises: [Exercise], drafts: [WorkoutSetDraft]) {
+        var cleanedNamesByCode: [String: String] = [:]
+        let cleanedExercises = exercises.map { exercise -> Exercise in
+            let suffix = exercise.code.dropFirst(3)
+            guard exercise.code.hasPrefix("ADD"), !suffix.isEmpty, suffix.allSatisfy(\.isNumber),
+                  !exercise.prescription.isEmpty, exercise.progression == nil else { return exercise }
+            cleanedNamesByCode[exercise.code] = exercise.name
+            return Exercise(code: exercise.code, name: exercise.name, rest: exercise.rest,
+                            instructions: exercise.instructions, video: exercise.video)
+        }
+        let cleanedDrafts = drafts.map { draft -> WorkoutSetDraft in
+            guard cleanedNamesByCode[draft.exerciseCode] == draft.exerciseName else { return draft }
+            var cleaned = draft
+            cleaned.progressionTarget = nil
+            return cleaned
+        }
+        return (cleanedExercises, cleanedDrafts)
     }
 
     static func freeze(exercises: [Exercise], drafts: [WorkoutSetDraft]) -> [WorkoutSetDraft] {
@@ -123,6 +189,14 @@ struct WorkoutSetFieldGuidance {
     let previous: WorkoutHistoryRecord?
     let weight: String
     let reps: String
+    let planRepTarget: String?
+
+    init(previous: WorkoutHistoryRecord?, weight: String, reps: String, planRepTarget: String? = nil) {
+        self.previous = previous
+        self.weight = weight
+        self.reps = reps
+        self.planRepTarget = planRepTarget
+    }
 
     /// A placeholder becomes a logged value only when it represents one exact,
     /// valid number. A rep range is a target, not a completed rep count.
@@ -167,10 +241,10 @@ struct WorkoutSetFieldGuidance {
             : (eligible.keys.filter { $0 < draft.setNumber }.max() ?? eligible.keys.min())
         let previous = nearestNumber.flatMap { eligible[$0] }
         let weight = previous.map { WorkoutParityModel.numberStringForDisplay($0.weightUsed) } ?? "0"
-        let reps = previous?.reps.map(WorkoutParityModel.numberStringForDisplay)
-            ?? WorkoutProgressionIntegration.recommendedRepsPlaceholder(
-                for: exercise, drafts: drafts, setNumber: draft.setNumber
-            ) ?? "0"
-        return Self(previous: previous, weight: weight, reps: reps)
+        let planRepTarget = previous == nil ? WorkoutProgressionIntegration.recommendedRepsPlaceholder(
+            for: exercise, drafts: drafts, setNumber: draft.setNumber
+        ) : nil
+        let reps = previous?.reps.map(WorkoutParityModel.numberStringForDisplay) ?? planRepTarget ?? "0"
+        return Self(previous: previous, weight: weight, reps: reps, planRepTarget: planRepTarget)
     }
 }
