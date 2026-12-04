@@ -239,6 +239,56 @@ final class MessagingStoreTests: XCTestCase {
         XCTAssertEqual(notifications.badgeUnreadCount(messages: inbox), 2)
     }
 
+    func testBackgroundPrefetchLoadsPrivateMessagesBeforeOpeningConversation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ClientRefreshCache(directory: directory)
+        let repository = FakeMessagingRepository()
+        let connectionID = UUID()
+        repository.squadContactRows = [SquadMessageContact(id: connectionID, name: "Squad member", preview: "New message")]
+        repository.squadMessageRows[connectionID] = [
+            SquadMessage(id: 5, senderID: UUID(), body: "New message", createdAt: "2026-09-26T12:00:00Z")
+        ]
+        repository.unreadSquadConnections[connectionID] = 1
+        repository.rows = [message(1), message(2)]
+        repository.inboxItems = [
+            MessageInboxItem(clientEmail: account.email, clientName: nil, lastMessageID: 2,
+                lastMessageBody: "New message", lastMessageAt: "2026-09-26T12:00:00Z",
+                lastSenderRole: .coach, unreadCount: 2)
+        ]
+        let background = MessagingInboxStore(account: account, repository: repository, cache: cache)
+        await background.refresh()
+        let prefetched = await background.prefetchClientMessages()
+        XCTAssertTrue(prefetched)
+        XCTAssertTrue(repository.markedReadIDs.isEmpty)
+
+        let foreground = MessagingInboxStore(account: account, repository: repository, cache: cache)
+        await foreground.restorePrefetchedMessages()
+        XCTAssertEqual(foreground.unreadCount, 2)
+        XCTAssertEqual(foreground.squadUnreadCounts[connectionID], 1)
+        XCTAssertEqual(foreground.prefetchedMessages(for: connectionID)?.map(\.id), [5])
+        let conversation = foreground.conversation()
+        XCTAssertEqual(conversation.messages.map(\.id), [1, 2])
+
+        repository.rows.append(message(3))
+        await background.prefetchClientMessages()
+        await foreground.restorePrefetchedMessages()
+        XCTAssertEqual(conversation.messages.map(\.id), [1, 2, 3])
+        XCTAssertTrue(repository.markedReadIDs.isEmpty)
+
+        let differentAccount = SignedInAccount(id: UUID(), email: "other@example.com")
+        let otherInbox = MessagingInboxStore(account: differentAccount, repository: repository, cache: cache)
+        await otherInbox.restorePrefetchedMessages()
+        XCTAssertTrue(otherInbox.conversation().messages.isEmpty)
+        XCTAssertNil(otherInbox.prefetchedMessages(for: connectionID))
+
+        let lastSnapshot = await cache.messages(for: account.id)
+        try await cache.invalidateMessages(for: account.id)
+        try await cache.saveMessages(XCTUnwrap(lastSnapshot), for: account.id)
+        let removed = await cache.messages(for: account.id)
+        XCTAssertNil(removed)
+    }
+
     func testInitialHistoryFailureRetainsDraftAndDisablesSendUntilRetry() async {
         let repository = FakeMessagingRepository()
         let store = makeStore(repository)
@@ -269,6 +319,8 @@ private final class FakeMessagingRepository: MessagingRepository, SquadMessageRe
     var rows: [CoachMessage] = []
     var inboxItems: [MessageInboxItem] = []
     var unreadSquadConnections: [UUID: Int] = [:]
+    var squadContactRows: [SquadMessageContact] = []
+    var squadMessageRows: [UUID: [SquadMessage]] = [:]
     var sentRequestIDs: [UUID] = []
     var markedReadIDs: [Int64] = []
     var historyBeforeIDs: [Int64?] = []
@@ -316,6 +368,12 @@ private final class FakeMessagingRepository: MessagingRepository, SquadMessageRe
         inboxItems.removeAll { $0.lastMessageID <= throughID }
     }
     func squadUnreadCounts() async throws -> [UUID: Int] { unreadSquadConnections }
+    func squadContacts() async throws -> [SquadMessageContact] { squadContactRows }
+    func squadHistory(connectionID: UUID, before: Int64?) async throws -> [SquadMessage] {
+        let messages = squadMessageRows[connectionID, default: []]
+        guard let before else { return messages }
+        return messages.filter { $0.id < before }
+    }
     func squadMarkRead(connectionID: UUID, throughID: Int64) async throws -> Int {
         unreadSquadConnections[connectionID] = nil
         return 0

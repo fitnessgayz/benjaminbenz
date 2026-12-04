@@ -484,9 +484,12 @@ struct ClientRootView: View {
         .tint(.fwbLime)
         .task(id: scenePhase) {
             guard scenePhase == .active, !programStore.isPreview else { return }
+            await messagingStore.restorePrefetchedMessages()
+            await messagingStore.refresh()
+            await messagingStore.prefetchClientMessages()
             while !Task.isCancelled {
-                await messagingStore.refresh()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                await messagingStore.refresh()
             }
         }
         .onChange(of: sessionStore.state) { state in

@@ -19,7 +19,7 @@ actor ClientRefreshCache {
     static let shared = ClientRefreshCache()
 
     private enum Section: String {
-        case programs, recentHistory
+        case programs, recentHistory, messages
     }
 
     private struct StoredPrograms: Codable {
@@ -30,6 +30,7 @@ actor ClientRefreshCache {
     private let directory: URL
     private var historyInvalidatedAt: [UUID: Date] = [:]
     private var programsInvalidatedAt: [UUID: Date] = [:]
+    private var messagesInvalidatedAt: [UUID: Date] = [:]
 
     init(directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
          .appendingPathComponent("GRUNTRClientRefresh", isDirectory: true)) {
@@ -79,6 +80,22 @@ actor ClientRefreshCache {
         programsInvalidatedAt[accountID] = .now
         defer { try? remove(.programs, for: accountID) }
         try invalidateRecentHistory(for: accountID)
+    }
+
+    func messages(for accountID: UUID) -> ClientMessageSnapshot? {
+        guard let data = try? Data(contentsOf: file(.messages, accountID)) else { return nil }
+        return try? JSONDecoder().decode(ClientMessageSnapshot.self, from: data)
+    }
+
+    func saveMessages(_ snapshot: ClientMessageSnapshot, for accountID: UUID) throws {
+        guard snapshot.fetchedAt > (messagesInvalidatedAt[accountID] ?? .distantPast),
+              snapshot.fetchedAt > (messages(for: accountID)?.fetchedAt ?? .distantPast) else { return }
+        try save(JSONEncoder().encode(snapshot), to: .messages, for: accountID)
+    }
+
+    func invalidateMessages(for accountID: UUID) throws {
+        messagesInvalidatedAt[accountID] = .now
+        try remove(.messages, for: accountID)
     }
 
     private func remove(_ section: Section, for accountID: UUID) throws {
@@ -177,17 +194,25 @@ enum ClientBackgroundRefresh {
             async let training = ClientProgramStore().refreshForBackground(account)
             async let history = WorkoutHistoryStore().refreshRecentForBackground(account)
             async let inbox = NotificationInboxStore(accountID: account.id).refreshForBackground()
+            async let messages = refreshMessages(account)
             async let calendar: Void = WorkoutCloudSync.shared.syncSchedule(email: account.email)
             async let plans: Void = WorkoutCloudSync.shared.syncPlans(email: account.email)
             async let photo: Void = ProfilePhotoStore(accountID: account.id).load()
 
-            let updates = await (training, history, inbox)
+            let updates = await (training, history, inbox, messages)
             _ = try? await calendar
             _ = try? await plans
             await photo
-            return currentAccount == account && (updates.0 || updates.1 || updates.2)
+            return currentAccount == account && (updates.0 || updates.1 || updates.2 || updates.3)
         } catch {
             return false
         }
+    }
+
+    private static func refreshMessages(_ account: SignedInAccount) async -> Bool {
+        let inbox = MessagingInboxStore(account: account)
+        await inbox.refresh()
+        guard !Task.isCancelled, currentAccount == account else { return false }
+        return await inbox.prefetchClientMessages()
     }
 }

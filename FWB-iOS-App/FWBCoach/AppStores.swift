@@ -412,6 +412,8 @@ final class SessionStore: ObservableObject {
 
     private func endSession(deletedAccount: SignedInAccount? = nil) async {
         guard !isSigningOut else { return }
+        let departingAccount: SignedInAccount?
+        if case .signedIn(let account) = state { departingAccount = account } else { departingAccount = nil }
         isSigningOut = true
         acceptsSessionEvents = false
         verifiedClients.clear()
@@ -429,6 +431,9 @@ final class SessionStore: ObservableObject {
         // Cancellation alone does not guarantee that a transport stops its response.
         _ = await pending?.result
         await prepareForSignOut()
+        if deletedAccount == nil, let departingAccount, !departingAccount.isCoach {
+            try? await ClientRefreshCache.shared.invalidateMessages(for: departingAccount.id)
+        }
         do {
             try await clearStoredSession()
         } catch {
@@ -464,6 +469,7 @@ final class SessionStore: ObservableObject {
             { try await ReadinessCheckInRepository.shared.removeAccountData(email: email) },
             { try await WorkoutHistoryCache.shared.removeAccountData(email: email) },
             { try await ClientRefreshCache.shared.clear(accountID: account.id) },
+            { try await ClientRefreshCache.shared.invalidateMessages(for: account.id) },
             { try await ContinuityOutbox.shared.removeAccountMeasurements(email: email) },
             { try WorkoutCloudJournal.removeAccountData(email: email) },
             { try GeneratedWorkoutLaunchStore().replaceFromCloud([], clientEmail: email) },
@@ -480,6 +486,10 @@ final class SessionStore: ObservableObject {
     /// Supabase sends this when a session expires or is revoked outside this screen.
     func sessionWasRevoked() {
         guard !isSigningOut else { return }
+        if case .signedIn(let account) = state, !account.isCoach {
+            let accountID = account.id
+            Task { try? await ClientRefreshCache.shared.invalidateMessages(for: accountID) }
+        }
         acceptsSessionEvents = false
         verifiedClients.clear()
         operationVersion += 1

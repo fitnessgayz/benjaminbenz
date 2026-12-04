@@ -406,8 +406,10 @@ struct SocialMessagesView: View {
         .background(Color.fwbBackground)
         .fwbInlinePageTitle(Text("Messages"))
         .task {
-            await load()
-            await coachMessages.refresh()
+            await coachMessages.restorePrefetchedMessages()
+            async let contacts: Void = load()
+            async let counts: Void = coachMessages.refresh()
+            _ = await (contacts, counts)
         }
         .refreshable {
             async let contacts: Void = load()
@@ -514,6 +516,13 @@ private struct SquadMessageThreadView: View {
         .onDisappear { isVisible = false }
         .task(id: isActive) {
             guard isActive else { return }
+            if !isLoaded, let page = inbox.prefetchedMessages(for: contact.id), !page.isEmpty {
+                merge(page)
+                hasEarlier = page.count == 50
+                fetchedLatest = page.map(\.id).max()
+                isLoaded = true
+                scrollToLatest += 1
+            }
             await refresh()
             await markVisibleMessagesRead()
             while !Task.isCancelled {

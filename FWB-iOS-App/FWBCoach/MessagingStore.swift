@@ -2,12 +2,12 @@ import Foundation
 import Combine
 import Supabase
 
-enum MessageSenderRole: String, Codable {
+enum MessageSenderRole: String, Codable, Sendable {
     case client, coach
     var title: String { rawValue.capitalized }
 }
 
-struct CoachMessage: Decodable, Identifiable, Equatable {
+struct CoachMessage: Codable, Identifiable, Equatable, Sendable {
     let id: Int64
     let clientEmail: String
     let senderUserID: UUID
@@ -24,7 +24,7 @@ struct CoachMessage: Decodable, Identifiable, Equatable {
     var date: Date? { CheckInDateCoding.date(from: createdAt) }
 }
 
-struct MessageInboxItem: Decodable, Identifiable, Equatable {
+struct MessageInboxItem: Codable, Identifiable, Equatable, Sendable {
     let clientEmail: String
     let clientName: String?
     let lastMessageID: Int64
@@ -45,6 +45,14 @@ struct MessageInboxItem: Decodable, Identifiable, Equatable {
     }
 }
 
+struct ClientMessageSnapshot: Codable, Sendable {
+    let fetchedAt: Date
+    let inbox: [MessageInboxItem]
+    let adminHistory: [CoachMessage]?
+    let squadUnreadCounts: [UUID: Int]?
+    let squadHistory: [UUID: [SquadMessage]]
+}
+
 @MainActor
 protocol MessagingRepository {
     func inbox(limit: Int, offset: Int) async throws -> [MessageInboxItem]
@@ -57,6 +65,8 @@ protocol MessagingRepository {
 protocol SquadMessageReadRepository {
     func squadUnreadCounts() async throws -> [UUID: Int]
     func squadMarkRead(connectionID: UUID, throughID: Int64) async throws -> Int
+    func squadContacts() async throws -> [SquadMessageContact]
+    func squadHistory(connectionID: UUID, before: Int64?) async throws -> [SquadMessage]
 }
 
 /// Every operation is scoped to the account that owns the UI. Server RPCs independently
@@ -150,6 +160,13 @@ final class MessagingInboxStore: ObservableObject {
     @Published private(set) var squadUnreadCounts: [UUID: Int] = [:]
     private let repository: any MessagingRepository
     private let squadReadRepository: (any SquadMessageReadRepository)?
+    private let cache: ClientRefreshCache?
+    private var prefetchedAdminHistory: [CoachMessage]?
+    private var prefetchedSquadHistory: [UUID: [SquadMessage]] = [:]
+    private var prefetchInFlight = false
+    private var lastPrefetchedAt = Date.distantPast
+    private var lastCoachInboxUpdate = Date.distantPast
+    private var lastSquadUnreadUpdate = Date.distantPast
     private var conversations: [String: MessageConversationStore] = [:]
     private var isValid = true
     private var refreshInFlight = false
@@ -157,7 +174,8 @@ final class MessagingInboxStore: ObservableObject {
     private var squadReadRevision = 0
     private var coachRefreshRequested = false
 
-    init(account: SignedInAccount, repository: (any MessagingRepository)? = nil) {
+    init(account: SignedInAccount, repository: (any MessagingRepository)? = nil, cache: ClientRefreshCache? = nil) {
+        self.cache = account.isCoach ? nil : cache ?? (repository == nil ? .shared : nil)
         let repository = repository ?? SupabaseMessagingRepository(accountID: account.id)
         self.account = account
         self.repository = repository
@@ -176,8 +194,76 @@ final class MessagingInboxStore: ObservableObject {
             didChange: { [weak self] in await self?.refreshCoachAfterChange() }
         )
         if !isValid { conversation.invalidate() }
+        if let prefetchedAdminHistory, !account.isCoach {
+            conversation.installPrefetchedHistory(prefetchedAdminHistory)
+        }
         conversations[email] = conversation
         return conversation
+    }
+
+    func restorePrefetchedMessages() async {
+        guard isValid, let cache else { return }
+        guard let snapshot = await cache.messages(for: account.id), isValid, !Task.isCancelled,
+              snapshot.fetchedAt > lastPrefetchedAt,
+              snapshot.fetchedAt > Date.now.addingTimeInterval(-24 * 60 * 60) else { return }
+        if snapshot.fetchedAt > lastCoachInboxUpdate && !refreshInFlight {
+            items = snapshot.inbox
+            hasLoaded = true
+        }
+        if let unread = snapshot.squadUnreadCounts, snapshot.fetchedAt > lastSquadUnreadUpdate && !squadsRefreshInFlight {
+            squadUnreadCounts = unread
+        }
+        installPrefetch(snapshot)
+    }
+
+    @discardableResult
+    func prefetchClientMessages() async -> Bool {
+        guard isValid, hasLoaded, errorMessage == nil, let cache, !prefetchInFlight else { return false }
+        prefetchInFlight = true
+        defer { prefetchInFlight = false }
+        let fetchedAt = Date.now
+        let inbox = items
+        let unread = squadUnreadCounts
+        let hasSquadUnread = lastSquadUnreadUpdate != .distantPast
+        async let admin = try? repository.history(clientEmail: nil, beforeID: nil, limit: MessageConversationStore.pageSize)
+        let contacts = unread.isEmpty ? [] : (try? await squadReadRepository?.squadContacts()) ?? []
+        let connectionIDs = contacts.lazy.map(\.id).filter { unread[$0, default: 0] > 0 }.prefix(3)
+        let squad = await withTaskGroup(of: (UUID, [SquadMessage]?).self, returning: [UUID: [SquadMessage]].self) { group in
+            for id in connectionIDs {
+                group.addTask { @MainActor [squadReadRepository] in
+                    (id, try? await squadReadRepository?.squadHistory(connectionID: id, before: nil))
+                }
+            }
+            var pages: [UUID: [SquadMessage]] = [:]
+            for await (id, page) in group { pages[id] = page }
+            return pages
+        }
+        let adminHistory = await admin
+        guard isValid, !Task.isCancelled, adminHistory != nil || !squad.isEmpty else { return false }
+        let snapshot = ClientMessageSnapshot(fetchedAt: fetchedAt, inbox: inbox, adminHistory: adminHistory,
+            squadUnreadCounts: hasSquadUnread ? unread : nil, squadHistory: squad)
+        do {
+            try await cache.saveMessages(snapshot, for: account.id)
+            guard isValid, !Task.isCancelled else { return false }
+            installPrefetch(snapshot)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func prefetchedMessages(for connectionID: UUID) -> [SquadMessage]? {
+        isValid ? prefetchedSquadHistory[connectionID] : nil
+    }
+
+    private func installPrefetch(_ snapshot: ClientMessageSnapshot) {
+        guard snapshot.fetchedAt > lastPrefetchedAt else { return }
+        lastPrefetchedAt = snapshot.fetchedAt
+        if let admin = snapshot.adminHistory {
+            prefetchedAdminHistory = admin
+            conversations.values.first?.installPrefetchedHistory(admin)
+        }
+        prefetchedSquadHistory = snapshot.squadHistory
     }
 
     func refresh() async {
@@ -187,6 +273,7 @@ final class MessagingInboxStore: ObservableObject {
     }
 
     private func refreshCoachAfterChange() async {
+        lastCoachInboxUpdate = .now
         coachRefreshRequested = true
         await refreshCoach()
     }
@@ -202,6 +289,7 @@ final class MessagingInboxStore: ObservableObject {
     private func loadCoachInbox() async {
         guard isValid, !refreshInFlight else { return }
         refreshInFlight = true
+        let requestedAt = Date.now
         let showsInitialLoading = !hasLoaded
         if showsInitialLoading { isLoading = true }
         defer {
@@ -221,6 +309,7 @@ final class MessagingInboxStore: ObservableObject {
             }
             var seen = Set<String>()
             let refreshedItems = rows.filter { seen.insert($0.id).inserted }
+            lastCoachInboxUpdate = max(lastCoachInboxUpdate, requestedAt)
             if items != refreshedItems { items = refreshedItems }
             if !hasLoaded { hasLoaded = true }
             if errorMessage != nil { errorMessage = nil }
@@ -236,8 +325,10 @@ final class MessagingInboxStore: ObservableObject {
         squadsRefreshInFlight = true
         defer { squadsRefreshInFlight = false }
         let revision = squadReadRevision
+        let requestedAt = Date.now
         guard let counts = try? await squadReadRepository.squadUnreadCounts(),
               isValid, !Task.isCancelled, revision == squadReadRevision else { return }
+        lastSquadUnreadUpdate = requestedAt
         if counts != squadUnreadCounts { squadUnreadCounts = counts }
     }
 
@@ -246,6 +337,7 @@ final class MessagingInboxStore: ObservableObject {
         let remaining = try await squadReadRepository.squadMarkRead(connectionID: connectionID, throughID: throughID)
         guard isValid else { throw CancellationError() }
         squadReadRevision += 1
+        lastSquadUnreadUpdate = .now
         let count = remaining > 0 ? remaining : nil
         if squadUnreadCounts[connectionID] != count { squadUnreadCounts[connectionID] = count }
     }
@@ -254,6 +346,8 @@ final class MessagingInboxStore: ObservableObject {
         isValid = false
         items = []
         squadUnreadCounts = [:]
+        prefetchedAdminHistory = nil
+        prefetchedSquadHistory = [:]
         errorMessage = nil
         hasLoaded = false
         conversations.values.forEach { $0.invalidate() }
@@ -299,6 +393,18 @@ final class MessageConversationStore: ObservableObject {
     }
 
     var characterCount: Int { draft.unicodeScalars.count }
+
+    func installPrefetchedHistory(_ page: [CoachMessage]) {
+        guard isValid, !isLoading, let newest = page.first?.id, let oldest = page.last?.id,
+              newest > (newestFetchedID ?? 0) else { return }
+        if hasLoaded && page.count == Self.pageSize && oldest > (newestFetchedID ?? 0) { return }
+        merge(page)
+        newestFetchedID = newest
+        if !hasLoaded { hasOlder = page.count == Self.pageSize }
+        hasLoaded = true
+        reconcilePendingSend()
+    }
+
     var canSend: Bool {
         isValid && hasLoaded && !isSending && (!account.isCoach || !messages.isEmpty) && (pendingRequestID != nil ||
             (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && characterCount <= Self.messageLimit))
@@ -461,7 +567,7 @@ struct SquadMessageContact: Decodable, Identifiable {
     }
 }
 
-struct SquadMessage: Decodable, Identifiable {
+struct SquadMessage: Codable, Identifiable, Sendable {
     let id: Int64
     let senderID: UUID
     let body: String
