@@ -525,15 +525,12 @@ struct SpotterView: View {
                 Text(SpotterStore.outsidePilotMessage)
                     .accessibilityIdentifier("spotter.pilot.outside")
             } else {
-                Text("Choose a display name and enter your training ZIP to find local groups. Workout partner matching stays off.")
+                Text("Choose a display name and set your training area to find local groups. Workout partner matching stays off.")
             }
             TextField("Display name", text: $draft.name)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("spotter.pilot.clubName")
-            TextField("Training ZIP", text: $draft.zip)
-                .keyboardType(.numberPad)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("spotter.groups.trainingZIP")
+            SpotterTrainingZIPField(zip: $draft.zip, accessibilityID: "spotter.groups.trainingZIP")
             Button("Continue to groups") { enableClubs() }
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -600,10 +597,7 @@ struct SpotterView: View {
                     .font(FWBFont.subheadline)
             }
         case .location:
-            TextField("Training ZIP code", text: $draft.zip)
-                .keyboardType(.numberPad)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("spotter.setup.zip")
+            SpotterTrainingZIPField(zip: $draft.zip, accessibilityID: "spotter.setup.zip")
                 .onChange(of: draft.zip) { _, _ in trainingZIPError = nil }
             note("Your ZIP code is used for matching and hidden from other members.")
             if let trainingZIPError {

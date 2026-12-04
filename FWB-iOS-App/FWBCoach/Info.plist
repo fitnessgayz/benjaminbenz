@@ -48,7 +48,7 @@
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>GRUNTR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>GRUNTR uses your location only when you search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
+	<string>GRUNTR uses your location when you choose to find your training area in Spotter or search for nearby gyms and hotels with gyms. Your exact location is not saved.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SentryDSN</key>

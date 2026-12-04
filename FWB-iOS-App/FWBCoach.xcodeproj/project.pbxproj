@@ -154,6 +154,7 @@
 		FA1000000000000000000001 /* ClientNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000001 /* ClientNavigationView.swift */; };
 		8F1D00C7B100000000000001 /* SpotterReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000001 /* SpotterReviewView.swift */; };
 		8F1D00C7B100000000000002 /* SpotterStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000002 /* SpotterStore.swift */; };
+		8F1D00C7B100000000000003 /* SpotterTrainingLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000003 /* SpotterTrainingLocation.swift */; };
 		8F1D00C7B100000000000003 /* SpotterProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000003 /* SpotterProfileViews.swift */; };
 		8F1D00C7B100000000000004 /* SpotterWorkoutStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000004 /* SpotterWorkoutStats.swift */; };
 		8F1D00C7B100000000000005 /* SpotterScheduleFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1D00C7B200000000000005 /* SpotterScheduleFields.swift */; };
@@ -391,6 +392,7 @@
 		FA2000000000000000000001 /* ClientNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientNavigationView.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000001 /* SpotterReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterReviewView.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000002 /* SpotterStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterStore.swift; sourceTree = "<group>"; };
+		8F1D00C7B200000000000003 /* SpotterTrainingLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterTrainingLocation.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000003 /* SpotterProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterProfileViews.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000004 /* SpotterWorkoutStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterWorkoutStats.swift; sourceTree = "<group>"; };
 		8F1D00C7B200000000000005 /* SpotterScheduleFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotterScheduleFields.swift; sourceTree = "<group>"; };
@@ -576,6 +578,7 @@
 				FA2000000000000000000001 /* ClientNavigationView.swift */,
 				8F1D00C7B200000000000001 /* SpotterReviewView.swift */,
 				8F1D00C7B200000000000002 /* SpotterStore.swift */,
+				8F1D00C7B200000000000003 /* SpotterTrainingLocation.swift */,
 				8F1D00C7B200000000000003 /* SpotterProfileViews.swift */,
 				8F1D00C7B200000000000004 /* SpotterWorkoutStats.swift */,
 				8F1D00C7B200000000000005 /* SpotterScheduleFields.swift */,
@@ -960,6 +963,7 @@
 				FA1000000000000000000001 /* ClientNavigationView.swift in Sources */,
 				8F1D00C7B100000000000001 /* SpotterReviewView.swift in Sources */,
 				8F1D00C7B100000000000002 /* SpotterStore.swift in Sources */,
+				8F1D00C7B100000000000003 /* SpotterTrainingLocation.swift in Sources */,
 				8F1D00C7B100000000000003 /* SpotterProfileViews.swift in Sources */,
 				8F1D00C7B100000000000004 /* SpotterWorkoutStats.swift in Sources */,
 				8F1D00C7B100000000000005 /* SpotterScheduleFields.swift in Sources */,
