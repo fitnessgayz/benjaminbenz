@@ -355,7 +355,7 @@ struct SocialMessagesView: View {
                 NavigationLink {
                     MessageConversationView(store: coachMessages.conversation())
                 } label: {
-                    Label("GRUNTR Coach", systemImage: "message")
+                    Label("GRUNTR Admin", systemImage: "message")
                         .badge(coachMessages.unreadCount)
                 }
             }
