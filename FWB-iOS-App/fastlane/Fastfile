@@ -94,12 +94,10 @@ platform :ios do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless
-      %w[audit_beta_release release_beta release_to_benjamin release_to_gruntr_tester].include?(action)
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
     allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
-    allowed_builds = %w[1421.1.0] if action == "release_to_gruntr_tester"
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -123,10 +121,8 @@ platform :ios do
       UI.user_error!("This build is unavailable for beta testing.") unless build.processing_state == "VALID" && !build.expired && detail
 
       request_client = Spaceship::ConnectAPI::TestFlight::Client.new(token: Spaceship::ConnectAPI.token)
-      if %w[release_to_benjamin release_to_gruntr_tester].include?(action)
-        assign_testflight_build_to_individual(
-          app: app, build: build, client: request_client, version: version, action: action
-        )
+      if action == "release_to_benjamin"
+        assign_testflight_build_to_benjamin(app: app, build: build, client: request_client, version: version)
         next
       end
       raw_group = request_client.get("v1/betaGroups/#{group_id}").body.fetch("data")
@@ -177,7 +173,7 @@ platform :ios do
     end
   end
 
-  private_lane :assign_testflight_build_to_individual do |options|
+  private_lane :assign_testflight_build_to_benjamin do |options|
     app = options.fetch(:app)
     build = options.fetch(:build)
     client = options.fetch(:client)
@@ -185,67 +181,19 @@ platform :ios do
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    if options.fetch(:action) == "release_to_gruntr_tester"
-      tester_label = "GRUNTR Release Tester"
-      normalize = ->(value) { value.to_s.downcase.gsub(/[^a-z0-9]/, "") }
-      matches_label = lambda do |name, email|
-        [name, email.to_s.split("@").first].any? { |first_part| normalize.call(first_part) == normalize.call(tester_label) }
-      end
-      groups = app.get_beta_groups
-      names = {}
-      tester_ids = roster.filter_map do |tester|
-        name = "#{tester.first_name} #{tester.last_name}".split.join(" ")
-        names[tester.id] = name
-        tester.id if matches_label.call(name, tester.email)
-      end
-      groups.select(&:is_internal_group).each do |group|
-        client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.each do |page|
-          page.body.fetch("data").each do |member|
-            attributes = member.fetch("attributes")
-            id = member.fetch("id")
-            name = [attributes["firstName"], attributes["lastName"]].compact.join(" ").strip
-            names[id] = name unless name.empty?
-            tester_ids << id if matches_label.call(name, attributes["email"])
-          end
-        end
-      end
-      tester_ids.uniq!
-      named_groups = groups.select { |group| normalize.call(group.name) == normalize.call(tester_label) }
-      if named_groups.one? && tester_ids.empty?
-        group = named_groups.first
-        members = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map do |page|
-          page.body.fetch("data").map { |member| member.fetch("id") }
-        end.uniq
-        UI.user_error!("The named group must be private and have exactly one existing tester.") unless
-          !group.public_link_enabled && members.one?
-        tester_ids = members
-      elsif named_groups.any?
-        UI.user_error!("The requested TestFlight recipient matches both a group and a tester, or multiple groups.")
-      end
-      if tester_ids.empty?
-        similar_names = names.values.grep(/\b(?:gruntr|release|tester)\b/i).uniq.first(12)
-        similar_groups = groups.map(&:name).grep(/\b(?:gruntr|release|tester|processing)\b/i).first(12)
-        UI.message("Related tester display names: #{similar_names.empty? ? 'none' : similar_names.join(', ')}.")
-        UI.message("Related TestFlight groups: #{similar_groups.empty? ? 'none' : similar_groups.join(', ')}.")
-      end
-    else
-      tester_label = "Benjamin"
-      known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
-      matches = roster.select do |tester|
-        OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
-      end
-      if matches.empty?
-        expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
-        matches = roster.select do |tester|
-          name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
-          expected_names.include?(name)
-        end
-      end
-      tester_ids = matches.map(&:id)
+    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    matches = roster.select do |tester|
+      OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    UI.user_error!("Could not uniquely identify #{tester_label} in the app's current TestFlight roster (#{tester_ids.size} matches).") unless
-      tester_ids.one?
-    tester_id = tester_ids.first
+    if matches.empty?
+      expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
+      matches = roster.select do |tester|
+        name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
+        expected_names.include?(name)
+      end
+    end
+    UI.user_error!("Could not uniquely identify Benjamin in the app's current TestFlight roster (#{matches.size} matches).") unless matches.one?
+    tester_id = matches.first.id
 
     individuals = "v1/builds/#{build.id}/individualTesters"
     assert_audience = lambda do |report = false|
@@ -255,9 +203,9 @@ platform :ios do
         members = client.get("v1/betaGroups/#{group.id}/betaTesters").all_pages.flat_map { |page| page.body.fetch("data") }
         ids = members.map { |tester| tester.fetch("id") }.uniq
         if report
-          UI.message("Existing group #{group.name}: #{ids.size} tester records, requested tester included: #{ids.include?(tester_id)}, internal: #{group.is_internal_group}.")
+          UI.message("Existing group #{group.name}: #{ids.size} tester records, Benjamin included: #{ids.include?(tester_id)}, internal: #{group.is_internal_group}.")
         end
-        UI.user_error!("Existing TestFlight group #{group.name} gives access beyond the requested tester.") if
+        UI.user_error!("Existing TestFlight group #{group.name} gives access beyond Benjamin.") if
           group.public_link_enabled || (ids - [tester_id]).any?
         internal_access ||= group.is_internal_group && ids.include?(tester_id)
         ids
@@ -279,7 +227,7 @@ platform :ios do
     unless existing_audience.include?(tester_id)
       client.post("v1/builds/#{build.id}/relationships/individualTesters", { data: [{ type: "betaTesters", id: tester_id }] })
     end
-    UI.user_error!("App Store Connect has not confirmed the tester assignment.") unless assert_audience.call.first == [tester_id]
+    UI.user_error!("App Store Connect has not confirmed Benjamin's assignment.") unless assert_audience.call.first == [tester_id]
 
     detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
     unless internal_access
@@ -295,7 +243,7 @@ platform :ios do
       end
     end
     UI.user_error!("App Store Connect has not confirmed exclusive assignment.") unless assert_audience.call.first == [tester_id]
-    UI.success("Verified GRUNTR #{options.fetch(:version)} (#{build.version}) is assigned only to #{tester_label}.")
+    UI.success("Verified GRUNTR #{options.fetch(:version)} (#{build.version}) is assigned only to Benjamin.")
     UI.message("App Store Connect build ID: #{build.id}; internal state: #{detail.internal_build_state}; external state: #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
   end
 
