@@ -35,7 +35,7 @@ test("keeps services and questionnaire on the second page", () => {
 test("uses the anatomy artwork and complete sharing metadata", () => {
   assert.match(homepage, /images\/home\/anatomy\/curl\.png/);
   assert.match(homepage, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
-  assert.match(homepage, /property="og:title" content="GRUNTR \| Train with intention"/);
+  assert.match(homepage, /property="og:title" content="Fitness with Benjamin \| Personal training and online coaching"/);
   assert.match(homepage, /name="twitter:card" content="summary_large_image"/);
 });
 
@@ -62,7 +62,7 @@ test("sets expectations and privacy context before the public questionnaire", ()
   assert.match(questionnaire, /Send questionnaire to Benjamin/);
 });
 
-test("uses the approved GRUNTR brand on public client pages", () => {
+test("uses the appropriate site brand on public client pages", () => {
   const appIcons = path.join(root, "images/gruntr/wave-barbell-dark");
   assert.deepEqual(fs.readFileSync(path.join(root, "apple-touch-icon.png")), fs.readFileSync(path.join(appIcons, "icon-180.png")));
   for (const [file, size] of [
@@ -81,7 +81,12 @@ test("uses the approved GRUNTR brand on public client pages", () => {
   for (const size of [16, 32]) {
     assert.ok(favicon.includes(fs.readFileSync(path.join(appIcons, `icon-${size}.png`))));
   }
-  for (const page of [...publicConversionPages, read("app-preview.html")]) {
+  for (const page of [homepage, questionnaire]) {
+    assert.match(page, /aria-label="Fitness with Benjamin home"><img src="\/fwb-home-icon-192\.png\?v=fwb-charcoal-1" alt=""[^>]*><b>Fitness with Benjamin<\/b><\/a>/);
+    assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/fwb-home-icon-180\.png\?v=fwb-charcoal-1"/);
+    assert.match(page, /name="theme-color" content="#15171b"/);
+  }
+  for (const page of [services, interest, privateInterest, read("app-preview.html")]) {
     assert.match(page, /aria-label="GRUNTR home"><img src="\/images\/gruntr\/wave-barbell-dark\/icon-192\.png\?v=wave-barbell-1" alt=""[^>]*><b>GRUNTR<\/b><\/a>/);
     assert.match(page, /rel="icon" type="image\/png" sizes="32x32" href="\/images\/gruntr\/wave-barbell-dark\/icon-32\.png\?v=wave-barbell-1"/);
     assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/images\/gruntr\/wave-barbell-dark\/icon-180\.png\?v=wave-barbell-1"/);

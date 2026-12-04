@@ -1,0 +1,108 @@
+:root.fwb-public-charcoal {
+  color-scheme: dark;
+  --canvas: #15171b;
+  --ink: #fcf9f5;
+  --text-muted: #ccc9c5;
+  --surface: #282b31;
+  --surface-soft: #30333a;
+  --border: #454950;
+  --control-border: #83878f;
+  --focus: #80ccff;
+  --brand-primary: #37a6ff;
+  --brand-primary-hover: #65baff;
+  --brand-primary-ink: #071726;
+  background: var(--canvas);
+}
+
+:root.fwb-public-charcoal body {
+  --ink-deep: var(--canvas);
+  --paper: var(--surface);
+  --muted: var(--text-muted);
+  --line: var(--border);
+  --lime: var(--brand-primary);
+  --blue: var(--focus);
+  --secondary-accent: var(--focus);
+  background-color: var(--canvas);
+  color: var(--ink);
+  accent-color: var(--brand-primary);
+}
+
+.fwb-public-charcoal .site-header .brand {
+  min-width: 0;
+  color: var(--ink);
+  font-size: clamp(.9rem, 2vw, 1.25rem);
+  letter-spacing: 0;
+}
+
+.fwb-public-charcoal .site-header .brand img {
+  flex: none;
+  border-radius: 7px;
+}
+
+.fwb-public-charcoal .homepage-v2 {
+  --bg: var(--canvas);
+  --text: var(--ink);
+  --gold: var(--brand-primary);
+}
+
+.fwb-public-charcoal .homepage-v2 .login-panel {
+  background: rgb(40 43 49 / 94%);
+}
+
+.fwb-public-charcoal .homepage-v2 .login-form input:not([type="checkbox"]) {
+  background: var(--surface-soft);
+  border-color: var(--control-border);
+}
+
+.fwb-public-charcoal .homepage-v2 .login-form input:not([type="checkbox"]):focus {
+  border-color: var(--focus);
+}
+
+.fwb-public-charcoal .homepage-v2 .gold-button {
+  color: var(--brand-primary-ink);
+}
+
+.fwb-public-charcoal .homepage-v2 .gold-button:hover {
+  background: var(--brand-primary-hover);
+}
+
+.fwb-public-charcoal .questionnaire-page .site-header {
+  background: var(--canvas);
+  border-color: var(--border);
+}
+
+.fwb-public-charcoal .questionnaire-page .questionnaire-hero {
+  padding: clamp(24px, 5vw, 56px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--surface-soft), var(--surface));
+}
+
+.fwb-public-charcoal .questionnaire-page .questionnaire-hero .kicker,
+.fwb-public-charcoal .questionnaire-page .form-section h2 {
+  color: var(--focus);
+}
+
+.fwb-public-charcoal .questionnaire-page :is(.public-privacy-note, .form-submit-panel) a {
+  color: var(--focus);
+}
+
+.fwb-public-charcoal #training-questionnaire .button-dark {
+  border-color: var(--brand-primary);
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+
+.fwb-public-charcoal #training-questionnaire .button-dark:hover {
+  background: var(--brand-primary-hover);
+}
+
+.fwb-public-charcoal #training-questionnaire :is(input, select, textarea):focus {
+  border-color: var(--focus);
+  outline-color: var(--focus);
+}
+
+.fwb-public-charcoal :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}

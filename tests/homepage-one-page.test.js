@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, "..");
 const homepage = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const services = fs.readFileSync(path.join(root, "personal-training.html"), "utf8");
 const styles = fs.readFileSync(path.join(root, "css/homepage-login-first.css"), "utf8");
+const charcoalStyles = fs.readFileSync(path.join(root, "css/fwb-public-charcoal.css"), "utf8");
 const script = fs.readFileSync(path.join(root, "js/homepage-one-page.js"), "utf8");
 
 test("puts client login first and links to a separate coaching page", () => {
@@ -24,12 +25,11 @@ test("puts client login first and links to a separate coaching page", () => {
 });
 
 test("uses the dark app palette and places artwork behind the login", () => {
-  assert.match(styles, /--bg: #0c0d10;/);
-  assert.match(styles, /--blue: #58b5ff;/);
-  assert.match(styles, /--gold: #ffd400;/);
+  assert.match(charcoalStyles, /--canvas: #15171b;/);
+  assert.match(charcoalStyles, /--brand-primary: #37a6ff;/);
   assert.match(styles, /\.artwork \{[^}]*opacity: \.25;/);
-  assert.match(homepage, /aria-label="GRUNTR home"><img src="\/images\/gruntr\/wave-barbell-dark\/icon-192\.png\?v=wave-barbell-1" alt=""[^>]*><b>GRUNTR<\/b><\/a>/);
-  assert.match(homepage, /theme-color" content="#0c0d10"/);
+  assert.match(homepage, /aria-label="Fitness with Benjamin home"><img src="\/fwb-home-icon-192\.png\?v=fwb-charcoal-1" alt=""[^>]*><b>Fitness with Benjamin<\/b><\/a>/);
+  assert.match(homepage, /theme-color" content="#15171b"/);
 });
 
 test("ships every rotating anatomy image referenced by the homepage", () => {

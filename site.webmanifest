@@ -1,32 +1,32 @@
 {
-  "name": "GRUNTR",
-  "short_name": "GRUNTR",
-  "description": "GRUNTR personal training and online coaching.",
+  "name": "Fitness with Benjamin",
+  "short_name": "FWB",
+  "description": "Personal training and online coaching with Benjamin Benz.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#050806",
-  "theme_color": "#050806",
+  "background_color": "#15171b",
+  "theme_color": "#15171b",
   "icons": [
     {
-      "src": "/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1",
+      "src": "/fwb-home-icon-180.png?v=fwb-charcoal-1",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/images/gruntr/wave-barbell-dark/icon-192.png?v=wave-barbell-1",
+      "src": "/fwb-home-icon-192.png?v=fwb-charcoal-1",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/images/gruntr/wave-barbell-dark/icon-512.png?v=wave-barbell-1",
+      "src": "/fwb-home-icon-512.png?v=fwb-charcoal-1",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/images/gruntr/wave-barbell-dark/icon-1024.png?v=wave-barbell-1",
+      "src": "/fwb-home-icon-1024.png?v=fwb-charcoal-1",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any"
