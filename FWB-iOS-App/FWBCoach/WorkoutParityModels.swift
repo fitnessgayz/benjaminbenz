@@ -878,6 +878,46 @@ enum WorkoutParityModel {
         }.max() ?? 0
     }
 
+    static func convertingRoundToWarmUp(
+        containing draftID: UUID, in group: WorkoutParityGroup, drafts: [WorkoutSetDraft]
+    ) -> [WorkoutSetDraft]? {
+        guard group.format != .single,
+              let selected = drafts.first(where: { $0.id == draftID }),
+              selected.exerciseCode != "CARDIO",
+              selected.setType.countsTowardWorkingMetrics,
+              let source = group.exercises.first(where: { WorkoutSequencePlanner.matches(selected, $0) })
+        else { return nil }
+
+        func workingIndices(for exercise: Exercise) -> [Int] {
+            drafts.indices.filter {
+                !drafts[$0].isWarmUp && WorkoutSequencePlanner.matches(drafts[$0], exercise)
+            }.sorted { drafts[$0].setNumber < drafts[$1].setNumber }
+        }
+
+        guard let roundIndex = workingIndices(for: source).firstIndex(where: { drafts[$0].id == draftID })
+        else { return nil }
+
+        // Take the same working-round position in each exercise. Use one
+        // reserved number for the converted rows, even after unequal warm-ups.
+        let warmUps = roundDrafts(group: group, round: 0, drafts: drafts)
+        let warmUpNumber = max(warmUps.map(\.setNumber).max() ?? 0, WorkoutSetNumber.warmUpBase) + 1
+        var updated = drafts
+        for exercise in group.exercises where exercise.code != "CARDIO" {
+            var working = workingIndices(for: exercise)
+            guard working.indices.contains(roundIndex),
+                  drafts[working[roundIndex]].setType.countsTowardWorkingMetrics else { continue }
+            let converted = working.remove(at: roundIndex)
+            updated[converted].setType = .warmUp
+            updated[converted].setNumber = warmUpNumber
+            updated[converted].effortScale = nil
+            updated[converted].effort = ""
+            for (offset, index) in working.enumerated() {
+                updated[index].setNumber = offset + 1
+            }
+        }
+        return updated
+    }
+
     /// A grouped count applies to every exercise. Resize on a local copy so a
     /// populated trailing set in any exercise leaves the whole group unchanged.
     static func resizedGroupSetDrafts(

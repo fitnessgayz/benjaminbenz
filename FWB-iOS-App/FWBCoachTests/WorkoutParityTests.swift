@@ -504,6 +504,68 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertTrue(WorkoutParityModel.roundDrafts(group: group, round: -1, drafts: drafts).isEmpty)
     }
 
+    func testChangingSupersetWorkingSetConvertsTheSameRoundWithItsValues() throws {
+        let oldWarmUp = draft(press, set: WorkoutSetNumber.warmUp(1))
+        let pressFirst = draft(press, set: 1)
+        let pressSecond = WorkoutSetDraft(exercise: press, setNumber: 3, weight: "65", reps: "8",
+                                         notes: "Keep elbows tucked", effortScale: .rir, effort: "2",
+                                         isCompleted: true)
+        let rowFirst = draft(row, set: 1)
+        let rowSecond = WorkoutSetDraft(exercise: row, setNumber: 2, weight: "40", reps: "10")
+        let rowThird = draft(row, set: 3)
+        let standalone = draft(squat, set: 2)
+        let original = [rowThird, pressSecond, oldWarmUp, pressFirst, rowFirst, rowSecond, standalone]
+
+        let updated = try XCTUnwrap(WorkoutParityModel.convertingRoundToWarmUp(
+            containing: pressSecond.id, in: pairedGroup(), drafts: original
+        ))
+
+        XCTAssertEqual(updated.map(\.id), original.map(\.id))
+        XCTAssertEqual(updated.map(\.setNumber), [2, 1002, 1001, 1, 1, 1002, 2])
+        XCTAssertEqual(updated[1].setType, .warmUp)
+        XCTAssertEqual(updated[1].weight, "65")
+        XCTAssertEqual(updated[1].reps, "8")
+        XCTAssertEqual(updated[1].notes, "Keep elbows tucked")
+        XCTAssertTrue(updated[1].isCompleted)
+        XCTAssertNil(updated[1].effortScale)
+        XCTAssertTrue(updated[1].effort.isEmpty)
+        XCTAssertEqual(updated[2], oldWarmUp)
+        XCTAssertEqual(updated[5].setType, .warmUp)
+        XCTAssertEqual(updated[5].weight, "40")
+        XCTAssertEqual(updated[5].reps, "10")
+        XCTAssertEqual(updated[6], standalone)
+    }
+
+    func testChangingCircuitWorkingSetConvertsAllExercisesInThatRound() throws {
+        let exercises = [press, row, squat]
+        let group = try XCTUnwrap(WorkoutParityModel.groups(exercises: exercises,
+            assignments: WorkoutSequencePlanner.customAssignments(for: .circuit, exercises: exercises)).first)
+        let first = exercises.map { draft($0, set: 1) }
+        let second = exercises.map { draft($0, set: 2) }
+        let updated = try XCTUnwrap(WorkoutParityModel.convertingRoundToWarmUp(
+            containing: second[1].id, in: group, drafts: first + second
+        ))
+
+        XCTAssertEqual(Array(updated.prefix(3)), first)
+        XCTAssertEqual(updated.suffix(3).map(\.warmUpOrdinal), [1, 1, 1])
+        XCTAssertTrue(updated.suffix(3).allSatisfy(\.isWarmUp))
+    }
+
+    func testChangingCircuitWorkingSetLeavesTimedAndMissingSetsAlone() throws {
+        let exercises = [press, row, squat]
+        let group = try XCTUnwrap(WorkoutParityModel.groups(exercises: exercises,
+            assignments: WorkoutSequencePlanner.customAssignments(for: .circuit, exercises: exercises)).first)
+        let first = exercises.map { draft($0, set: 1) }
+        let source = draft(press, set: 2)
+        let timed = WorkoutSetDraft(exercise: row, setNumber: 2, duration: "30", setType: .timed)
+        let updated = try XCTUnwrap(WorkoutParityModel.convertingRoundToWarmUp(
+            containing: source.id, in: group, drafts: first + [source, timed]
+        ))
+        XCTAssertEqual(Array(updated.prefix(3)), first)
+        XCTAssertTrue(updated[3].isWarmUp)
+        XCTAssertEqual(updated[4], timed)
+    }
+
     func testGroupedLoggingAdvancesThroughSupersetAndNextRound() {
         let group = pairedGroup()
         var drafts = [draft(press, set: 1), draft(row, set: 1),

@@ -498,7 +498,8 @@ struct WorkoutParityGroupView: View {
 
                 ForEach(rows, id: \.draft.id) { draft, guidance in
                     let round = draft.isWarmUp ? 0 : draft.setNumber
-                    let warmUpNumber = (exerciseRows.firstIndex(where: { $0.id == draft.id }) ?? 0) + 1
+                    let warmUpNumber = draft.warmUpOrdinal
+                        ?? ((exerciseRows.firstIndex(where: { $0.id == draft.id }) ?? 0) + 1)
                     WorkoutParitySetRow(
                         draft: binding(for: draft),
                         code: draft.isWarmUp ? "W\(warmUpNumber)" : "\(draft.setNumber)",

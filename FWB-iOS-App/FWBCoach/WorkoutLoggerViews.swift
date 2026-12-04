@@ -5887,8 +5887,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private func updateSetType(_ setType: WorkoutSetType, for draftID: UUID, in exercise: Exercise) {
         focusedField = nil
+        parityFocusedField = nil
         withAnimation(.easeOut(duration: 0.18)) {
-            guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
+            guard let index = drafts.firstIndex(where: { $0.id == draftID }),
+                  drafts[index].setType != setType else { return }
+            if setType == .warmUp,
+               let group = parityGroups.first(where: { $0.exercises.contains(where: { $0.id == exercise.id }) }),
+               let converted = WorkoutParityModel.convertingRoundToWarmUp(containing: draftID, in: group, drafts: drafts) {
+                drafts = converted
+                parityValidation[group.id] = nil
+                parityValidationDraftIDs[group.id] = nil
+                return
+            }
             drafts[index].setType = setType
             if setType == .warmUp {
                 drafts[index].effortScale = nil

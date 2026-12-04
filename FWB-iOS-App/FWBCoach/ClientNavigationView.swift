@@ -1667,14 +1667,59 @@ struct ClientDockGlassBackground<S: Shape>: ViewModifier {
     }
 }
 
-struct ClientDockButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.clientMotionDisabled) private var clientMotionDisabled
+private struct ClientDockPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
 
+private extension EnvironmentValues {
+    var clientDockPressed: Bool {
+        get { self[ClientDockPressedKey.self] }
+        set { self[ClientDockPressedKey.self] = newValue }
+    }
+}
+
+struct ClientDockButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion && !clientMotionDisabled ? 0.96 : 1)
-            .animation(reduceMotion || clientMotionDisabled ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+            .environment(\.clientDockPressed, configuration.isPressed)
+    }
+}
+
+private struct ClientDockIconLens: ViewModifier {
+    @Environment(\.clientDockPressed) private var isPressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        let blue = colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected
+        let showsLens = isSelected || isPressed
+        let moves = isPressed && !reduceMotion
+
+        content
+            .frame(width: 36, height: 36)
+            .background {
+                Circle()
+                    .fill(blue.opacity(0.16))
+                    .overlay {
+                        Circle().fill(.linearGradient(
+                            colors: [.white.opacity(colorScheme == .dark ? 0.22 : 0.55), .clear],
+                            startPoint: .topLeading, endPoint: .center
+                        ))
+                    }
+                    .overlay { Circle().strokeBorder(blue.opacity(0.5)) }
+                    .opacity(showsLens ? 1 : 0)
+                    .overlay {
+                        Circle()
+                            .fill(.white.opacity(0.22))
+                            .opacity(isPressed ? 1 : 0)
+                            .animation(reduceMotion || isPressed ? nil : .easeOut(duration: 0.18), value: isPressed)
+                    }
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(moves ? 0.91 : 1)
+            .offset(y: moves ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: isPressed ? 0.075 : 0.135), value: isPressed)
     }
 }
 
@@ -1719,7 +1764,7 @@ struct ClientCollapsedDockButton: View {
             ClientRootTab.spotter.dockGlyph
                 .frame(width: 30, height: 24)
                 .foregroundStyle(colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected)
-                .frame(width: 36, height: 36)
+                .modifier(ClientDockIconLens(isSelected: false))
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 { UnreadMessageCountBadge(count: unreadCount) }
                 }
@@ -1735,6 +1780,7 @@ struct ClientCollapsedDockButton: View {
 
 struct ClientDockTabLabel<Icon: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.clientDockPressed) private var isPressed
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     let title: String
     var isSelected = false
@@ -1744,18 +1790,15 @@ struct ClientDockTabLabel<Icon: View>: View {
 
     var body: some View {
         let ink = isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive
-        let iconInk = isSelected && colorScheme == .dark ? ClientDockStyle.electricBlue : ink
+        let iconInk = if isSelected || isPressed {
+            colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected
+        } else {
+            ClientDockStyle.inactive
+        }
         VStack(spacing: 3) {
             icon()
                 .foregroundStyle(iconInk)
-                .frame(width: 36, height: 36)
-                .background {
-                    if isSelected {
-                        Circle()
-                            .fill(ClientDockStyle.electricBlue.opacity(0.13))
-                            .overlay { Circle().strokeBorder(iconInk.opacity(0.3)) }
-                    }
-                }
+                .modifier(ClientDockIconLens(isSelected: isSelected))
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 {
                         UnreadMessageCountBadge(count: unreadCount).offset(x: 5, y: -1)
