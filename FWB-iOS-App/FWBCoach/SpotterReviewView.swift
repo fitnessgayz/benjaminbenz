@@ -1111,7 +1111,7 @@ struct SpotterView: View {
             if let profile = store.profile {
                 if profile.clubsOnly == true {
                     heading(profile.name, icon: "person.crop.circle")
-                    Link("Spotter support", destination: AppConfiguration.supportURL)
+                    Link("Spotter support", destination: AppConfiguration.spotterSupportURL)
                 } else {
                     profileActions
                     profileSetupActions
@@ -1233,7 +1233,7 @@ struct SpotterView: View {
                 }
                 .accessibilityIdentifier("spotter.discover.showHidden")
             }
-            Link("Spotter support", destination: AppConfiguration.supportURL)
+            Link("Spotter support", destination: AppConfiguration.spotterSupportURL)
         } label: {
             Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -2162,7 +2162,7 @@ struct SpotterView: View {
                 reportTarget = ReportTarget(member: member, messageID: messageID)
             }
             Button("Block member", systemImage: "hand.raised", role: .destructive) { blockTarget = member }
-            Link("Get help", destination: AppConfiguration.supportURL)
+            Link("Get help", destination: AppConfiguration.spotterSupportURL)
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(FWBFont.body.weight(.semibold))
@@ -2222,7 +2222,7 @@ struct SpotterView: View {
                     }
                 }
                 .disabled(store.isWorking || completeReportReason.unicodeScalars.count > SpotterStore.reportReasonLimit)
-                Link("Contact support", destination: AppConfiguration.supportURL)
+                Link("Contact support", destination: AppConfiguration.spotterSupportURL)
             }
             .scrollContentBackground(.hidden)
             .background(Color.fwbCanvas.ignoresSafeArea())
