@@ -1521,8 +1521,8 @@ private enum ClientDockStyle {
     static let surface = Color.fwbSurfaceSoft
     static let border = Color.fwbBorder
     static let inactive = Color.fwbMuted
-    static let selected = Color.fwbInk
-    static let highlight = Color.fwbInk.opacity(0.09)
+    static let selected = Color.fwbActionTint
+    static let electricBlue = Color.fwbAccentFill
 }
 
 enum ClientDockMetrics {
@@ -1693,6 +1693,7 @@ struct ClientDockSurface<Content: View>: View {
 }
 
 struct ClientDockTabLabel<Icon: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     let title: String
     var isSelected = false
@@ -1702,14 +1703,16 @@ struct ClientDockTabLabel<Icon: View>: View {
 
     var body: some View {
         let ink = isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive
+        let iconInk = isSelected && colorScheme == .dark ? ClientDockStyle.electricBlue : ink
         VStack(spacing: 3) {
             icon()
+                .foregroundStyle(iconInk)
                 .frame(width: 36, height: 36)
                 .background {
                     if isSelected {
                         Circle()
-                            .fill(ClientDockStyle.highlight)
-                            .overlay { Circle().strokeBorder(ClientDockStyle.selected.opacity(0.14)) }
+                            .fill(ClientDockStyle.electricBlue.opacity(0.13))
+                            .overlay { Circle().strokeBorder(iconInk.opacity(0.3)) }
                     }
                 }
                 .overlay(alignment: .topTrailing) {
