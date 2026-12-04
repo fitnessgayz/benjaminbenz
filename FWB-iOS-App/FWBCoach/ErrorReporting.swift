@@ -6,7 +6,7 @@ import Sentry
 enum ErrorReporting {
     enum SettingsDestination: String {
         case notifications, password, deleteAccount, workoutSettings, sessions, nutrition, questionnaire
-        case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy
+        case appleHealth, appleWatch, appearance, bottomTabs, community, stats, tutorial, privacy, feedback
     }
 
     enum Operation: String, CaseIterable {

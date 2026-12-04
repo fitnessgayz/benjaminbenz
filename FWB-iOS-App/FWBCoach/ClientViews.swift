@@ -2969,6 +2969,12 @@ struct AccountView: View {
                         Link(destination: AppConfiguration.supportURL) {
                             SettingsRow(title: "Help and support", icon: "questionmark.circle")
                         }
+                        if matches("Report a bug or suggestion feedback") {
+                            settingsLink(.feedback, title: "Report a bug or suggestion", icon: "text.bubble") {
+                                ClientFeedbackView()
+                            }
+                            .accessibilityIdentifier("settings.feedback")
+                        }
                         settingsLink(.privacy, title: "Privacy policy", icon: "hand.raised") {
                             PrivacyPolicyView()
                         }

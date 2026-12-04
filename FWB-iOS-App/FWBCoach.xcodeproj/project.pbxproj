@@ -84,6 +84,7 @@
 		A10000000000000000000008 /* BrandStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* BrandStyle.swift */; };
 		A10000000000000000000009 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* LoginView.swift */; };
 		A1000000000000000000000A /* ClientViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ClientViews.swift */; };
+		57AB043BC1C745DBA837B3C7 /* ClientFeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A591DA90A1043178BE47E60 /* ClientFeedbackView.swift */; };
 		FDC211210900000000000001 /* ExploreRoutinePrograms.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC211210900000000000002 /* ExploreRoutinePrograms.swift */; };
 		FDC221210900000000000001 /* WatchWorkoutLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC221210900000000000002 /* WatchWorkoutLibrary.swift */; };
 		FDC221210900000000000003 /* FWBWatchLibraryFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC221210900000000000004 /* FWBWatchLibraryFallback.swift */; };
@@ -320,6 +321,7 @@
 		A2000000000000000000000A /* BrandStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandStyle.swift; sourceTree = "<group>"; };
 		A2000000000000000000000B /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* ClientViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientViews.swift; sourceTree = "<group>"; };
+		3A591DA90A1043178BE47E60 /* ClientFeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientFeedbackView.swift; sourceTree = "<group>"; };
 		FDC211210900000000000002 /* ExploreRoutinePrograms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreRoutinePrograms.swift; sourceTree = "<group>"; };
 		FDC221210900000000000002 /* WatchWorkoutLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutLibrary.swift; sourceTree = "<group>"; };
 		FDC221210900000000000004 /* FWBWatchLibraryFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWBWatchLibraryFallback.swift; sourceTree = "<group>"; };
@@ -569,6 +571,7 @@
 				A2000000000000000000000A /* BrandStyle.swift */,
 				A2000000000000000000000B /* LoginView.swift */,
 				A2000000000000000000000C /* ClientViews.swift */,
+				3A591DA90A1043178BE47E60 /* ClientFeedbackView.swift */,
 				FDC211210900000000000002 /* ExploreRoutinePrograms.swift */,
 				FDC221210900000000000002 /* WatchWorkoutLibrary.swift */,
 				FA2000000000000000000004 /* Inter-OFL.txt */,
@@ -957,6 +960,7 @@
 				A10000000000000000000008 /* BrandStyle.swift in Sources */,
 				A10000000000000000000009 /* LoginView.swift in Sources */,
 				A1000000000000000000000A /* ClientViews.swift in Sources */,
+				57AB043BC1C745DBA837B3C7 /* ClientFeedbackView.swift in Sources */,
 				FDC211210900000000000001 /* ExploreRoutinePrograms.swift in Sources */,
 				FDC221210900000000000001 /* WatchWorkoutLibrary.swift in Sources */,
 				FA1000000000000000000002 /* ClientWebDestinations.swift in Sources */,
