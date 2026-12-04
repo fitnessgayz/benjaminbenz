@@ -34,6 +34,7 @@ struct WorkoutParityActions {
 }
 
 private enum WorkoutParityStyle {
+    static let setMarkerWidth: CGFloat = 34
     static let personalRecordWidth: CGFloat = 72
     static let repsInReserveWidth: CGFloat = 64
     static let ink = Color.fwbInk
@@ -624,7 +625,7 @@ struct WorkoutParityGroupView: View {
 
     private func exerciseTableHeadings(for exercise: Exercise, showsRIRColumn: Bool) -> some View {
         HStack(spacing: 7) {
-            Text("SET").frame(width: 30)
+            Text("SET").frame(width: WorkoutParityStyle.setMarkerWidth)
             Text(isClientLogger ? "PR" : "PREVIOUS")
                 .frame(width: isClientLogger ? WorkoutParityStyle.personalRecordWidth : 78)
             Text(WorkoutAssistance.kind(exercise.name) == nil ? "WEIGHT" : "ASSIST (LB)")
@@ -1663,7 +1664,7 @@ private struct WorkoutParitySetRow: View {
 
     private var columnHeadings: some View {
         return HStack(spacing: 7) {
-            Color.clear.frame(width: 30, height: 28).accessibilityHidden(true)
+            Color.clear.frame(width: WorkoutParityStyle.setMarkerWidth, height: 28).accessibilityHidden(true)
             Text(usesPersonalRecord ? "PR" : "PREVIOUS")
                 .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78, height: 28)
             Text(isTimedCardio ? "MI" : isAssisted ? "ASSIST (LB)" : "WEIGHT")
@@ -1681,12 +1682,12 @@ private struct WorkoutParitySetRow: View {
     private var exerciseMarker: some View {
         Button(action: onEdit) {
             VStack(spacing: 0) {
-                Text(markerText).font(WorkoutParityStyle.heading(11)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(markerText).font(WorkoutParityStyle.heading(13)).lineLimit(1).minimumScaleFactor(0.75)
                 Image(systemName: "ellipsis")
-                    .font(FWBFont.sized(7).weight(.bold))
+                    .font(FWBFont.sized(8).weight(.bold))
             }
             .foregroundStyle(markerColor)
-            .frame(width: 30, height: 44)
+            .frame(width: WorkoutParityStyle.setMarkerWidth, height: 46)
             .background(WorkoutParityStyle.cream, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(WorkoutParityStyle.line, lineWidth: 1) }
         }
