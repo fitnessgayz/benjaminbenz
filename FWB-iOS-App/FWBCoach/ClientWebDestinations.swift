@@ -11,7 +11,7 @@ struct ClientQuestionnaireView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                DestinationHeading(kicker: "Client profile", title: "Fitness questionnaire", status: status)
+                DestinationHeading(kicker: "Client profile", title: "Fitness Questionnaire", status: status)
                 Text("Review the fitness, health, lifestyle, and training details you shared with your coach.")
                     .foregroundStyle(Color.fwbMuted)
                 FWBRule()
@@ -44,7 +44,7 @@ struct ClientQuestionnaireView: View {
         .observesClientTabDockScroll()
         .font(FWBFont.sized(15))
         .background(Color.fwbBackground)
-        .fwbInlinePageTitle(Text("PAR-Q"))
+        .fwbInlinePageTitle(Text("PAR-Q Questionnaire"))
         .task(id: account.id) { await load() }
         .refreshable { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .fwbForegroundRefresh)) { _ in

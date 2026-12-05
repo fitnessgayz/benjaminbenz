@@ -194,7 +194,7 @@ struct ClientFitnessGoalsFlow: View {
                     .padding(FWBLayout.pagePadding)
                 }
                 .background(Color.fwbBackground.ignoresSafeArea())
-                .fwbInlinePageTitle(Text("Fitness goals"))
+                .fwbInlinePageTitle(Text("Fitness Goals"))
             } else {
                 ClientFitnessGoalsForm(store: store) { showsProgramChoice = true }
             }
@@ -261,7 +261,7 @@ private struct ClientFitnessGoalsForm: View {
                 }
             }
         }
-        .fwbInlinePageTitle(Text("Fitness goals"))
+        .fwbInlinePageTitle(Text("Fitness Goals"))
         .interactiveDismissDisabled(store.needsFirstLogin || isSaving)
         .task {
             if !store.hasLoaded { await store.load() }

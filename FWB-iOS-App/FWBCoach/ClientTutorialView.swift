@@ -73,7 +73,7 @@ struct ClientTutorialVideoView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .font(FWBFont.body)
-        .fwbInlinePageTitle(Text("How to use the app"))
+        .fwbInlinePageTitle(Text("How to Use the App"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             guard player == nil else { return }

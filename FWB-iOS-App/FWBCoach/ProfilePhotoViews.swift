@@ -63,7 +63,7 @@ struct ProfilePhotoAccountCard: View {
                                 .padding(.vertical, 3)
                                 .background(Color.fwbAccentFill.opacity(0.14), in: Capsule())
                         } else {
-                            Text(store.imageData == nil ? "Add profile photo" : "Change profile photo")
+                            Text(store.imageData == nil ? "Add Profile Photo" : "Change Profile Photo")
                                 .font(FWBFont.caption.weight(.semibold))
                                 .foregroundStyle(Color.fwbLime)
                         }
@@ -80,7 +80,7 @@ struct ProfilePhotoAccountCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(store.imageData == nil ? "Add profile photo" : "Change profile photo")
+            .accessibilityLabel(store.imageData == nil ? "Add Profile Photo" : "Change Profile Photo")
             .accessibilityValue(account.email)
             .accessibilityIdentifier("settings.profilePhoto")
 
@@ -194,7 +194,7 @@ private struct ProfilePhotoEditor: View {
                 .padding(FWBLayout.pagePadding)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
-            .navigationTitle("Profile photo")
+            .navigationTitle("Profile Photo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

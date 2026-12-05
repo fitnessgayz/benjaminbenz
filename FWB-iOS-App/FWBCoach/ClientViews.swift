@@ -2738,9 +2738,9 @@ struct AccountView: View {
 
     private var membershipLabel: String? {
         guard let program = programStore.program else { return nil }
-        if program.accountType == "beta_tester" { return "App access only" }
-        return ["personal_training": "Personal training", "online_training": "Online training",
-                "app_access_only": "App access only"][program.membershipType] ?? "Not set"
+        if program.accountType == "beta_tester" { return "App Access Only" }
+        return ["personal_training": "Personal Training", "online_training": "Online Training",
+                "app_access_only": "App Access Only"][program.membershipType] ?? "Not Set"
     }
 
     private func matches(_ text: String) -> Bool {
@@ -2805,7 +2805,7 @@ struct AccountView: View {
                         Divider()
                     }
 
-                    SettingsGroup(title: "ACCOUNT") {
+                    SettingsGroup(title: "Account") {
                         if matches("Notifications") {
                             settingsLink(.notifications, title: "Notifications", icon: "bell", detail: notificationPermissionLabel) {
                                 NotificationPreferencesView(account: account)
@@ -2817,24 +2817,24 @@ struct AccountView: View {
                             }.accessibilityIdentifier("settings.changePassword")
                         }
                         if !account.isCoach, !programStore.isPreview,
-                           matches("Delete account") || matches("Account deletion") {
-                            settingsLink(.deleteAccount, title: "Delete account", icon: "person.crop.circle.badge.minus") {
+                           matches("Delete Account") || matches("Account deletion") {
+                            settingsLink(.deleteAccount, title: "Delete Account", icon: "person.crop.circle.badge.minus") {
                                 DeleteAccountView(sessionStore: sessionStore)
                             }
                             .accessibilityIdentifier("settings.deleteAccount")
                         }
                     }
-                    SettingsGroup(title: "TRAINING") {
+                    SettingsGroup(title: "Training") {
                         if fitnessGoalsStore != nil, !account.isCoach, !programStore.isPreview, matches("Fitness goals questionnaire") {
                             NavigationLink {
                                 ClientFitnessGoalsDestination()
                             } label: {
-                                SettingsRow(title: "Fitness goals", icon: "target", trailingIcon: "chevron.right")
+                                SettingsRow(title: "Fitness Goals", icon: "target", trailingIcon: "chevron.right")
                             }
                             .buttonStyle(.plain)
                         }
-                        if matches("Workout settings") {
-                            settingsLink(.workoutSettings, title: "Workout settings", icon: "dumbbell") {
+                        if matches("Workout Settings") {
+                            settingsLink(.workoutSettings, title: "Workout Settings", icon: "dumbbell") {
                                 WorkoutSettingsView()
                             }
                         }
@@ -2853,41 +2853,41 @@ struct AccountView: View {
                             }.accessibilityIdentifier("settings.sessions")
                         }
                         if matches("Nutrition targets calculator calories macros") {
-                            settingsLink(.nutrition, title: "Nutrition targets & calculator", icon: "chart.bar") {
+                            settingsLink(.nutrition, title: "Nutrition Targets & Calculator", icon: "chart.bar") {
                                 NutritionTargetsView(store: programStore)
                             }.accessibilityIdentifier("more.food")
                         }
-                        if matches("PAR-Q questionnaire") {
-                            settingsLink(.questionnaire, title: "PAR-Q questionnaire", icon: "list.bullet.rectangle") {
+                        if matches("PAR-Q Questionnaire") {
+                            settingsLink(.questionnaire, title: "PAR-Q Questionnaire", icon: "list.bullet.rectangle") {
                                 ClientQuestionnaireView(account: account)
                             }.accessibilityIdentifier("settings.questionnaire")
                         }
                     }
-                    SettingsGroup(title: "HEALTH & DEVICES") {
+                    SettingsGroup(title: "Health & Devices") {
                         if matches("Apple Health Watch") {
                             settingsLink(.appleHealth, title: "Apple Health & Watch", icon: "heart.fill") {
                                 AppleHealthImportSettingsView(account: account)
                             }
                         }
                         if matches("Apple Watch widgets") {
-                            settingsLink(.appleWatch, title: "Apple Watch & widgets", icon: "applewatch") {
+                            settingsLink(.appleWatch, title: "Apple Watch & Widgets", icon: "applewatch") {
                                 AppleWorkoutFeaturesView(workouts: programStore.program?.workouts ?? [])
                             }
                         }
                     }
-                    SettingsGroup(title: "APP") {
+                    SettingsGroup(title: "App") {
                         if matches("Appearance dark light theme") {
-                            settingsLink(.appearance, title: "Appearance & tabs", icon: "circle.lefthalf.filled") {
+                            settingsLink(.appearance, title: "Appearance & Tabs", icon: "circle.lefthalf.filled") {
                                 AppearanceSettingsView()
                             }.accessibilityIdentifier("settings.appearance")
                         }
-                        if matches("Customize bottom tabs") {
-                            settingsLink(.bottomTabs, title: "Customize bottom tabs", icon: "slider.horizontal.3") {
+                        if matches("Customize Bottom Tabs") {
+                            settingsLink(.bottomTabs, title: "Customize Bottom Tabs", icon: "slider.horizontal.3") {
                                 ClientDockCustomizationView(preferences: dockPreferences)
                             }.accessibilityIdentifier("settings.customizeBottomTabs")
                         }
                         if matches("Community sharing") {
-                            settingsLink(.community, title: "Community & sharing", icon: "person.2.fill") {
+                            settingsLink(.community, title: "Community & Sharing", icon: "person.2.fill") {
                                 CommunitySettingsView(account: account)
                             }.accessibilityIdentifier("settings.communitySharing")
                         }
@@ -2898,32 +2898,32 @@ struct AccountView: View {
                             .accessibilityIdentifier("settings.workoutLoggingGuide")
                         }
                         if matches("How to use the app video walkthrough") {
-                            settingsLink(.tutorial, title: "How to use the app", icon: "questionmark.circle") {
+                            settingsLink(.tutorial, title: "How to Use the App", icon: "questionmark.circle") {
                                 ClientTutorialVideoView()
                             }.accessibilityIdentifier("settings.appTutorial")
                         }
                         if !account.isCoach, !programStore.isPreview, matches("Invite a friend share GRUNTR") {
                             Button { isInvitingFriend = true } label: {
-                                SettingsRow(title: "Invite a friend", icon: "person.badge.plus", trailingIcon: "chevron.right")
+                                SettingsRow(title: "Invite a Friend", icon: "person.badge.plus", trailingIcon: "chevron.right")
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("settings.inviteFriend")
                         }
                         Link(destination: AppConfiguration.clientWebPortalURL) {
-                            SettingsRow(title: "Open web app", icon: "globe")
+                            SettingsRow(title: "Open Web App", icon: "globe")
                         }
                     }
-                    SettingsGroup(title: "SUPPORT & PRIVACY") {
+                    SettingsGroup(title: "Support & Privacy") {
                         Link(destination: AppConfiguration.supportURL) {
-                            SettingsRow(title: "Help and support", icon: "questionmark.circle")
+                            SettingsRow(title: "Help and Support", icon: "questionmark.circle")
                         }
                         if matches("Report a bug or suggestion feedback") {
-                            settingsLink(.feedback, title: "Report a bug or suggestion", icon: "text.bubble") {
+                            settingsLink(.feedback, title: "Report a Bug or Suggestion", icon: "text.bubble") {
                                 ClientFeedbackView()
                             }
                             .accessibilityIdentifier("settings.feedback")
                         }
-                        settingsLink(.privacy, title: "Privacy policy", icon: "hand.raised") {
+                        settingsLink(.privacy, title: "Privacy Policy", icon: "hand.raised") {
                             PrivacyPolicyView()
                         }
                     }
@@ -2968,7 +2968,7 @@ struct AccountView: View {
             notificationPermissionLabel = switch settings.authorizationStatus {
             case .authorized, .provisional, .ephemeral: "On"
             case .denied: "Off"
-            case .notDetermined: "Not set"
+            case .notDetermined: "Not Set"
             @unknown default: nil
             }
         }
@@ -3060,7 +3060,7 @@ struct InviteFriendView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color.fwbBackground.ignoresSafeArea())
-            .fwbInlinePageTitle(Text("Invite a friend"))
+            .fwbInlinePageTitle(Text("Invite a Friend"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -3149,7 +3149,7 @@ private struct DeleteAccountView: View {
                 Button(role: .destructive) { isConfirming = true } label: {
                     HStack(spacing: 8) {
                         if sessionStore.isDeletingAccount { ProgressView() }
-                        Text(sessionStore.isDeletingAccount ? "Deleting your account…" : "Delete account")
+                        Text(sessionStore.isDeletingAccount ? "Deleting your account…" : "Delete Account")
                     }
                 }
                 .buttonStyle(FWBDestructiveButtonStyle())
@@ -3161,11 +3161,11 @@ private struct DeleteAccountView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .observesClientTabDockScroll()
-        .fwbInlinePageTitle(Text("Delete account"))
+        .fwbInlinePageTitle(Text("Delete Account"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .alert("Permanently delete your account?", isPresented: $isConfirming) {
             Button("Cancel", role: .cancel) {}
-            Button("Delete account", role: .destructive) {
+            Button("Delete Account", role: .destructive) {
                 errorMessage = nil
                 Task { errorMessage = await sessionStore.deleteAccount() }
             }

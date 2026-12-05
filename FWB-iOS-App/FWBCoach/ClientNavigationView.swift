@@ -2061,7 +2061,7 @@ struct ClientDockCustomizationView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .environment(\.editMode, .constant(.active))
-        .fwbInlinePageTitle(Text("Customize bottom tabs"))
+        .fwbInlinePageTitle(Text("Customize Bottom Tabs"))
         .tint(Color.fwbLime)
     }
 

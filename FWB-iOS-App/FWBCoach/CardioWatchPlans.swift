@@ -322,6 +322,6 @@ struct AppleWorkoutFeaturesView: View {
         .scrollContentBackground(.hidden)
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Apple workout features")
+        .navigationTitle("Apple Watch & Widgets")
     }
 }

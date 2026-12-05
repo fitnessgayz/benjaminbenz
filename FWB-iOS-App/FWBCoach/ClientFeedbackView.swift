@@ -71,7 +71,7 @@ struct ClientFeedbackView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Report a bug or suggestion"))
+        .fwbInlinePageTitle(Text("Report a Bug or Suggestion"))
         .task(id: selectedPhotos) { await prepareScreenshots(from: selectedPhotos) }
         .sheet(item: $sheet) { delivery in
             switch delivery {

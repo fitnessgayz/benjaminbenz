@@ -90,7 +90,7 @@ struct AppearanceSettingsView: View {
             }
             .observesClientTabDockScroll()
         }
-        .fwbInlinePageTitle(Text("Appearance"))
+        .fwbInlinePageTitle(Text("Appearance & Tabs"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
     }
 

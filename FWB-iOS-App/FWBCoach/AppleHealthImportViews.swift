@@ -133,7 +133,7 @@ struct AppleHealthImportSettingsView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground)
         .tint(Color.fwbLime)
-        .fwbInlinePageTitle(Text("Apple Health"))
+        .fwbInlinePageTitle(Text("Apple Health & Watch"))
         .task { store.configure(account: account); await store.loadSharing(); await store.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refresh() } }

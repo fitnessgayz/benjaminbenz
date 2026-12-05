@@ -517,7 +517,7 @@ struct PasswordChangeView: View {
             .observesClientTabDockScroll()
             .scrollDismissesKeyboard(.interactively)
         }
-        .fwbInlinePageTitle(Text(isRecovery ? "Reset password" : "Password"))
+        .fwbInlinePageTitle(Text(isRecovery ? "Reset password" : "Password & Security"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .preferredColorScheme(isRecovery ? .dark : nil)
         .interactiveDismissDisabled(sessionStore.isSubmitting)

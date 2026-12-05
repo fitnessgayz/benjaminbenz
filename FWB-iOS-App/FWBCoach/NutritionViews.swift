@@ -22,7 +22,7 @@ struct NutritionTargetsView: View {
         .observesClientTabDockScroll()
         .scrollDismissesKeyboard(.interactively)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Nutrition"))
+        .fwbInlinePageTitle(Text("Nutrition Targets & Calculator"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload()

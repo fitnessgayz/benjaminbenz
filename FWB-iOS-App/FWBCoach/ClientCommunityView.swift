@@ -1139,7 +1139,7 @@ struct CommunitySettingsView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .fwbInlinePageTitle(Text("Community & sharing"))
+        .fwbInlinePageTitle(Text("Community & Sharing"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
