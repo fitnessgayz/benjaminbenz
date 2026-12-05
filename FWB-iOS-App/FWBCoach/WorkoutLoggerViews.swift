@@ -1257,6 +1257,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var pendingSlotAssignment: WorkoutGroupAssignment?
     @State private var commentsExpanded = false
     @State private var pendingGroupedCopyID: UUID?
+    @State private var pendingSwipedSetDeletion: WorkoutSetDraft?
     @State private var formCheckContext: FormCheckContext?
     @State private var pendingExerciseRemoval: Exercise?
     @State private var substitutionOriginals: [String: Exercise] = [:]
@@ -2651,6 +2652,26 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Text("This set will use the previous set’s values and remain editable and incomplete.")
         }
         .confirmationDialog(
+            pendingSwipedSetDeletion?.isWarmUp == true ? "Delete warm-up set?" : "Delete set?",
+            isPresented: Binding(
+                get: { pendingSwipedSetDeletion != nil },
+                set: { if !$0 { pendingSwipedSetDeletion = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingSwipedSetDeletion
+        ) { draft in
+            Button(draft.isWarmUp ? "Delete Warm-Up Set" : "Delete Set", role: .destructive) {
+                if !isWorkoutEntryLocked, !queuedParityLogIDs.contains(draft.id),
+                   let exercise = exercises.first(where: { $0.code == draft.exerciseCode }) {
+                    deleteSet(draft.id, from: exercise)
+                }
+                pendingSwipedSetDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { pendingSwipedSetDeletion = nil }
+        } message: { _ in
+            Text("This removes the set from the current workout.")
+        }
+        .confirmationDialog(
             "Remove exercise?",
             isPresented: Binding(
                 get: { pendingExerciseRemoval != nil },
@@ -3281,7 +3302,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             restTimer: restTimerStore,
             restingRound: coachAccountID != nil && parityRestGroup == group.id ? parityRestRound : nil,
             actions: WorkoutParityActions(
-                deleteExercise: { pendingExerciseRemoval = $0 },
+                deleteExercise: { exercise in
+                    guard !isWorkoutEntryLocked else { return }
+                    focusedField = nil
+                    parityFocusedField = nil
+                    pendingExerciseRemoval = exercise
+                },
+                deleteDraft: { id in
+                    guard !isWorkoutEntryLocked, !queuedParityLogIDs.contains(id) else { return }
+                    pendingSwipedSetDeletion = drafts.first { $0.id == id }
+                },
                 changeFormat: { parityChangeGroup(group, to: $0) },
                 addRound: { group.exercises.forEach { addSet(to: $0) } },
                 removeRound: { parityRemoveRound(group) },
@@ -3330,6 +3360,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     isReorderingExercises = true
                 },
                 replaceExercise: { exercise in
+                    guard !isWorkoutEntryLocked else { return }
+                    focusedField = nil
+                    parityFocusedField = nil
                     let mode: ExerciseEditorRequest.Mode = isCustomWorkout
                         ? .chooseName(exercise, search: "") : .substitute(exercise)
                     exerciseEditorRequest = ExerciseEditorRequest(mode: mode)
@@ -3369,6 +3402,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             canReorder: coachAccountID != nil && exercises.count > group.exercises.count && !isWorkoutEntryLocked,
             isClientLogger: coachAccountID == nil,
             canReorderExercises: exercises.count > 1 && !isWorkoutEntryLocked,
+            canEditExercise: !isWorkoutEntryLocked,
             showsSetSuggestions: !isHistoryCopy && (!isQuickWorkout || didLoadSession),
             showsRepsInReserve: showsRepsInReserve,
             selectedWideIPadExerciseID: showsRepsInReserve && usesDuoWorkoutLayout ? duoEffectiveExerciseID : nil,

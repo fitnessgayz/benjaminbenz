@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct WorkoutExerciseMinimizeRequest: Equatable {
     let id = UUID()
@@ -9,6 +10,7 @@ struct WorkoutExerciseMinimizeRequest: Equatable {
 /// same exercise deck and set sections for every workout format.
 struct WorkoutParityActions {
     var deleteExercise: (Exercise) -> Void
+    var deleteDraft: (UUID) -> Void
     var changeFormat: (CustomWorkoutFormat) -> Void
     var addRound: () -> Void
     var removeRound: () -> Void
@@ -33,10 +35,63 @@ struct WorkoutParityActions {
     var switchWorkoutFormat: (CustomWorkoutFormat) -> Void
 }
 
+private struct WorkoutSwipeToDelete: ViewModifier {
+    var isEnabled = true
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(WorkoutLeftSwipe(isEnabled: isEnabled, action: action))
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { drag in
+                    let movement = drag.translation
+                    if movement.width <= -50, -movement.width > abs(movement.height) * 1.5 {
+                        action()
+                    }
+                },
+                including: isEnabled ? .all : .subviews
+            )
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct WorkoutLeftSwipe: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UISwipeGestureRecognizer {
+        let swipe = UISwipeGestureRecognizer()
+        swipe.direction = .left
+        swipe.delegate = context.coordinator
+        swipe.isEnabled = isEnabled
+        return swipe
+    }
+
+    func updateUIGestureRecognizer(_ swipe: UISwipeGestureRecognizer, context: Context) {
+        swipe.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ swipe: UISwipeGestureRecognizer, context: Context) {
+        if isEnabled, swipe.state == .ended { action() }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool { true }
+    }
+}
+
 private enum WorkoutParityStyle {
     static let setMarkerWidth: CGFloat = 34
     static let personalRecordWidth: CGFloat = 72
     static let repsInReserveWidth: CGFloat = 64
+    static let logColumnWidth: CGFloat = 38
     static let ink = Color.fwbInk
     static let cream = Color.fwbCanvas
     static let paper = Color.fwbSurfaceRaised
@@ -173,6 +228,7 @@ struct WorkoutParityGroupView: View {
     var canReorder = false
     var isClientLogger = false
     var canReorderExercises = false
+    var canEditExercise = false
     var showsSetSuggestions = true
     var showsRepsInReserve = false
     var selectedWideIPadExerciseID: String?
@@ -304,7 +360,7 @@ struct WorkoutParityGroupView: View {
             }
         let media = mediaByCode[exercise.code]
         let workingRows = exerciseRows.filter { !$0.isWarmUp }
-        let showsSets = exerciseExpansionOverrides[exercise.code] ?? true
+        let showsSets = exerciseSetsAreExpanded(exercise)
         let showsLargeArtwork = selectedWideIPadExerciseID == exercise.id && media?.hasStaticArtwork == true
 
         let content = VStack(spacing: 0) {
@@ -342,6 +398,7 @@ struct WorkoutParityGroupView: View {
                         if isClientLogger {
                             exerciseOptionsMenu(exercise)
                                 .firstWorkoutTourAnchor(.options(exercise.id))
+                            if !showsSets { exerciseCollapseControl(exercise, isExpanded: false) }
                         }
                     }
                     if let media {
@@ -528,6 +585,11 @@ struct WorkoutParityGroupView: View {
                     )
                     .padding(.horizontal, setGutter)
                     .padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                    .modifier(WorkoutSwipeToDelete(
+                        isEnabled: isClientLogger && canEditExercise && focusedField == nil && !queuedLogIDs.contains(draft.id),
+                        action: { actions.deleteDraft(draft.id) }
+                    ))
                     .id("workout.parity.draft.\(draft.id)")
                     .task(id: keyboardFocusRequest?.draftID == draft.id ? keyboardFocusRequest : nil) {
                         guard let keyboardFocusRequest, keyboardFocusRequest.draftID == draft.id else { return }
@@ -554,23 +616,7 @@ struct WorkoutParityGroupView: View {
                         .padding(10)
                 }
 
-                HStack {
-                    Button { actions.addRound() } label: {
-                        Label(group.format == .single ? "Add set" : "Add round", systemImage: "plus.circle")
-                    }
-                    .accessibilityIdentifier("workout.parity.addSet.\(exercise.code)")
-                    Spacer()
-                    Button { actions.showHistory(exercise) } label: {
-                        Label("History", systemImage: "clock.arrow.circlepath")
-                    }
-                    .disabled(exercise.name.isEmpty)
-                    .accessibilityIdentifier("workout.parity.exerciseHistory.\(exercise.code)")
-                    .firstWorkoutTourAnchor(.history(exercise.id))
-                }
-                .font(FWBFont.sized(13).weight(.bold))
-                .foregroundStyle(WorkoutParityStyle.emphasis)
-                .padding(.horizontal, isClientLogger ? FWBLayout.pagePadding : 12)
-                .padding(.vertical, 12)
+                exerciseSetFooter(exercise)
             } else if !isClientLogger {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) {
@@ -591,6 +637,63 @@ struct WorkoutParityGroupView: View {
         return coachCard(WorkoutParityStyle.paper) { content }
             .accessibilityIdentifier("workout.parity.exerciseCard.\(exercise.code)")
             .id("workout.parity.exercise.\(exercise.id)")
+    }
+
+    private func exerciseSetFooter(_ exercise: Exercise) -> some View {
+        let addTitle = group.format == .single ? "Add set" : "Add round"
+        let addSet = Button { actions.addRound() } label: {
+            exerciseSetFooterLabel(addTitle, icon: "plus.circle")
+        }
+        .accessibilityLabel(addTitle)
+        .accessibilityIdentifier("workout.parity.addSet.\(exercise.code)")
+        let history = Button { actions.showHistory(exercise) } label: {
+            exerciseSetFooterLabel("History", icon: "clock.arrow.circlepath")
+        }
+        .disabled(exercise.name.isEmpty)
+        .accessibilityLabel("History")
+        .accessibilityIdentifier("workout.parity.exerciseHistory.\(exercise.code)")
+        .firstWorkoutTourAnchor(.history(exercise.id))
+
+        return Group {
+            if isClientLogger {
+                HStack(spacing: 4) {
+                    addSet.frame(maxWidth: .infinity, alignment: .leading)
+                    history.frame(maxWidth: .infinity)
+                    exerciseCollapseControl(exercise, isExpanded: true)
+                        // Align the chevron with the Log checkbox while retaining a 44-point hit area.
+                        .padding(.trailing, (WorkoutParityStyle.logColumnWidth - 44) / 2)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, setGutter)
+                .padding(.vertical, 2)
+            } else {
+                HStack {
+                    addSet
+                    Spacer()
+                    history
+                }
+                .padding(12)
+            }
+        }
+        .font(FWBFont.sized(13).weight(.bold))
+        .foregroundStyle(WorkoutParityStyle.emphasis)
+    }
+
+    @ViewBuilder
+    private func exerciseSetFooterLabel(_ title: String, icon: String) -> some View {
+        let label = Label(title, systemImage: icon)
+        if isClientLogger {
+            ViewThatFits(in: .horizontal) {
+                label.fixedSize()
+                label.labelStyle(.titleOnly).fixedSize()
+                label.labelStyle(.iconOnly)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        } else {
+            label
+        }
     }
 
     private func restDurationLabel(_ seconds: Int) -> String {
@@ -634,7 +737,7 @@ struct WorkoutParityGroupView: View {
                 .frame(maxWidth: .infinity)
             Text("REPS").frame(maxWidth: .infinity)
             if showsRIRColumn { Text("RIR").frame(width: WorkoutParityStyle.repsInReserveWidth) }
-            Text("LOG").frame(width: 38)
+            Text("LOG").frame(width: WorkoutParityStyle.logColumnWidth)
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
@@ -738,6 +841,7 @@ struct WorkoutParityGroupView: View {
             if canReorder { reorderHandle }
             if isClientLogger, let exercise = group.exercises.first {
                 exerciseOptionsMenu(exercise)
+                exerciseCollapseControl(exercise, isExpanded: false)
             } else {
                 collapseButton
             }
@@ -761,6 +865,36 @@ struct WorkoutParityGroupView: View {
 
     private func toggleCollapse() {
         withAnimation(.easeOut(duration: 0.18)) { isCollapsed.toggle() }
+    }
+
+    private func exerciseSetsAreExpanded(_ exercise: Exercise) -> Bool {
+        group.exercises.count == 1 ? !isCollapsed : exerciseExpansionOverrides[exercise.code] ?? true
+    }
+
+    private func toggleExerciseSets(_ exercise: Exercise) {
+        focusedField = nil
+        if group.exercises.count == 1 {
+            toggleCollapse()
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) {
+                exerciseExpansionOverrides[exercise.code] = !exerciseSetsAreExpanded(exercise)
+            }
+        }
+    }
+
+    private func exerciseCollapseControl(_ exercise: Exercise, isExpanded: Bool) -> some View {
+        Button {
+            toggleExerciseSets(exercise)
+        } label: {
+            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                .font(FWBFont.sized(14).weight(.bold))
+                .foregroundStyle(WorkoutParityStyle.emphasis)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(isExpanded ? "Minimize" : "Expand") \(exercise.name)")
+        .accessibilityIdentifier("workout.parity.exerciseToggleSets.\(exercise.code)")
     }
 
     private var reorderHandle: some View {
@@ -820,9 +954,11 @@ struct WorkoutParityGroupView: View {
         .accessibilityLabel("Workout group options")
     }
 
+    @ViewBuilder
     private func exerciseTitleButton(_ exercise: Exercise) -> some View {
         let chooseExercise = isCustom && exercise.name.isEmpty
-        return Button {
+        let canUseTitleGestures = isClientLogger && canEditExercise && !exercise.name.isEmpty
+        let title = Button {
             if chooseExercise { actions.browseLibrary(exercise, "") }
             else { actions.showExercise(exercise) }
         } label: {
@@ -837,10 +973,23 @@ struct WorkoutParityGroupView: View {
         .buttonStyle(.plain)
         .layoutPriority(1)
         .accessibilityLabel(chooseExercise ? "Choose exercise" : "Details for \(exercise.name)")
-        .accessibilityHint(chooseExercise ? "Opens the exercise picker" : "Opens exercise summary, history, and instructions")
         .accessibilityIdentifier(chooseExercise
             ? "workout.parity.chooseExercise.\(exercise.code)"
             : "workout.parity.exerciseDetails.\(exercise.code)")
+
+        if canUseTitleGestures {
+            title
+                .highPriorityGesture(LongPressGesture().onEnded { _ in actions.replaceExercise(exercise) })
+                .modifier(WorkoutSwipeToDelete { actions.deleteExercise(exercise) })
+                .accessibilityHint("Opens exercise details. Touch and hold to replace or swipe left to remove.")
+                .accessibilityActions {
+                    Button("Replace exercise") { actions.replaceExercise(exercise) }
+                    Button("Remove exercise", role: .destructive) { actions.deleteExercise(exercise) }
+                }
+        } else {
+            title.accessibilityHint(chooseExercise
+                ? "Opens the exercise picker" : "Opens exercise summary, history, and instructions")
+        }
     }
 
     private func largeExerciseArtwork(_ exercise: Exercise, media: ExerciseMedia) -> some View {
@@ -931,18 +1080,10 @@ struct WorkoutParityGroupView: View {
                         }
                     }
                 }
-                let expanded = group.exercises.count == 1
-                    ? !isCollapsed : exerciseExpansionOverrides[exercise.code] ?? true
+                let expanded = exerciseSetsAreExpanded(exercise)
                 Button(expanded ? "Minimize exercise" : "Expand exercise",
                        systemImage: expanded ? "chevron.up" : "chevron.down") {
-                    focusedField = nil
-                    if group.exercises.count == 1 {
-                        toggleCollapse()
-                    } else {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            exerciseExpansionOverrides[exercise.code] = !expanded
-                        }
-                    }
+                    toggleExerciseSets(exercise)
                 }
                 .accessibilityIdentifier("workout.parity.menu.toggleSets.\(exercise.code)")
                 Button("Remove exercise", systemImage: "trash", role: .destructive) { actions.deleteExercise(exercise) }
@@ -1567,7 +1708,7 @@ private struct WorkoutParitySetRow: View {
                     Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
                         .font(FWBFont.sized(25))
                         .foregroundStyle(draft.isCompleted ? Color.fwbSuccessText : isQueued ? WorkoutParityStyle.emphasis : WorkoutParityStyle.muted)
-                        .frame(width: 38, height: 44)
+                        .frame(width: WorkoutParityStyle.logColumnWidth, height: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(isQueued)
@@ -1673,7 +1814,7 @@ private struct WorkoutParitySetRow: View {
                 .frame(maxWidth: .infinity, minHeight: 28)
             Text(draft.setType == .timed ? "SECONDS" : "REPS").frame(maxWidth: .infinity)
             if showsRIRColumn { Text("RIR").frame(width: WorkoutParityStyle.repsInReserveWidth) }
-            Text("LOG").frame(width: 38)
+            Text("LOG").frame(width: WorkoutParityStyle.logColumnWidth)
         }
         .font(WorkoutParityStyle.heading(10))
         .foregroundStyle(WorkoutParityStyle.muted)
