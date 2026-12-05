@@ -148,7 +148,9 @@ platform :ios do
         UI.message("#{group_name}: #{tester_count} testers; public link enabled: #{public_enabled.inspect}; matches website link: #{current_website_link}.")
         if release_to_gruntr
           UI.user_error!("Expected all 110 GRUNTR Release Testers, found #{tester_count}.") unless tester_count == 110
-          UI.user_error!("The GRUNTR Release Testers group has an unexpected public link setting.") unless public_enabled == false
+          unless public_enabled == false || (public_enabled == true && current_website_link)
+            UI.user_error!("The GRUNTR Release Testers public link differs from the approved website invite.")
+          end
         end
         states = testers.map { |tester| tester.fetch("attributes")["state"] || "UNKNOWN" }.tally
         UI.message("#{group_name} invitation states: #{states.sort.map { |state, count| "#{state}=#{count}" }.join(', ')}.")
