@@ -124,7 +124,7 @@ assert.deepEqual(launchSnapshot({ id: "fixture", title: "Circuit", names: ["A", 
       const expected = await nextMove.isEnabled() ? ["From iPhone", "From Web"] : ["From Web", "From iPhone"];
       await (await nextMove.isEnabled() ? nextMove : otherMove).click();
       await page.getByRole("button", { name: "Finish editing routine order" }).click();
-      await page.getByRole("dialog", { name: "Plan Your Routine" }).getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("dialog", { name: "Planned Routines" }).getByRole("button", { name: "Back", exact: true }).click();
       await page.getByRole("button", { name: "Plan Your Routine" }).click();
       await webCard.waitFor();
       assert.deepEqual(await page.getByRole("region", {name: "My Routines"}).locator(".saved-plan-day h3").allTextContents(), expected);

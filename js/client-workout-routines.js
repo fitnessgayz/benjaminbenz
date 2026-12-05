@@ -299,12 +299,14 @@
     mountedNavigation.add(navigation);
     const landing = navigation.querySelector("[data-client-explore-landing]");
     const panels = Array.from(navigation.querySelectorAll("[data-client-explore-category-panel]"));
+    const title = container.querySelector("[data-client-workout-choice-title]");
     let origin;
 
     function back(restoreFocus) {
       for (const panel of panels) panel.hidden = true;
       landing.hidden = false;
       container.scrollTop = 0;
+      if (origin && title) title.textContent = "Explore Routines";
       if (restoreFocus) origin?.focus();
       origin = null;
     }
@@ -322,7 +324,13 @@
       landing.hidden = true;
       for (const item of panels) item.hidden = item !== panel;
       container.scrollTop = 0;
+      if (title) title.textContent = panel.getAttribute("aria-label");
       panel.querySelector("h4")?.focus();
+    });
+    container.addEventListener("click", (event) => {
+      if (!origin || !event.target.closest('[data-client-workout-choice-close="explore"]')) return;
+      event.stopPropagation();
+      back(true);
     });
     container.addEventListener("close", () => back(false));
   }

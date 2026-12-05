@@ -140,6 +140,7 @@
     status.hidden = true;
     signedOutPreview.querySelector("[data-spotter-preview-login]").href = loginURL();
     signedOutPreview.hidden = false;
+    document.querySelector("[data-spotter-preview-back]").hidden = false;
   }
 
   async function scoped(operation) {
@@ -429,6 +430,8 @@
   function openDialog(title, isProfile = false) {
     const request = ++activeDialog;
     dialog.toggleAttribute("data-member-preview", isProfile);
+    dialog.querySelector("[data-spotter-member-back]").hidden = !isProfile;
+    dialog.querySelector("[data-spotter-dialog-close]").hidden = isProfile;
     dialogTitle.textContent = title;
     dialogContent.replaceChildren();
     if (!dialog.open) dialog.showModal();
