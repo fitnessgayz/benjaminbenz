@@ -94,16 +94,17 @@ platform :ios do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
     action = ENV.fetch("TESTFLIGHT_ACTION")
-    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin release_gruntr_testers].include?(action)
+    UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_gruntr_testers release_gruntr_testers].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
     allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
+    gruntr_group = %w[audit_gruntr_testers release_gruntr_testers].include?(action)
     release_to_gruntr = action == "release_gruntr_testers"
-    allowed_builds = %w[1422.1.0] if release_to_gruntr
+    allowed_builds = %w[1422.1.0] if gruntr_group
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
-    group_id = release_to_gruntr ? "3198a3b5-30bb-40d4-87d9-ac9c2cc95338" : "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
-    group_name = release_to_gruntr ? "GRUNTR Release Testers" : FWBRelease::TESTFLIGHT_GROUP
+    group_id = gruntr_group ? "3198a3b5-30bb-40d4-87d9-ac9c2cc95338" : "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
+    group_name = gruntr_group ? "GRUNTR Release Testers" : FWBRelease::TESTFLIGHT_GROUP
 
     Dir.mktmpdir("fwb-client-beta-", ENV.fetch("RUNNER_TEMP")) do |directory|
       key_path = FWBRelease.decode_secret!(
@@ -133,9 +134,6 @@ platform :ios do
       unless raw_group.fetch("id") == group_id && group_attributes["name"] == group_name && group_attributes["isInternalGroup"] == false
         UI.user_error!("Expected external #{group_name} group was not found.")
       end
-      if release_to_gruntr && group_attributes["publicLinkEnabled"] != false
-        UI.user_error!("The approved GRUNTR Release Testers group must be private.")
-      end
       groups = app.get_beta_groups.select { |candidate| candidate.is_internal_group == false }
       group = groups.find { |candidate| candidate.id == group_id }
       UI.user_error!("Expected beta group is not listed for this app.") unless group
@@ -143,8 +141,15 @@ platform :ios do
       testers = roster.all_pages.flat_map { |page| page.body.fetch("data") }
       tester_count = testers.size
       UI.user_error!("#{group_name} has no testers.") unless tester_count.positive?
-      if release_to_gruntr
-        UI.user_error!("Expected all 110 GRUNTR Release Testers, found #{tester_count}.") unless tester_count == 110
+      if gruntr_group
+        public_link = group_attributes["publicLink"]
+        public_enabled = group_attributes["publicLinkEnabled"]
+        current_website_link = public_link == "https://testflight.apple.com/join/SU13KhGb" || group_attributes["publicLinkId"] == "SU13KhGb"
+        UI.message("#{group_name}: #{tester_count} testers; public link enabled: #{public_enabled.inspect}; matches website link: #{current_website_link}.")
+        if release_to_gruntr
+          UI.user_error!("Expected all 110 GRUNTR Release Testers, found #{tester_count}.") unless tester_count == 110
+          UI.user_error!("The GRUNTR Release Testers group has an unexpected public link setting.") unless public_enabled == false
+        end
         states = testers.map { |tester| tester.fetch("attributes")["state"] || "UNKNOWN" }.tally
         UI.message("#{group_name} invitation states: #{states.sort.map { |state, count| "#{state}=#{count}" }.join(', ')}.")
       end
