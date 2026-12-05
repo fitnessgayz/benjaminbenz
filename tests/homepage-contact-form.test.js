@@ -10,9 +10,9 @@ const script = fs.readFileSync(path.join(root, "js/script.js"), "utf8");
 
 test("directs visitors to the questionnaire without an inquiry form", () => {
   assert.doesNotMatch(homepage, /id="contact-message-form"|Send inquiry/);
-  assert.match(homepage, /href="personal-training\.html">Explore personal training/);
-  assert.match(services, /href="questionnaire\.html">Fitness questionnaire/);
-  assert.match(homepage, /id="home-login-form"/);
+  assert.match(homepage, /href="questionnaire\.html">Fitness questionnaire/);
+  assert.match(services, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
+  assert.doesNotMatch(homepage, /id="home-login-form"/);
 });
 
 test("sends a coaching inquiry without asking for message text", () => {
@@ -24,5 +24,5 @@ test("sends a coaching inquiry without asking for message text", () => {
 
 test("cache-busts the updated homepage assets", () => {
   assert.match(homepage, /css\/homepage-login-first\.css\?v=3/);
-  assert.match(homepage, /js\/homepage-one-page\.js\?v=2/);
+  assert.match(homepage, /js\/homepage-one-page\.js\?v=3/);
 });

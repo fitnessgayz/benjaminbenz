@@ -15,27 +15,26 @@ const publicStyles = read("css/public-brand.css");
 const support = read("fwb-training-support.html");
 const privacy = read("fwb-training-privacy.html");
 const assistantTerms = read("ai-coach-terms.html");
-const publicConversionPages = [homepage, services, questionnaire, interest, privateInterest];
+const publicConversionPages = [homepage, questionnaire, interest, privateInterest];
 
-test("leads with client login and a direct personal-training action", () => {
-  assert.match(homepage, /<h1 id="login-title">Client <em>login\.<\/em><\/h1>/);
-  assert.match(homepage, /href="personal-training\.html">Explore personal training/);
-  assert.doesNotMatch(homepage, /home-tabs|data-home-tab-panel/);
+test("leads with personal training and links GRUNTR from the public navigation", () => {
+  assert.match(homepage, /<h1 id="services-title">Coaching built<br>around <em>you\.<\/em><\/h1>/);
+  assert.match(homepage, /href="https:\/\/gruntr\.app\/">GRUNTR/);
+  assert.match(questionnaire, /href="https:\/\/gruntr\.app\/">GRUNTR/);
 });
 
-test("keeps services and questionnaire on the second page", () => {
-  for (const service of ["Personal Training", "Online Coaching", "Hybrid Coaching"]) assert.match(services, new RegExp(service));
-  assert.match(services, /href="questionnaire\.html">Fitness questionnaire/);
-  assert.match(homepage, /id="home-login-form"/);
-  assert.match(homepage, /Keep me signed in/);
-  assert.match(homepage, /href="coach-login\.html"/);
-  assert.match(services, /SAN FRANCISCO \+ ONLINE COACHING/);
+test("keeps the training options and questionnaire on the homepage", () => {
+  for (const service of ["Personal Training", "Online Coaching", "Hybrid Coaching"]) assert.match(homepage, new RegExp(service));
+  assert.match(homepage, /href="questionnaire\.html">Fitness questionnaire/);
+  assert.doesNotMatch(homepage, /id="home-login-form"|Keep me signed in|href="coach-login\.html"/);
+  assert.match(homepage, /SAN FRANCISCO \+ ONLINE COACHING/);
+  assert.match(services, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
 });
 
 test("uses the anatomy artwork and complete sharing metadata", () => {
   assert.match(homepage, /images\/home\/anatomy\/curl\.png/);
   assert.match(homepage, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
-  assert.match(homepage, /property="og:title" content="Fitness with Benjamin \| Personal training and online coaching"/);
+  assert.match(homepage, /property="og:title" content="Fitness with Benjamin \| Personal Training"/);
   assert.match(homepage, /name="twitter:card" content="summary_large_image"/);
 });
 
@@ -81,7 +80,7 @@ test("uses the appropriate site brand on public client pages", () => {
   for (const size of [16, 32]) {
     assert.ok(favicon.includes(fs.readFileSync(path.join(appIcons, `icon-${size}.png`))));
   }
-  for (const page of [homepage, services, questionnaire]) {
+  for (const page of [homepage, questionnaire]) {
     assert.match(page, /aria-label="Fitness with Benjamin home"><img src="\/fwb-home-icon-192\.png\?v=fwb-charcoal-1" alt=""[^>]*><b>Fitness with Benjamin<\/b><\/a>/);
     assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/fwb-home-icon-180\.png\?v=fwb-charcoal-1"/);
     assert.match(page, /name="theme-color" content="#15171b"/);

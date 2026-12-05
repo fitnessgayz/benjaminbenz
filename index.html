@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Client Login | Fitness with Benjamin</title>
-  <meta name="description" content="Sign in to Fitness with Benjamin to access your coaching plan and track your workouts in GRUNTR." />
+  <title>Personal Training | Fitness with Benjamin</title>
+  <meta name="description" content="Personal training, online coaching, and hybrid coaching with Benjamin in San Francisco and beyond." />
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3FPJMJ4PK"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
@@ -20,8 +20,8 @@
   <meta name="application-name" content="Fitness with Benjamin" />
   <link rel="canonical" href="https://benjaminbenz.com/" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Fitness with Benjamin | Personal training and online coaching" />
-  <meta property="og:description" content="Work with Benjamin Benz on personal training and access your coaching plan in GRUNTR." />
+  <meta property="og:title" content="Fitness with Benjamin | Personal Training" />
+  <meta property="og:description" content="Personal coaching in San Francisco and online, built around how you move and the progress you want to feel." />
   <meta property="og:url" content="https://benjaminbenz.com/" />
   <meta property="og:image" content="https://benjaminbenz.com/fwb-home-icon-1024.png" />
   <meta property="og:image:alt" content="Fitness with Benjamin FWB logo" />
@@ -33,41 +33,43 @@
   <meta name="color-scheme" content="dark" />
   <link rel="preload" href="images/home/anatomy/curl.png" as="image" />
   <link rel="stylesheet" href="css/homepage-login-first.css?v=3" />
-  <link rel="stylesheet" href="/css/fwb-public-charcoal.css?v=1" />
+  <link rel="stylesheet" href="/css/fwb-public-charcoal.css?v=2" />
 </head>
-<body class="homepage-v2 public-page login-page">
+<body class="services-page public-page">
   <div class="page-frame">
-    <div class="artwork" aria-hidden="true"><img id="home-art-image" src="images/home/anatomy/curl.png" alt="" fetchpriority="high"></div>
+    <div class="artwork" aria-hidden="true"><img id="home-art-image" src="images/home/anatomy/curl.png" alt=""></div>
     <header class="site-header">
       <a class="brand" href="index.html" aria-label="Fitness with Benjamin home"><img src="/fwb-home-icon-192.png?v=fwb-charcoal-1" alt="" width="32" height="32" /><b>Fitness with Benjamin</b></a>
-      <a class="header-link" href="personal-training.html">Explore coaching <span aria-hidden="true">↗</span></a>
+      <a class="header-link" href="https://gruntr.app/">GRUNTR <span aria-hidden="true">↗</span></a>
     </header>
-    <main class="login-main">
-      <div class="login-stack">
-        <section class="login-panel" aria-labelledby="login-title">
-          <p class="eyebrow"><span class="gold-dash"></span> Client access</p>
-          <h1 id="login-title">Client <em>login.</em></h1>
-          <p class="intro">Sign in to access your coaching plan and track your workouts in GRUNTR.</p>
-          <form id="home-login-form" class="login-form">
-            <label for="home-email">Email</label>
-            <input id="home-email" type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
-            <label for="home-password">Password</label>
-            <input id="home-password" type="password" name="password" autocomplete="current-password" placeholder="Password" required>
-            <label class="remember"><input type="checkbox" name="remember_me" value="true" checked> Keep me signed in</label>
-            <button class="gold-button" type="submit">Sign in <span aria-hidden="true">→</span></button>
-            <p id="home-login-status" class="login-status" role="status" aria-live="polite"></p>
-          </form>
-          <div class="account-links"><button id="home-reset-password" type="button">Forgot password?</button><a href="client-signup.html">Need a setup link?</a></div>
-          <div class="training-route"><p>New to training with Benjamin?</p><a href="personal-training.html">Explore personal training <span aria-hidden="true">→</span></a></div>
-        </section>
-        <a class="coach-login-link" href="coach-login.html">Coach login <span aria-hidden="true">→</span></a>
-      </div>
+
+    <main class="services-main" id="training">
+      <section class="services-hero" aria-labelledby="services-title">
+        <div class="services-intro">
+          <p class="eyebrow"><span class="gold-dash"></span> SAN FRANCISCO + ONLINE COACHING</p>
+          <h1 id="services-title">Coaching built<br>around <em>you.</em></h1>
+          <p>Personal coaching for the way you move and the goals that matter to you.</p>
+        </div>
+        <aside class="questionnaire-panel" id="start">
+          <p class="eyebrow">START HERE</p>
+          <h2>Let’s get started.</h2>
+          <p>A few questions about your goals.</p>
+          <a class="gold-button" href="questionnaire.html">Fitness questionnaire <span aria-hidden="true">↗</span></a>
+        </aside>
+      </section>
+
+      <section class="offerings" id="coaching-options" aria-labelledby="offerings-title">
+        <div class="section-heading"><p class="eyebrow">HOW WE CAN WORK TOGETHER</p><h2 id="offerings-title">Find your fit.</h2></div>
+        <div class="service-grid">
+          <article class="service-card"><span class="service-number">01 / IN PERSON</span><h3>Personal Training</h3><p>One-on-one training in San Francisco, with hands-on guidance.</p></article>
+          <article class="service-card"><span class="service-number">02 / REMOTE</span><h3>Online Coaching</h3><p>A plan, weekly check-ins, and support wherever you train.</p></article>
+          <article class="service-card"><span class="service-number">03 / FLEXIBLE</span><h3>Hybrid Coaching</h3><p>Online coaching with in-person sessions when you need them.</p></article>
+        </div>
+      </section>
+
     </main>
     <footer class="site-footer"><span>© <span id="home-year"></span> Fitness with Benjamin</span><nav aria-label="Footer"><a href="fwb-training-support.html">Support</a><a href="fwb-training-privacy.html">Privacy</a></nav></footer>
   </div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-config.js?v=manual-sessions-1"></script>
-  <script src="js/auth-session.js?v=remember-login-2"></script>
-  <script src="js/homepage-one-page.js?v=2"></script>
+  <script src="js/homepage-one-page.js?v=3"></script>
 </body>
 </html>
