@@ -325,3 +325,22 @@
   .coach-client-more { position: static; }
   .coach-client-more-actions { inset-block-start: auto; inset-inline: auto 12px; margin-block-start: 4px; }
 }
+
+.coach-client-phone-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+.coach-client-phone-controls select {
+  max-width: 100%;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, Canvas);
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  padding: .35rem .55rem;
+}
+#coach-client-device-count { color: var(--muted); font-size: .8rem; }

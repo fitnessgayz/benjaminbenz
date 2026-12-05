@@ -82,6 +82,14 @@ let workoutAnalysisStatusText = "Choose a client to analyze workout logs.";
 let isWorkoutAnalysisLoading = false;
 let showingArchivedClients = false;
 let coachClientsView = "personal_training";
+let coachClientDeviceFilter = "all";
+let coachClientDeviceRows = new Map();
+let coachClientDeviceState = "loading";
+let coachClientDeviceLoad = 0;
+let coachClientDeviceSaving = false;
+const coachClientDeviceLabels = Object.freeze({
+  iphone: "iPhone", android: "Android", both: "iPhone + Android", unknown: "Not confirmed"
+});
 let coachFwbSessionMonth = "";
 let coachFwbSessionRequest = 0;
 let coachAlexPacks = new Map();
@@ -1568,6 +1576,87 @@ function coachClientRosterPrograms(view, candidates, archived = false) {
   );
 }
 
+function coachClientPhoneSelection(filter, phone) {
+  const device = ["iphone", "android", "both", "unknown"].includes(phone) ? phone : "unknown";
+  return filter === "all" || device === filter ||
+    (device === "both" && (filter === "iphone" || filter === "android"));
+}
+
+function coachClientPhoneRecord(program) {
+  return coachClientDeviceRows.get(normalizeEmail(program?.client_email));
+}
+
+function coachVisibleRoster() {
+  return coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients)
+    .filter((program) => coachClientPhoneSelection(coachClientDeviceFilter, coachClientPhoneRecord(program)?.device));
+}
+
+function syncCoachClientDeviceEditor(program = selectedProgram()) {
+  const editor = document.getElementById("coach-client-device-editor");
+  if (!editor) return;
+  editor.hidden = coachClientDeviceState !== "ready" || !program?.id ||
+    program.active === false || program.client_archived === true;
+  if (editor.hidden) return;
+  const record = coachClientPhoneRecord(program);
+  const field = document.getElementById("coach-client-device-value");
+  const save = document.getElementById("coach-client-device-save");
+  field.value = record?.device_override ?? "";
+  field.disabled = coachClientDeviceSaving;
+  save.disabled = coachClientDeviceSaving;
+  document.getElementById("coach-client-device-status").textContent =
+    `Current: ${coachClientDeviceLabels[record?.device] ?? coachClientDeviceLabels.unknown}.`;
+}
+
+async function loadCoachClientDevices() {
+  if (!coachSupabase || !document.getElementById("coach-client-device-filter")) return;
+  const request = ++coachClientDeviceLoad;
+  let result;
+  try {
+    result = await coachSupabase.rpc("coach_client_devices");
+  } catch {
+    result = { error: true };
+  }
+  if (request !== coachClientDeviceLoad) return;
+  coachClientDeviceState = result.error ? "unavailable" : "ready";
+  coachClientDeviceRows = new Map((result.error ? [] : result.data ?? [])
+    .map((item) => [normalizeEmail(item.client_email), item]));
+  if (result.error) coachClientDeviceFilter = "all";
+  syncCoachClientDeviceEditor();
+  renderCoachClientWorkspace();
+  renderClientSuggestions();
+}
+
+async function saveCoachClientDevice() {
+  const program = selectedProgram();
+  if (!program?.id || program.client_archived || program.active === false ||
+      coachClientDeviceSaving || coachClientDeviceState !== "ready") return;
+  const field = document.getElementById("coach-client-device-value");
+  const save = document.getElementById("coach-client-device-save");
+  const status = document.getElementById("coach-client-device-status");
+  const value = field.value || null;
+  if (value && !Object.hasOwn(coachClientDeviceLabels, value)) return;
+  coachClientDeviceSaving = true;
+  field.disabled = save.disabled = true;
+  status.textContent = "Saving phone…";
+  let failed;
+  try {
+    const result = await coachSupabase.rpc("coach_set_client_device", {
+      p_program_id: program.id, p_device: value
+    });
+    failed = !!result.error;
+    if (!failed) await loadCoachClientDevices();
+  } catch {
+    failed = true;
+  } finally {
+    coachClientDeviceSaving = false;
+    syncCoachClientDeviceEditor();
+    if (selectedProgram()?.id === program.id && (failed || coachClientDeviceState !== "ready")) {
+      status.textContent = failed ? "Could not save phone. Please try again." :
+        "Phone saved, but the roster could not reload.";
+    }
+  }
+}
+
 function coachClientSessionValues(usedCount, totalCount) {
   const used = normalizeSessionCount(usedCount);
   const total = normalizeSessionCount(totalCount);
@@ -1594,7 +1683,7 @@ function moveCoachSessionMonth(month, offset) {
 
 function matchingClientSuggestions() {
   if (!clientSearchTerm) return [];
-  return coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients).filter((program) =>
+  return coachVisibleRoster().filter((program) =>
     [program.client_name, program.client_email].join(" ").toLowerCase().includes(clientSearchTerm)
   );
 }
@@ -2958,6 +3047,7 @@ function fillForm(program = {}) {
   form.elements.active.checked = program.active !== false;
   selectedProgramId = program.id || "";
   updateSelectedClientSummary(program);
+  syncCoachClientDeviceEditor(program);
   syncCoachWorkoutClient(program);
   updateWorkoutSummaries();
 
@@ -4632,7 +4722,18 @@ function renderCoachClientWorkspace() {
   }
 
   const names = (program) => program.client_name || program.client_email || "Client";
-  const clients = coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients);
+  const clients = coachVisibleRoster();
+  const filter = document.getElementById("coach-client-device-filter");
+  const count = document.getElementById("coach-client-device-count");
+  if (filter) {
+    filter.disabled = coachClientDeviceState !== "ready";
+    filter.value = coachClientDeviceFilter;
+  }
+  if (count) {
+    const total = `${clients.length} ${clients.length === 1 ? "person" : "people"}`;
+    count.textContent = coachClientDeviceState === "loading" ? "Checking phones…" :
+      coachClientDeviceState === "unavailable" ? `${total} · Phone info unavailable` : total;
+  }
   const labels = { personal_training: "Personal training", online_training: "Online training", app_access_only: "App only" };
   const rows = clients.map((program) => {
     const item = document.createElement("li");
@@ -4643,7 +4744,11 @@ function renderCoachClientWorkspace() {
     const name = document.createElement("strong");
     name.textContent = names(program);
     const membership = document.createElement("span");
-    membership.textContent = labels[coachClientMembership(program)] || "Membership not set";
+    const membershipLabel = labels[coachClientMembership(program)] || "Membership not set";
+    const device = coachClientPhoneRecord(program)?.device;
+    membership.textContent = coachClientDeviceState === "ready"
+      ? `${membershipLabel} · ${coachClientDeviceLabels[device] ?? coachClientDeviceLabels.unknown}`
+      : membershipLabel;
     button.append(name, membership);
     item.append(button);
     return item;
@@ -4651,7 +4756,8 @@ function renderCoachClientWorkspace() {
   roster.querySelector("[data-coach-client-rows]").replaceChildren(...rows);
   const empty = roster.querySelector("[data-coach-client-empty]");
   empty.hidden = rows.length > 0;
-  empty.textContent = showingArchivedClients ? "No archived clients in this view." : "No active clients in this view.";
+  empty.textContent = coachClientDeviceFilter !== "all" ? "No clients match this phone filter." :
+    showingArchivedClients ? "No archived clients in this view." : "No active clients in this view.";
   const clientPanel = document.querySelector("[data-admin-client-context]");
   if (clientPanel) clientPanel.dataset.clientInView = String(clients.some((program) => program.id === selectedProgramId));
 }
@@ -4674,6 +4780,14 @@ function setCoachClientsSection(section) {
 function handleCoachClientWorkspace() {
   const panel = document.getElementById("clients");
   if (!panel) return;
+  document.getElementById("coach-client-device-save")?.addEventListener("click", saveCoachClientDevice);
+  document.getElementById("coach-client-device-filter")?.addEventListener("change", (event) => {
+    if (coachClientDeviceState !== "ready") return;
+    coachClientDeviceFilter = event.target.value;
+    activeClientSuggestion = -1;
+    renderCoachClientWorkspace();
+    renderClientSuggestions();
+  });
   const sections = [...panel.querySelectorAll("[data-coach-clients-section]")];
   for (const tab of sections) {
     tab.addEventListener("click", () => setCoachClientsSection(tab.dataset.coachClientsSection));
@@ -4718,8 +4832,7 @@ function handleCoachClientWorkspace() {
   panel.addEventListener("click", (event) => {
     const roster = event.target.closest("[data-coach-roster-client]");
     if (roster) {
-      const clients = coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients);
-      selectCoachRosterProgram(clients.find((program) => program.id === roster.dataset.coachRosterClient));
+      selectCoachRosterProgram(coachVisibleRoster().find((program) => program.id === roster.dataset.coachRosterClient));
     }
   });
   const sessions = document.getElementById("coach-client-session-counts");
@@ -4904,7 +5017,7 @@ async function loadPrograms() {
   }
 
   renderClientList();
-  await loadRecentTrainingLogs();
+  await Promise.all([loadRecentTrainingLogs(), loadCoachClientDevices()]);
   adminStatus(requestedClientId && !requestedClient ? "This client is no longer available. Choose a client to continue." : "Ready.");
 }
 
