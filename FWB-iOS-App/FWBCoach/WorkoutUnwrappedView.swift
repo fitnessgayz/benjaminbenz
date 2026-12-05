@@ -53,14 +53,68 @@ private struct WorkoutUnwrappedSummary: Decodable {
     var streakLabel: String { streak == 1 ? "1 week" : "\(streak.formatted()) weeks" }
     var volumeLabel: String { "\(volume.formatted(.number.precision(.fractionLength(0)))) lb" }
 
-    var volumeComparison: String? {
-        guard volume > 0 else { return nil }
-        let whales = volume / 330_000
-        let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
-        if whales < 0.1 { return "\((whales * 100).formatted(format))% of one blue whale" }
-        if (0.95...1.05).contains(whales) { return "About 1 blue whale" }
-        if whales > 1.9 && whales < 2 { return "Almost 2 blue whales" }
-        return "About \(whales.formatted(format)) blue whales"
+    var volumeComparison: UnwrappedAnimalComparison? {
+        UnwrappedAnimalComparison.match(volume)
+    }
+}
+
+private struct UnwrappedAnimalComparison {
+    let label: String
+    let reference: String
+    let emoji: String
+    let usesBlueWhaleArt: Bool
+
+    private struct Animal {
+        let name: String
+        let plural: String
+        let pounds: Double
+        let emoji: String
+    }
+
+    // Keep the reference weights in sync with the Workout Unwrapped web recap.
+    private static let blueWhale = Animal(name: "blue whale", plural: "blue whales", pounds: 330_000, emoji: "🐋")
+    private static let animals = [
+        Animal(name: "grizzly bear", plural: "grizzly bears", pounds: 600, emoji: "🐻"),
+        Animal(name: "American bison", plural: "American bison", pounds: 2_000, emoji: "🦬"),
+        Animal(name: "hippo", plural: "hippos", pounds: 3_000, emoji: "🦛"),
+        Animal(name: "African elephant", plural: "African elephants", pounds: 12_000, emoji: "🐘"),
+        Animal(name: "whale shark", plural: "whale sharks", pounds: 26_000, emoji: "🦈"),
+        Animal(name: "humpback whale", plural: "humpback whales", pounds: 80_000, emoji: "🐋"),
+        Animal(name: "fin whale", plural: "fin whales", pounds: 160_000, emoji: "🐋"),
+        blueWhale
+    ]
+
+    static func match(_ volume: Double) -> Self? {
+        guard volume.isFinite, volume > 0 else { return nil }
+        var animal = animals[0]
+        var bestScore = Double.infinity
+        for candidate in animals {
+            guard candidate.pounds <= volume else { break }
+            let count = volume / candidate.pounds
+            // Prefer comparisons near a whole animal and keep the count easy to picture.
+            let score = abs(count - count.rounded()) + 0.012 * (count - 1)
+            if score <= bestScore {
+                bestScore = score
+                animal = candidate
+            }
+        }
+        let count = volume / animal.pounds
+        let usesBlueWhaleArt = animal.pounds == blueWhale.pounds
+        let label: String
+        if count < 1 {
+            let percentage = count * 100
+            let amount = percentage < 0.1
+                ? "Less than 0.1" : percentage.formatted(.number.precision(.fractionLength(0...1)))
+            label = "\(amount)% of one \(animal.name)"
+        } else if usesBlueWhaleArt, (1.95..<2).contains(count) {
+            label = "Almost 2 blue whales"
+        } else {
+            let rounded = (count * 100).rounded() / 100
+            let amount = rounded.formatted(.number.precision(.fractionLength(0...2)))
+            label = "About \(amount) \(rounded == 1 ? animal.name : animal.plural)"
+        }
+        let reference = "\(animal.pounds.formatted(.number.precision(.fractionLength(0)))) lb per \(animal.name) as a reference"
+        return Self(label: label, reference: reference, emoji: animal.emoji, usesBlueWhaleArt: usesBlueWhaleArt)
     }
 }
 
@@ -440,9 +494,13 @@ private struct WorkoutUnwrappedStory: View {
             hero(recap.volume.formatted(.number.precision(.fractionLength(0))), "total strength volume", unit: " lb")
             if let comparison = recap.volumeComparison {
                 VStack(alignment: .leading, spacing: 4) {
-                    UnwrappedWhaleArt()
-                    Text(comparison).font(.title3.weight(.bold)).foregroundStyle(UnwrappedPalette.frost)
-                    Text("330,000 lb per whale as a reference").font(.caption).foregroundStyle(UnwrappedPalette.muted)
+                    if comparison.usesBlueWhaleArt {
+                        UnwrappedWhaleArt()
+                    } else {
+                        UnwrappedAnimalEmoji(emoji: comparison.emoji, height: 82)
+                    }
+                    Text(comparison.label).font(.title3.weight(.bold)).foregroundStyle(UnwrappedPalette.frost)
+                    Text(comparison.reference).font(.caption).foregroundStyle(UnwrappedPalette.muted)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -643,6 +701,19 @@ private struct UnwrappedOrbitArt: View {
         }
         .frame(height: mark ? 188 : 154)
         .accessibilityHidden(true)
+    }
+}
+
+private struct UnwrappedAnimalEmoji: View {
+    let emoji: String
+    let height: CGFloat
+
+    var body: some View {
+        Text(emoji)
+            .font(.system(size: 56))
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .accessibilityHidden(true)
     }
 }
 
@@ -889,11 +960,18 @@ private struct WorkoutUnwrappedShareButton: View {
             Text(recap.volumeLabel).font(.system(size: 28, weight: .black)).tracking(-0.9)
                 .lineLimit(1).minimumScaleFactor(0.6)
             if let comparison = recap.volumeComparison {
-                UnwrappedStoryWhaleArt().frame(height: 98)
-                Text(comparison).font(.system(size: 18, weight: .heavy))
+                if comparison.usesBlueWhaleArt {
+                    UnwrappedStoryWhaleArt().frame(height: 98)
+                } else {
+                    UnwrappedAnimalEmoji(emoji: comparison.emoji, height: 98)
+                }
+                Text(comparison.label).font(.system(size: 18, weight: .heavy))
                     .foregroundStyle(UnwrappedPalette.frost)
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .padding(.top, 1)
+                Text(comparison.reference).font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(UnwrappedPalette.muted)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .padding(11)
