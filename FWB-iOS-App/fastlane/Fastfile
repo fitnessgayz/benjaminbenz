@@ -100,7 +100,7 @@ platform :ios do
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
     gruntr_group = %w[audit_gruntr_testers release_gruntr_testers].include?(action)
     release_to_gruntr = action == "release_gruntr_testers"
-    allowed_builds = %w[1422.1.0 1423.1.0] if gruntr_group
+    allowed_builds = %w[1422.1.0 1423.1.0 1424.1.0] if gruntr_group
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = gruntr_group ? "3198a3b5-30bb-40d4-87d9-ac9c2cc95338" : "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -138,12 +138,13 @@ platform :ios do
       group = groups.find { |candidate| candidate.id == group_id }
       UI.user_error!("Expected beta group is not listed for this app.") unless group
       target_groups = [group]
-      if gruntr_group && build_number == "1423.1.0"
+      if gruntr_group && %w[1423.1.0 1424.1.0].include?(build_number)
         legacy_group = groups.find { |candidate| candidate.id == "6663d58a-8eaa-4b19-b3e6-80ff908d7892" }
         unless legacy_group&.name == FWBRelease::TESTFLIGHT_GROUP
           UI.user_error!("The existing #{FWBRelease::TESTFLIGHT_GROUP} group was not found.")
         end
-        unless legacy_group.fetch_builds.any? { |entry| entry.version == "1420.1.0" }
+        previous_legacy_build = build_number == "1424.1.0" ? "1423.1.0" : "1420.1.0"
+        unless legacy_group.fetch_builds.any? { |entry| entry.version == previous_legacy_build }
           UI.user_error!("Could not verify the previous build in #{legacy_group.name}.")
         end
         target_groups << legacy_group
