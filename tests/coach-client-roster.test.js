@@ -221,3 +221,56 @@ test("Alex Fitness shows the recorded Pacific wall-clock time or an explicit mis
   assert.equal(context.formatCoachAlexStartTime("00:00:00"), "12:00 AM");
   assert.equal(context.formatCoachAlexStartTime(null), "Time not recorded");
 });
+
+test("phone controls are independent of membership and available to keyboard navigation", () => {
+  assert.match(html, /<label for="coach-client-device-filter">Phone<\/label>/);
+  assert.match(html, /<select id="coach-client-device-filter"[^>]*>[\s\S]*?<option value="all">All phones[\s\S]*?<option value="iphone">iPhone[\s\S]*?<option value="android">Android[\s\S]*?<option value="unknown">Not confirmed/);
+  assert.match(source("matchingClientSuggestions"), /coachVisibleRoster\(\)/);
+  assert.match(source("handleCoachClientWorkspace"), /coachVisibleRoster\(\).find/);
+  assert.match(source("renderCoachSessionCounts"), /coachClientRosterPrograms\("personal_training"/);
+});
+
+test("phone filters include both-device clients without counting unconfirmed users as iPhone", () => {
+  const fixture = { ...context };
+  vm.runInNewContext(source("coachClientPhoneSelection"), fixture);
+  const phones = ["iphone", "android", "both", "unknown", undefined, "web", "watch"];
+  const ids = (filter) => phones.filter((phone) => fixture.coachClientPhoneSelection(filter, phone));
+  assert.deepEqual(ids("all"), phones);
+  assert.deepEqual(ids("iphone"), ["iphone", "both"]);
+  assert.deepEqual(ids("android"), ["android", "both"]);
+  assert.deepEqual(ids("unknown"), ["unknown", undefined, "web", "watch"]);
+});
+
+test("failed platform reads disable the filter without hiding clients", async () => {
+  const fixture = {
+    coachSupabase: { async rpc() { throw Error("offline"); } },
+    document: { getElementById: () => ({}) },
+    coachClientDeviceLoad: 0, coachClientDeviceFilter: "android",
+    coachClientDeviceRows: new Map([["alex@example.test", {device: "android"}]]),
+    syncCoachClientDeviceEditor() {}, renderCoachClientWorkspace() {}, renderClientSuggestions() {}
+  };
+  vm.runInNewContext(source("loadCoachClientDevices"), fixture);
+  await fixture.loadCoachClientDevices();
+  assert.equal(fixture.coachClientDeviceState, "unavailable");
+  assert.equal(fixture.coachClientDeviceFilter, "all");
+  assert.equal(fixture.coachClientDeviceRows.size, 0);
+});
+
+test("an older platform result cannot replace a newer platform result", async () => {
+  const calls = [];
+  const fixture = {
+    coachSupabase: { rpc: () => new Promise((resolve) => calls.push(resolve)) },
+    document: { getElementById: () => ({}) },
+    coachClientDeviceLoad: 0, coachClientDeviceFilter: "android",
+    normalizeEmail: (value) => value.trim().toLowerCase(),
+    syncCoachClientDeviceEditor() {}, renderCoachClientWorkspace() {}, renderClientSuggestions() {}
+  };
+  vm.runInNewContext(source("loadCoachClientDevices"), fixture);
+  const first = fixture.loadCoachClientDevices();
+  const second = fixture.loadCoachClientDevices();
+  calls[1]({ data: [{ client_email: "Alex@example.test", device: "android" }] });
+  await second;
+  calls[0]({ data: [{ client_email: "alex@example.test", device: "iphone" }] });
+  await first;
+  assert.equal(fixture.coachClientDeviceRows.get("alex@example.test").device, "android");
+});
