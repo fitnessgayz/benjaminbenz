@@ -264,7 +264,7 @@
     const button = event.target.closest("button");
     const current = context;
     if (busy || !button || !current || !isCurrent(current)) return;
-    if (button.hasAttribute("data-routine-close")) { dialog.close(); return; }
+    if (button.hasAttribute("data-routine-close") && !draft) { dialog.close(); return; }
     if (button.hasAttribute("data-routine-saved-plans")) {
       current.onOpenSavedPlans?.(button, () => { current.returnFocus = null; dialog.close(); });
       return;
@@ -282,7 +282,13 @@
       return;
     }
     if (button.hasAttribute("data-routine-new")) { status(""); begin(); return; }
-    if (button.hasAttribute("data-routine-cancel")) { draft = null; status(""); render(); return; }
+    if (button.hasAttribute("data-routine-cancel") || button.hasAttribute("data-routine-close")) {
+      draft = null;
+      status("");
+      render();
+      dialog.querySelector("[data-routine-new]")?.focus();
+      return;
+    }
     const { routineEdit, routineDelete, routineStart, routineMove, routineRemove, routineStep } = button.dataset;
     const row = rows.find(item => item.id === (routineEdit || routineDelete || routineStart));
     if (row && routineEdit) { status(""); begin({ row }); return; }
@@ -320,9 +326,10 @@
     dialog = root.document.createElement("dialog");
     dialog.className = "client-workout-plan-dialog client-planned-routines-dialog";
     dialog.setAttribute("aria-labelledby", "planned-routines-heading");
-    dialog.innerHTML = `<div class="plan-dialog-top"><h2 id="planned-routines-heading">Plan Your Routine</h2>
-      <div class="plan-dialog-actions"><button type="button" data-routine-organize hidden>Edit</button>
-      <button type="button" data-routine-close data-plan-close aria-label="Close">×</button></div></div>
+    dialog.innerHTML = `<div class="plan-dialog-top client-ios-bar">
+      <button type="button" class="client-ios-back" data-routine-close data-plan-close aria-label="Back"><svg class="client-ios-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <h2 id="planned-routines-heading">Planned Routines</h2>
+      <button type="button" data-routine-organize data-ios-trailing hidden>Edit</button></div>
       <p data-routine-status data-plan-status role="status" aria-live="polite"></p><div data-routine-content></div>`;
     dialog.addEventListener("close", () => {
       const opener = context?.returnFocus;

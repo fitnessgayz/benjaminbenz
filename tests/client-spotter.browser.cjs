@@ -185,7 +185,16 @@ async function useFixtures(page, profile, signedIn = true, pilotEnabled = false)
         if (innerHeight >= 700 && training.bottom > footer.top) throw new Error("Preview details and Connect should fit together on screen");
       });
       assert.equal(await page.evaluate(() => spotterFixture.photoDownloads.includes("synthetic/approved.jpg")), false);
-      await button("Close").click();
+      const trigger = button("View profile for " + partner.name);
+      const back = preview.getByRole("button", {name: "Back", exact: true});
+      assert.equal(await preview.getByRole("button", {name: "Close", exact: true}).count(), 0);
+      const backBounds = await back.boundingBox();
+      const titleBounds = await preview.getByRole("heading", {name: partner.name}).boundingBox();
+      assert.ok(backBounds.width >= 44 && backBounds.x < titleBounds.x);
+      await back.click();
+      await preview.waitFor({state: "hidden"});
+      await trigger.waitFor();
+      assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
       await button("Browse demo profiles").click();
       await heading("Demo profiles").waitFor();
       await button("View profile for Mateo").waitFor();

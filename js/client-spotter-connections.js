@@ -278,8 +278,11 @@
       const header = element("header", null, "spotter-member-header");
       const [backButton, title] = panel.children;
       backButton.setAttribute("aria-label", "Back");
+      backButton.classList.add("client-ios-back");
       backButton.textContent = "";
-      backButton.append(icon("m15 18-6-6 6-6"));
+      const chevron = icon("m15 5-7 7 7 7");
+      chevron.classList.add("client-ios-chevron");
+      backButton.append(chevron);
       header.append(backButton, title);
       panel.append(header);
       const avatar = element("div", member.name?.slice(0, 1), "spotter-portrait");

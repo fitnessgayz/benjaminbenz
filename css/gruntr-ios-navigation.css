@@ -1,0 +1,409 @@
+:root {
+  --ios-client-accent: #37a6ff;
+  --ios-client-link: #87c9f5;
+  --ios-client-canvas: #15171b;
+  --ios-client-surface: #2e3239;
+  --ios-client-line: #41464c;
+  --ios-client-ink: #f7f8fa;
+  --ios-client-muted: #c0c2c7;
+  --ios-client-action-ink: #0b2133;
+  --ios-client-dock: rgb(70 74 82 / 76%);
+}
+
+:root[data-client-theme="light"] {
+  --ios-client-accent: #145989;
+  --ios-client-link: #145989;
+  --ios-client-canvas: #f4f3ee;
+  --ios-client-surface: #e8e8e3;
+  --ios-client-line: #cbd1d5;
+  --ios-client-ink: #18243a;
+  --ios-client-muted: #505861;
+  --ios-client-action-ink: #fff;
+  --ios-client-dock: rgb(244 243 238 / 88%);
+}
+
+:root body:is(.client-dashboard-page, .spotter-page) .client-ios-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  inline-size: max-content;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0 .7rem;
+  border: 1px solid var(--ios-client-line);
+  border-radius: 999px !important;
+  background: var(--ios-client-surface);
+  color: var(--ios-client-link);
+  font: 600 .94rem/1 system-ui, sans-serif;
+  white-space: nowrap !important;
+  overflow-wrap: normal;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:root body .client-ios-back[hidden] { display: none; }
+.client-ios-rest-label { display: none; }
+
+:root body :is(.client-ios-back, .client-ios-icon):focus-visible {
+  outline: 2px solid var(--ios-client-link);
+  outline-offset: 2px;
+}
+
+.client-ios-chevron {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.client-ios-dock-avatar {
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.client-ios-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: .25rem;
+  min-block-size: 48px;
+}
+
+.client-ios-bar > :is(h1, h2, h3, [data-ios-title]) {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  justify-self: center;
+  color: var(--ios-client-ink);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.client-ios-bar > :is(.client-ios-back, [data-ios-leading], form) {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  margin: 0;
+}
+
+.client-ios-bar > [data-ios-trailing] {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.client-ios-icon > svg,
+.client-logs-search > svg,
+.client-social-sharing summary > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (min-width: 901px) {
+  .client-social-intro, .client-ios-logs-bar > [data-ios-title] { display: none; }
+  .client-social-top > [data-community-circles] > svg { display: none; }
+  .client-ios-logs-bar { display: contents; }
+}
+
+:root body.spotter-page .spotter-header [data-spotter-preview-back] {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+
+.spotter-dialog[data-member-preview] > header {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(0, 3fr) minmax(44px, 1fr);
+}
+
+.spotter-dialog[data-member-preview] > header > h2 {
+  font-size: 1.1rem;
+}
+
+@media (max-width: 900px) {
+  html:has(body.client-dashboard-page),
+  :root body.client-dashboard-page {
+    --client-dark-canvas: #15171b;
+  }
+
+  :root body.client-dashboard-page .client-ios-bar:is(.client-social-top, .lifthardr-profile-topbar, .client-progress-new-header, .client-workout-choice-dialog-heading, .plan-dialog-top) {
+    display: grid;
+    margin-block-end: .8rem;
+  }
+
+  :root body.client-dashboard-page .client-ios-bar > :is(h2, h3, #client-community-title) {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--ios-client-ink) !important;
+    font-size: 1.125rem !important;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    text-transform: none;
+  }
+
+  :root body.client-dashboard-page .client-ios-bar > :is(.client-ios-icon, .lifthardr-profile-gear),
+  :root body.client-dashboard-page .client-ios-bar [data-routine-organize] {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    inline-size: max-content;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: .4rem .65rem;
+    border: 1px solid var(--ios-client-line);
+    border-radius: 999px !important;
+    background: var(--ios-client-surface);
+    color: var(--ios-client-link);
+  }
+
+  :root body.client-dashboard-page .client-ios-bar > [data-community-circles] {
+    inline-size: 56px !important;
+    max-inline-size: 56px !important;
+  }
+
+  :root body.client-dashboard-page .client-social-top > [data-community-circles] > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .client-social-intro {
+    display: flex;
+    align-items: center;
+    gap: .9rem;
+    padding-block: .7rem;
+  }
+
+  .client-social-intro > svg {
+    inline-size: 3.5rem;
+    block-size: 3.5rem;
+    padding: .8rem;
+    flex: none;
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--ios-client-link) 12%, var(--ios-client-canvas));
+    color: var(--ios-client-link);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  :root body.client-dashboard-page .client-social-intro h3 { margin: 0; color: var(--ios-client-link); font-size: 1.45rem; }
+  :root body.client-dashboard-page .client-social-intro p {
+    margin: .2rem 0 0;
+    color: var(--ios-client-muted);
+    font-size: .875rem;
+  }
+  .client-community-panel:has([data-community-connections]:not([hidden])) > :is(.client-social-top, .client-social-intro, .client-social-sharing) { display: none !important; }
+
+  :root body.client-dashboard-page .client-community-panel > .client-social-sharing {
+    padding: 0;
+    margin-block: .35rem .55rem;
+    border: 0;
+    background: transparent;
+  }
+
+  :root body.client-dashboard-page .client-community-panel > .client-social-sharing > summary {
+    display: flex !important;
+    align-items: center;
+    gap: .75rem;
+    inline-size: 100%;
+    min-block-size: 44px;
+    color: var(--ios-client-ink);
+    font-weight: 500;
+    list-style: none;
+  }
+  .client-social-sharing summary::-webkit-details-marker { display: none; }
+  .client-social-sharing summary::after { content: "›"; margin-inline-start: auto; font-size: 1.65rem; }
+  .client-social-sharing[open] summary::after { transform: rotate(90deg); }
+
+  :root body.client-dashboard-page .client-community-panel .client-community-tabs {
+    gap: .2rem;
+    margin: .75rem 0;
+    padding: 0 0 .25rem;
+    border: 0;
+    border-block-end: 1px solid var(--ios-client-line);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  :root body.client-dashboard-page .client-community-tabs [role="tab"]:not([aria-selected="true"]) {
+    background: transparent;
+    color: var(--ios-client-muted);
+  }
+
+  :root body.client-dashboard-page .client-social-post {
+    margin: 0;
+    padding: .75rem 0 1rem;
+    border: 0;
+    border-block-end: 1px solid var(--ios-client-line);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  :root body.client-dashboard-page .client-social-post .client-social-post-title { font-size: 1.22rem; }
+  :root body.client-dashboard-page .client-social-exercise-preview { border-block-end: 0; }
+  :root body.client-dashboard-page .client-social-exercise-preview li { justify-content: start; gap: .35rem; }
+  :root body.client-dashboard-page .client-social-exercise-preview small { order: -1; color: inherit; font: inherit; }
+  .client-social-exercise-preview small::after { content: " ·"; }
+  :root body.client-dashboard-page .client-social-actions .client-social-control {
+    min-block-size: 44px;
+    flex: 0 1 auto;
+    padding-inline: .7rem;
+    border-radius: 999px;
+    background: var(--ios-client-surface);
+    color: var(--ios-client-link);
+  }
+
+  :root body.client-dashboard-page .client-ios-logs-bar { margin-block-end: 1rem; }
+  :root body.client-dashboard-page .client-logs-heading #client-logs-title {
+    font-size: clamp(1.65rem, 7vw, 2rem);
+    text-align: start;
+    color: var(--ios-client-ink) !important;
+  }
+  :root body.client-dashboard-page [data-client-dashboard-panel="logs"] .client-logs-heading .status-pill {
+    padding-inline: 0;
+    background: transparent;
+    border: 0;
+    color: var(--ios-client-link);
+  }
+  :root body.client-dashboard-page :is(.client-logs-search, .client-logs-tabs, .client-logs-more > summary) {
+    background: var(--ios-client-surface);
+    border-color: var(--ios-client-line);
+    color: var(--ios-client-ink);
+  }
+  :root body.client-dashboard-page .client-logs-search > svg { color: var(--ios-client-link); }
+  :root body.client-dashboard-page .client-logs-search input {
+    min-width: 0;
+    color: var(--ios-client-ink);
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  :root body.client-dashboard-page .client-saved-log-day { border-color: transparent; }
+  :root body.client-dashboard-page .client-saved-log-day[aria-pressed="true"] {
+    outline-color: var(--ios-client-accent);
+    background: color-mix(in srgb, var(--ios-client-accent) 14%, transparent) !important;
+  }
+  :root body.client-dashboard-page .client-saved-log-day i b { background: var(--ios-client-accent); }
+
+  :root body.client-dashboard-page :is(.client-logs-tabs, .client-community-tabs, .client-progress-segment) [aria-selected="true"],
+  :root body.client-dashboard-page .client-progress-segment [aria-pressed="true"],
+  :root body.client-dashboard-page .client-planned-routines-dialog [data-routine-new] {
+    background: var(--ios-client-accent) !important;
+    color: var(--ios-client-action-ink) !important;
+  }
+
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+    grid-auto-rows: min-content;
+    row-gap: .4rem;
+    align-content: start;
+  }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-topbar h2 {
+    position: static;
+    transform: none;
+    white-space: normal;
+    font-size: 1.125rem;
+  }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-back {
+    gap: .35rem;
+    min-inline-size: 44px;
+    padding-inline: .65rem;
+    border: 1px solid var(--ios-client-line);
+    border-radius: 999px;
+    background: var(--ios-client-surface);
+    color: var(--ios-client-link);
+  }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-back span { font: inherit; }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-tools { display: contents; }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-workouts-tools > button {
+    justify-self: end;
+    grid-column: 3;
+    grid-row: 2;
+    border-radius: 999px !important;
+  }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-logger-later:not([hidden]) { grid-row: 1; }
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .client-logger-clock {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    grid-column: 1 / span 2;
+    gap: .35rem;
+    background: transparent;
+    font-size: .94rem;
+  }
+  #client-workouts-panel.is-compact-workout-log .client-ios-rest-label { display: inline; }
+
+  :root body.client-dashboard-page .client-explore-category {
+    min-block-size: 48px;
+    padding-block: .45rem;
+    border-radius: 17px;
+    color: var(--ios-client-link);
+    background: color-mix(in srgb, var(--ios-client-surface) 45%, var(--ios-client-canvas));
+  }
+  :root body.client-dashboard-page .client-planned-routines-dialog [data-routine-new] {
+    inline-size: 100%;
+    min-block-size: 50px;
+    border-radius: 12px;
+  }
+  :root body.client-dashboard-page .client-planned-routines-dialog h3 { color: var(--ios-client-link); }
+  :root body.client-dashboard-page .client-planned-routines-dialog [data-routine-new]::before { content: "+ "; }
+  .client-workout-choice-dialog:has(.client-ios-bar) .client-explore-back { display: none; }
+
+  :root body.client-dashboard-page #client-dashboard-navigation.client-dashboard-tabs {
+    border-radius: 999px;
+    background: var(--ios-client-dock);
+  }
+
+  :root body.client-dashboard-page #client-dashboard-navigation.client-dashboard-tabs .client-dashboard-tab.is-active {
+    color: var(--ios-client-link);
+  }
+
+  :root body.client-dashboard-page #client-dashboard-navigation.client-dashboard-tabs .client-dashboard-tab.is-active .client-dashboard-tab-icon {
+    background: color-mix(in srgb, var(--ios-client-accent) 18%, transparent) !important;
+    color: var(--ios-client-accent) !important;
+  }
+  :root body.client-dashboard-page #client-dashboard-navigation.client-dashboard-tabs .client-dashboard-tab.is-active .client-dashboard-tab-label { color: var(--ios-client-link) !important; }
+
+  :root body.client-dashboard-page #client-dashboard-navigation .client-ios-dock-avatar:not([hidden]) {
+    padding: 0;
+  }
+
+  :root body.client-dashboard-page #client-workouts-panel.is-compact-workout-log .custom-workout-setup-summary {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  :root body.client-dashboard-page #client-workouts-panel .custom-workout-setup-summary button {
+    padding-inline: .68rem;
+    border-radius: 999px;
+    background: var(--ios-client-surface);
+    color: var(--ios-client-link);
+  }
+  :root body.client-dashboard-page #client-workouts-panel .custom-workout-setup-summary button:last-child { min-inline-size: 44px; }
+  :root body.client-dashboard-page #client-workout-panels .workout-floating-finish .workout-floating-primary {
+    background: var(--ios-client-accent);
+    color: var(--ios-client-action-ink);
+  }
+
+  .mobile-site-footer { display: none; }
+}
+

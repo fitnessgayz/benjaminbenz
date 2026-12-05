@@ -14564,9 +14564,10 @@ function clientWorkoutListMarkup(workouts) {
 
 function clientWorkoutChoiceDialogMarkup() {
   return `<dialog class="client-workout-choice-dialog" data-client-workout-choice-dialog aria-labelledby="client-workout-choice-title">
-    <button type="button" class="lifthardr-profile-return" data-client-workout-choice-close="explore" hidden>Close</button>
-    <div class="client-workout-choice-dialog-heading"><h3 id="client-workout-choice-title" data-client-workout-choice-title>Choose a workout</h3>
-      <button type="button" class="button button-ghost" data-client-workout-choice-close="generate" aria-label="Close workout choices" hidden>✕</button></div>
+    <div class="client-workout-choice-dialog-heading client-ios-bar">
+      <button type="button" class="client-ios-back" data-client-workout-choice-close="explore" aria-label="Back" hidden><svg class="client-ios-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <h3 id="client-workout-choice-title" data-client-workout-choice-title>Choose a workout</h3>
+      <button type="button" class="button button-ghost" data-client-workout-choice-close="generate" aria-label="Close workout choices" data-ios-trailing hidden>✕</button></div>
     <div class="workout-choice-list" data-client-workout-choice-options="generate" hidden>
       <button type="button" class="workout-choice-card" data-client-generate-workout-plan>${clientWorkoutChoiceContent({ icon: "plan", title: "Weekly plan", description: "Build a plan for 2–5 days and save it for later.", titleId: "workout-weekly-title", descriptionId: "workout-weekly-description" })}</button>
       <button type="button" class="workout-choice-card" data-generate-workout data-generator-preset="today">${clientWorkoutChoiceContent({ icon: "sparkles", title: "Today’s workout", description: "Build one session for your time, focus, and equipment.", titleId: "workout-today-title", descriptionId: "workout-today-description" })}</button>
@@ -19003,7 +19004,7 @@ function setClientDashboardTab(tabName, options = {}) {
         panel.prepend(back);
       }
       back.dataset.returnTab = fromPreviousWorkout ? "workouts" : "profile";
-      back.textContent = fromPreviousWorkout ? "Close" : "‹ Profile";
+      if (back.dataset.iosReturn === undefined) back.textContent = fromPreviousWorkout ? "Close" : "‹ Profile";
     }
   });
   if (nextTab === "workouts" && previousTab !== nextTab && savedWorkoutScrollY !== null &&
