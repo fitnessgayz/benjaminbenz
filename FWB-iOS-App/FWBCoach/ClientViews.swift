@@ -28,8 +28,7 @@ struct ClientDashboardView: View {
     var body: some View {
         dashboard
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Home")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Home"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

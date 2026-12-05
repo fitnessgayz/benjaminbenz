@@ -137,8 +137,7 @@ struct SpotterView: View {
             }
         )
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .navigationTitle("Spotter")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("Spotter"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .toolbar {
@@ -889,16 +888,20 @@ struct SpotterView: View {
 
     private var discoveryHeading: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(isShowingDemoProfiles ? "Demo profiles" : "Nearby")
-                .fwbPageTitleHighlight()
-                .font(FWBFont.largeTitle.weight(.bold))
-                .foregroundStyle(Color.fwbInk)
-                .accessibilityAddTraits(.isHeader)
+            spotterSectionTitle(isShowingDemoProfiles ? "Demo profiles" : "Nearby")
             if let profile = store.profile, !isShowingDemoProfiles {
                 note(store.defaultGroupCity?.displayName ?? "Training ZIP \(profile.zip)")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func spotterSectionTitle(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .fwbPageTitleHighlight()
+            .font(FWBFont.title.weight(.bold))
+            .foregroundStyle(Color.fwbInk)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var discoveryFiltersButton: some View {
@@ -922,10 +925,7 @@ struct SpotterView: View {
     private var groups: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Groups")
-                    .fwbPageTitleHighlight()
-                    .font(FWBFont.title3.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
+                spotterSectionTitle("Groups")
                 if !store.supportsCityGroups { note("Near your training ZIP") }
             }
             if store.supportsCityGroups { groupCityButton }
@@ -1067,7 +1067,7 @@ struct SpotterView: View {
                     heading(profile.name, icon: "person.crop.circle")
                     Link("Spotter support", destination: AppConfiguration.spotterSupportURL)
                 } else {
-                    profileActions
+                    profileActions(profile)
                     profileSetupActions
                     SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
                 }
@@ -1127,7 +1127,7 @@ struct SpotterView: View {
         .accessibilityIdentifier("spotter.profile.matching")
     }
 
-    private var profileActions: some View {
+    private func profileActions(_ profile: SpotterProfile) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
             AnyLayout(HStackLayout(spacing: 8))
         return layout {
@@ -1138,6 +1138,25 @@ struct SpotterView: View {
             }
             .accessibilityLabel("Edit Spotter profile")
             .accessibilityIdentifier("spotter.profile.open")
+
+            NavigationLink {
+                ScrollView {
+                    SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
+                        .frame(maxWidth: 560)
+                        .padding(FWBLayout.pagePadding)
+                        .frame(maxWidth: .infinity)
+                }
+                .background(Color.fwbCanvas.ignoresSafeArea())
+                .fwbInlinePageTitle(Text("My Spotter Profile"))
+                .toolbar(.visible, for: .navigationBar)
+                .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
+            } label: {
+                Label("View Profile", systemImage: "person.crop.circle")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHint("Opens your Spotter profile")
+            .accessibilityIdentifier("spotter.profile.view")
 
             Spacer(minLength: 0)
             profileOptions
@@ -1737,11 +1756,7 @@ struct SpotterView: View {
         let accepted = acceptedConnections
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Matches")
-                    .fwbPageTitleHighlight()
-                    .font(FWBFont.title.weight(.bold))
-                    .foregroundStyle(Color.fwbInk)
-                    .accessibilityAddTraits(.isHeader)
+                spotterSectionTitle("Matches")
                 if !accepted.isEmpty {
                     note(accepted.count == 1 ? "1 connection" : "\(accepted.count) connections")
                 }
