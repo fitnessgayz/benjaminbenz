@@ -89,7 +89,7 @@ platform :ios do
     end
   end
 
-  desc "Verify or release an exact iOS build to its approved external beta group"
+  desc "Verify or release an exact iOS build to its approved external beta groups"
   lane :release_uploaded_client_beta do
     FWBRelease.require_private_client_qa!
     FWBRelease.validate_source_commit!
@@ -100,7 +100,7 @@ platform :ios do
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
     gruntr_group = %w[audit_gruntr_testers release_gruntr_testers].include?(action)
     release_to_gruntr = action == "release_gruntr_testers"
-    allowed_builds = %w[1422.1.0] if gruntr_group
+    allowed_builds = %w[1422.1.0 1423.1.0] if gruntr_group
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = gruntr_group ? "3198a3b5-30bb-40d4-87d9-ac9c2cc95338" : "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -137,6 +137,18 @@ platform :ios do
       groups = app.get_beta_groups.select { |candidate| candidate.is_internal_group == false }
       group = groups.find { |candidate| candidate.id == group_id }
       UI.user_error!("Expected beta group is not listed for this app.") unless group
+      target_groups = [group]
+      if gruntr_group && build_number == "1423.1.0"
+        legacy_group = groups.find { |candidate| candidate.id == "6663d58a-8eaa-4b19-b3e6-80ff908d7892" }
+        unless legacy_group&.name == FWBRelease::TESTFLIGHT_GROUP
+          UI.user_error!("The existing #{FWBRelease::TESTFLIGHT_GROUP} group was not found.")
+        end
+        unless legacy_group.fetch_builds.any? { |entry| entry.version == "1420.1.0" }
+          UI.user_error!("Could not verify the previous build in #{legacy_group.name}.")
+        end
+        target_groups << legacy_group
+      end
+      target_ids = target_groups.map(&:id)
       roster = request_client.get("v1/betaGroups/#{group.id}/betaTesters")
       testers = roster.all_pages.flat_map { |page| page.body.fetch("data") }
       tester_count = testers.size
@@ -158,7 +170,8 @@ platform :ios do
       UI.message("App Store Connect build ID: #{build.id}")
       UI.message("External group #{group.name}: #{tester_count} testers; public link enabled: #{group_attributes['publicLinkEnabled'].inspect}.")
       UI.message("Assigned external groups: #{assigned_groups.map(&:name).join(', ')}")
-      UI.user_error!("The build is assigned to another external group.") unless (assigned_groups.map(&:id) - [group.id]).empty?
+      assigned_ids = assigned_groups.map(&:id)
+      UI.user_error!("The build is assigned to another external group.") unless (assigned_ids - target_ids).empty?
 
       if action == "release_beta" || release_to_gruntr
         notes = ENV.fetch("CLIENT_BETA_NOTES").strip
@@ -166,24 +179,23 @@ platform :ios do
         testing = detail.external_build_state == "IN_BETA_TESTING"
         auto_notify_pending = %w[WAITING_FOR_BETA_REVIEW IN_BETA_REVIEW].include?(detail.external_build_state) &&
           detail.auto_notify_enabled
-        already_released = assigned_groups.any? && (testing || auto_notify_pending)
+        already_released = assigned_ids.sort == target_ids.sort && (testing || auto_notify_pending)
         unless already_released
           options = FWBRelease.testflight_distribution_options(build_number: build_number, version: version)
           upload_to_testflight(
             api_key: api_key, app_identifier: FWBRelease::APP_ID, app_platform: "ios", distribute_only: true,
-            **options.merge(changelog: notes, groups: [group.id])
+            **options.merge(changelog: notes, groups: target_ids)
           )
         end
         confirmed_groups = app.get_beta_groups.select do |candidate|
           candidate.is_internal_group == false && candidate.fetch_builds.any? { |entry| entry.id == build.id }
         end
-        unless confirmed_groups.map(&:id) == [group.id]
-          UI.user_error!("App Store Connect has not confirmed exclusive assignment to the selected beta group.")
+        unless confirmed_groups.map(&:id).sort == target_ids.sort
+          UI.user_error!("App Store Connect has not confirmed assignment to the selected beta groups.")
         end
         detail = Spaceship::ConnectAPI::Build.get(build_id: build.id).build_beta_detail
-        UI.user_error!("App Store Connect has not confirmed notifications.") unless
-          detail&.auto_notify_enabled || detail&.did_notify || detail&.external_build_state == "IN_BETA_TESTING"
-        UI.success("Assigned #{version} (#{build_number}) to #{group.name} (#{tester_count} testers).")
+        UI.user_error!("App Store Connect has not confirmed automatic notifications.") unless detail&.auto_notify_enabled
+        UI.success("Assigned #{version} (#{build_number}) to #{target_groups.map(&:name).join(', ')}.")
       end
       UI.message("Build #{version} (#{build_number}): #{detail.external_build_state}; auto notify: #{detail.auto_notify_enabled}; notified: #{detail.did_notify}.")
     end
