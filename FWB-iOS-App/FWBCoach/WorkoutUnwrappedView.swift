@@ -53,68 +53,75 @@ private struct WorkoutUnwrappedSummary: Decodable {
     var streakLabel: String { streak == 1 ? "1 week" : "\(streak.formatted()) weeks" }
     var volumeLabel: String { "\(volume.formatted(.number.precision(.fractionLength(0)))) lb" }
 
-    var volumeComparison: UnwrappedAnimalComparison? {
-        UnwrappedAnimalComparison.match(volume)
+    var volumeComparison: UnwrappedWeightComparison? {
+        UnwrappedWeightComparison.match(volume)
     }
 }
 
-private struct UnwrappedAnimalComparison {
+private struct UnwrappedWeightComparison {
     let label: String
     let reference: String
     let emoji: String
     let usesBlueWhaleArt: Bool
 
-    private struct Animal {
+    private struct Reference {
         let name: String
         let plural: String
         let pounds: Double
         let emoji: String
+        var basis: String? = nil
     }
 
     // Keep the reference weights in sync with the Workout Unwrapped web recap.
-    private static let blueWhale = Animal(name: "blue whale", plural: "blue whales", pounds: 330_000, emoji: "🐋")
-    private static let animals = [
-        Animal(name: "grizzly bear", plural: "grizzly bears", pounds: 600, emoji: "🐻"),
-        Animal(name: "American bison", plural: "American bison", pounds: 2_000, emoji: "🦬"),
-        Animal(name: "hippo", plural: "hippos", pounds: 3_000, emoji: "🦛"),
-        Animal(name: "African elephant", plural: "African elephants", pounds: 12_000, emoji: "🐘"),
-        Animal(name: "whale shark", plural: "whale sharks", pounds: 26_000, emoji: "🦈"),
-        Animal(name: "humpback whale", plural: "humpback whales", pounds: 80_000, emoji: "🐋"),
-        Animal(name: "fin whale", plural: "fin whales", pounds: 160_000, emoji: "🐋"),
-        blueWhale
+    private static let blueWhale = Reference(name: "blue whale", plural: "blue whales", pounds: 330_000, emoji: "🐋")
+    private static let weightReferences = [
+        Reference(name: "grizzly bear", plural: "grizzly bears", pounds: 600, emoji: "🐻"),
+        Reference(name: "concert grand piano", plural: "concert grand pianos", pounds: 1_064, emoji: "🎹", basis: "Steinway Model D"),
+        Reference(name: "Cessna Skyhawk", plural: "Cessna Skyhawks", pounds: 1_680, emoji: "🛩️", basis: "Skyhawk empty weight"),
+        Reference(name: "American bison", plural: "American bison", pounds: 2_000, emoji: "🦬"),
+        Reference(name: "Toyota Corolla", plural: "Toyota Corollas", pounds: 2_955, emoji: "🚗", basis: "2025 Corolla LE curb weight"),
+        Reference(name: "hippo", plural: "hippos", pounds: 3_000, emoji: "🦛"),
+        Reference(name: "African elephant", plural: "African elephants", pounds: 12_000, emoji: "🐘"),
+        Reference(name: "whale shark", plural: "whale sharks", pounds: 26_000, emoji: "🦈"),
+        Reference(name: "excavator", plural: "excavators", pounds: 49_800, emoji: "🚧", basis: "Cat 320 operating weight"),
+        Reference(name: "humpback whale", plural: "humpback whales", pounds: 80_000, emoji: "🐋"),
+        Reference(name: "fin whale", plural: "fin whales", pounds: 160_000, emoji: "🐋"),
+        blueWhale,
+        Reference(name: "Statue of Liberty", plural: "Statues of Liberty", pounds: 560_000, emoji: "🗽", basis: "Statue weight without pedestal")
     ]
 
     static func match(_ volume: Double) -> Self? {
         guard volume.isFinite, volume > 0 else { return nil }
-        var animal = animals[0]
+        var item = weightReferences[0]
         var bestScore = Double.infinity
-        for candidate in animals {
+        for candidate in weightReferences {
             guard candidate.pounds <= volume else { break }
             let count = volume / candidate.pounds
-            // Prefer comparisons near a whole animal and keep the count easy to picture.
+            // Prefer counts close to a whole number and small enough to picture.
             let score = abs(count - count.rounded()) + 0.012 * (count - 1)
             if score <= bestScore {
                 bestScore = score
-                animal = candidate
+                item = candidate
             }
         }
-        let count = volume / animal.pounds
-        let usesBlueWhaleArt = animal.pounds == blueWhale.pounds
+        let count = volume / item.pounds
+        let usesBlueWhaleArt = item.pounds == blueWhale.pounds
         let label: String
         if count < 1 {
             let percentage = count * 100
             let amount = percentage < 0.1
                 ? "Less than 0.1" : percentage.formatted(.number.precision(.fractionLength(0...1)))
-            label = "\(amount)% of one \(animal.name)"
+            label = "\(amount)% of one \(item.name)"
         } else if usesBlueWhaleArt, (1.95..<2).contains(count) {
             label = "Almost 2 blue whales"
         } else {
             let rounded = (count * 100).rounded() / 100
             let amount = rounded.formatted(.number.precision(.fractionLength(0...2)))
-            label = "About \(amount) \(rounded == 1 ? animal.name : animal.plural)"
+            label = "About \(amount) \(rounded == 1 ? item.name : item.plural)"
         }
-        let reference = "\(animal.pounds.formatted(.number.precision(.fractionLength(0)))) lb per \(animal.name) as a reference"
-        return Self(label: label, reference: reference, emoji: animal.emoji, usesBlueWhaleArt: usesBlueWhaleArt)
+        let weight = "\(item.pounds.formatted(.number.precision(.fractionLength(0)))) lb"
+        let reference = item.basis.map { "\(weight) · \($0)" } ?? "\(weight) per \(item.name) as a reference"
+        return Self(label: label, reference: reference, emoji: item.emoji, usesBlueWhaleArt: usesBlueWhaleArt)
     }
 }
 
@@ -497,7 +504,7 @@ private struct WorkoutUnwrappedStory: View {
                     if comparison.usesBlueWhaleArt {
                         UnwrappedWhaleArt()
                     } else {
-                        UnwrappedAnimalEmoji(emoji: comparison.emoji, height: 82)
+                        UnwrappedComparisonEmoji(emoji: comparison.emoji, height: 82)
                     }
                     Text(comparison.label).font(.title3.weight(.bold)).foregroundStyle(UnwrappedPalette.frost)
                     Text(comparison.reference).font(.caption).foregroundStyle(UnwrappedPalette.muted)
@@ -704,7 +711,7 @@ private struct UnwrappedOrbitArt: View {
     }
 }
 
-private struct UnwrappedAnimalEmoji: View {
+private struct UnwrappedComparisonEmoji: View {
     let emoji: String
     let height: CGFloat
 
@@ -963,7 +970,7 @@ private struct WorkoutUnwrappedShareButton: View {
                 if comparison.usesBlueWhaleArt {
                     UnwrappedStoryWhaleArt().frame(height: 98)
                 } else {
-                    UnwrappedAnimalEmoji(emoji: comparison.emoji, height: 98)
+                    UnwrappedComparisonEmoji(emoji: comparison.emoji, height: 98)
                 }
                 Text(comparison.label).font(.system(size: 18, weight: .heavy))
                     .foregroundStyle(UnwrappedPalette.frost)
