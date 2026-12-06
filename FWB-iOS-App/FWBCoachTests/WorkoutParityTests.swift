@@ -1277,13 +1277,39 @@ final class WorkoutParityTests: XCTestCase {
         XCTAssertTrue(WorkoutParityModel.rowsToLog(group: pairedGroup(), round: -1, drafts: [invalid]).isEmpty)
     }
 
-    func testFinishRejectsEmptyWorkoutIncludingBlankSlotsAndWarmupsOnly() {
+    func testCoachFinishStillRejectsEmptyAndWarmUpOnlyWorkouts() {
         XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: []))
         let blankExercise = Exercise(code: "CW1", name: "  ")
         let blankSlot = draft(blankExercise, set: 1)
         var warmup = draft(press, set: 1001, weight: "20", reps: "10")
         warmup.isCompleted = true
         XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blankSlot, warmup]))
+    }
+
+    func testClientFinishAcceptsWarmUpOrCardioWithUnusedExerciseCards() throws {
+        let blank = draft(press, set: 1)
+        let warmUp = WorkoutWarmUpExercise(name: "Open Book", sets: 2)
+        let selectedOnly = WorkoutWarmUpExercise(name: "Stationary Bike")
+        let entry = try XCTUnwrap(WorkoutInlineCardioEntry(activity: "Walk", minutes: "12", seconds: "0"))
+        var cardio = try XCTUnwrap(entry.draft(distance: "", calories: ""))
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blank, cardio],
+            warmUpExercises: [warmUp], allowsWarmUpOnly: true), "Don't silently discard unlogged cardio.")
+        cardio.isCompleted = true
+
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: [],
+            warmUpExercises: [warmUp], allowsWarmUpOnly: true))
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: [blank, cardio], allowsWarmUpOnly: true))
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: [blank, cardio],
+            warmUpExercises: [warmUp], allowsWarmUpOnly: true))
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [blank],
+            warmUpExercises: [selectedOnly], allowsWarmUpOnly: true))
+
+        var exerciseWarmUp = draft(press, set: WorkoutSetNumber.warmUp(1), weight: "0", reps: "8")
+        exerciseWarmUp.isCompleted = true
+        XCTAssertNil(WorkoutParityModel.finishValidationMessage(drafts: [blank, exerciseWarmUp], allowsWarmUpOnly: true))
+        let partialStrength = draft(press, set: 1, weight: "20")
+        XCTAssertNotNil(WorkoutParityModel.finishValidationMessage(drafts: [partialStrength, cardio],
+            warmUpExercises: [warmUp], allowsWarmUpOnly: true), "Don't silently discard a started strength set.")
     }
 
     func testCustomGroupedRoundsCanLogAndFinishWithUnusedExerciseCards() {

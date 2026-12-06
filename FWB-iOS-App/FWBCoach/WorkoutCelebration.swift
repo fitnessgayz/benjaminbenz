@@ -137,7 +137,7 @@ struct WorkoutAnalysis: Identifiable {
         return Self(session: session, exerciseIdentity: exerciseIdentity, history: history, historyComplete: historyComplete)
     }
 
-    private static func savedSession(
+    fileprivate static func savedSession(
         workoutTitle: String, entryDate: String, sessionID: UUID?, drafts: [WorkoutSetDraft],
         durationSeconds: Int?, gymName: String?, completedAt: Date
     ) -> WorkoutHistorySession {
@@ -152,7 +152,8 @@ struct WorkoutAnalysis: Identifiable {
                 weightUsed: timed && isCardio ? draft.durationValue / 60 : draft.weightValue,
                 reps: timed && !isCardio ? nil : Double(draft.reps), notes: draft.notes, completedAt: completedAt,
                 effortScale: effort == nil ? nil : draft.effortScale, effortValue: effort,
-                setType: draft.setType, durationSeconds: timed ? draft.durationValue : nil,
+                setType: draft.setType, durationSeconds: timed || draft.exerciseCode == WorkoutWarmUpExercise.exerciseCode
+                    ? Double(draft.duration) : nil,
                 workoutDurationSeconds: durationSeconds.map(Double.init), progressionTarget: draft.progressionTarget)
         }
         return WorkoutHistorySession(entryDate: entryDate, workoutTitle: workoutTitle, records: records)
@@ -231,7 +232,15 @@ struct WorkoutAnalysis: Identifiable {
         if let seconds = Self.positive(session.workoutDurationSeconds) {
             overview.append(.init(title: "Duration", value: Self.duration(seconds)))
         }
-        overview += Self.strengthMetrics(session.records)
+        let strength = Self.strengthMetrics(session.records)
+        if strength.isEmpty {
+            let warmUpCount = Set(session.records.filter {
+                $0.isWarmUp && (($0.reps ?? 0) > 0 || ($0.durationSeconds ?? 0) > 0
+                    || ($0.isSessionWarmUpExercise && !($0.notes ?? "").isEmpty))
+            }.map(\.exerciseName)).count
+            if warmUpCount > 0 { overview.append(.init(title: "Warm-up exercises", value: warmUpCount.formatted())) }
+        }
+        overview += strength
         overview += Self.cardioMetrics(session.records, groupsActivities: true)
         metrics = overview
         exercises = breakdown
@@ -479,25 +488,22 @@ enum WorkoutPraiseEvaluator {
     ) -> WorkoutCelebration {
         let finishedAt = history.flatMap(\.records).filter { sessionID != nil && $0.sessionID == sessionID }
             .compactMap(\.completedAt).min() ?? Date()
+        let workout = WorkoutAnalysis.savedSession(workoutTitle: workoutTitle, entryDate: entryDate, sessionID: sessionID,
+            drafts: drafts, durationSeconds: nil, gymName: gymName, completedAt: finishedAt)
         let completed = drafts.filter { !$0.isWarmUp && $0.isCompleted }
-        let records = completed.enumerated().map { index, draft in
-            WorkoutHistoryRecord(sessionID: sessionID, setID: draft.id,
-                entryDate: entryDate, workoutTitle: workoutTitle, exerciseCode: draft.exerciseCode,
-                exerciseName: draft.exerciseName, exerciseOrder: index, setNumber: draft.setNumber,
-                weightUsed: draft.weightValue, reps: draft.repsValue, notes: draft.notes,
-                completedAt: finishedAt, setType: draft.setType,
-                durationSeconds: draft.setType == .timed ? draft.durationValue : nil)
-        }
+        let hasWorkingSets = workout.records.contains { !$0.isWarmUp && !$0.isCardio }
         let duration = max(Int(Date().timeIntervalSince(startedAt) / 60), 1)
+        let metrics = hasWorkingSets ? [
+            WorkoutCelebrationMetric(title: "TIME", value: "\(duration) min"),
+            WorkoutCelebrationMetric(title: "SETS", value: "\(completed.count)"),
+            WorkoutCelebrationMetric(title: "VOLUME", value: format(completed.reduce(0) { $0 + $1.volume }, suffix: " lb"))
+        ] : (analysis?.metrics ?? WorkoutAnalysis(session: workout).metrics)
         var result = celebration(clientEmail: clientEmail, workoutTitle: workoutTitle, entryDate: entryDate,
-            sessionID: sessionID, records: records, history: history, weeklyGoal: weeklyGoal,
-            metrics: [WorkoutCelebrationMetric(title: "TIME", value: "\(duration) min"),
-                      WorkoutCelebrationMetric(title: "SETS", value: "\(completed.count)"),
-                      WorkoutCelebrationMetric(title: "VOLUME", value: format(completed.reduce(0) { $0 + $1.volume }, suffix: " lb"))],
-            historyIsComplete: historyIsComplete, syncPending: syncPending, recordAwards: recordAwards)
+            sessionID: sessionID, records: workout.records, history: history, weeklyGoal: weeklyGoal,
+            metrics: metrics, historyIsComplete: historyIsComplete, syncPending: syncPending, recordAwards: recordAwards)
         result.analysis = analysis
         result.gymName = WorkoutGym.cleaned(gymName)
-        result.shareFormat = shareFormat
+        result.shareFormat = !hasWorkingSets && !workout.cardioRecords.isEmpty ? .cardio : shareFormat
         return result
     }
 

@@ -170,14 +170,28 @@ final class ActiveWorkoutSessionTests: XCTestCase {
         XCTAssertTrue(restored.remoteDeletionCandidateIDs(from: [bike.id, mobility.id]).isEmpty)
     }
 
-    func testWarmUpOnlyDoesNotChangeWorkoutSaveEligibilityOrWorkingMetrics() throws {
+    func testRecordedWarmUpCanFinishOfflineAndKeepItsOwnMetrics() throws {
         let warmUp = WorkoutWarmUpExercise(name: "Lat Pulldown", sets: 1, reps: 8, seconds: 20)
         let draft = OfflineWorkoutSession(
             clientEmail: "client@example.com", entryDate: "2026-11-30", workoutTitle: "Pull Day",
             exercises: [], drafts: [], warmUpExercises: [warmUp], isFinished: true, loggedSetsOnly: true
         )
         XCTAssertTrue(draft.containsEntry)
-        XCTAssertNotNil(draft.saveValidationMessage)
+        XCTAssertNil(draft.saveValidationMessage)
+        let unrecorded = OfflineWorkoutSession(
+            clientEmail: draft.clientEmail, entryDate: draft.entryDate, workoutTitle: draft.workoutTitle,
+            exercises: [], drafts: [], warmUpExercises: [WorkoutWarmUpExercise(name: "Open Book")],
+            isFinished: true, loggedSetsOnly: true
+        )
+        XCTAssertNotNil(unrecorded.saveValidationMessage)
+
+        let saved = try XCTUnwrap(WorkoutAnalysis.queuedHistory([draft], email: draft.clientEmail).first)
+        XCTAssertEqual(saved.sessionID, draft.stableSessionID)
+        XCTAssertEqual(saved.sessionWarmUpExercises.first?.durationSeconds, 20)
+        XCTAssertEqual(saved.sessionWarmUpExercises.first?.completedAt, draft.updatedAt)
+        XCTAssertEqual(saved.totalVolume, 0)
+        XCTAssertEqual(saved.strengthSetCount, 0)
+        XCTAssertEqual(WorkoutAnalysis(session: saved).metrics.map(\.title), ["Warm-up exercises"])
 
         let warmUpLog = try XCTUnwrap(draft.loggableSets.first)
         let warmUpRecord = WorkoutHistoryRecord(

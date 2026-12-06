@@ -1736,7 +1736,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .frame(maxWidth: .infinity, minHeight: 42)
                     }
                     .buttonStyle(FWBSecondaryButtonStyle(accent: .fwbWorkoutAccent))
-                    .disabled(isWorkoutEntryLocked || exercises.isEmpty || tourTarget != nil)
+                    .disabled(isFinishWorkoutDisabled || tourTarget != nil)
                     .accessibilityIdentifier("workout.duo.finish")
                     .firstWorkoutTourAnchor(.finish)
                 }
@@ -1752,7 +1752,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var waitsForSyncBeforeFinishing: Bool { coachAccountID != nil && isSyncing }
 
     private var isFinishWorkoutDisabled: Bool {
-        exercises.isEmpty || isWorkoutEntryLocked || waitsForSyncBeforeFinishing || logStore.state == .loading
+        let hasSessionWarmUp = coachAccountID == nil && sessionWarmUpExercises.contains(where: \.hasLoggedMetrics)
+        return (exercises.isEmpty && !hasSessionWarmUp) || isWorkoutEntryLocked
+            || waitsForSyncBeforeFinishing || logStore.state == .loading
+    }
+
+    private var finishValidationMessage: String? {
+        WorkoutParityModel.finishValidationMessage(
+            drafts: drafts, warmUpExercises: sessionWarmUpExercises, allowsWarmUpOnly: coachAccountID == nil
+        )
     }
 
     private var finishWorkoutButton: some View {
@@ -4374,7 +4382,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private func parityRequestFinish(confirmed: Bool = false, keepPrivate: Bool = false) {
         guard !isWorkoutEntryLocked, !waitsForSyncBeforeFinishing, logStore.state != .loading else { return }
         normalizeOptionalGymName()
-        if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
+        if let message = finishValidationMessage {
             parityMessage = message
             if let invalid = WorkoutParityModel.finishWorkingDrafts(drafts).first(where: { !$0.isCompleted || $0.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || WorkoutParityModel.validationMessage(for: $0) != nil }),
                let group = parityGroups.first(where: { $0.exercises.contains(where: { $0.code == invalid.exerciseCode }) }) {
@@ -4420,11 +4428,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityFinishedAt = finishedAt
         activeWorkoutStore?.clear(sessionID: sessionID)
         parityMessage = "Preview workout finished. No account or workout history was changed."
+        let completedDrafts = drafts + WorkoutWarmUpExercise.loggedDrafts(sessionWarmUpExercises)
         let analysis = WorkoutAnalysis.fromSavedDrafts(workoutTitle: workoutLogTitle, entryDate: dateString, sessionID: sessionID,
-            drafts: drafts, durationSeconds: max(1, Int(finishedAt.timeIntervalSince(startedAt))), gymName: gymName,
+            drafts: completedDrafts, durationSeconds: max(1, Int(finishedAt.timeIntervalSince(startedAt))), gymName: gymName,
             completedAt: finishedAt, history: parityHistory, historyComplete: true, exerciseIdentity: entryReferenceData.exerciseIdentity)
         completionCelebration = WorkoutPraiseEvaluator.strength(clientEmail: clientEmail, workoutTitle: workoutLogTitle,
-            entryDate: dateString, startedAt: startedAt, drafts: drafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal,
+            entryDate: dateString, startedAt: startedAt, drafts: completedDrafts, history: parityHistory, weeklyGoal: weeklyWorkoutGoal,
             sessionID: sessionID, recordAwards: false, analysis: analysis, gymName: gymName, shareFormat: workoutShareFormat)
     }
 
@@ -4962,7 +4971,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         guard !isWorkoutEntryLocked, logStore.state != .loading else {
             return .deferred("Finishing an earlier save. Keep this workout open on iPhone.")
         }
-        if let message = WorkoutParityModel.finishValidationMessage(drafts: drafts) {
+        if let message = finishValidationMessage {
             return .rejected(message)
         }
         let result: OfflineWorkoutSaveResult = await withCheckedContinuation { continuation in
@@ -5834,7 +5843,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         let finishingSessionID = sessionID
         let savedTitle = workoutLogTitle
         let savedDate = dateString
+        let savedEntryDate = entryDate
         let savedDrafts = drafts
+        let savedWarmUpExercises = sessionWarmUpExercises
+        let completedDrafts = intent == .finish
+            ? savedDrafts + WorkoutWarmUpExercise.loggedDrafts(savedWarmUpExercises) : savedDrafts
         let savedGym = gymName
         let savedShareFormat = workoutShareFormat
         let savedGymWasChosen = didChooseWorkoutGym
@@ -5854,7 +5867,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             @MainActor func makeCelebration(syncPending: Bool) -> WorkoutCelebration {
                 WorkoutPraiseEvaluator.strength(
                     clientEmail: clientEmail, workoutTitle: savedTitle, entryDate: savedDate,
-                    startedAt: savedStartedAt, drafts: savedDrafts, history: finishHistory,
+                    startedAt: savedStartedAt, drafts: completedDrafts, history: finishHistory,
                     weeklyGoal: weeklyWorkoutGoal, sessionID: finishingSessionID,
                     historyIsComplete: finishHistoryComplete
                         && (uploadedFinish || offlineSyncStore.state == .synced),
@@ -5894,7 +5907,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 exercises: exercises,
                 drafts: savedDrafts,
                 groupAssignments: groupAssignments,
-                warmUpExercises: sessionWarmUpExercises,
+                warmUpExercises: savedWarmUpExercises,
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt,
                 isFinished: intent == .finish,
                 workoutDurationSeconds: savedDuration,
@@ -5934,7 +5947,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 NotificationCenter.default.post(name: .fwbWorkoutHistoryDidChange, object: nil)
                 WatchCompanionBridge.shared.publish(workout: nil)
                 analysis = coachAccountID == nil ? WorkoutAnalysis.fromSavedDrafts(
-                    workoutTitle: savedTitle, entryDate: savedDate, sessionID: finishingSessionID, drafts: savedDrafts,
+                    workoutTitle: savedTitle, entryDate: savedDate, sessionID: finishingSessionID, drafts: completedDrafts,
                     durationSeconds: savedDuration, gymName: savedGym, completedAt: finishingAt,
                     history: finishHistory, historyComplete: finishHistoryComplete, exerciseIdentity: analysisIdentity
                 ) : nil
@@ -5943,11 +5956,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             onSaveResult?(result)
             if intent == .finish, coachAccountID == nil {
-                await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
-                    title: workoutLogTitle,
-                    entryDate: entryDate,
-                    startedAt: startedAt,
-                    endedAt: Date()
+                await saveCompletedWorkoutToHealthKit(
+                    drafts: savedDrafts, title: savedTitle, day: savedEntryDate,
+                    startedAt: savedStartedAt, finishedAt: finishingAt
                 )
             }
 
@@ -5958,6 +5969,27 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
 
+        }
+    }
+
+    private func saveCompletedWorkoutToHealthKit(
+        drafts: [WorkoutSetDraft], title: String, day: Date, startedAt: Date, finishedAt: Date
+    ) async {
+        let working = drafts.filter { $0.isCompleted && $0.containsEntry && !$0.isWarmUp }
+        if working.contains(where: { $0.exerciseCode.caseInsensitiveCompare("CARDIO") != .orderedSame }) {
+            await HealthKitWorkoutSyncStore.shared.saveStrengthWorkoutIfAuthorized(
+                title: title, entryDate: day, startedAt: startedAt, endedAt: finishedAt
+            )
+            return
+        }
+
+        for (activity, sets) in Dictionary(grouping: working, by: \.exerciseName) {
+            let minutes = sets.reduce(0) { $0 + $1.durationValue } / 60
+            let miles = sets.reduce(0) { $0 + $1.repsValue }
+            let calories = sets.compactMap { Double(CardioLogCodec.parseNotes($0.notes).calories) }.reduce(0, +)
+            await HealthKitWorkoutSyncStore.shared.saveCardioWorkoutIfAuthorized(
+                type: activity, entryDate: day, durationMinutes: minutes, distanceMiles: miles, calories: calories
+            )
         }
     }
 

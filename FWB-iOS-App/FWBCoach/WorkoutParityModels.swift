@@ -1089,10 +1089,18 @@ enum WorkoutParityModel {
         return drafts.filter { !$0.isWarmUp && startedCodes.contains($0.exerciseCode) }
     }
 
-    static func finishValidationMessage(drafts: [WorkoutSetDraft]) -> String? {
+    static func finishValidationMessage(
+        drafts: [WorkoutSetDraft], warmUpExercises: [WorkoutWarmUpExercise] = [], allowsWarmUpOnly: Bool = false
+    ) -> String? {
         let active = finishWorkingDrafts(drafts)
-        guard !active.isEmpty else {
-            return "Add an exercise and log its working sets before finishing."
+        if active.isEmpty {
+            guard allowsWarmUpOnly else { return "Add an exercise and log its working sets before finishing." }
+            let hasLoggedWarmUpSet = drafts.contains {
+                $0.isWarmUp && $0.isCompleted && !trimmed($0.exerciseName).isEmpty
+                    && hasMetricEntry($0) && validationMessage(for: $0) == nil
+            }
+            if warmUpExercises.contains(where: \.hasLoggedMetrics) || hasLoggedWarmUpSet { return nil }
+            return "Log a warm-up, cardio, or a working set before finishing."
         }
         if active.contains(where: { trimmed($0.exerciseName).isEmpty }) {
             return "Name each exercise before finishing."

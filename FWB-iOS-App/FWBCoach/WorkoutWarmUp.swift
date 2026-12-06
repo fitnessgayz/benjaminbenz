@@ -10,6 +10,17 @@ struct WorkoutWarmUpExercise: Codable, Equatable, Identifiable {
     var minutes = 0
     var seconds = 0
 
+    var hasLoggedMetrics: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (sets > 0 || reps > 0 || minutes > 0 || seconds > 0)
+    }
+
+    static func loggedDrafts(_ exercises: [Self]) -> [WorkoutSetDraft] {
+        exercises.enumerated().compactMap { index, exercise in
+            exercise.loggedSet(at: index + 1)
+        }
+    }
+
     var summary: String {
         var parts: [String] = []
         if sets > 0 { parts.append(sets == 1 ? "1 set" : "\(sets) sets") }

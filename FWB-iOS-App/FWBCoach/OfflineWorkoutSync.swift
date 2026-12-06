@@ -297,9 +297,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
 
     private var finishedWarmUpSets: [SetSnapshot] {
         guard isFinished else { return [] }
-        return (warmUpExercises ?? []).enumerated().compactMap { index, exercise in
-            exercise.loggedSet(at: index + 1).map(SetSnapshot.init)
-        }
+        return WorkoutWarmUpExercise.loggedDrafts(warmUpExercises ?? []).map(SetSnapshot.init)
     }
 
     /// Reopening a logged row makes it editable; it is not a delete. In explicit
@@ -316,7 +314,8 @@ struct OfflineWorkoutSession: Codable, Equatable {
         if eligible.contains(where: { $0.setType == .timed && (Double($0.duration) ?? 0) <= 0 }) {
             return "Enter a duration for every timed set before saving."
         }
-        guard !eligible.isEmpty else {
+        let hasFinishedWarmUp = isFinished && (warmUpExercises ?? []).contains(where: \.hasLoggedMetrics)
+        guard !eligible.isEmpty || hasFinishedWarmUp else {
             return loggedSetsOnly == true
                 ? "Log at least one set or round before saving."
                 : "Enter weight, reps, time, a note, or effort for at least one set."
