@@ -803,6 +803,23 @@ final class WorkoutRoundLayoutTests: XCTestCase {
 }
 
 final class WorkoutHistoryCopyPlanTests: XCTestCase {
+    func testMostRecentCompletedSkipsDraftsAndSessionsWithNoCopyableExercises() {
+        let early = Date(timeIntervalSince1970: 100)
+        let late = Date(timeIntervalSince1970: 200)
+        let earlierWorkout = WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Upper Body",
+                                                   records: [record(completedAt: early)])
+        let latestWorkout = WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Lower Body",
+                                                  records: [record(completedAt: late)])
+        let unfinished = WorkoutHistorySession(entryDate: "2026-09-21", workoutTitle: "In Progress",
+                                                records: [record(completedAt: nil)])
+        let warmUpOnly = WorkoutHistorySession(entryDate: "2026-09-22", workoutTitle: "Warm-Up",
+                                                records: [record(code: "WARMUP", completedAt: late)])
+
+        XCTAssertEqual(WorkoutHistoryCopyPlan.mostRecentCompleted(in: [unfinished, earlierWorkout, warmUpOnly, latestWorkout]),
+                       latestWorkout)
+        XCTAssertNil(WorkoutHistoryCopyPlan.mostRecentCompleted(in: [unfinished, warmUpOnly]))
+    }
+
     func testRepeatedCopiesHaveFreshWorkoutAndStorageIdentity() {
         let session = sourceSession(records: [record()])
         let first = WorkoutHistoryCopyPlan(session: session)
@@ -942,11 +959,13 @@ final class WorkoutHistoryCopyPlanTests: XCTestCase {
         WorkoutHistorySession(entryDate: "2026-09-20", workoutTitle: "Custom workout", records: records)
     }
 
-    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1, setType: WorkoutSetType = .working, duration: Double? = nil, gym: String? = nil) -> WorkoutHistoryRecord {
+    private func record(setID: UUID = UUID(), code: String = "A1", name: String = "Squat", setNumber: Int = 1,
+                        setType: WorkoutSetType = .working, duration: Double? = nil, gym: String? = nil,
+                        completedAt: Date? = Date()) -> WorkoutHistoryRecord {
         WorkoutHistoryRecord(
             sessionID: UUID(), setID: setID, entryDate: "2026-09-20", workoutTitle: "Custom workout",
             exerciseCode: code, exerciseName: name, gymName: gym, setNumber: setNumber, weightUsed: 25, reps: 8,
-            notes: "Controlled tempo", completedAt: Date(), effortScale: .rir, effortValue: 2,
+            notes: "Controlled tempo", completedAt: completedAt, effortScale: .rir, effortValue: 2,
             setType: setType, durationSeconds: duration
         )
     }

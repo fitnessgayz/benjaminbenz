@@ -1182,6 +1182,7 @@ struct WorkoutLibraryView: View {
     @State private var programSelected = false
     @State private var showsWorkoutTools: Bool
     @State private var showsTrainerProgram = false
+    @State private var showsRoutinesTrainerProgram = false
     @State private var opensRequestedTrainerProgram: Bool
     @State private var isChoosingGenerator = false
     @State private var isGeneratingProgram = false
@@ -1244,6 +1245,7 @@ struct WorkoutLibraryView: View {
             programSelected = false
             showsWorkoutTools = false
             showsTrainerProgram = false
+            showsRoutinesTrainerProgram = false
             opensRequestedTrainerProgram = false
             newlySavedProgram = nil
             isChoosingGenerator = false
@@ -1301,12 +1303,16 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    private func openTrainerProgram(showSelectedProgram: Bool) {
+    private func openTrainerProgram(showSelectedProgram: Bool, fromMyRoutines: Bool = false) {
         guard trainingAccess == .available else { return }
         if showSelectedProgram { selectFirstTrainingProgramIfNeeded() }
         programSelected = showSelectedProgram
         opensRequestedTrainerProgram = false
-        showsTrainerProgram = true
+        if fromMyRoutines {
+            showsRoutinesTrainerProgram = true
+        } else {
+            showsTrainerProgram = true
+        }
     }
 
     private func selectFirstTrainingProgramIfNeeded() {
@@ -1467,8 +1473,18 @@ struct WorkoutLibraryView: View {
                 .accessibilityIdentifier("workout.program.savedLocation")
             }
             NavigationLink {
-                PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                    exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+                PlannedRoutinesView(
+                    clientEmail: clientEmail,
+                    suggestedExercises: suggestedExercises,
+                    exerciseLibrary: exerciseLibraryStore,
+                    previewMode: store.isPreview,
+                    trainingAccess: trainingAccess
+                ) {
+                    openTrainerProgram(showSelectedProgram: trainingPrograms.count == 1, fromMyRoutines: true)
+                }
+                .navigationDestination(isPresented: $showsRoutinesTrainerProgram) {
+                    trainerProgramContent
+                }
             } label: {
                 WorkoutTrainingChoiceRow(title: "My Routines", description: "Saved routines and workout plans",
                                          icon: "list.bullet.clipboard")
@@ -1478,7 +1494,7 @@ struct WorkoutLibraryView: View {
             Button {
                 showsWorkoutTools = true
             } label: {
-                WorkoutTrainingChoiceRow(title: "Workout Tools", description: "Trainer, routine library and HIIT",
+                WorkoutTrainingChoiceRow(title: "Workout Tools", description: "GRUNTR Trainer, HIIT and calendar",
                                          icon: "square.grid.2x2")
             }
             .buttonStyle(.plain)
@@ -1497,17 +1513,7 @@ struct WorkoutLibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.quickStart.generateChoices")
-                NavigationLink {
-                    ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
-                                                approvedExercises: exerciseLibraryStore.exercises)
-                } label: {
-                    WorkoutTrainingChoiceRow(title: "Browse Routines", description: "Explore workouts by focus",
-                                             icon: "square.grid.2x2")
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.exploreRoutines")
                 hiitTimerLink
-                trainerProgramLink
                 workoutCalendar
                 if case .failed(let message) = store.state {
                     FWBErrorState(message: message) {
@@ -1555,24 +1561,6 @@ struct WorkoutLibraryView: View {
         }
         .buttonStyle(FWBPrimaryButtonStyle())
         .accessibilityIdentifier("workout.quickStart.custom")
-    }
-
-    private var trainerProgramLink: some View {
-        let available = trainingAccess == .available
-        let description = switch trainingAccess {
-        case .available: "Open workouts assigned by your coach."
-        case .appOnly: "Requires a coaching membership."
-        case .unverified: "Coaching access hasn’t been verified."
-        }
-        return Button {
-            openTrainerProgram(showSelectedProgram: trainingPrograms.count == 1)
-        } label: {
-            WorkoutTrainingChoiceRow(title: "Trainer Program", description: description,
-                                     icon: available ? "list.clipboard" : "lock")
-        }
-        .buttonStyle(.plain)
-        .disabled(!available)
-        .accessibilityIdentifier("workout.trainer.program")
     }
 
     private func generateWorkoutChoices(suggestedExercises: [Exercise]) -> some View {
@@ -1832,7 +1820,7 @@ private enum ExploreTrainingRoutineCategory: String, CaseIterable {
     }
 }
 
-private struct ExploreTrainingRoutinesView: View {
+struct ExploreTrainingRoutinesView: View {
     let clientEmail: String
     let previewMode: Bool
     let approvedExercises: [ApprovedExercise]

@@ -2181,10 +2181,7 @@ struct WorkoutHistoryDetailView: View {
     }
 
     private var canRepeatWorkout: Bool {
-        canUseWorkoutActions && currentSession.records.contains {
-            (!$0.isCardio || $0.resolvedSetType == .timed) &&
-                $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
-        }
+        canUseWorkoutActions && WorkoutHistoryCopyPlan.canRepeat(currentSession)
     }
 
     private var routineExerciseNames: [String] {

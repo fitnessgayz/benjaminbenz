@@ -603,6 +603,8 @@ struct PlannedRoutinesView: View {
     let clientEmail: String
     let suggestedExercises: [Exercise]
     let previewMode: Bool
+    let trainingAccess: PersonalTrainingAccess
+    let openTrainerProgram: (() -> Void)?
     @StateObject private var exerciseLibrary: ExerciseLibraryStore
     @State private var programs: [GeneratedWorkoutProgram] = []
     @State private var routines: [GeneratedWorkoutLaunch]
@@ -617,10 +619,13 @@ struct PlannedRoutinesView: View {
 
     init(clientEmail: String, suggestedExercises: [Exercise] = ExerciseLibrary.items.map(\.exercise),
          exerciseLibrary: ExerciseLibraryStore? = nil,
-         previewMode: Bool, recentlySavedRoutine: GeneratedWorkoutLaunch? = nil) {
+         previewMode: Bool, recentlySavedRoutine: GeneratedWorkoutLaunch? = nil,
+         trainingAccess: PersonalTrainingAccess = .unverified, openTrainerProgram: (() -> Void)? = nil) {
         self.clientEmail = clientEmail
         self.suggestedExercises = suggestedExercises
         self.previewMode = previewMode
+        self.trainingAccess = trainingAccess
+        self.openTrainerProgram = openTrainerProgram
         _exerciseLibrary = StateObject(wrappedValue: exerciseLibrary ?? ExerciseLibraryStore())
         _routines = State(initialValue: recentlySavedRoutine.map { [$0] } ?? [])
         _recentlySavedRoutineID = State(initialValue: recentlySavedRoutine?.id)
@@ -690,6 +695,8 @@ struct PlannedRoutinesView: View {
                 .buttonStyle(FWBPrimaryButtonStyle())
                 .accessibilityIdentifier("workout.plannedRoutines.new")
 
+                routineShortcuts
+
                 if let syncError {
                     Text(syncError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
                 }
@@ -697,6 +704,36 @@ struct PlannedRoutinesView: View {
                 myRoutinesSection
             }
             .padding(FWBLayout.pagePadding)
+        }
+    }
+
+    private var routineShortcuts: some View {
+        VStack(spacing: 8) {
+            NavigationLink {
+                ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: previewMode,
+                                            approvedExercises: exerciseLibrary.exercises)
+            } label: {
+                WorkoutTrainingChoiceRow(title: "Browse Routines", description: "Explore workouts by focus",
+                                         icon: "square.grid.2x2")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.exploreRoutines")
+
+            if let openTrainerProgram {
+                let available = trainingAccess == .available
+                let description = switch trainingAccess {
+                case .available: "Open workouts assigned by your coach."
+                case .appOnly: "Requires a coaching membership."
+                case .unverified: "Coaching access hasn’t been verified."
+                }
+                Button(action: openTrainerProgram) {
+                    WorkoutTrainingChoiceRow(title: "Trainer Program", description: description,
+                                             icon: available ? "list.clipboard" : "lock")
+                }
+                .buttonStyle(.plain)
+                .disabled(!available)
+                .accessibilityIdentifier("workout.trainer.program")
+            }
         }
     }
 
@@ -770,7 +807,7 @@ struct PlannedRoutinesView: View {
 
     private var myRoutinesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeading("My Routines")
+            sectionHeading("Saved Routines")
             if let routineError {
                 Text(routineError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             } else if routines.isEmpty {

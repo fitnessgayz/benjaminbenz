@@ -1162,8 +1162,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         var id: Self { self }
     }
 
+    private enum DeferredWorkoutOption {
+        case warmUp
+        case repeatWorkout(WorkoutHistorySession)
+    }
+
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openClientWorkout) private var openClientWorkout
     @Environment(\.openClientWorkouts) private var openClientWorkouts
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.clientNavigationTabID) private var clientNavigationTabID
@@ -1228,7 +1234,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionRefresh: Task<Void, Never>?
     @State private var drafts: [WorkoutSetDraft]
     @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
-    @State private var pendingWarmUpFromWorkoutOptions = false
+    @State private var deferredWorkoutOption: DeferredWorkoutOption?
+    @State private var pendingRepeatSession: WorkoutHistorySession?
     @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -2011,7 +2018,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
         }
         .sheet(item: $exitConfirmation, onDismiss: completeConfirmedExit, content: workoutExitConfirmation)
-        .sheet(item: $compactSetupSection, onDismiss: openPendingWarmUpPicker, content: compactWorkoutSetupSheet)
+        .sheet(item: $compactSetupSection, onDismiss: openDeferredWorkoutOption, content: compactWorkoutSetupSheet)
+        .confirmingRepeatWorkoutGym(session: $pendingRepeatSession, clientEmail: clientEmail) { plan in
+            guard canRepeatPreviousWorkout else { return }
+            openClientWorkout?(.copy(plan))
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
                 WorkoutKeyboardActionBar(
@@ -2064,7 +2075,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 #endif
             let restoredActiveWorkout = restoreActiveWorkout()
             if !restoredActiveWorkout {
-                if previewMode { canPrefillCheckInGym = true }
+                if previewMode && seedSession == nil { canPrefillCheckInGym = true }
                 else { await loadSavedSets() }
             }
             guard !Task.isCancelled else { return }
@@ -2919,7 +2930,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             FWBRule()
             Button {
-                pendingWarmUpFromWorkoutOptions = true
+                deferredWorkoutOption = .warmUp
                 compactSetupSection = nil
             } label: {
                 workoutOptionLabel("Add Warm-Up", symbol: "flame")
@@ -2947,6 +2958,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .disabled(!canLogInlineCardio)
                 .accessibilityIdentifier("workout.options.addCardio")
             }
+            if canRepeatPreviousWorkout,
+               let previous = WorkoutHistoryCopyPlan.mostRecentCompleted(in: repeatWorkoutHistory) {
+                Button {
+                    deferredWorkoutOption = .repeatWorkout(previous)
+                    compactSetupSection = nil
+                } label: {
+                    workoutOptionLabel("Repeat Previous Workout", symbol: "arrow.clockwise")
+                }
+                .accessibilityIdentifier("workout.options.repeatPrevious")
+            }
             NavigationLink {
                 WorkoutSettingsView(showsReminders: false, showsMusic: true, showsAutoCollapse: true)
                     .withoutClientTabDock()
@@ -2970,10 +2991,31 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         !isWorkoutSetEntryLocked && !isLeavingWorkout && parityFinishedAt == nil
     }
 
-    private func openPendingWarmUpPicker() {
-        guard pendingWarmUpFromWorkoutOptions else { return }
-        pendingWarmUpFromWorkoutOptions = false
-        openWarmUpPicker()
+    private var canRepeatPreviousWorkout: Bool {
+        openClientWorkout != nil && isQuickWorkout && seedSession == nil && resumeSession == nil
+            && exercises.isEmpty && drafts.isEmpty && sessionWarmUpExercises.isEmpty
+            && customWorkoutTitle == nil && canAddWorkoutWarmUp && !paritySessionStarted
+            && activeWorkoutStore?.session == nil && activeWorkoutStore?.storageError == nil
+    }
+
+    private var repeatWorkoutHistory: [WorkoutHistorySession] {
+#if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--ui-audit") {
+            return WorkoutHistoryAudit.sessions
+        }
+#endif
+        return achievementHistoryStore.sessions
+    }
+
+    private func openDeferredWorkoutOption() {
+        guard let option = deferredWorkoutOption else { return }
+        deferredWorkoutOption = nil
+        switch option {
+        case .warmUp:
+            openWarmUpPicker()
+        case .repeatWorkout(let session):
+            if canRepeatPreviousWorkout { pendingRepeatSession = session }
+        }
     }
 
     private func openWarmUpPicker() {
@@ -11707,6 +11749,20 @@ struct WorkoutHistoryCopyPlan: Identifiable {
     let session: WorkoutHistorySession
     let confirmedGym: String?
 
+    static func canRepeat(_ session: WorkoutHistorySession) -> Bool {
+        session.records.contains(where: isCopyable)
+    }
+
+    static func mostRecentCompleted(in history: [WorkoutHistorySession]) -> WorkoutHistorySession? {
+        history.lazy.compactMap { session -> (session: WorkoutHistorySession, completedAt: Date)? in
+            guard canRepeat(session), let completedAt = session.records.compactMap(\.completedAt).max() else { return nil }
+            return (session, completedAt)
+        }.max { left, right in
+            (left.session.entryDate, left.completedAt, left.session.id)
+                < (right.session.entryDate, right.completedAt, right.session.id)
+        }?.session
+    }
+
     init(session: WorkoutHistorySession, confirmedGym: String? = nil) {
         let id = UUID()
         self.id = id
@@ -11787,11 +11843,13 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         }
     }
 
+    private static func isCopyable(_ record: WorkoutHistoryRecord) -> Bool {
+        (!record.isCardio || record.resolvedSetType == .timed)
+            && record.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
+    }
+
     private static func copyableExercises(_ session: WorkoutHistorySession) -> [WorkoutHistoryExercise] {
-        let records = session.records.filter {
-            (!$0.isCardio || $0.resolvedSetType == .timed)
-                && $0.exerciseCode.caseInsensitiveCompare("WARMUP") != .orderedSame
-        }
+        let records = session.records.filter(isCopyable)
         return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: session.workoutTitle, records: records).exercises
     }
 

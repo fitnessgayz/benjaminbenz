@@ -53,7 +53,7 @@ struct ClientTutorialVideoView: View {
                 DisclosureGroup("Read the walkthrough", isExpanded: $showsTranscript) {
                     VStack(alignment: .leading, spacing: 12) {
                         walkthroughStep("Home", "Start your next workout, check in at your gym, or reopen your last workout.")
-                        walkthroughStep("Workout", "Start a workout, open My Routines, or browse routines in Workout Tools.")
+                        walkthroughStep("Workout", "Start a workout or browse and open saved routines in My Routines.")
                         walkthroughStep("Log Workout", "Enter your weight and reps, check off each set, then tap Finish Workout to save the session.")
                         walkthroughStep("Workout history", "Open Squad → Profile → Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
                         walkthroughStep("Squad", "Open Profile for your training history, or switch to Feed for Messages and Squad Activity.")
@@ -428,7 +428,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workout",
-            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → Workout Tools → Trainer Program.",
+            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → My Routines → Trainer Program.",
             atariPose: .smallDumbbell,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume Workout on Home or Workout to continue your saved draft."),
@@ -458,7 +458,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "Tap Start Workout, then Add Your First Exercise. Straight Sets is the default. To train in a superset or circuit, choose your format in Workout Options.",
+            message: "Tap Start Workout, then Add Your First Exercise. In Workout Options, you can choose your format or repeat your last completed workout.",
             atariPose: .encouraging
         ),
         Self(
