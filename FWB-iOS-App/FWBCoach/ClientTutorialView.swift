@@ -53,10 +53,10 @@ struct ClientTutorialVideoView: View {
                 DisclosureGroup("Read the walkthrough", isExpanded: $showsTranscript) {
                     VStack(alignment: .leading, spacing: 12) {
                         walkthroughStep("Home", "Start your next workout, check in at your gym, or reopen your last workout.")
-                        walkthroughStep("Workout", "Start a workout from scratch, open Planned Routines, or browse Explore Routines.")
+                        walkthroughStep("Workout", "Start a workout, open My Routines, or browse routines in Workout Tools.")
                         walkthroughStep("Log Workout", "Enter your weight and reps, check off each set, then tap Finish Workout to save the session.")
-                        walkthroughStep("Workout history", "From Profile, open Logs and select a past workout. Tap Analyze Workout for next-session suggestions.")
-                        walkthroughStep("Social", "Browse shared workouts, see the leaderboard, and join community challenges.")
+                        walkthroughStep("Workout history", "From Profile, open Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
+                        walkthroughStep("Squad", "Open Profile for your training history, or switch to Feed for Messages and Squad Activity.")
                         walkthroughStep("Spotter", "Swipe up or down in Discover to browse workout partners. Open Groups to find clubs in your city.")
                     }
                     .padding(.vertical, 10)
@@ -418,7 +418,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "hand.tap.fill",
             title: "Welcome to \(FWBBrand.productName)",
-            message: "Hi, I’m Atari! Use the bottom tabs to switch between Home, Workout, Social, and Profile. Open Profile for Logs, Progress, and Settings.",
+            message: "Hi, I’m Atari! Use the bottom tabs to switch between Home, Workout, Squad, and Spotter. Open Squad, then Profile, for Workout History, Progress, and Settings.",
             atariPose: .sitting,
             destinations: [
                 .init(icon: "hand.tap", title: "Customize your navigation", detail: "Open Profile → Settings → Customize bottom tabs to reorder, hide, or reset your tabs."),
@@ -428,23 +428,23 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workout",
-            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → GRUNTR Trainer → Trainer Program.",
+            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → Workout Tools → Trainer Program.",
             atariPose: .smallDumbbell,
             destinations: [
-                .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume workout from Home or Resume Workout in Routines to continue your saved draft."),
-                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Previous Workout in Routines, choose a session, and tap Repeat Workout to start it again.")
+                .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume Workout on Home or Workout to continue your saved draft."),
+                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Profile → Workout History, choose a session, and tap Repeat Workout to start it again.")
             ]
         ),
         Self(
             icon: "figure.strengthtraining.traditional",
             title: "Choose how to train",
-            message: "Open Routines to start your own workout or repeat a past session. GRUNTR Trainer can build a weekly plan or a workout for today.",
+            message: "Start your own workout or choose a saved one in My Routines. Open Workout Tools to build a weekly plan or create a workout with GRUNTR Trainer.",
             atariPose: .encouraging
         ),
         Self(
             icon: "calendar.badge.plus",
             title: "Plan workouts on the calendar",
-            message: "Open Workout Calendar in GRUNTR Trainer or from Profile. Pick a date and add a workout. Coach-assigned choices appear when your membership includes coaching.",
+            message: "Open Workout Calendar in Workout Tools, or tap a day on Home. Pick a date and add a workout. Coach-assigned choices appear when your membership includes coaching.",
             destinations: [
                 .init(icon: "calendar", title: "Pick a day", detail: "Dates with planned or completed workouts are marked in the calendar."),
                 .init(icon: "ellipsis.circle", title: "Change a plan", detail: "Use the planned workout's menu to move it to another day or remove it from the calendar.")
@@ -453,12 +453,12 @@ private struct ClientTutorialPage {
         Self(
             icon: "mappin.and.ellipse",
             title: "Choose gym location",
-            message: "Tap Gym at the top of the logger and choose your location. Use the same gym name each time to keep its workout history together. The gear beside the workout format opens Workout Settings."
+            message: "Tap Gym at the top of the logger and choose your location. Use the same gym name each time to keep its workout history together. To change workout preferences, open Workout Options → Workout Settings."
         ),
         Self(
             icon: "plus.square.fill",
             title: "Set up your custom workout",
-            message: "In Routines, tap Start Workout. Choose Straight Sets, Superset, or Circuit from the format control, then tap Add Your First Exercise. Tap Add Exercise to keep building your workout.",
+            message: "Tap Start Workout, then Add Your First Exercise. Straight Sets is the default. To train in a superset or circuit, choose your format in Workout Options.",
             atariPose: .encouraging
         ),
         Self(
@@ -492,40 +492,40 @@ private struct ClientTutorialPage {
         Self(
             icon: "flag.checkered",
             title: "Finish the entire workout",
-            message: "Tap Finish Workout to save the completed session to Logs. Use Finish Later to keep a draft or Back → Save and leave to leave without finishing.",
+            message: "Tap Finish Workout to save the completed session to Workout History. Use Finish Later to keep a draft or Back → Save and leave to leave without finishing.",
             atariPose: .celebrating
         ),
         Self(
             icon: "figure.run",
             title: "Add cardio and mobility",
-            message: "Open Add Exercise in your workout to include cardio, stretching, or mobility in the same session.",
+            message: "Open Workout Options to add cardio or a warm-up. To log a mobility exercise, use Add Exercise.",
             atariPose: .bellyUp,
             destinations: [
-                .init(icon: "figure.run", title: "Add cardio", detail: "Choose an activity, then log its duration and any distance."),
+                .init(icon: "figure.run", title: "Add cardio", detail: "Tap Add Cardio, choose an activity, then log its duration and any distance."),
                 .init(icon: "figure.flexibility", title: "Mobility exercises", detail: "Find stretching, joint mobility, or foam rolling in the exercise library.")
             ]
         ),
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Open GRUNTR Trainer in Workouts and tap Start with GRUNTR Trainer, then Generate Workout Plan. Choose your preferences and review the schedule. Find your saved plan under Workouts → Routines → Planned Routines."
+            message: "Open Workout Tools → GRUNTR Trainer → Generate Workout Plan. Choose your preferences and review the schedule. Find your saved plan in Workout → My Routines."
         ),
         Self(
             icon: "sparkles",
             title: "Generate today’s workout",
-            message: "Open GRUNTR Trainer in Workout and tap Start with GRUNTR Trainer, then Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review the workout before starting."
+            message: "Open Workout Tools → GRUNTR Trainer → Generate Today’s Workout. Choose your focus, equipment, time, and intensity, then review the workout before starting."
         ),
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Open Profile → Logs. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
+            message: "Open Profile → Workout History. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
             destinations: [
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
                 .init(icon: "pencil", title: "Correct a result", detail: "On your own completed workout, tap the pencil next to an editable set to correct it."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
                 .init(icon: "arrow.clockwise", title: "Repeat a session", detail: "Tap Repeat Workout on a saved workout to start a fresh session now."),
-                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it under Workouts → Routines → Planned Routines."),
-                .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Logs when you allow imports.")
+                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it in Workout → My Routines."),
+                .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Workout History when you allow imports.")
             ]
         ),
         Self(
@@ -540,12 +540,12 @@ private struct ClientTutorialPage {
         ),
         Self(
             icon: "person.2.fill",
-            title: "Explore Social",
-            message: "Open Social for Feed, Leaderboard, Squad, and Challenges. Setting up a Social profile is optional. You can browse without joining.",
+            title: "Explore Squad",
+            message: "Switch to Feed in Squad. Open Messages from the top right, or find the leaderboard and challenges in Squad Activity.",
             atariPose: .celebrating,
             destinations: [
                 .init(icon: "person.badge.plus", title: "Squad", detail: "Tap Add to Squad beside an eligible Feed author or on their profile. They need to approve your request."),
-                .init(icon: "hand.raised.fill", title: "Sharing options", detail: "Open Sharing options near the top of Social. Review each choice before sharing.")
+                .init(icon: "hand.raised.fill", title: "Sharing options", detail: "Open Sharing options from the Squad Feed. Review each choice before sharing.")
             ]
         ),
         Self(
@@ -596,22 +596,22 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
 
     static let all: [Self] = [
         .init(id: .start, title: "Start in Workout",
-              instruction: "Open Workout → Routines → Start Workout to build your own. Or use Start workout on Home to open the tab for your next workout.",
+              instruction: "Open Workout and tap Start Workout to build your own. Or use Start Workout on Home to open your next workout.",
               icon: "play.circle"),
         .init(id: .setup, title: "Set up your exercises",
-              instruction: "Choose Straight Sets, Superset, or Circuit. Tap Add Your First Exercise, or Add Exercise if you already have a list. Tap Start Workout when you’re ready.",
+              instruction: "Tap Add Your First Exercise, or Add Exercise if you already have a list. Open Workout Options if you want to change the format, add a warm-up, or log cardio.",
               icon: "plus.circle"),
         .init(id: .log, title: "Record each set",
               instruction: "Enter weight and reps, or duration for a timed set, then tap the set’s checkmark. Review any prefilled values before logging the next set.",
               icon: "checkmark.circle"),
         .init(id: .rest, title: "Set your rest timer",
-              instruction: "Use Rest on the exercise to change its timer. The gear beside the workout format opens Workout Settings for your default rest timer.",
+              instruction: "Use Rest on the exercise to change its timer. Open Workout Options → Workout Settings to set your default rest timer.",
               icon: "timer"),
         .init(id: .finish, title: "Finish or save for later",
               instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
-        .init(id: .review, title: "Find it in Logs",
-              instruction: "Open Profile → Logs and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in Planned Routines.",
+        .init(id: .review, title: "Find it in Workout History",
+              instruction: "Open Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",
               icon: "list.bullet.clipboard")
     ]
 }

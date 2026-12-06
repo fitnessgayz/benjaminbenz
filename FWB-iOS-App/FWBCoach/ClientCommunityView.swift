@@ -129,7 +129,7 @@ struct CommunityAvatar: Identifiable {
     }
 }
 
-private struct SocialMessagingToolbarLink: View {
+struct SocialMessagingToolbarLink: View {
     @ObservedObject var store: MessagingInboxStore
 
     var body: some View {
@@ -178,7 +178,6 @@ struct ClientCommunityView: View {
 
     let account: SignedInAccount
     private let isSocialRoot: Bool
-    private let messagingStore: MessagingInboxStore?
     private let opensSquadRequests: Bool
     private let publishesAchievementsOnOpen: Bool
     @State private var section: Section = .wall
@@ -194,6 +193,7 @@ struct ClientCommunityView: View {
     @State private var autoSharingPromptFor: UUID?
     @State private var loadingSquadRequests = true
     @State private var showsSquadWorkoutInbox = false
+    @State private var showsSquadActivity = false
     @State private var squadWorkoutCapabilityOwner: UUID?
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -204,11 +204,9 @@ struct ClientCommunityView: View {
     }
 
     init(account: SignedInAccount, opensChallenges: Bool = false, isSocialRoot: Bool = false,
-         publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false,
-         messagingStore: MessagingInboxStore? = nil) {
+         publishesAchievementsOnOpen: Bool = true, opensSquadRequests: Bool = false) {
         self.account = account
         self.isSocialRoot = isSocialRoot
-        self.messagingStore = messagingStore
         self.opensSquadRequests = opensSquadRequests
         self.publishesAchievementsOnOpen = publishesAchievementsOnOpen
         _section = State(initialValue: opensChallenges ? .challenges : .wall)
@@ -220,55 +218,25 @@ struct ClientCommunityView: View {
             incomingSquadRequests
         } else {
             communityPage
-                .toolbar {
-                    if isSocialRoot, let messagingStore {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            SocialMessagingToolbarLink(store: messagingStore)
-                        }
-                    }
-                }
         }
     }
 
     private var communityPage: some View {
         duoLayout.measuring(ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 14) {
-                    Image("NavCommunity")
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .foregroundStyle(Color.fwbLime)
-                        .frame(width: 60, height: 60)
-                        .background(Color.fwbFocusSurface(opacity: 0.1), in: RoundedRectangle(cornerRadius: 18))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Better Together")
-                            .font(FWBFont.title2.weight(.bold))
-                            .foregroundStyle(Color.fwbHeading)
-                        Text("Your community. Your Squad. Your wins.")
-                            .font(FWBFont.subheadline)
-                            .foregroundStyle(Color.fwbMuted)
-                    }
-                }
-
-                if !isSocialRoot { achievementsLink }
-
-                if isSocialRoot { sharingOptionsLink }
-
                 if usesDuoCommunityLayout {
                     HStack(alignment: .top, spacing: duoLayout.columnSpacing) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            sectionPicker
-                            selectedSectionContent
-                        }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .frame(width: duoLayout.leadingColumnWidth)
+                        socialFeed
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .frame(width: duoLayout.leadingColumnWidth)
                         connectionsContent
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
+                } else if isSocialRoot {
+                    socialFeed
                 } else {
+                    communityIntroduction
+                    achievementsLink
                     sectionPicker
                     selectedSectionContent
                 }
@@ -286,7 +254,7 @@ struct ClientCommunityView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .fwbInlinePageTitle(Text(isSocialRoot ? "Social" : "Community"))
+        .fwbInlinePageTitle(Text(isSocialRoot ? "Squad" : "Community"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
@@ -323,14 +291,15 @@ struct ClientCommunityView: View {
             await refreshAutoSharing(offerPrompt: hasProfile == true && !opensSquadRequests)
         }
         .task(id: (section == .connections || usesDuoCommunityLayout) && isSelected ? account.id : nil) {
-            let owner = account.id
             squadWorkoutCapabilityOwner = nil
-            guard (section == .connections || usesDuoCommunityLayout), isSelected, !account.isCoach else { return }
-            let available = await SquadWorkoutTemplateRepository().available(owner: owner)
-            if !Task.isCancelled, available { squadWorkoutCapabilityOwner = owner }
+            guard (section == .connections || usesDuoCommunityLayout), isSelected else { return }
+            await loadSquadWorkoutCapability()
         }
         .navigationDestination(isPresented: $showsSquadWorkoutInbox) {
             SquadWorkoutInbox(account: account)
+        }
+        .navigationDestination(isPresented: $showsSquadActivity) {
+            squadActivity
         }
         .alert("Set up your social profile now?", isPresented: Binding(
             get: { profileSetupPromptFor == account.id },
@@ -393,6 +362,141 @@ struct ClientCommunityView: View {
                 await community.createChallenge(connection: connection, proposal: proposal)
             }
         }
+    }
+
+    private var communityIntroduction: some View {
+        HStack(spacing: 14) {
+            Image("NavCommunity")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 32, height: 32)
+                .foregroundStyle(Color.fwbLime)
+                .frame(width: 60, height: 60)
+                .background(Color.fwbFocusSurface(opacity: 0.1), in: RoundedRectangle(cornerRadius: 18))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Better Together")
+                    .font(FWBFont.title2.weight(.bold))
+                    .foregroundStyle(Color.fwbHeading)
+                Text("Your community. Your Squad. Your wins.")
+                    .font(FWBFont.subheadline)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+        }
+    }
+
+    private var socialFeed: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Squad Feed")
+                .fwbPageTitleHighlight()
+                .font(FWBFont.title.weight(.bold))
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityAddTraits(.isHeader)
+            wallContent
+            anonymousWorkoutSummaries
+            publicProgressContent
+        }
+    }
+
+    private var squadActivityLink: some View {
+        Button {
+            showsSquadActivity = true
+        } label: {
+            squadActivityRow("Squad Activity", subtitle: "Leaderboard and challenges", icon: "trophy")
+                .padding(.horizontal, 14)
+                .fwbCardSurface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("community.squadActivity")
+    }
+
+    private var squadActivity: some View {
+        squadActivityPage("Squad Activity") {
+            VStack(spacing: 0) {
+                NavigationLink {
+                    squadActivityPage("Leaderboard") { CommunityLeaderboardView(account: account) }
+                } label: {
+                    squadActivityRow("Leaderboard", subtitle: "Weekly rankings", icon: "trophy")
+                }
+                .accessibilityIdentifier("community.leaderboard")
+                Divider()
+                NavigationLink {
+                    squadActivityPage("Challenges") { challengesContent }
+                } label: {
+                    squadActivityRow("Challenges", subtitle: "Daily and Squad challenges", icon: "target")
+                }
+                .accessibilityIdentifier("community.challenges")
+                Divider()
+                NavigationLink {
+                    squadConnectionsPage
+                } label: {
+                    squadActivityRow("Your Squad", subtitle: "Connections and requests", icon: "person.2")
+                }
+                .accessibilityIdentifier("community.squad")
+                Divider()
+                sharingOptionsLink
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .fwbCardSurface()
+        }
+    }
+
+    private func squadActivityRow(_ title: LocalizedStringKey, subtitle: LocalizedStringKey, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbFocus)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbInk)
+                Text(subtitle)
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(FWBFont.caption.weight(.semibold))
+                .foregroundStyle(Color.fwbFocus)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+    }
+
+    private func squadActivityPage<Content: View>(
+        _ title: LocalizedStringKey, @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(FWBLayout.pagePadding)
+                .frame(maxWidth: .infinity)
+        }
+        .observesClientTabDockScroll()
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .foregroundStyle(Color.fwbInk)
+        .fwbInlinePageTitle(Text(title))
+        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+    }
+
+    private var squadConnectionsPage: some View {
+        squadActivityPage("Your Squad") { connectionsContent }
+            .task(id: isSelected ? account.id : nil) {
+                guard isSelected else { return }
+                await loadSquadWorkoutCapability()
+            }
+    }
+
+    private func loadSquadWorkoutCapability() async {
+        guard !account.isCoach else { return }
+        let owner = account.id
+        let available = await SquadWorkoutTemplateRepository().available(owner: owner)
+        if !Task.isCancelled, available { squadWorkoutCapabilityOwner = owner }
     }
 
     @ViewBuilder
@@ -501,6 +605,7 @@ struct ClientCommunityView: View {
 
     private var wallContent: some View {
         VStack(alignment: .leading, spacing: 12) {
+            let secondPostID = community.wallEvents.dropFirst().first?.id
             if !isSocialRoot {
                 Text("Feed")
                     .font(FWBFont.title3.weight(.bold))
@@ -514,64 +619,13 @@ struct ClientCommunityView: View {
                     .foregroundStyle(Color.fwbMuted)
             }
             ForEach(community.wallEvents) { event in
-                let isWorkout = event.eventType == "workout"
-                if event.id != community.wallEvents.first?.id { Divider() }
-                VStack(alignment: .leading, spacing: isWorkout ? 12 : 7) {
-                    HStack(spacing: 6) {
-                        wallAuthorWithSquadAction(event)
-                        Spacer(minLength: 0)
-                        if !isWorkout {
-                            Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
-                                ?? String(event.occurredAt.prefix(10)))
-                                .font(FWBFont.caption)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        if !event.isOwn {
-                            CommunityModerationMenu(ownerID: account.id, target: event.moderationTarget)
-                        }
-                    }
-                    if isWorkout {
-                        CommunityWorkoutPostBody(event: event)
-                    } else {
-                        Text(event.headline).font(FWBFont.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !event.isOwn || isSocialRoot {
-                        HStack(spacing: 8) {
-                            if !event.isOwn {
-                                CommunityWallPropsControl(
-                                    gaveProps: event.gaveProps,
-                                    canGiveProps: (event.canGiveProps || community.profile == nil) && !community.wallBusy,
-                                    actionID: "community.wall.props.\(event.eventID)"
-                                ) {
-                                    if community.profile == nil {
-                                        showsJoinSettings = true
-                                    } else {
-                                        Task { await community.giveWallProps(to: event) }
-                                    }
-                                }
-                            }
-                            if isSocialRoot {
-                                CommunityWallCommentsButton(
-                                    thread: CommunityWallCommentThread(
-                                        id: event.id, authorName: event.nickname, headline: event.displayHeadline, authorID: event.avatarOwnerID
-                                    ),
-                                    accountID: account.id,
-                                    canPost: community.profile != nil || event.canGiveProps,
-                                    joinAccount: account
-                                )
-                            }
-                            Spacer(minLength: 0)
-                            if !event.isOwn {
-                                Text("\(event.propsCount) props")
-                                    .font(FWBFont.footnote)
-                                    .foregroundStyle(Color.fwbMuted)
-                                    .fixedSize()
-                            }
-                        }
-                    }
+                if isSocialRoot {
+                    wallPost(event).fwbCard()
+                    if event.id == secondPostID { squadActivityLink }
+                } else {
+                    if event.id != community.wallEvents.first?.id { Divider() }
+                    wallPost(event).padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
             if !community.wallMessage.isEmpty {
                 Text(community.wallMessage)
@@ -580,7 +634,7 @@ struct ClientCommunityView: View {
                     .accessibilityIdentifier("community.wall.status")
             }
             if isSocialRoot {
-                if !community.wallEvents.isEmpty { Divider() }
+                if secondPostID == nil { squadActivityLink }
                 NavigationLink {
                     ScrollView {
                         ClientSharedWorkoutFeed(account: account).padding(FWBLayout.pagePadding)
@@ -598,6 +652,69 @@ struct ClientCommunityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("community.wall")
+    }
+
+    private func wallPost(_ event: CommunityWallEvent) -> some View {
+        let isWorkout = event.eventType == "workout"
+        return VStack(alignment: .leading, spacing: isWorkout ? 12 : 7) {
+            HStack(spacing: 6) {
+                wallAuthorWithSquadAction(event)
+                Spacer(minLength: 0)
+                if !isWorkout {
+                    Text(event.occurredDate?.formatted(.dateTime.month(.abbreviated).day())
+                        ?? String(event.occurredAt.prefix(10)))
+                        .font(FWBFont.caption)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                if !event.isOwn {
+                    CommunityModerationMenu(ownerID: account.id, target: event.moderationTarget)
+                }
+            }
+            if isWorkout {
+                CommunityWorkoutPostBody(event: event)
+            } else {
+                Text(event.headline).font(FWBFont.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !event.isOwn || isSocialRoot {
+                wallPostActions(event)
+            }
+        }
+    }
+
+    private func wallPostActions(_ event: CommunityWallEvent) -> some View {
+        HStack(spacing: 8) {
+            if !event.isOwn {
+                CommunityWallPropsControl(
+                    gaveProps: event.gaveProps,
+                    canGiveProps: (event.canGiveProps || community.profile == nil) && !community.wallBusy,
+                    actionID: "community.wall.props.\(event.eventID)"
+                ) {
+                    if community.profile == nil {
+                        showsJoinSettings = true
+                    } else {
+                        Task { await community.giveWallProps(to: event) }
+                    }
+                }
+            }
+            if isSocialRoot {
+                CommunityWallCommentsButton(
+                    thread: CommunityWallCommentThread(
+                        id: event.id, authorName: event.nickname, headline: event.displayHeadline, authorID: event.avatarOwnerID
+                    ),
+                    accountID: account.id,
+                    canPost: community.profile != nil || event.canGiveProps,
+                    joinAccount: account
+                )
+            }
+            Spacer(minLength: 0)
+            if !event.isOwn {
+                Text("\(event.propsCount) props")
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize()
+            }
+        }
     }
 
     @ViewBuilder
@@ -805,12 +922,7 @@ struct ClientCommunityView: View {
             }
             if isSocialRoot {
                 NavigationLink {
-                    ScrollView {
-                        connectionsContent.padding(FWBLayout.pagePadding)
-                    }
-                    .observesClientTabDockScroll()
-                    .background(Color.fwbBackground.ignoresSafeArea())
-                    .fwbInlinePageTitle(Text("Squad"))
+                    squadConnectionsPage
                 } label: {
                     Label("Manage Squad", systemImage: "person.2")
                         .font(FWBFont.footnote.weight(.semibold))

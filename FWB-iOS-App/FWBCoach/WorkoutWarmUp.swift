@@ -349,6 +349,8 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
 
     let hasCardio: Bool
     let canEdit: Bool
+    var summary: String? = nil
+    var showsDisclosure = true
     let onLog: (WorkoutInlineCardioEntry) -> Void
     @ViewBuilder let loggedContent: () -> LoggedContent
     @State private var expanded = false
@@ -368,31 +370,11 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "figure.walk")
-                        .font(FWBFont.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.fwbWorkoutAccent)
-                        .frame(width: 34, height: 34)
-                        .background(Color.fwbActionSurface, in: RoundedRectangle(cornerRadius: 9))
-                        .accessibilityHidden(true)
-                    Text("Cardio").font(FWBFont.headline)
-                    Spacer(minLength: 4)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .foregroundStyle(Color.fwbMuted)
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: 54)
-                .contentShape(Rectangle())
+            if showsDisclosure {
+                disclosureToggle
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(expanded ? "Collapses the cardio card" : "Expands the cardio card")
-            .accessibilityIdentifier("workout.inlineCardio.toggle")
-
-            if expanded {
-                FWBRule()
+            if expanded || !showsDisclosure {
+                if showsDisclosure { FWBRule() }
                 if hasCardio {
                     loggedContent().padding(.vertical, 8)
                 } else {
@@ -427,6 +409,38 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
         }
     }
 
+    private var disclosureToggle: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "figure.walk")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWorkoutAccent)
+                    .frame(width: 34, height: 34)
+                    .background(Color.fwbActionSurface, in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Cardio").font(FWBFont.headline)
+                    if let summary {
+                        Text(summary)
+                            .font(FWBFont.caption)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+                Spacer(minLength: 4)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(expanded ? "Collapses the cardio card" : "Expands the cardio card")
+        .accessibilityIdentifier("workout.inlineCardio.toggle")
+    }
+
     private var entryFields: some View {
         VStack(spacing: 8) {
             HStack {
@@ -454,7 +468,12 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
     }
 
     private var manualEntry: some View {
-        VStack(spacing: 8) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        let entry = WorkoutInlineCardioEntry(activity: activity, minutes: minutes, seconds: seconds,
+                                            customName: customName)
+        return VStack(spacing: 8) {
             if activity == WorkoutInlineCardioEntry.customActivity {
                 TextField("Activity name", text: $customName)
                     .textInputAutocapitalization(.sentences)
@@ -464,12 +483,10 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
                     .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.fwbLine).allowsHitTesting(false) }
                     .accessibilityIdentifier("workout.inlineCardio.customName")
             }
-            HStack(spacing: 8) {
+            layout {
                 durationField("min", label: "Minutes", value: $minutes, placeholder: "0")
                 durationField("sec", label: "Seconds", value: $seconds, placeholder: "00")
-                let entry = WorkoutInlineCardioEntry(activity: activity, minutes: minutes, seconds: seconds,
-                                                    customName: customName)
-                primaryAction("Log", id: "log", enabled: entry != nil) {
+                primaryAction("Continue", id: "log", enabled: entry != nil) {
                     if let entry { onLog(entry) }
                 }
             }
@@ -623,6 +640,38 @@ struct WorkoutInlineCardioSection<LoggedContent: View>: View {
     }
 }
 
+struct WorkoutOptionsCardioView: View {
+    let canEdit: Bool
+    let save: (WorkoutInlineCardioEntry, WorkoutSetDraft) -> Bool
+    @State private var entry: WorkoutInlineCardioEntry?
+
+    var body: some View {
+        Group {
+            if let entry {
+                WorkoutInlineCardioDetailsSheet(entry: entry) { save(entry, $0) }
+            } else {
+                ScrollView {
+                    WorkoutInlineCardioSection(hasCardio: false, canEdit: canEdit,
+                                               showsDisclosure: false, onLog: { entry = $0 }) {
+                        EmptyView()
+                    }
+                    .padding(FWBLayout.pagePadding)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .fwbInlinePageTitle(Text("Add Cardio"))
+        .toolbar {
+            if entry != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit Activity") { entry = nil }
+                }
+            }
+        }
+    }
+}
+
 struct WorkoutInlineCardioDetailsSheet: View {
     let entry: WorkoutInlineCardioEntry
     let save: (WorkoutSetDraft) -> Bool
@@ -663,7 +712,7 @@ struct WorkoutInlineCardioDetailsSheet: View {
                         .foregroundStyle(Color.fwbRed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button("Save cardio") { commit(distance: distance, calories: calories) }
+                Button("Save Cardio") { commit(distance: distance, calories: calories) }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .disabled(entry.draft(distance: distance, calories: calories) == nil)
                     .accessibilityIdentifier("workout.inlineCardio.save")

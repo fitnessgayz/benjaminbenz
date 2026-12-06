@@ -89,6 +89,7 @@ struct ProgressDashboardView: View {
     let clientEmail: String
     var statsAccount: SignedInAccount? = nil
     var showsCloseButton = false
+    var showsWorkoutUnwrapped = false
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var monthlyReports = MonthlyTrainingReportStore()
@@ -102,6 +103,11 @@ struct ProgressDashboardView: View {
 #endif
     }
 
+    private var unwrappedAccount: SignedInAccount? {
+        guard showsWorkoutUnwrapped, let statsAccount, !statsAccount.isCoach else { return nil }
+        return statsAccount
+    }
+
     var body: some View {
         ZStack {
             Color.fwbBackground.ignoresSafeArea()
@@ -109,7 +115,9 @@ struct ProgressDashboardView: View {
             switch store.state {
             case .idle, .loading:
                 if let auditSessions {
-                    ProgressDashboardContent(sessions: auditSessions, weeklyWorkoutGoal: weeklyWorkoutGoal, statsAccount: statsAccount, monthlyReport: monthlyReports.latest)
+                    ProgressDashboardContent(sessions: auditSessions, weeklyWorkoutGoal: weeklyWorkoutGoal,
+                                             statsAccount: statsAccount, monthlyReport: monthlyReports.latest,
+                                             unwrappedAccount: unwrappedAccount)
                 } else {
                     FWBLoadingState(
                         title: "Building your progress view",
@@ -121,11 +129,18 @@ struct ProgressDashboardView: View {
                     sessions: auditSessions ?? store.sessions,
                     weeklyWorkoutGoal: weeklyWorkoutGoal,
                     statsAccount: statsAccount,
-                    monthlyReport: monthlyReports.latest
+                    monthlyReport: monthlyReports.latest,
+                    unwrappedAccount: unwrappedAccount
                 )
             case .failed(let message):
-                FWBErrorState(message: message) {
-                    Task { await store.reload(email: clientEmail) }
+                VStack {
+                    FWBErrorState(message: message) {
+                        Task { await store.reload(email: clientEmail) }
+                    }
+                    if let unwrappedAccount {
+                        WorkoutUnwrappedProgressLink(account: unwrappedAccount)
+                            .padding(.horizontal, FWBLayout.pagePadding)
+                    }
                 }
             }
         }
@@ -154,6 +169,7 @@ private struct ProgressDashboardContent: View {
     let sessions: [WorkoutHistorySession]
     let weeklyWorkoutGoal: Int
     let monthlyReport: MonthlyTrainingReport?
+    let unwrappedAccount: SignedInAccount?
     @StateObject private var exerciseLibrary = ExerciseLibraryStore()
     @State private var selectedRange: ProgressTimeRange = .threeMonths
     @State private var selectedTab: ProgressDashboardTab = {
@@ -174,11 +190,13 @@ private struct ProgressDashboardContent: View {
                          exerciseIdentity: exerciseIdentity)
     }
 
-    init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?, monthlyReport: MonthlyTrainingReport?) {
+    init(sessions: [WorkoutHistorySession], weeklyWorkoutGoal: Int, statsAccount: SignedInAccount?,
+         monthlyReport: MonthlyTrainingReport?, unwrappedAccount: SignedInAccount?) {
         self.statsAccount = statsAccount
         self.sessions = sessions
         self.weeklyWorkoutGoal = weeklyWorkoutGoal
         self.monthlyReport = monthlyReport
+        self.unwrappedAccount = unwrappedAccount
     }
 
     private var shareSummary: ProgressShareSummary {
@@ -273,6 +291,9 @@ private struct ProgressDashboardContent: View {
                     ProgressOverviewGrid(snapshot: progress)
                     TrainingVolumeCard(points: progress.volumePoints)
                     ProgressLatestBests(records: progress.exerciseRecords, exercises: exerciseLibrary.exercises) { selectedTab = .lifts }
+                    if let unwrappedAccount {
+                        WorkoutUnwrappedProgressLink(account: unwrappedAccount)
+                    }
                 case .lifts:
                     ExerciseProgressSection(records: snapshot.exerciseRecords, exercises: exerciseLibrary.exercises)
                 case .body:
@@ -298,6 +319,40 @@ private struct ProgressDashboardContent: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+    }
+}
+
+private struct WorkoutUnwrappedProgressLink: View {
+    let account: SignedInAccount
+
+    var body: some View {
+        NavigationLink {
+            WorkoutUnwrappedView(account: account)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "trophy")
+                    .foregroundStyle(Color.fwbActionTint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Workout Unwrapped")
+                        .font(FWBFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.fwbInk)
+                    Text("Your lifetime training recap")
+                        .font(FWBFont.footnote)
+                        .foregroundStyle(Color.fwbMuted)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(FWBFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.fwbMuted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .modifier(FWBCardModifier())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.workoutUnwrapped")
     }
 }
 

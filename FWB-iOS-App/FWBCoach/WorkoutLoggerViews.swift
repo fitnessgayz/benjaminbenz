@@ -1145,16 +1145,21 @@ private let retiredClientPickerLabels = Set([
 struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
     private enum CompactSetupSection: String, Identifiable {
-        case gym, format, settings
+        case gym, options
 
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .gym: "Gym location"
-            case .format: "Workout format"
-            case .settings: "Workout Settings"
+            case .gym: "Gym Location"
+            case .options: "Workout Options"
             }
         }
+    }
+
+    private enum ExitAction: String, Identifiable {
+        case leave, discard
+
+        var id: Self { self }
     }
 
     @Environment(\.activeWorkoutSessionStore) private var activeWorkoutStore
@@ -1223,7 +1228,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionRefresh: Task<Void, Never>?
     @State private var drafts: [WorkoutSetDraft]
     @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
-    @State private var cardioEntryRequest: WorkoutInlineCardioEntry?
+    @State private var pendingWarmUpFromWorkoutOptions = false
     @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -1290,13 +1295,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityResetPrompt = false
-    @State private var parityDiscardPrompt = false
     @State private var parityFinishPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
     @State private var autoShareFinishDecision: (owner: UUID, timestamp: String)?
-    @State private var showingLeaveConfirmation = false
-    @State private var shouldLeaveAfterConfirmation = false
+    @State private var exitConfirmation: ExitAction?
+    @State private var confirmedExit: ExitAction?
     @State private var isLeavingWorkout = false
     @State private var parityEnergyBefore: Int?
     @State private var parityEnergyAfter: Int?
@@ -1418,7 +1422,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
                     if embedded {
                         EmbeddedWorkoutHeader(workout: workout)
-                    } else if !isCustomWorkout && workout.format.lowercased() != "mobility" {
+                    } else if coachAccountID != nil && !isCustomWorkout && workout.format.lowercased() != "mobility" {
                         WorkoutSessionHeader(title: workout.title.fwbWorkoutDisplayTitle)
                     }
                     if coachAccountID == nil && !didLoadSession {
@@ -1431,6 +1435,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         WorkoutCommentSummaryCard(store: commentStore, context: commentContext)
                     }
                     if usesCompactWorkoutSetup {
+                        clientWorkoutHeading
                         compactWorkoutSetupBar
                     } else {
                         workoutDateCard
@@ -1461,8 +1466,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     if coachAccountID != nil {
                         if !isCustomWorkout || !exercises.isEmpty { paritySessionControls }
-                    } else {
-                        restTimerControl.frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     if coachAccountID != nil && (!isCustomWorkout || !exercises.isEmpty) {
@@ -1473,17 +1476,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .accessibilityIdentifier("workout.editSequence")
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    if coachAccountID == nil {
-                        WorkoutWarmUpSection(exercises: $sessionWarmUpExercises,
-                            canEdit: !isWorkoutSetEntryLocked && !isLeavingWorkout && parityFinishedAt == nil) {
-                            focusedField = nil
-                            parityFocusedField = nil
-                            isPickingWarmUpExercises = true
-                        }
-                        if !cardioGroups.isEmpty || !hasCardioExercise {
-                            inlineCardioCard(groups: cardioGroups)
-                        }
-                    }
+                    clientWorkoutSupplementalSections(cardioGroups: cardioGroups)
                     ForEach(displayedParityGroups.filter { !cardioGroupIDs.contains($0.id) }) { group in
                         parityGroupView(group)
                             .padding(.horizontal, coachAccountID == nil ? -FWBLayout.pagePadding : 0)
@@ -1521,6 +1514,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             else { LoggerEmptyState().fwbCard() }
                         }
                         customExerciseActions
+                    }
+                    if coachAccountID == nil {
+                        restTimerControl.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     VStack(spacing: 10) {
                         if coachAccountID != nil { paritySessionSummary }
@@ -1709,18 +1705,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .firstWorkoutTourAnchor(.sidebarAddExercise)
 
                 HStack(spacing: 8) {
-                    Button(role: .destructive) { parityDiscardPrompt = true } label: {
+                    Button(role: .destructive) { exitConfirmation = .discard } label: {
                         Image(systemName: "trash")
                             .font(.body.weight(.semibold))
                             .frame(width: 48, height: 50)
                     }
                     .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
-                    .disabled(isLeavingWorkout || isWorkoutEntryLocked || isSyncing || logStore.state == .loading
-                        || parityFinishedAt != nil || tourTarget != nil)
+                    .disabled(isDiscardWorkoutDisabled || tourTarget != nil)
                     .accessibilityLabel("Discard Workout")
                     .accessibilityIdentifier("workout.duo.discard")
                     .accessibilityHidden(tourTarget != nil)
-                    .confirmsWorkoutDiscard(isPresented: $parityDiscardPrompt, onDiscard: discardWorkout)
 
                     Button { parityRequestFinish() } label: {
                         Label("Finish workout", systemImage: "checkmark")
@@ -1768,9 +1762,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         CompactWorkoutFooter(
             isFinishing: activeSaveIntent == .finish,
             isFinishDisabled: isFinishWorkoutDisabled,
-            isDiscardDisabled: isSyncing,
-            showsDiscardPrompt: $parityDiscardPrompt,
-            onDiscard: { discardWorkout() },
+            isDiscardDisabled: isDiscardWorkoutDisabled,
+            onDiscard: { exitConfirmation = .discard },
             onFinish: { parityRequestFinish() }
         )
         .disabled(isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading)
@@ -1956,7 +1949,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var showsWorkoutBackButton: Bool {
-        coachAccountID == nil && (!previewMode || simulatesSlowWorkoutRestore)
+#if DEBUG
+        if previewMode && ProcessInfo.processInfo.arguments.contains("--audit-gym-check-in") {
+            return coachAccountID == nil
+        }
+#endif
+        return coachAccountID == nil && (!previewMode || simulatesSlowWorkoutRestore)
     }
 
     private var workoutWithLifecycle: some View {
@@ -1977,10 +1975,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if showsWorkoutBackButton {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        if didLoadSession {
-                            showingLeaveConfirmation = true
-                        } else {
+                        if !didLoadSession {
                             dismiss()
+                        } else if coachAccountID != nil || paritySessionStarted || shouldPersistDraft {
+                            exitConfirmation = .leave
+                        } else {
+                            closeWorkout(returnToWorkouts: false)
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -2010,29 +2010,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $showingLeaveConfirmation, onDismiss: {
-            guard shouldLeaveAfterConfirmation else { return }
-            shouldLeaveAfterConfirmation = false
-            leaveWorkout()
-        }) {
-            WorkoutLoggerActionSheet(
-                title: "Leave this workout?",
-                message: paritySessionStarted
-                    ? "Your workout will be available from Resume workout."
-                    : "Your entered sets will be saved as a draft.",
-                onCancel: { showingLeaveConfirmation = false }
-            ) {
-                Button {
-                    shouldLeaveAfterConfirmation = true
-                    showingLeaveConfirmation = false
-                } label: {
-                    Text("Save and leave")
-                }
-                .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: .primary))
-                .accessibilityIdentifier("workout.confirmLeave")
-            }
-            .presentationDetents([.medium, .large])
-        }
+        .sheet(item: $exitConfirmation, onDismiss: completeConfirmedExit, content: workoutExitConfirmation)
+        .sheet(item: $compactSetupSection, onDismiss: openPendingWarmUpPicker, content: compactWorkoutSetupSheet)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
                 WorkoutKeyboardActionBar(
@@ -2382,9 +2361,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         .map(\.name)
                 } ?? [],
                 minimumCount: pickerMinimumCount(for: request),
-                allowsFormatChange: isCustomWorkout,
-                onAddCardio: isCustomWorkout && coachAccountID == nil && !exercises.contains(where: { $0.code == "CARDIO" })
-                    ? addCardioExercise(named:) : nil,
+                allowsFormatChange: isCustomWorkout && coachAccountID != nil,
+                prefersPopularExercises: coachAccountID == nil,
                 onFormatChange: { format in
                     updateCustomWorkoutFormat(format)
                     pendingSlotAssignment = WorkoutSequencePlanner.firstIncompleteCustomGroup(
@@ -2415,13 +2393,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 for name in names where existing.insert(ExerciseNameIdentity.key(for: name)).inserted {
                     sessionWarmUpExercises.append(WorkoutWarmUpExercise(name: name))
                 }
-            }
-        }
-        .sheet(item: $cardioEntryRequest) { entry in
-            WorkoutInlineCardioDetailsSheet(entry: entry) { draft in
-                guard logInlineCardio(entry, draft: draft) else { return false }
-                cardioEntryRequest = nil
-                return true
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fwbWorkoutExerciseListRequested"))) { _ in
@@ -2796,26 +2767,34 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func inlineCardioCard(groups: [WorkoutParityGroup]) -> some View {
-        WorkoutInlineCardioSection(
-            hasCardio: !groups.isEmpty,
-            canEdit: canLogInlineCardio,
-            onLog: { entry in
-                guard canLogInlineCardio else { return }
-                focusedField = nil
-                parityFocusedField = nil
-                cardioEntryRequest = entry
+    @ViewBuilder
+    private func clientWorkoutSupplementalSections(cardioGroups: [WorkoutParityGroup]) -> some View {
+        if coachAccountID == nil {
+            if !sessionWarmUpExercises.isEmpty {
+                WorkoutWarmUpSection(exercises: $sessionWarmUpExercises,
+                    canEdit: canAddWorkoutWarmUp, addExercises: openWarmUpPicker)
             }
-        ) {
-            ForEach(groups) { group in
-                parityGroupView(group).id("workout.parity.\(group.id)")
+            if !cardioGroups.isEmpty {
+                WorkoutInlineCardioSection(hasCardio: true, canEdit: false, summary: inlineCardioSummary, onLog: { _ in }) {
+                    ForEach(cardioGroups) { group in
+                        parityGroupView(group).id("workout.parity.\(group.id)")
+                    }
+                }
+                .id("workout.inlineCardio")
             }
         }
-        .id("workout.inlineCardio")
     }
 
     private var hasCardioExercise: Bool {
         exercises.contains { $0.code.uppercased() == "CARDIO" }
+    }
+
+    private var inlineCardioSummary: String? {
+        guard let exercise = inlineCardioGroups.first?.exercises.first else { return nil }
+        let seconds = drafts.filter { matches($0, exercise) && $0.isCompleted }.reduce(0) { $0 + $1.durationValue }
+        guard seconds > 0 else { return exercise.name }
+        let time = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))
+        return "\(exercise.name) · \(time)"
     }
 
     private var canLogInlineCardio: Bool {
@@ -2877,72 +2856,143 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
 
     private var compactWorkoutFormatTitle: String { workoutShareFormat.title }
 
+    private var clientWorkoutHeading: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(compactWorkoutFormatTitle.uppercased())
+                .font(FWBFont.caption.weight(.bold))
+                .tracking(1)
+                .foregroundStyle(Color.fwbWorkoutAccent)
+            if !embedded {
+                Text(workoutLogTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
+                    .fwbPageTitleHighlight()
+                    .font(FWBFont.title.weight(.bold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var compactWorkoutSetupBar: some View {
-        HStack(spacing: 7) {
-            compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Gym", icon: "dumbbell", section: .gym)
-                .frame(maxWidth: .infinity)
-            if isCustomWorkout {
-                compactSetupButton(compactWorkoutFormatTitle, icon: "square.stack.3d.up", section: .format)
-                    .frame(maxWidth: .infinity)
-            } else {
-                compactSetupChip(compactWorkoutFormatTitle, icon: "square.stack.3d.up")
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Workout format: \(compactWorkoutFormatTitle), set by trainer")
-            }
-            Button { compactSetupSection = .settings } label: {
-                Image(systemName: "gearshape")
-                    .font(FWBFont.subheadline.weight(.semibold))
-                    .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbLightControlIcon)
-                    .frame(width: 44, height: 44)
-                    .background(Color.fwbSurfaceSoft, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Workout Settings")
-            .accessibilityIdentifier("workout.compactSetup.settings")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            compactSetupButton(WorkoutGym.cleaned(gymName) ?? "Set Gym", icon: "mappin", section: .gym)
+            compactSetupButton("Workout Options", icon: "slider.horizontal.3", section: .options)
         }
         .frame(maxWidth: .infinity)
-        .padding(coachAccountID == nil ? 0 : 9)
-        .background {
-            if coachAccountID != nil {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(Color.fwbCard)
-                    .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.fwbLine) }
+        .accessibilityIdentifier("workout.compactSetup")
+    }
+
+    private func compactWorkoutSetupSheet(_ section: CompactSetupSection) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch section {
+                    case .gym: workoutGymCard
+                    case .options: workoutOptionsContent
+                    }
+                }
+                .padding(FWBLayout.pagePadding)
+            }
+            .background(Color.fwbBackground)
+            .fwbInlinePageTitle(Text(section.title))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { compactSetupSection = nil }
+                }
             }
         }
-        .accessibilityIdentifier("workout.compactSetup")
-        .sheet(item: $compactSetupSection) { section in
-            NavigationStack {
-                Group {
-                    if section == .settings {
-                        WorkoutSettingsView(
-                            showsReminders: false,
-                            showsMusic: coachAccountID == nil,
-                            showsAutoCollapse: coachAccountID == nil
-                        )
-                        .withoutClientTabDock()
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                if section == .gym {
-                                    workoutGymCard
-                                } else {
-                                    compactWorkoutFormatChoices
-                                }
-                            }
-                            .padding(20)
-                        }
-                        .background(Color.fwbBackground)
-                    }
-                }
-                .fwbInlinePageTitle(Text(section.title))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { compactSetupSection = nil }
-                    }
-                }
+        .presentationDetents([.large])
+    }
+
+    private var workoutOptionsContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isCustomWorkout {
+                compactWorkoutFormatChoices
+            } else {
+                Label(compactWorkoutFormatTitle, systemImage: "square.stack.3d.up")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbWarmWhite)
+                    .accessibilityLabel("Workout format: \(compactWorkoutFormatTitle), set by trainer")
             }
-            .presentationDetents(section == .format ? [.medium, .large] : [.large])
+            FWBRule()
+            Button {
+                pendingWarmUpFromWorkoutOptions = true
+                compactSetupSection = nil
+            } label: {
+                workoutOptionLabel("Add Warm-Up", symbol: "flame")
+            }
+            .disabled(!canAddWorkoutWarmUp)
+            .accessibilityIdentifier("workout.options.addWarmUp")
+            if hasCardioExercise {
+                Button {
+                    compactSetupSection = nil
+                    scrollToWorkoutCardio()
+                } label: {
+                    workoutOptionLabel("View Cardio", symbol: "figure.run")
+                }
+                .accessibilityIdentifier("workout.options.viewCardio")
+            } else {
+                NavigationLink {
+                    WorkoutOptionsCardioView(canEdit: canLogInlineCardio) { entry, draft in
+                        guard logInlineCardio(entry, draft: draft) else { return false }
+                        compactSetupSection = nil
+                        return true
+                    }
+                } label: {
+                    workoutOptionLabel("Add Cardio", symbol: "figure.run")
+                }
+                .disabled(!canLogInlineCardio)
+                .accessibilityIdentifier("workout.options.addCardio")
+            }
+            NavigationLink {
+                WorkoutSettingsView(showsReminders: false, showsMusic: true, showsAutoCollapse: true)
+                    .withoutClientTabDock()
+            } label: {
+                workoutOptionLabel("Workout Settings", symbol: "gearshape")
+            }
+            .accessibilityIdentifier("workout.compactSetup.settings")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func workoutOptionLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(FWBFont.subheadline.weight(.semibold))
+            .foregroundStyle(Color.fwbWorkoutAccent)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
+    private var canAddWorkoutWarmUp: Bool {
+        !isWorkoutSetEntryLocked && !isLeavingWorkout && parityFinishedAt == nil
+    }
+
+    private func openPendingWarmUpPicker() {
+        guard pendingWarmUpFromWorkoutOptions else { return }
+        pendingWarmUpFromWorkoutOptions = false
+        openWarmUpPicker()
+    }
+
+    private func openWarmUpPicker() {
+        guard canAddWorkoutWarmUp else { return }
+        focusedField = nil
+        parityFocusedField = nil
+        isPickingWarmUpExercises = true
+    }
+
+    private func scrollToWorkoutCardio() {
+        guard let exercise = exercises.first(where: { $0.code.uppercased() == "CARDIO" }),
+              let row = exerciseNavigationRows.first(where: { $0.id == exercise.id }) else { return }
+        if usesDuoWorkoutLayout {
+            duoSelectedExerciseID = exercise.id
+            requestedOpenExerciseCode = exercise.code
+        }
+        Task { @MainActor in
+            await Task.yield()
+            scrollRequest = WorkoutScrollRequest(target: row.target)
         }
     }
 
@@ -2984,7 +3034,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             compactSetupChip(title, icon: icon)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Change workout \(section.rawValue)")
+        .accessibilityLabel(section == .gym ? "Change workout gym" : "Workout Options")
         .accessibilityIdentifier("workout.compactSetup.\(section.rawValue)")
     }
 
@@ -2997,8 +3047,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .foregroundStyle(colorScheme == .dark ? Color.fwbWarmWhite : Color.fwbLightControlIcon)
         }
         .font(FWBFont.caption.weight(.semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(Color.fwbSurfaceSoft, in: Capsule())
     }
@@ -3024,7 +3075,22 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
+    @ViewBuilder
     private var firstExerciseCard: some View {
+        if coachAccountID == nil {
+            Button { presentExercisePicker() } label: {
+                Label("Add Your First Exercise", systemImage: "plus")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(FWBPrimaryButtonStyle())
+            .firstWorkoutTourAnchor(.addExercise)
+            .accessibilityIdentifier("workout.addFirstExercise")
+        } else {
+            coachFirstExerciseCard
+        }
+    }
+
+    private var coachFirstExerciseCard: some View {
         Button { presentExercisePicker() } label: {
             VStack(spacing: 14) {
                 Image(systemName: "plus")
@@ -3042,7 +3108,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             .multilineTextAlignment(.center)
             .firstWorkoutTourAnchor(.addExercise)
-            .frame(maxWidth: .infinity, minHeight: coachAccountID == nil && !usesDuoWorkoutLayout ? 240 : 390)
+            .frame(maxWidth: .infinity, minHeight: 390)
         }
         .buttonStyle(.plain)
         .background {
@@ -4062,14 +4128,52 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         leaveWorkout(returnToWorkouts: true)
     }
 
+    private func workoutExitConfirmation(_ action: ExitAction) -> some View {
+        let discarding = action == .discard
+        let leaveMessage = paritySessionStarted
+            ? "Your workout will be available from Resume workout."
+            : "Your entered sets will be saved as a draft."
+        return WorkoutLoggerActionSheet(
+            title: discarding ? "Discard this workout?" : "Leave this workout?",
+            message: discarding ? "This removes the current workout draft." : leaveMessage,
+            onCancel: { exitConfirmation = nil }
+        ) {
+            Button(discarding ? "Discard Workout" : "Save and leave", role: discarding ? .destructive : nil) {
+                confirmedExit = action
+                exitConfirmation = nil
+            }
+            .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: discarding ? .destructive : .primary))
+            .accessibilityIdentifier(discarding ? "workout.confirmDiscard" : "workout.confirmLeave")
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func completeConfirmedExit() {
+        guard let action = confirmedExit else { return }
+        confirmedExit = nil
+        switch action {
+        case .leave: leaveWorkout()
+        case .discard: discardWorkout()
+        }
+    }
+
+    private var isDiscardWorkoutDisabled: Bool {
+        isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading || parityFinishedAt != nil
+            || isSyncing
+    }
+
     private func discardWorkout() {
-        guard !isLeavingWorkout, !isWorkoutEntryLocked, !isSyncing else { return }
+        guard !isDiscardWorkoutDisabled else {
+            if isSyncing { parityMessage = "Wait for the workout sync to finish, then try discarding again." }
+            return
+        }
         focusedField = nil
         parityFocusedField = nil
         gymNameFocused = false
         restTimerStore.dismiss()
         isLeavingWorkout = true
         Task {
+            defer { isLeavingWorkout = false }
             if !previewMode {
                 await offlineSyncStore.discardDraft(
                     email: clientEmail,
@@ -4078,7 +4182,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 )
                 if case .failed(let error) = offlineSyncStore.state {
                     parityMessage = error
-                    isLeavingWorkout = false
                     return
                 }
             }
@@ -5756,14 +5859,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             drafts.append(draft)
         }
         return draft
-    }
-
-    private func addCardioExercise(named activity: String) {
-        guard isCustomWorkout, coachAccountID == nil, !exercises.contains(where: { $0.code == "CARDIO" }) else { return }
-        let exercise = Exercise(code: "CARDIO", name: activity)
-        exercises.append(exercise)
-        drafts.append(WorkoutSetDraft(exercise: exercise, setNumber: 1, setType: .timed))
-        _ = parityStart()
     }
 
     private func saveExerciseProgress(for exercise: Exercise) {
@@ -10122,6 +10217,10 @@ private struct ExercisePickerSheet: View {
     }
 
     private static let emptyCatalog = WorkoutExerciseBrowseCatalog(names: [], approvedExercises: [])
+    private static let popularNames = [
+        "Goblet Squat", "Dumbbell Bench Press", "Seated Cable Row", "Barbell Back Squat",
+        "Romanian Deadlift", "Lat Pulldown", "Push-Up", "Dumbbell Shoulder Press"
+    ]
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -10131,7 +10230,7 @@ private struct ExercisePickerSheet: View {
     let allowsFormatChange: Bool
     let isPlanningRoutine: Bool
     let isForWarmUp: Bool
-    let onAddCardio: ((String) -> Void)?
+    let prefersPopularExercises: Bool
     let onFormatChange: (CustomWorkoutFormat) -> ExercisePickerGroupContext
     let onSave: ([String]) -> Void
     private let catalogInput: CatalogInput
@@ -10145,6 +10244,7 @@ private struct ExercisePickerSheet: View {
     @State private var selectedMuscle: String?
     @State private var selectedEquipment: String?
     @State private var recentOnly = false
+    @State private var popularOnly: Bool
     @State private var didChooseBrowseScope = false
     @State private var selectedExercises: [String] = []
     @State private var expandedExerciseFamilies: Set<String> = []
@@ -10157,7 +10257,7 @@ private struct ExercisePickerSheet: View {
          suggestionMuscleLabels: [String: String], approvedExercises: [ApprovedExercise], recentNames: [String],
          groupFormat: CustomWorkoutFormat, existingGroupExercises: [String], minimumCount: Int,
          allowsFormatChange: Bool, isPlanningRoutine: Bool = false, isForWarmUp: Bool = false,
-         onAddCardio: ((String) -> Void)? = nil,
+         prefersPopularExercises: Bool = false,
          onFormatChange: @escaping (CustomWorkoutFormat) -> ExercisePickerGroupContext,
          onSave: @escaping ([String]) -> Void) {
         self.request = request
@@ -10166,12 +10266,17 @@ private struct ExercisePickerSheet: View {
         self.allowsFormatChange = allowsFormatChange
         self.isPlanningRoutine = isPlanningRoutine
         self.isForWarmUp = isForWarmUp
-        self.onAddCardio = onAddCardio
+        self.prefersPopularExercises = prefersPopularExercises
         self.onFormatChange = onFormatChange
         self.onSave = onSave
         _groupFormat = State(initialValue: groupFormat)
         _existingGroupExercises = State(initialValue: existingGroupExercises)
         _minimumCount = State(initialValue: minimumCount)
+        if case .add = request.mode {
+            _popularOnly = State(initialValue: prefersPopularExercises)
+        } else {
+            _popularOnly = State(initialValue: false)
+        }
         if case .chooseName(_, let search) = request.mode {
             _exerciseName = State(initialValue: search)
         }
@@ -10188,7 +10293,7 @@ private struct ExercisePickerSheet: View {
                 recentNames: input.recentNames)
         }.value
         guard !Task.isCancelled else { return }
-        if loadedCatalog == nil, !didChooseBrowseScope, case .add = request.mode {
+        if loadedCatalog == nil, !prefersPopularExercises, !didChooseBrowseScope, case .add = request.mode {
             recentOnly = index.entries.contains { $0.recentRank != nil }
         }
         loadedCatalog = index
@@ -10263,8 +10368,26 @@ private struct ExercisePickerSheet: View {
     private var visibleEntries: [WorkoutExerciseBrowseCatalog.Entry] {
         let matches = catalog.visible(query: trimmedExerciseName, category: selectedCategory,
             muscle: selectedMuscle, equipment: selectedEquipment, recentOnly: recentOnly)
-        guard let excludedExerciseID else { return matches }
-        return matches.filter { $0.id != excludedExerciseID }
+            .filter { $0.id != excludedExerciseID }
+        guard prefersPopularExercises else { return matches }
+        let matchingIDs = Set(matches.map(\.id))
+        var promotedIDs: Set<String> = []
+        let promoted = Self.popularNames.compactMap { name -> WorkoutExerciseBrowseCatalog.Entry? in
+            guard let entry = catalog.exactMatch(for: name), matchingIDs.contains(entry.id),
+                  promotedIDs.insert(entry.id).inserted else { return nil }
+            return entry
+        }
+        if popularOnly && trimmedExerciseName.isEmpty {
+            return promoted.isEmpty ? Array(matches.prefix(8)) : promoted
+        }
+        guard !trimmedExerciseName.isEmpty else { return matches }
+        var ordered = matches.filter { !promotedIDs.contains($0.id) }
+        ordered.insert(contentsOf: promoted, at: 0)
+        if let exactSuggestion, let index = ordered.firstIndex(where: { $0.id == exactSuggestion.id }) {
+            let exact = ordered.remove(at: index)
+            ordered.insert(exact, at: 0)
+        }
+        return ordered
     }
 
     private func visibleSections(for entries: [WorkoutExerciseBrowseCatalog.Entry]) -> [WorkoutExerciseBrowseCatalog.Section] {
@@ -10277,6 +10400,9 @@ private struct ExercisePickerSheet: View {
                     ? ($0.recentRank ?? Int.max) < ($1.recentRank ?? Int.max)
                     : $0.useCount > $1.useCount
             })]
+        }
+        if popularOnly {
+            return [.init(muscle: "Popular exercises", entries: entries)]
         }
         guard selectedCategory == "All", selectedMuscle == nil,
               selectedEquipment == nil else { return catalog.sections(for: entries, selectedMuscle: selectedMuscle) }
@@ -10331,28 +10457,6 @@ private struct ExercisePickerSheet: View {
                 Color.fwbBackground.ignoresSafeArea()
                 VStack(spacing: 0) {
                     pickerHeader
-                    if let onAddCardio, case .add = request.mode, selectedExercises.isEmpty {
-                        Menu {
-                            ForEach(["Walk", "Run", "Bike", "Elliptical", "Rowing", "Cardio"], id: \.self) { activity in
-                                Button(activity) {
-                                    onAddCardio(activity)
-                                    dismiss()
-                                }
-                            }
-                        } label: {
-                            Label {
-                                Text("Add cardio")
-                            } icon: {
-                                Image(systemName: "figure.run").foregroundStyle(pickerIconTint)
-                            }
-                            .font(FWBFont.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, FWBLayout.pagePadding)
-                        }
-                        .foregroundStyle(Color.fwbLime)
-                        .accessibilityIdentifier("workout.addCardio")
-                    }
                     if isGroupedAdd {
                         groupedSelectionHeader
                             .padding(.horizontal, FWBLayout.pagePadding)
@@ -10382,6 +10486,7 @@ private struct ExercisePickerSheet: View {
                                 .onChange(of: exerciseName) { value in
                                     if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                         recentOnly = false
+                                        popularOnly = false
                                         didChooseBrowseScope = true
                                     }
                                 }
@@ -10643,7 +10748,7 @@ private struct ExercisePickerSheet: View {
                         .tracking(0.6)
                         .foregroundStyle(Color.fwbMuted)
                         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                    if !trimmedExerciseName.isEmpty || recentOnly ||
+                    if !trimmedExerciseName.isEmpty || recentOnly || popularOnly ||
                         section.muscle == "Recently used" || section.muscle == "Suggested alternatives" {
                         ForEach(section.entries) { entry in
                             libraryEntryRow(entry, showsUseCount: section.muscle == "Recent" || section.muscle == "Recently used")
@@ -10729,7 +10834,7 @@ private struct ExercisePickerSheet: View {
             removeSelectedExercise(at: existingIndex)
         } else {
             selectedExercises.append(name)
-            if groupFormat == .single && !isPlanningRoutine && !isForWarmUp && canSave {
+            if groupFormat == .single && !isPlanningRoutine && !isForWarmUp && !prefersPopularExercises && canSave {
                 promptToAddSelectedExercises()
             }
         }
@@ -10916,10 +11021,23 @@ private struct ExercisePickerSheet: View {
 
     private var browseScope: some View {
         HStack(spacing: 6) {
-            browseButton("Recent", selected: recentOnly) { recentOnly = true }
+            if prefersPopularExercises {
+                browseButton("Popular", selected: popularOnly) {
+                    popularOnly = true
+                    recentOnly = false
+                    exerciseName = ""
+                    didChooseBrowseScope = true
+                }
+            }
+            browseButton("Recent", selected: recentOnly) {
+                recentOnly = true
+                popularOnly = false
+                didChooseBrowseScope = true
+            }
                 .disabled(!catalog.entries.contains { $0.recentRank != nil })
-            browseButton("All", selected: !recentOnly) {
+            browseButton("All", selected: !recentOnly && !popularOnly) {
                 recentOnly = false
+                popularOnly = false
                 didChooseBrowseScope = true
             }
         }
@@ -11386,7 +11504,6 @@ private struct CompactWorkoutFooter: View {
     let isFinishing: Bool
     let isFinishDisabled: Bool
     let isDiscardDisabled: Bool
-    @Binding var showsDiscardPrompt: Bool
     let onDiscard: () -> Void
     let onFinish: () -> Void
 
@@ -11404,7 +11521,6 @@ private struct CompactWorkoutFooter: View {
                 }
             }
         }
-        .confirmsWorkoutDiscard(isPresented: $showsDiscardPrompt, onDiscard: onDiscard)
     }
 
     private var stackedActions: some View {
@@ -11415,9 +11531,7 @@ private struct CompactWorkoutFooter: View {
     }
 
     private var discardButton: some View {
-        Button(role: .destructive) {
-            showsDiscardPrompt = true
-        } label: {
+        Button(role: .destructive, action: onDiscard) {
             Image(systemName: "trash")
                 .font(.body.weight(.semibold))
                 .frame(width: max(44, controlHeight), height: max(44, controlHeight))
@@ -11449,18 +11563,6 @@ private struct CompactWorkoutFooter: View {
         .accessibilityIdentifier("workout.finish")
         .firstWorkoutTourAnchor(.finish)
         .accessibilityHidden(firstWorkoutTourTarget != nil)
-    }
-}
-
-private extension View {
-    func confirmsWorkoutDiscard(isPresented: Binding<Bool>, onDiscard: @escaping () -> Void) -> some View {
-        confirmationDialog("Discard this workout?", isPresented: isPresented, titleVisibility: .visible) {
-            Button("Discard Workout", role: .destructive, action: onDiscard)
-                .accessibilityIdentifier("workout.confirmDiscard")
-            Button("Keep Logging", role: .cancel) {}
-        } message: {
-            Text("This removes the current workout draft. Completed workouts in Logs stay unchanged.")
-        }
     }
 }
 

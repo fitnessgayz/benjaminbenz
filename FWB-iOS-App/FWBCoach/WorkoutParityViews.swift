@@ -460,34 +460,22 @@ struct WorkoutParityGroupView: View {
                         expandedExerciseNotes.remove(exercise.code)
                     }
                 } label: {
-                    restNoteControlLabel("Note", icon: "note.text.badge.plus")
+                    restNoteControlLabel(isClientLogger ? "Notes" : "Note", icon: "note.text.badge.plus")
                 }
                 .accessibilityIdentifier("workout.parity.note.\(exercise.code)")
                 .firstWorkoutTourAnchor(.note(exercise.id))
-                Spacer(minLength: 0)
                 if isClientLogger {
                     Button {
                         focusedField = nil
                         actions.showCalculators(exercise)
                     } label: {
-                        RoundedRectangle(cornerRadius: 3)
-                            .strokeBorder(lineWidth: 1.6)
-                            .overlay {
-                                VStack(spacing: 2) {
-                                    Capsule().frame(width: 8, height: 1.5)
-                                    Image(systemName: "circle.grid.2x2.fill")
-                                        .font(.system(size: 7))
-                                }
-                            }
-                            .frame(width: 15, height: 19)
-                            .foregroundStyle(WorkoutParityStyle.emphasis)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        restNoteControlLabel("Calculator", icon: "function")
                     }
                     .accessibilityLabel("Workout calculators for \(exercise.name)")
                     .accessibilityHint("Opens plate loading, simple addition, and one-rep max calculators")
                     .accessibilityIdentifier("workout.parity.calculators.\(exercise.code)")
                 } else if showsSets {
+                    Spacer(minLength: 0)
                     Button {
                         focusedField = nil
                         withAnimation(.easeOut(duration: 0.18)) {

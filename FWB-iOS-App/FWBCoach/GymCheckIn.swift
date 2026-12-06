@@ -655,7 +655,8 @@ struct GymCheckInPromptView: View {
     @Environment(\.workoutGymCheckIn) private var workoutGymCheckIn
     @FocusState private var gymNameFocused: Bool
     @ObservedObject var store: GymCheckInStore
-    let openWorkouts: () -> Void
+    let opensWorkouts: Bool
+    let onCheckIn: () -> Void
     @State private var gymName = ""
     @State private var isConfirming = false
 
@@ -689,7 +690,7 @@ struct GymCheckInPromptView: View {
             Text("Gym check-in")
                 .font(FWBFont.title2.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
-            Text("Log today’s gym visit and open Workouts.")
+            Text(opensWorkouts ? "Log today’s gym visit and open Workouts." : "Add today’s gym visit to your activity.")
                 .font(FWBFont.subheadline)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -710,7 +711,10 @@ struct GymCheckInPromptView: View {
                 Text(error).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             }
             Button { Task { await confirm() } } label: {
-                Label(isConfirming ? "Saving check-in…" : "Start Workout", systemImage: "play.fill")
+                Label(
+                    isConfirming ? "Saving check-in…" : opensWorkouts ? "Check In & Open Workouts" : "Check In",
+                    systemImage: "location.fill"
+                )
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .disabled(isConfirming || store.isSaving || store.isLoading || store.isCheckedInToday)
@@ -771,8 +775,7 @@ struct GymCheckInPromptView: View {
         gymNameFocused = false
         guard await store.checkIn(gymName: gymName) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        dismiss()
-        openWorkouts()
+        onCheckIn()
     }
 }
 
@@ -1066,7 +1069,7 @@ struct GymCheckInAnimationAuditView: View {
                     GymCheckInCardContent(
                         account: Self.account,
                         previewMode: false,
-                        backend: GymCheckInAnimationBackend(account: Self.account),
+                        backend: GymCheckInAuditBackend(account: Self.account),
                         previewReduceMotion: ProcessInfo.processInfo.arguments.contains("--reduce-motion-audit")
                     )
                         .id(replayID)
@@ -1086,7 +1089,7 @@ struct GymCheckInAnimationAuditView: View {
 }
 
 @MainActor
-private final class GymCheckInAnimationBackend: GymCheckInBackend {
+final class GymCheckInAuditBackend: GymCheckInBackend {
     let currentAccount: SignedInAccount?
     private var rows: [GymVisit]
 

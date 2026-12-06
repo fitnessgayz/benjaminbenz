@@ -112,7 +112,9 @@ struct ClientDashboardView: View {
                     if showsCommunityPreview {
                         ClientHomeCommunityPreview(account: account, previewMode: store.isPreview)
                     }
-                    programStatus
+                    if store.personalTrainingAccess(for: account.email) != .appOnly {
+                        programStatus
+                    }
                 }
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(inset)
@@ -251,6 +253,7 @@ struct AtariMascotView: View {
 
 enum HomeWorkoutDestination: Equatable {
     case routines, personalTraining(UUID), trainer
+    case quickStart, startScheduled(UUID)
     case recommendedAssigned(UUID)
     case recommendedFocus(HomeWorkoutRecommendation.Focus, intensity: WorkoutGenerationIntensity?)
 
@@ -265,6 +268,8 @@ enum HomeWorkoutDestination: Equatable {
 }
 
 private struct ClientHomeWeekPlanner: View {
+    private typealias NextWorkout = (title: String, detail: String, destination: HomeWorkoutDestination)
+
     let account: SignedInAccount
     let clientEmail: String
     let assignedWorkouts: [Workout]
@@ -355,19 +360,21 @@ private struct ClientHomeWeekPlanner: View {
                     < (right.records.compactMap(\.completedAt).max() ?? .distantPast)
             }
     }
-    private var nextWorkout: (title: String, detail: String, destination: HomeWorkoutDestination)? {
+    private var scheduledWorkouts: [CalendarWorkoutEntry] {
         let assignedIDs = Set(assignedWorkouts.map(\.id))
-        let upcoming = entries.filter { $0.date >= key(today) && $0.completedAt == nil }.sorted {
+        let todayKey = key(today)
+        return entries.filter {
+            $0.date >= todayKey && $0.completedAt == nil && HomeWorkoutDestination.forScheduledPlan(
+                source: $0.plan.source, workoutID: $0.plan.sourceID, eligibleAssignedIDs: assignedIDs
+            ) != nil
+        }.sorted {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
         }
-        for entry in upcoming {
-            guard let destination = HomeWorkoutDestination.forScheduledPlan(
-                source: entry.plan.source, workoutID: entry.plan.sourceID, eligibleAssignedIDs: assignedIDs
-            ) else { continue }
-            let currentAssigned = assignedWorkouts.first { $0.id == entry.plan.sourceID }
-            let title = currentAssigned?.title ?? entry.plan.displayTitle
-            let day = dateFromKey(entry.date)?.formatted(.dateTime.weekday(.wide)) ?? "Ready when you are"
-            return (title, day, destination)
+    }
+
+    private func nextWorkout(scheduledToday: CalendarWorkoutEntry?) -> NextWorkout? {
+        if let entry = scheduledToday {
+            return (scheduledWorkoutTitle(entry), "Planned for today", .startScheduled(entry.id))
         }
 
         let available = assignedWorkouts.filter { !$0.exercises.isEmpty }
@@ -385,7 +392,12 @@ private struct ClientHomeWeekPlanner: View {
         }
 
         guard let first = available.first else { return nil }
-        return (first.title, "Ready when you are", .personalTraining(first.id))
+        return (first.title, "Ready when you are", .recommendedAssigned(first.id))
+    }
+
+    private func scheduledWorkoutTitle(_ entry: CalendarWorkoutEntry) -> String {
+        let currentAssigned = assignedWorkouts.first { $0.id == entry.plan.sourceID }
+        return currentAssigned?.title ?? entry.plan.displayTitle
     }
 
     private func dateFromKey(_ value: String) -> Date? {
@@ -402,24 +414,7 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     var body: some View {
-        let layout = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
-            ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        return layout {
-            weekOverview
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .frame(width: columns?.leadingWidth, alignment: .topLeading)
-            VStack(alignment: .leading, spacing: 16) {
-                workoutCard
-                if !previewMode && homeHealth.isAvailable {
-                    AppleHealthHomeCard(store: homeHealth, isEnabled: $usesHealthRecommendations)
-                }
-                if let achievementSnapshot {
-                    homeWins(achievementSnapshot)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(width: columns?.trailingWidth, alignment: .topLeading)
-        }
+        homeContent
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear { reloadCalendar() }
         .task {
@@ -476,39 +471,60 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
+    @ViewBuilder
+    private var homeContent: some View {
+        let todayKey = key(today)
+        let planned = scheduledWorkouts
+        let next = nextWorkout(scheduledToday: planned.first { $0.date == todayKey })
+        let upcoming = planned.first { $0.date > todayKey }
+        if let columns {
+            HStack(alignment: .top, spacing: columns.gap) {
+                VStack(alignment: .leading, spacing: 16) {
+                    workoutCard(next)
+                    homeQuickLinks
+                }
+                .frame(width: columns.leadingWidth)
+                VStack(alignment: .leading, spacing: 16) {
+                    weekOverview
+                    homeDetails(next, upcoming: upcoming)
+                }
+                .frame(width: columns.trailingWidth)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                workoutCard(next)
+                weekOverview
+                homeQuickLinks
+                homeDetails(next, upcoming: upcoming)
+            }
+        }
+    }
+
+    private var homeQuickLinks: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let lastWorkout { lastWorkoutSection(lastWorkout) }
+            gymCheckIn
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
     private var weekOverview: some View {
         let dates = weekDates
         let completedDays = workoutDays
         let gymDays = gymCheckIns.checkedDates
-        let weekStreak = streak
-
         return VStack(alignment: .leading, spacing: 8) {
             weekHeading(dates)
-            if history.hasCompleteHistory || previewMode || weekStreak > 0 {
-                Label("\(weekStreak)-week streak", systemImage: "flame.fill")
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbGoldText)
-                    .accessibilityIdentifier("home.weekPlanner.streak")
-            }
-
             weekCalendar(dates, completedDays: completedDays, gymDays: gymDays)
                 .accessibilityIdentifier("home.weekPlanner.days")
-            if (history.hasCompleteHistory || previewMode), gymCheckIns.hasLoaded,
-               !completedDays.contains(key(today)), !gymDays.contains(key(today)) {
-                Text("Today · No activity logged")
-                    .font(FWBFont.caption)
-                    .foregroundStyle(Color.fwbMuted)
-            }
             weekActivity(dates: dates, gymDays: gymDays)
-
-            gymCheckIn
-                .frame(maxWidth: .infinity, alignment: .center)
             if let calendarMessage {
                 Text(calendarMessage)
                     .font(FWBFont.caption)
                     .foregroundStyle(Color.fwbMuted)
             }
         }
+        .padding(12)
+        .fwbCardSurface()
         .accessibilityIdentifier("home.weekPlanner")
     }
 
@@ -518,7 +534,7 @@ private struct ClientHomeWeekPlanner: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
             Text("Your week")
-                .font(FWBFont.title2.weight(.bold))
+                .font(FWBFont.headline.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
@@ -550,13 +566,7 @@ private struct ClientHomeWeekPlanner: View {
     private func calendarDay(_ date: Date, completed: Bool, checkedIn: Bool) -> some View {
         let isToday = Calendar.current.isDate(date, inSameDayAs: today)
         return NavigationLink {
-            ClientWorkoutCalendarView(
-                clientEmail: clientEmail,
-                assignedWorkouts: assignedWorkouts,
-                suggestedExercises: suggestedExercises,
-                previewMode: previewMode,
-                selectedDate: date
-            )
+            workoutCalendar(on: date)
         } label: {
             VStack(spacing: 4) {
                 Text(date.formatted(.dateTime.weekday(.abbreviated)))
@@ -566,27 +576,37 @@ private struct ClientHomeWeekPlanner: View {
                     .minimumScaleFactor(0.75)
                 Text(date.formatted(.dateTime.day()))
                     .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(isToday ? Color.fwbGoldText : Color.fwbWarmWhite)
+                    .foregroundStyle(isToday ? Color.fwbFocus : Color.fwbWarmWhite)
                 HStack(spacing: 3) {
-                    Circle().fill(completed ? Color.fwbGoldText : .clear)
-                    Circle().fill(checkedIn ? Color.fwbLime : .clear)
+                    Circle().fill(completed ? Color.fwbAccentFill : .clear)
+                    Circle().fill(checkedIn ? Color.fwbMuted : .clear)
                 }
                 .frame(width: 13, height: 6)
             }
             .padding(.vertical, 5)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 60)
             .background(
-                isToday ? Color.fwbBrandPrimary.opacity(0.20) : Color.fwbSurfaceSoft,
+                isToday ? Color.fwbAccentFill.opacity(0.18) : Color.fwbSurfaceSoft,
                 in: RoundedRectangle(cornerRadius: 8)
             )
             .overlay(alignment: .bottom) {
                 if isToday {
-                    Capsule().fill(Color.fwbGoldText).frame(width: 18, height: 2)
+                    Capsule().fill(Color.fwbFocus).frame(width: 18, height: 2)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(completed ? "workout logged" : "no workout logged"), \(checkedIn ? "gym checked in" : "no gym check-in")")
+    }
+
+    private func workoutCalendar(on date: Date) -> some View {
+        ClientWorkoutCalendarView(
+            clientEmail: clientEmail,
+            assignedWorkouts: assignedWorkouts,
+            suggestedExercises: suggestedExercises,
+            previewMode: previewMode,
+            selectedDate: date
+        )
     }
 
     private func weekActivity(dates: [Date], gymDays: Set<String>) -> some View {
@@ -595,17 +615,17 @@ private struct ClientHomeWeekPlanner: View {
         let checkIns = gymDays.intersection(dayKeys).count
         let workoutLabel = history.hasCompleteHistory || previewMode
             ? "\(workouts) \(workouts == 1 ? "workout" : "workouts")"
-            : "Workout"
+            : "Workouts"
         let checkInLabel = gymCheckIns.hasLoaded
-            ? "\(checkIns) \(checkIns == 1 ? "check-in" : "check-ins")"
-            : "Gym check-in"
+            ? "\(checkIns) gym \(checkIns == 1 ? "check-in" : "check-ins")"
+            : "Gym check-ins"
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
 
         return layout {
-            activityLabel(workoutLabel, color: .fwbGoldText)
-            activityLabel(checkInLabel, color: .fwbLime)
+            activityLabel(workoutLabel, color: .fwbAccentFill)
+            activityLabel(checkInLabel, color: .fwbMuted)
         }
         .font(FWBFont.caption)
         .foregroundStyle(Color.fwbMuted)
@@ -622,7 +642,7 @@ private struct ClientHomeWeekPlanner: View {
         }
     }
 
-    private var workoutCard: some View {
+    private func workoutCard(_ next: NextWorkout?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(activeSession == nil ? "NEXT WORKOUT" : "WORKOUT IN PROGRESS")
                 .font(FWBFont.caption.weight(.bold))
@@ -632,11 +652,7 @@ private struct ClientHomeWeekPlanner: View {
             if let activeSession {
                 resumeSection(activeSession)
             } else {
-                nextWorkoutSection
-            }
-            if let lastWorkout {
-                FWBRule()
-                lastWorkoutSection(lastWorkout)
+                nextWorkoutSection(next)
             }
         }
         .padding(14)
@@ -645,35 +661,80 @@ private struct ClientHomeWeekPlanner: View {
         .accessibilityIdentifier("home.workoutCard")
     }
 
-    private var nextWorkoutSection: some View {
-        let recommendation = nextWorkout
-        let (isSuggestedFocus, detailIcon) = switch recommendation?.destination {
-        case .recommendedFocus: (true, "sparkles")
-        case .recommendedAssigned: (false, "sparkles")
-        default: (false, "calendar")
-        }
+    private func nextWorkoutSection(_ next: NextWorkout?) -> some View {
+        let recommendation: NextWorkout? = if case .recommendedFocus = next?.destination { nil } else { next }
         return VStack(alignment: .leading, spacing: 8) {
-            Text(recommendation?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Choose your next workout")
+            Text(recommendation?.title.fwbWorkoutDisplayTitle.fwbTitleCased ?? "Open Workout")
                 .font(FWBFont.title2.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let recommendation {
-                Label(recommendation.detail, systemImage: detailIcon)
-                    .font(FWBFont.subheadline)
-                    .foregroundStyle(Color.fwbMuted)
-            }
+            Text(recommendation?.detail ?? "Build as you go")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
             Button {
-                openWorkouts(recommendation?.destination ?? .routines)
+                openWorkouts(recommendation?.destination ?? .quickStart)
             } label: {
-                Label(isSuggestedFocus ? "Build workout" : "Start workout",
-                      systemImage: isSuggestedFocus ? "sparkles" : "play")
+                Label("Start Workout", systemImage: "play")
             }
             .buttonStyle(FWBPrimaryButtonStyle())
             .accessibilityIdentifier("home.startNextWorkout")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("home.nextWorkout")
+    }
+
+    @ViewBuilder
+    private func homeDetails(_ next: NextWorkout?, upcoming: CalendarWorkoutEntry?) -> some View {
+        let suggestedFocus: NextWorkout? = if case .recommendedFocus = next?.destination { next } else { nil }
+        let upcomingDate = upcoming.flatMap { dateFromKey($0.date) }
+        let showsHealth = !previewMode && homeHealth.isAvailable
+        let weekStreak = streak
+        if showsHealth || achievementSnapshot != nil || suggestedFocus != nil || upcomingDate != nil || weekStreak > 0 {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 12) {
+                    if weekStreak > 0 {
+                        Label("\(weekStreak)-week streak", systemImage: "flame.fill")
+                            .font(FWBFont.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.fwbFocus)
+                            .accessibilityIdentifier("home.weekPlanner.streak")
+                    }
+                    if let suggestedFocus {
+                        Button {
+                            openWorkouts(suggestedFocus.destination)
+                        } label: {
+                            WorkoutTrainingChoiceRow(title: suggestedFocus.title,
+                                description: suggestedFocus.detail, icon: "sparkles")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if let upcoming, let upcomingDate {
+                        NavigationLink {
+                            workoutCalendar(on: upcomingDate)
+                        } label: {
+                            WorkoutTrainingChoiceRow(
+                                title: scheduledWorkoutTitle(upcoming).fwbWorkoutDisplayTitle.fwbTitleCased,
+                                description: upcomingDate.formatted(date: .abbreviated, time: .omitted),
+                                icon: "calendar"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("home.upcomingWorkout")
+                    }
+                    if showsHealth {
+                        AppleHealthHomeCard(store: homeHealth, isEnabled: $usesHealthRecommendations)
+                    }
+                    if let achievementSnapshot { homeWins(achievementSnapshot) }
+                }
+                .padding(.top, 8)
+            } label: {
+                Text("More Activity")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .tint(.fwbFocus)
+            .accessibilityIdentifier("home.moreActivity")
+        }
     }
 
     private func resumeSection(_ session: ActiveWorkoutSession) -> some View {
@@ -695,47 +756,18 @@ private struct ClientHomeWeekPlanner: View {
     }
 
     private func lastWorkoutSection(_ lastWorkout: WorkoutHistorySession) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            NavigationLink {
-                WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail,
-                                         onCopy: repeatWorkout, previewMode: previewMode)
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("LAST WORKOUT")
-                        .font(FWBFont.caption.weight(.bold))
-                        .tracking(1)
-                        .foregroundStyle(Color.fwbHeading)
-                    Text(lastWorkout.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased)
-                        .font(FWBFont.subheadline.weight(.bold))
-                        .foregroundStyle(Color.fwbWarmWhite)
-                        .lineLimit(2)
-                    Text([
-                        recencyLabel(lastWorkout.entryDate),
-                        lastWorkout.workoutDurationSeconds.flatMap { $0 > 0 ? "\(max(1, Int(($0 / 60).rounded()))) min" : nil },
-                        "\(lastWorkout.totalSets) \(lastWorkout.totalSets == 1 ? "set" : "sets")"
-                    ].compactMap { $0 }.joined(separator: " · "))
-                        .font(FWBFont.caption)
-                        .foregroundStyle(Color.fwbMuted)
-                        .lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("home.lastWorkout")
-            Button { repeatWorkout(lastWorkout) } label: {
-                Label("Repeat", systemImage: "arrow.counterclockwise")
-                    .font(FWBFont.subheadline.weight(.bold))
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .disabled(activeSession != nil)
-            .accessibilityIdentifier("home.repeatLastWorkout")
+        NavigationLink {
+            WorkoutHistoryDetailView(session: lastWorkout, clientEmail: clientEmail,
+                                     onCopy: repeatWorkout, previewMode: previewMode)
+        } label: {
+            WorkoutTrainingChoiceRow(
+                title: lastWorkout.workoutTitle.fwbWorkoutDisplayTitle.fwbTitleCased,
+                description: "Last workout · \(recencyLabel(lastWorkout.entryDate))",
+                icon: "clock.arrow.circlepath"
+            )
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.lastWorkout")
     }
 
     private func repeatWorkout(_ session: WorkoutHistorySession) {
@@ -1144,18 +1176,11 @@ extension ClientProgramStore {
 struct WorkoutLibraryView: View {
     @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
     @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
-    private enum Section: String, CaseIterable, Identifiable {
-        case routines = "Routines"
-        case trainer = "GRUNTR Trainer"
-        var id: String { rawValue }
-    }
-
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var duoLayout = ClientDuoLayout()
     @Environment(\.openClientWorkout) private var openClientWorkout
-    @State private var section: Section
-    @State private var isLandscape = false
     @State private var programSelected = false
+    @State private var showsWorkoutTools: Bool
     @State private var showsTrainerProgram = false
     @State private var opensRequestedTrainerProgram: Bool
     @State private var isChoosingGenerator = false
@@ -1184,27 +1209,19 @@ struct WorkoutLibraryView: View {
         let requestsTrainerProgram = switch homeDestination {
         case .personalTraining: true
         case nil: initiallySelected
-        case .trainer, .routines, .recommendedAssigned, .recommendedFocus: false
+        case .trainer, .routines, .quickStart, .startScheduled, .recommendedAssigned, .recommendedFocus: false
         }
-        _section = State(initialValue: homeDestination == .trainer ? .trainer : .routines)
         _opensRequestedTrainerProgram = State(initialValue: requestsTrainerProgram)
+        _showsWorkoutTools = State(initialValue: homeDestination == .trainer)
     }
 
     private var trainingAccess: PersonalTrainingAccess { store.personalTrainingAccess(for: clientEmail) }
     private var trainingPrograms: [ClientProgram] { store.personalTrainingPrograms(for: clientEmail) }
-    private var stacksLibrarySections: Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && !isLandscape
-    }
-
-    private var showsBothLibrarySections: Bool {
-        stacksLibrarySections || duoLayout.showsColumns
-    }
-
     private var suggestedExercises: [Exercise] {
         ExerciseLibrary.items.map(\.exercise) + (store.program?.workouts.flatMap(\.exercises) ?? [])
     }
 
-    private static let customWorkout = Workout(
+    static let customWorkout = Workout(
         id: UUID(uuidString: "2EAF699D-F7CC-4DA8-A060-E029292B40C2")!,
         title: "Custom Workout",
         focus: "Build your own",
@@ -1213,32 +1230,10 @@ struct WorkoutLibraryView: View {
     )
 
     var body: some View {
-        Group {
-            switch store.state {
-            case .loading where store.program != nil:
-                libraryContent
-            case .idle, .loading:
-                VStack(spacing: 16) {
-                    ResumeWorkoutCard()
-                    FWBLoadingState(
-                        title: "Preparing your workouts",
-                        message: "Your plan and saved progress stay connected across \(FWBBrand.productName)."
-                    )
-                }.padding(16)
-            case .loaded:
-                libraryContent
-            case .failed(let message):
-                VStack(spacing: 16) {
-                    ResumeWorkoutCard()
-                    FWBErrorState(message: message) {
-                        Task { await store.reload() }
-                    }
-                }.padding(16)
-            }
-        }
+        libraryContent
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Workouts"))
+        .fwbInlinePageTitle(Text("Workout"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload()
@@ -1246,8 +1241,8 @@ struct WorkoutLibraryView: View {
         }
         .task { await exerciseLibraryStore.loadIfNeeded() }
         .onChange(of: clientEmail) { _, _ in
-            section = .routines
             programSelected = false
+            showsWorkoutTools = false
             showsTrainerProgram = false
             opensRequestedTrainerProgram = false
             newlySavedProgram = nil
@@ -1265,22 +1260,8 @@ struct WorkoutLibraryView: View {
         .navigationDestination(isPresented: $showsTrainerProgram) {
             trainerProgramContent
         }
-        .navigationDestination(isPresented: $isChoosingGenerator) {
-            generateWorkoutChoices(suggestedExercises: suggestedExercises)
-        }
-        .navigationDestination(isPresented: $isGeneratingProgram) {
-            WorkoutProgramGeneratorView(
-                clientEmail: clientEmail,
-                initialFitnessGoals: fitnessGoals,
-                suggestedExercises: suggestedExercises,
-                previewMode: store.isPreview,
-                onSaved: { program in
-                    section = .routines
-                    newlySavedProgram = program
-                    isGeneratingProgram = false
-                    isChoosingGenerator = false
-                }
-            )
+        .navigationDestination(isPresented: $showsWorkoutTools) {
+            workoutTools
         }
         .onReceive(NotificationCenter.default.publisher(for: WorkoutCloudSync.savedPlansDidChange)) { _ in
             guard let savedID = newlySavedProgram?.id,
@@ -1289,56 +1270,29 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    @ViewBuilder
     private var libraryContent: some View {
         ScrollViewReader { scrollProxy in
             duoLayout.measuring(ScrollView {
-                // The library switches between quick starts and routine cards. Keep
-                // those sections in a stable stack: lazy height estimation can loop
-                // during that switch or when this retained screen becomes inactive.
-                VStack(alignment: .leading, spacing: 10) {
-                    if showsBothLibrarySections {
-                        let layout = stacksLibrarySections
-                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
-                            : AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
-                        layout {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Routines")
-                                    .font(FWBFont.title2.weight(.bold))
-                                    .foregroundStyle(Color.fwbHeading)
-                                    .accessibilityAddTraits(.isHeader)
-                                routineShortcuts(suggestedExercises: suggestedExercises)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .frame(width: stacksLibrarySections ? nil : duoLayout.leadingColumnWidth)
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("GRUNTR Trainer")
-                                    .font(FWBFont.title2.weight(.bold))
-                                    .foregroundStyle(Color.fwbHeading)
-                                    .accessibilityAddTraits(.isHeader)
-                                ResumeWorkoutCard(compact: true)
-                                trainerOptions(suggestedExercises: suggestedExercises)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                        }
-                    } else {
-                        workoutSectionPicker
-                        switch section {
-                        case .routines:
-                            routineShortcuts(suggestedExercises: suggestedExercises)
-                        case .trainer:
-                            ResumeWorkoutCard(compact: true)
-                            trainerOptions(suggestedExercises: suggestedExercises)
-                        }
+                let usesColumns = duoLayout.showsExpandedColumns
+                let layout = usesColumns
+                    ? AnyLayout(HStackLayout(alignment: .top, spacing: duoLayout.columnSpacing))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                layout {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Workout")
+                            .fwbPageTitleHighlight()
+                            .font(FWBFont.title.weight(.bold))
+                            .foregroundStyle(Color.fwbWarmWhite)
+                            .accessibilityAddTraits(.isHeader)
+                        workoutStartAction(suggestedExercises: suggestedExercises)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: usesColumns ? duoLayout.leadingColumnWidth : nil, alignment: .leading)
+                    workoutShortcuts
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(FWBLayout.pagePadding)
             })
-            .onGeometryChange(for: Bool.self) { geometry in
-                geometry.size.width > geometry.size.height
-            } action: { landscape in
-                isLandscape = landscape
-            }
             .observesClientTabDockScroll(isEnabled: observesTabDock)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: newlySavedProgram?.id) { _, id in
@@ -1347,37 +1301,11 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    private var workoutSectionPicker: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        return layout {
-            ForEach(Section.allCases) { item in
-                Button {
-                    opensRequestedTrainerProgram = false
-                    section = item
-                } label: {
-                    Text(item.rawValue)
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(section == item ? Color.fwbBrandPrimaryInk : Color.fwbMuted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(section == item ? Color.fwbAccentFill : .clear, in: RoundedRectangle(cornerRadius: 11))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(section == item ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 15))
-    }
-
     private func openTrainerProgram(showSelectedProgram: Bool) {
         guard trainingAccess == .available else { return }
         if showSelectedProgram { selectFirstTrainingProgramIfNeeded() }
         programSelected = showSelectedProgram
         opensRequestedTrainerProgram = false
-        section = .trainer
         showsTrainerProgram = true
     }
 
@@ -1489,7 +1417,7 @@ struct WorkoutLibraryView: View {
         }
     }
 
-    private func workoutCalendar(suggestedExercises: [Exercise]) -> some View {
+    private var workoutCalendar: some View {
         NavigationLink {
             ClientWorkoutCalendarView(
                 clientEmail: clientEmail,
@@ -1498,7 +1426,7 @@ struct WorkoutLibraryView: View {
                 previewMode: store.isPreview
             )
         } label: {
-            WorkoutShortcutTile(
+            WorkoutTrainingChoiceRow(
                 title: "Workout Calendar",
                 description: "Plan sessions from your coach or saved workouts.",
                 icon: "calendar.badge.plus"
@@ -1514,97 +1442,103 @@ struct WorkoutLibraryView: View {
             Button {
                 openClientWorkout(.resume(resumeSession))
             } label: {
-                WorkoutShortcutTile(title: "Resume Workout", icon: "play.fill", isPrimary: true)
+                Label("Resume Workout", systemImage: "play.fill")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(FWBPrimaryButtonStyle())
             .accessibilityIdentifier("workout.resume")
         } else {
             quickWorkoutLink(suggestedExercises: suggestedExercises)
         }
     }
 
-    private func routineShortcuts(suggestedExercises: [Exercise]) -> some View {
-        VStack(spacing: 10) {
+    private var workoutShortcuts: some View {
+        VStack(spacing: 8) {
             if let program = newlySavedProgram {
                 NavigationLink {
                     WorkoutProgramDetailView(program: program, clientEmail: clientEmail,
                                              suggestedExercises: suggestedExercises, previewMode: store.isPreview,
                                              initiallySaved: true)
                 } label: {
-                    WorkoutTrainingChoiceRow(title: "View Plan", description: "Saved to Planned Routines → Saved Plans.",
+                    WorkoutTrainingChoiceRow(title: "View Plan", description: "Saved to My Routines → Saved Plans",
                                              icon: "checkmark.circle.fill")
                 }
                 .buttonStyle(.plain)
                 .id("workout.program.savedLocation")
                 .accessibilityIdentifier("workout.program.savedLocation")
             }
-            workoutShortcutLayout {
-                workoutStartAction(suggestedExercises: suggestedExercises)
-                NavigationLink {
-                    PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
-                                        exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+            NavigationLink {
+                PlannedRoutinesView(clientEmail: clientEmail, suggestedExercises: suggestedExercises,
+                                    exerciseLibrary: exerciseLibraryStore, previewMode: store.isPreview)
+            } label: {
+                WorkoutTrainingChoiceRow(title: "My Routines", description: "Saved routines and workout plans",
+                                         icon: "list.bullet.clipboard")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.planYourRoutine")
+            Button {
+                showsWorkoutTools = true
+            } label: {
+                WorkoutTrainingChoiceRow(title: "Workout Tools", description: "Trainer, routine library and HIIT",
+                                         icon: "square.grid.2x2")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workout.tools")
+        }
+    }
+
+    private var workoutTools: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    isChoosingGenerator = true
                 } label: {
-                    WorkoutShortcutTile(title: "Planned Routines", icon: "list.bullet.clipboard")
+                    WorkoutTrainingChoiceRow(title: "GRUNTR Trainer", description: "Build a workout or a weekly plan",
+                                             icon: "sparkles")
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.planYourRoutine")
+                .accessibilityIdentifier("workout.quickStart.generateChoices")
                 NavigationLink {
                     ExploreTrainingRoutinesView(clientEmail: clientEmail, previewMode: store.isPreview,
                                                 approvedExercises: exerciseLibraryStore.exercises)
                 } label: {
-                    WorkoutShortcutTile(title: "Explore Routines", icon: "square.grid.2x2")
+                    WorkoutTrainingChoiceRow(title: "Browse Routines", description: "Explore workouts by focus",
+                                             icon: "square.grid.2x2")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workout.exploreRoutines")
-                NavigationLink {
-                    WorkoutHistoryView(clientEmail: clientEmail, showsCloseButton: true)
-                } label: {
-                    WorkoutShortcutTile(title: "Previous Workout", icon: "clock.arrow.circlepath")
+                hiitTimerLink
+                trainerProgramLink
+                workoutCalendar
+                if case .failed(let message) = store.state {
+                    FWBErrorState(message: message) {
+                        Task { await store.reload() }
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.previousWorkout")
             }
-            NavigationLink {
-                HIITTimerView(clientEmail: clientEmail, previewMode: store.isPreview)
-                    .id(clientEmail)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "timer")
-                        .font(FWBFont.body.weight(.semibold))
-                        .foregroundStyle(Color.fwbActionSurfaceIcon)
-                        .frame(width: 34, height: 34)
-                        .background(Color.fwbActionSurface, in: RoundedRectangle(cornerRadius: 10))
-                        .accessibilityHidden(true)
-                    Text("HIIT Timer")
-                        .font(FWBFont.subheadline.weight(.bold))
-                        .foregroundStyle(Color.fwbLime)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(FWBFont.footnote.weight(.semibold))
-                        .foregroundStyle(Color.fwbMuted)
-                        .accessibilityHidden(true)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .background(Color.fwbCard.opacity(0.65), in: RoundedRectangle(cornerRadius: 17))
-                .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.fwbLine, lineWidth: 1) }
-                .contentShape(.rect(cornerRadius: 17))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.hiitTimer")
+            .padding(FWBLayout.pagePadding)
         }
+        .observesClientTabDockScroll(isEnabled: observesTabDock)
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.fwbBackground.ignoresSafeArea())
+        .fwbInlinePageTitle(Text("Workout Tools"))
+        .navigationDestination(isPresented: $isChoosingGenerator) {
+            generateWorkoutChoices(suggestedExercises: suggestedExercises)
+        }
+    }
+
+    private var hiitTimerLink: some View {
+        NavigationLink {
+            HIITTimerView(clientEmail: clientEmail, previewMode: store.isPreview)
+                .id(clientEmail)
+        } label: {
+            WorkoutTrainingChoiceRow(title: "HIIT Timer", description: "Work, rest and intervals", icon: "timer")
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("workout.hiitTimer")
     }
 
     private var trainerProgramShortcutLayout: WorkoutShortcutLayout {
         WorkoutShortcutLayout(columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
-    }
-
-    private var workoutShortcutLayout: WorkoutShortcutLayout {
-        var layout = trainerProgramShortcutLayout
-        if stacksLibrarySections && !dynamicTypeSize.isAccessibilitySize {
-            layout.minimumRowHeight = 120
-        }
-        return layout
     }
 
     private func quickWorkoutLink(suggestedExercises: [Exercise]) -> some View {
@@ -1617,31 +1551,10 @@ struct WorkoutLibraryView: View {
             )
             .fwbInlinePageTitle(Text("Log Workout"))
         } label: {
-            WorkoutShortcutTile(title: "Start Workout", icon: "plus", isPrimary: true)
+            Label("Start Workout", systemImage: "play")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FWBPrimaryButtonStyle())
         .accessibilityIdentifier("workout.quickStart.custom")
-    }
-
-    private func trainerOptions(suggestedExercises: [Exercise]) -> some View {
-        VStack(spacing: 10) {
-            Button {
-                isChoosingGenerator = true
-            } label: {
-                WorkoutShortcutTile(
-                    title: "Start with GRUNTR Trainer",
-                    description: "Build a weekly plan or create a workout for today.",
-                    icon: "sparkles",
-                    isPrimary: true
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.quickStart.generateChoices")
-            workoutShortcutLayout {
-                trainerProgramLink
-                workoutCalendar(suggestedExercises: suggestedExercises)
-            }
-        }
     }
 
     private var trainerProgramLink: some View {
@@ -1654,8 +1567,8 @@ struct WorkoutLibraryView: View {
         return Button {
             openTrainerProgram(showSelectedProgram: trainingPrograms.count == 1)
         } label: {
-            WorkoutShortcutTile(title: "Trainer Program", description: description,
-                                icon: available ? "list.clipboard" : "lock")
+            WorkoutTrainingChoiceRow(title: "Trainer Program", description: description,
+                                     icon: available ? "list.clipboard" : "lock")
         }
         .buttonStyle(.plain)
         .disabled(!available)
@@ -1718,6 +1631,20 @@ struct WorkoutLibraryView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text("GRUNTR Trainer"))
         .toolbar { WorkoutMusicToolbarItem() }
+        .navigationDestination(isPresented: $isGeneratingProgram) {
+            WorkoutProgramGeneratorView(
+                clientEmail: clientEmail,
+                initialFitnessGoals: fitnessGoals,
+                suggestedExercises: suggestedExercises,
+                previewMode: store.isPreview,
+                onSaved: { program in
+                    newlySavedProgram = program
+                    isGeneratingProgram = false
+                    isChoosingGenerator = false
+                    showsWorkoutTools = false
+                }
+            )
+        }
     }
 }
 
@@ -1771,17 +1698,15 @@ private struct WorkoutShortcutTile: View {
     let title: String
     var description: String?
     let icon: String
-    var isPrimary = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         VStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isPrimary ? Color.fwbBrandPrimaryInk : Color.fwbActionSurfaceIcon)
+                .foregroundStyle(Color.fwbActionSurfaceIcon)
                 .frame(width: 32, height: 32)
-                .background(isPrimary ? Color.fwbAccentFill : Color.fwbActionSurface,
-                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Color.fwbActionSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
 
             VStack(spacing: 3) {

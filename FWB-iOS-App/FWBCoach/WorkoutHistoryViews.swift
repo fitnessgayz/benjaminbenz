@@ -51,6 +51,7 @@ struct WorkoutHistoryView: View {
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     let clientEmail: String
     let showsCloseButton: Bool
+    let showsSavedAnalysis: Bool
 
     @StateObject private var store = WorkoutHistoryStore()
     @StateObject private var exerciseLibraryStore = ExerciseLibraryStore()
@@ -66,6 +67,7 @@ struct WorkoutHistoryView: View {
     @State private var hasDateFilter = false
     @State private var isExportingCSV = false
     @State private var isImportingCSV = false
+    @State private var isShowingSavedAnalysis = false
     @State private var exportStatus = ""
     @State private var pendingRepeatSession: WorkoutHistorySession?
     @State private var copyPlan: WorkoutHistoryCopyPlan?
@@ -84,10 +86,12 @@ struct WorkoutHistoryView: View {
         clientEmail: String,
         healthStore: AppleHealthImportStore? = nil,
         dailyReadiness: DailyReadinessStore? = nil,
-        showsCloseButton: Bool = false
+        showsCloseButton: Bool = false,
+        showsSavedAnalysis: Bool = false
     ) {
         self.clientEmail = clientEmail
         self.showsCloseButton = showsCloseButton
+        self.showsSavedAnalysis = showsSavedAnalysis
         _healthStore = ObservedObject(wrappedValue: healthStore ?? .shared)
         _dailyReadiness = ObservedObject(
             wrappedValue: dailyReadiness ?? DailyReadinessStore(clientEmail: clientEmail)
@@ -131,7 +135,7 @@ struct WorkoutHistoryView: View {
             historyContent
         }
         .font(FWBFont.body)
-        .navigationTitle("Logs")
+        .fwbInlinePageTitle(Text("Workout History"))
         .clientCloseNavigation(showsCloseButton, accessibilityID: "workout.logs.close")
         .task {
             guard !isAudit else { return }
@@ -172,6 +176,9 @@ struct WorkoutHistoryView: View {
         }
         .sheet(isPresented: $isImportingCSV) {
             WorkoutCSVImportView(clientEmail: clientEmail)
+        }
+        .navigationDestination(isPresented: $isShowingSavedAnalysis) {
+            WorkoutAnalysisHistoryView(history: store, clientEmail: clientEmail, isPreview: isAudit)
         }
         .alert("Delete workout?", isPresented: $isConfirmingDeletion) {
             Button("Delete workout", role: .destructive) {
@@ -266,7 +273,7 @@ struct WorkoutHistoryView: View {
 
     private var logsHeader: some View {
         HStack(spacing: 10) {
-            Text("Logs")
+            Text("Workout History")
                 .fwbPageTitleHighlight()
                 .font(FWBFont.largeTitle.weight(.bold))
                 .foregroundStyle(Color.fwbWarmWhite)
@@ -276,6 +283,10 @@ struct WorkoutHistoryView: View {
                 .font(FWBFont.caption)
                 .foregroundStyle(Color.fwbWorkoutAccent)
             Menu {
+                if showsSavedAnalysis {
+                    Button("Saved Workout Analysis", systemImage: "chart.bar.xaxis") { isShowingSavedAnalysis = true }
+                        .accessibilityIdentifier("profile.workoutAnalysis")
+                }
                 Button("Download CSV", systemImage: "square.and.arrow.down") { isExportingCSV = true }
                     .disabled(sessions.isEmpty)
                 Button("Import workout history CSV", systemImage: "square.and.arrow.up") { isImportingCSV = true }
@@ -2578,7 +2589,7 @@ private struct SaveWorkoutRoutineSheet: View {
                         Text(errorMessage).foregroundStyle(Color.fwbRed)
                     }
                 } footer: {
-                    Text("Save the exercises in their current order. Find the routine in Workouts → Routines → Planned Routines.")
+                    Text("Save the exercises in their current order. Find the routine in Workout → My Routines.")
                 }
             }
             .scrollContentBackground(.hidden)

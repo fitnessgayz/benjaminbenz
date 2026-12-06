@@ -2,8 +2,10 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-struct SpotterProfileEditor: View {
+struct SpotterProfileEditor<MatchingControls: View>: View {
     @ObservedObject var store: SpotterStore
+    let showsProfileDetails: Bool
+    @ViewBuilder let matchingControls: () -> MatchingControls
     let onDone: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -19,24 +21,9 @@ struct SpotterProfileEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                if let details {
-                    heading(details)
-                    photoEditor(details)
-                    SpotterTrainingDetailsFields(details: profileFields)
-                    SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
-                    SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
-                    statsEditor(details)
-                    errorLabel
-                    Button("Save profile", action: save)
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(isBusy || !details.isValidTrainingDetails
-                            || !details.isValidAvailability || !details.isValidGyms)
-                } else if let error {
-                    Text(error).foregroundStyle(Color.fwbMuted)
-                    Button("Try again") { loadID = UUID() }
-                        .buttonStyle(FWBPrimaryButtonStyle(expands: false))
-                } else {
-                    ProgressView("Loading Spotter profile")
+                matchingControls()
+                if showsProfileDetails {
+                    profileDetailsEditor
                 }
             }
             .frame(maxWidth: 630, alignment: .leading)
@@ -45,10 +32,37 @@ struct SpotterProfileEditor: View {
         }
         .background(Color.fwbCanvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
-        .fwbInlinePageTitle(Text("My Spotter Profile"))
+        .fwbInlinePageTitle(Text("Edit Spotter Profile"))
         .interactiveDismissDisabled(isBusy)
-        .task(id: loadID) { await load() }
-        .task { latestStats = await store.loadShareableStats() }
+        .task(id: loadID) {
+            if showsProfileDetails { await load() }
+        }
+        .task {
+            if showsProfileDetails { latestStats = await store.loadShareableStats() }
+        }
+    }
+
+    @ViewBuilder
+    private var profileDetailsEditor: some View {
+        if let details {
+            heading(details)
+            photoEditor(details)
+            SpotterTrainingDetailsFields(details: profileFields)
+            SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
+            SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
+            statsEditor(details)
+            errorLabel
+            Button("Save profile", action: save)
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(isBusy || !details.isValidTrainingDetails
+                    || !details.isValidAvailability || !details.isValidGyms)
+        } else if let error {
+            Text(error).foregroundStyle(Color.fwbMuted)
+            Button("Try again") { loadID = UUID() }
+                .buttonStyle(FWBPrimaryButtonStyle(expands: false))
+        } else {
+            ProgressView("Loading Spotter profile")
+        }
     }
 
     private var profileFields: Binding<SpotterProfileDetails> {
@@ -1407,8 +1421,8 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
         Button(action: action) {
             HStack(spacing: 13) {
                 portrait()
-                    .frame(width: 72, height: 72)
-                    .clipShape(.rect(cornerRadius: 13))
+                    .frame(width: 54, height: 54)
+                    .clipShape(.rect(cornerRadius: 11))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name)
@@ -1417,7 +1431,7 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
                     if let goal, !goal.isEmpty { Text(goal) }
                     if let availability, !availability.isEmpty { Text(availability) }
                 }
-                .font(FWBFont.subheadline)
+                .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -1432,9 +1446,6 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens this Spotter profile")
-        .overlay(alignment: .bottom) {
-            Color.fwbLine.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
-        }
     }
 }
 

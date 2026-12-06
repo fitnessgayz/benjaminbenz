@@ -21,9 +21,11 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     static var macros: Self { .nutrition }
     static var account: Self { .notifications }
 
-    static let dockTabs: [Self] = [.today, .workouts, .community, .profile, .spotter]
+    static let dockTabs: [Self] = [.today, .workouts, .profile, .spotter]
 
     var id: String { rawValue }
+    var dockTitle: String { self == .profile ? "Squad" : title }
+    var dockIcon: some View { (self == .profile ? Self.community : self).dockGlyph }
 
     var title: String {
         switch self {
@@ -99,6 +101,64 @@ struct ClientDockLayout: Codable, Equatable {
     }
 }
 
+struct ClientSectionBar<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let label: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        layout(content)
+            .padding(4)
+            .background(Color.fwbCard, in: .rect(cornerRadius: 14))
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(Color.fwbCanvas)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+    }
+}
+
+struct ClientSectionButton: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+    var unreadCount = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: symbol)
+                    .fixedSize()
+                Text(title)
+            }
+            .font(FWBFont.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(isSelected ? Color.fwbFocus : Color.fwbMuted)
+            .background(isSelected ? Color.fwbFocus.opacity(0.17) : Color.clear,
+                        in: .rect(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .overlay(alignment: .topTrailing) {
+                if unreadCount > 0 {
+                    UnreadMessageCountBadge(count: unreadCount)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(unreadCount > 0 ? "\(unreadCount) unread" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 @MainActor
 final class ClientDockPreferences: ObservableObject {
     @Published private(set) var layout: ClientDockLayout
@@ -155,7 +215,8 @@ enum ClientWorkoutRoute {
     case resume(ActiveWorkoutSession)
     case copy(WorkoutHistoryCopyPlan)
     case squadTemplate(Workout, owner: UUID)
-    case recommendedAssigned(Workout)
+    case start(Workout)
+    case scheduled(CalendarWorkoutEntry, date: Date)
     case recommendedFocus(HomeWorkoutRecommendation.Focus, intensity: WorkoutGenerationIntensity?)
 }
 
@@ -247,7 +308,8 @@ extension EnvironmentValues {
 
 struct ClientRootView: View {
     private enum Modal: Identifiable {
-        case notifications, fitnessGoals, squadRequests(UUID), daily(DailyCheckInEntry), gym, detectedWorkout(UUID)
+        case notifications, fitnessGoals, squadRequests(UUID), daily(DailyCheckInEntry)
+        case gym(openWorkouts: Bool), detectedWorkout(UUID)
         var id: String {
             switch self {
             case .notifications: "notifications"
@@ -277,11 +339,12 @@ struct ClientRootView: View {
     @StateObject private var dockPreferences: ClientDockPreferences
     @State private var modal: Modal?
     @State private var pendingNotificationModal: Modal?
+    @State private var opensWorkoutsAfterGymCheckIn = false
     @State private var notificationTapRevision = UUID()
     @State private var refreshingCheckIns = false
     private let gymPromptHistory = GymCheckInPromptHistory()
     @State private var selectedTab: ClientRootTab
-    @State private var returnFromSpotterTab: ClientRootTab = .today
+    @State private var squadSection: ClientRootTab = .profile
     @State private var spotterNotificationRoute: SpotterNotificationRoute?
     @State private var visitedTabs: Set<ClientRootTab>
     @State private var tabsShowingRoot: Set<ClientRootTab> = []
@@ -290,7 +353,6 @@ struct ClientRootView: View {
     @State private var visibleDockPages: [ClientRootTab: [UUID]] = [:]
     @State private var dockHiddenByPages: [ClientRootTab: Set<UUID>] = [:]
     @State private var isDockMinimized = false
-    @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @State private var workoutExerciseListAvailability: [String: Bool] = [:]
     @State private var workoutGymLoggerIDs: [String: UUID] = [:]
     @State private var workoutProgramOverviewRequest: UUID?
@@ -313,7 +375,8 @@ struct ClientRootView: View {
         account: SignedInAccount,
         programStore: ClientProgramStore,
         initialTab: ClientRootTab = .today,
-        messagingStore: MessagingInboxStore? = nil
+        messagingStore: MessagingInboxStore? = nil,
+        gymCheckInStore: GymCheckInStore? = nil
     ) {
         self.sessionStore = sessionStore
         self.account = account
@@ -325,12 +388,14 @@ struct ClientRootView: View {
         _dailyReadiness = StateObject(wrappedValue: programStore.isPreview
             ? DailyReadinessStore(previewCheckIn: nil, clientEmail: account.email)
             : DailyReadinessStore(clientEmail: account.email))
-        _gymCheckIn = StateObject(wrappedValue: GymCheckInStore(account: account, previewMode: programStore.isPreview))
+        _gymCheckIn = StateObject(wrappedValue: gymCheckInStore
+            ?? GymCheckInStore(account: account, previewMode: programStore.isPreview))
         let dockPreferences = ClientDockPreferences(accountID: account.id)
         _dockPreferences = StateObject(wrappedValue: dockPreferences)
         let startingTab = ClientRootTab.dockTabs.contains(initialTab) && !dockPreferences.layout.visible.contains(initialTab)
             ? dockPreferences.layout.visible.first ?? .profile : initialTab
         _selectedTab = State(initialValue: startingTab)
+        _squadSection = State(initialValue: startingTab == .community ? .community : .profile)
         _visitedTabs = State(initialValue: [startingTab])
         _mondayCheckIn = StateObject(wrappedValue: MondayCheckInReminderStore(account: account))
         _notificationStore = StateObject(
@@ -358,7 +423,7 @@ struct ClientRootView: View {
                                     isGeneratedWorkout: session.isGeneratedWorkout,
                                     resumeSession: session
                                 ) { EmptyView() }
-                                .fwbInlinePageTitle(Text("Workout Log"))
+                                .fwbInlinePageTitle(Text("Log Workout"))
                             }
                             .navigationDestination(isPresented: routedWorkoutBinding(for: tab)) {
                                 if let routedWorkout {
@@ -372,7 +437,7 @@ struct ClientRootView: View {
                                             isGeneratedWorkout: session.isGeneratedWorkout,
                                             resumeSession: session
                                         ) { EmptyView() }
-                                        .fwbInlinePageTitle(Text("Workout Log"))
+                                        .fwbInlinePageTitle(Text("Log Workout"))
                                     case .copy(let plan):
                                         WorkoutLoggingView(
                                             workout: plan.workout,
@@ -383,15 +448,29 @@ struct ClientRootView: View {
                                         ) { EmptyView() }
                                         .id(plan.id)
                                         .fwbInlinePageTitle(Text("Log Workout"))
-                                    case .recommendedAssigned(let workout):
+                                    case .start(let workout):
                                         WorkoutLoggingView(
                                             workout: workout,
                                             clientEmail: account.email,
-                                            suggestedExercises: ExerciseLibrary.items.map(\.exercise)
-                                                + (programStore.program?.workouts.flatMap(\.exercises) ?? []),
+                                            suggestedExercises: loggerSuggestedExercises,
                                             previewMode: programStore.isPreview
                                         ) { EmptyView() }
                                         .id(workout.id)
+                                        .fwbInlinePageTitle(Text("Log Workout"))
+                                    case .scheduled(let entry, let date):
+                                        WorkoutLoggingView(
+                                            workout: entry.plan.workout,
+                                            clientEmail: account.email,
+                                            suggestedExercises: loggerSuggestedExercises,
+                                            seedSession: entry.plan.seedSession,
+                                            previewMode: programStore.isPreview,
+                                            initialDate: date,
+                                            isGeneratedWorkout: entry.plan.source == .generated,
+                                            generatedWarmUpCount: entry.plan.warmUpCount,
+                                            generatedWorkingSetCount: entry.plan.workingSetCount,
+                                            scheduledWorkoutID: entry.id
+                                        ) { EmptyView() }
+                                        .id(entry.id)
                                         .fwbInlinePageTitle(Text("Log Workout"))
                                     case .recommendedFocus(let focus, let intensity):
                                         recommendedWorkoutGenerator(focus, intensity: intensity)
@@ -450,9 +529,9 @@ struct ClientRootView: View {
                 ClientNavigationDock(
                     tabs: dockPreferences.layout.visible,
                     selection: dockSelection,
-                    selectedTabCanReturnToRoot: selectedTab == dockSelection && !tabsShowingRoot.contains(selectedTab),
+                    selectedTabCanReturnToRoot: (selectedTab == dockSelection || selectedTab == .community)
+                        && !tabsShowingRoot.contains(selectedTab),
                     workoutExerciseListAvailable: workoutExerciseListAvailability[ClientRootTab.workouts.rawValue] == true,
-                    profilePhotoData: profilePhotoStore.imageData,
                     unreadMessages: messagingStore.socialUnreadCount,
                     isMinimized: usesFloatingDock && isDockMinimized,
                     expand: { isDockMinimized = false },
@@ -550,6 +629,10 @@ struct ClientRootView: View {
             handleGeneralNotificationTap()
         }
         .sheet(item: $modal, onDismiss: {
+            if opensWorkoutsAfterGymCheckIn {
+                opensWorkoutsAfterGymCheckIn = false
+                openWorkoutsAfterGymCheckIn()
+            }
             if let next = pendingNotificationModal {
                 pendingNotificationModal = nil
                 modal = next
@@ -598,12 +681,15 @@ struct ClientRootView: View {
                     visitedTabs.insert(.workouts)
                     selectedTab = .workouts
                 }
-            case .gym:
-                GymCheckInPromptView(store: gymCheckIn, openWorkouts: openWorkoutsAfterGymCheckIn)
+            case .gym(let openWorkouts):
+                GymCheckInPromptView(store: gymCheckIn, opensWorkouts: openWorkouts) {
+                    opensWorkoutsAfterGymCheckIn = openWorkouts
+                    modal = nil
+                }
             }
         }
         .onChange(of: selectedTab) { previous, tab in
-            if tab == .spotter, previous != .spotter { returnFromSpotterTab = previous }
+            if tab == .profile || tab == .community { squadSection = tab }
             if previous == .spotter, tab != .spotter { spotterNotificationRoute = nil }
             isDockMinimized = false
             if tab == .today { Task { await refreshCheckIns() } }
@@ -670,7 +756,6 @@ struct ClientRootView: View {
 
     private var showsDock: Bool {
         !isKeyboardVisible && workoutExerciseListAvailability[selectedTab.rawValue] != true
-            && selectedTab != .spotter
             && dockHiddenByPages[selectedTab, default: []].isEmpty
     }
 
@@ -682,7 +767,7 @@ struct ClientRootView: View {
 
     private func dockScrollContext(for tab: ClientRootTab) -> ClientTabDockScrollContext {
         ClientTabDockScrollContext(
-            bottomClearance: tab == selectedTab && !showsDock ? 0 : ClientDockMetrics.bottomClearance(labelSize: dockLabelSize),
+            bottomClearance: tab == selectedTab && !showsDock ? 0 : ClientDockMetrics.bottomClearance,
             activePage: visibleDockPages[tab]?.last,
             isMinimized: tab == selectedTab && isDockMinimized,
             setPageVisible: { page, visible in
@@ -721,7 +806,7 @@ struct ClientRootView: View {
                     modal = .daily(entry)
                 },
                 gymCheckIns: gymCheckIn,
-                openGymCheckIn: presentGymCheckIn,
+                openGymCheckIn: { presentGymCheckIn() },
                 activeWorkout: activeWorkout,
                 approvedExercises: exerciseLibraryStore.exercises,
                 openWorkouts: openHomeNextWorkout,
@@ -739,8 +824,7 @@ struct ClientRootView: View {
                 account: account, previewMode: programStore.isPreview,
                 notificationUnreadCount: notificationStore.badgeUnreadCount(messages: messagingStore),
                 notificationRoute: spotterNotificationRoute,
-                onOpenNotifications: { showNotificationModal(.notifications) },
-                onExit: exitSpotter
+                onOpenNotifications: { showNotificationModal(.notifications) }
             )
                 .id(account.id)
         case .logs:
@@ -748,15 +832,20 @@ struct ClientRootView: View {
         case .progress:
             ProgressDashboardView(clientEmail: account.email, statsAccount: account)
         case .community:
-            ClientCommunityView(account: account, isSocialRoot: true, messagingStore: messagingStore)
+            ClientCommunityView(account: account, isSocialRoot: true)
+                .safeAreaInset(edge: .top, spacing: 0) { squadSections }
+                .toolbar { squadToolbar }
         case .profile:
             ClientTrainingProfileView(
                 account: account,
                 programs: programStore,
                 profilePhoto: profilePhotoStore,
                 dailyReadiness: dailyReadiness,
-                gymCheckIn: gymCheckIn
-            ) { accountSettings }
+                gymCheckIn: gymCheckIn,
+                pageTitle: "Squad"
+            )
+                .safeAreaInset(edge: .top, spacing: 0) { squadSections }
+                .toolbar { squadToolbar }
         case .stats:
             ClientStatsView(account: account)
         case .nutrition:
@@ -768,6 +857,38 @@ struct ClientRootView: View {
         case .notifications:
             accountSettings
         }
+    }
+
+    @ToolbarContentBuilder
+    private var squadToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            SquadSettingsToolbarLink { accountSettings }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            SocialMessagingToolbarLink(store: messagingStore)
+        }
+    }
+
+    private var squadSections: some View {
+        ClientSectionBar(label: "Squad sections") {
+            ClientSectionButton(title: "Profile", symbol: "person.crop.circle", isSelected: selectedTab == .profile) {
+                selectSquadSection(.profile)
+            }
+            .accessibilityIdentifier("client.squad.profile")
+            ClientSectionButton(title: "Feed", symbol: "person.2", isSelected: selectedTab == .community,
+                                unreadCount: messagingStore.socialUnreadCount) {
+                selectSquadSection(.community)
+            }
+            .accessibilityIdentifier("client.squad.feed")
+        }
+    }
+
+    private func selectSquadSection(_ section: ClientRootTab) {
+        guard selectedTab != section else { return }
+        if visitedTabs.contains(section), !tabsShowingRoot.contains(section) {
+            tabRootResetRequests[section] = UUID()
+        }
+        selectTab(section)
     }
 
     private var watchLibraryNotifications: AnyPublisher<Void, Never> {
@@ -836,13 +957,13 @@ struct ClientRootView: View {
               gymCheckIn.hasLoaded,
               case .signedIn(let active) = sessionStore.state, active.id == account.id,
               gymPromptHistory.shouldPresent(account: account, isCheckedInToday: gymCheckIn.isCheckedInToday) else { return }
-        presentGymCheckIn()
+        presentGymCheckIn(openWorkouts: true)
     }
 
-    private func presentGymCheckIn() {
+    private func presentGymCheckIn(openWorkouts: Bool = false) {
         guard modal == nil, sessionStore.state == .signedIn(account), !gymCheckIn.isCheckedInToday else { return }
         if !programStore.isPreview { gymPromptHistory.recordPresentation(account: account) }
-        modal = .gym
+        modal = .gym(openWorkouts: openWorkouts)
     }
 
     private func openWorkoutsAfterGymCheckIn() {
@@ -948,6 +1069,7 @@ struct ClientRootView: View {
     }
 
     private func selectDockTab(_ tab: ClientRootTab) {
+        let tab = tab == .profile ? squadSection : tab
         // Switching tabs only reveals the stack that was already there.
         guard selectedTab == tab, workoutExerciseListAvailability[tab.rawValue] != true else {
             selectTab(tab)
@@ -963,12 +1085,6 @@ struct ClientRootView: View {
         }
         isDockMinimized = false
         tabRootResetRequests[tab] = UUID()
-    }
-
-    private func exitSpotter() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        isKeyboardVisible = false
-        selectTab(returnFromSpotterTab)
     }
 
     private func selectTab(_ tab: ClientRootTab) {
@@ -993,6 +1109,21 @@ struct ClientRootView: View {
             return
         }
         switch requested {
+        case .quickStart:
+            openWorkout(.start(WorkoutLibraryView.customWorkout))
+            return
+        case .startScheduled(let id):
+            let date = Date()
+            let today = ReadinessCheckIn.localDateKey(for: date)
+            let entries = (try? CalendarWorkoutStorage.load(clientEmail: account.email)) ?? []
+            if let entry = entries.first(where: { $0.id == id && $0.date == today && $0.completedAt == nil }),
+               entry.plan.source != .assigned || programStore.personalTrainingPrograms(for: account.email)
+                .contains(where: { program in program.workouts.contains(where: { $0.id == entry.plan.sourceID }) }) {
+                openWorkout(.scheduled(entry, date: date))
+            } else {
+                openHomeNextWorkout(.routines)
+            }
+            return
         case .recommendedFocus(let focus, let intensity):
             openWorkout(.recommendedFocus(focus, intensity: intensity))
             return
@@ -1002,7 +1133,7 @@ struct ClientRootView: View {
             }), let workout = program.workouts.first(where: { $0.id == workoutID && !$0.exercises.isEmpty }),
                programStore.workoutLayoutSaveState != .saving {
                 programStore.selectProgram(program.id)
-                openWorkout(.recommendedAssigned(workout))
+                openWorkout(.start(workout))
             } else {
                 openHomeNextWorkout(.routines)
             }
@@ -1028,6 +1159,11 @@ struct ClientRootView: View {
         workoutChoicesRequest = UUID()
         routedWorkout = nil
         selectTab(.workouts)
+    }
+
+    private var loggerSuggestedExercises: [Exercise] {
+        ExerciseLibrary.items.map(\.exercise)
+            + (programStore.program?.workouts.flatMap(\.exercises) ?? [])
     }
 
     @ViewBuilder
@@ -1072,7 +1208,19 @@ struct ClientRootView: View {
 
 }
 
-private struct ClientTrainingProfileView<Settings: View>: View {
+private struct SquadSettingsToolbarLink<Destination: View>: View {
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink(destination: destination) {
+            Image(systemName: "gearshape")
+                .accessibilityLabel("Settings")
+        }
+        .accessibilityIdentifier("profile.settings")
+    }
+}
+
+private struct ClientTrainingProfileView: View {
     @Environment(\.clientFitnessGoalsStore) private var fitnessGoalsStore
     @Environment(\.clientFitnessGoalsPreference) private var fitnessGoalsPreference
     let account: SignedInAccount
@@ -1080,7 +1228,6 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     @ObservedObject var profilePhoto: ProfilePhotoStore
     let dailyReadiness: DailyReadinessStore
     @ObservedObject var gymCheckIn: GymCheckInStore
-    @ViewBuilder let settings: () -> Settings
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @Environment(\.activeWorkoutSessionStore) private var activeWorkout
@@ -1088,22 +1235,22 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     @StateObject private var history: WorkoutHistoryStore
     @State private var circlesCount: Int?
     @State private var showsEarnedBadges = false
-    @State private var isImportingWorkoutCSV = false
     @State private var activityRefreshID = UUID()
     @State private var gymVisitRequestID = UUID()
     @State private var profileVisits: [String: GymVisit] = [:]
     private let sample: ClientProfileSample?
+    private let pageTitle: String
 
     init(account: SignedInAccount, programs: ClientProgramStore, profilePhoto: ProfilePhotoStore,
          dailyReadiness: DailyReadinessStore, gymCheckIn: GymCheckInStore, history: WorkoutHistoryStore? = nil,
-         sample: ClientProfileSample? = nil, @ViewBuilder settings: @escaping () -> Settings) {
+         sample: ClientProfileSample? = nil, pageTitle: String = "Profile") {
         self.account = account
         self.programs = programs
         self.profilePhoto = profilePhoto
         self.dailyReadiness = dailyReadiness
         self.gymCheckIn = gymCheckIn
         self.sample = sample
-        self.settings = settings
+        self.pageTitle = pageTitle
         _history = StateObject(wrappedValue: history ?? WorkoutHistoryStore())
     }
 
@@ -1160,17 +1307,6 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                 .frame(width: duoLayout.showsColumns ? duoLayout.leadingColumnWidth : nil)
                 VStack(alignment: .leading, spacing: 12) {
                 profileShortcuts
-                if !account.isCoach && !programs.isPreview {
-                    NavigationLink {
-                        WorkoutUnwrappedView(account: account)
-                    } label: {
-                        profileLink("Workout Unwrapped", icon: "trophy", color: .fwbActionTint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .modifier(FWBCardModifier())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.workoutUnwrapped")
-                }
                 ClientProfileActivityFeed(
                     account: account,
                     sessions: sessions,
@@ -1188,17 +1324,8 @@ private struct ClientTrainingProfileView<Settings: View>: View {
         })
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Profile"))
+        .fwbInlinePageTitle(Text(pageTitle))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(destination: settings) {
-                    Image(systemName: "gearshape")
-                        .accessibilityLabel("Settings")
-                }
-                .accessibilityIdentifier("profile.settings")
-            }
-        }
         .task(id: isSelected) {
             guard isSelected, !programs.isPreview else { return }
             async let workouts: Void = loadProfileHistory()
@@ -1212,9 +1339,6 @@ private struct ClientTrainingProfileView<Settings: View>: View {
             .merge(with: NotificationCenter.default.publisher(for: .fwbForegroundRefresh))) { _ in
             guard !programs.isPreview else { return }
             Task { await history.reload(email: account.email) }
-        }
-        .sheet(isPresented: $isImportingWorkoutCSV) {
-            WorkoutCSVImportView(clientEmail: account.email)
         }
         .sheet(isPresented: $showsEarnedBadges) {
             NavigationStack {
@@ -1300,14 +1424,12 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         .foregroundStyle(Color.fwbHeading)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        if goal != nil {
-                            Text("Fitness goals")
-                                .font(FWBFont.caption)
-                                .foregroundStyle(Color.fwbMuted)
-                        }
-                        Text(goal?.title ?? "Set fitness goals")
+                        Text("Fitness Goals")
                             .font(FWBFont.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.fwbHeading)
+                            .foregroundStyle(Color.fwbInk)
+                        Text(goal?.title ?? "Set your training goal")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
@@ -1317,6 +1439,9 @@ private struct ClientTrainingProfileView<Settings: View>: View {
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 3)
+                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1326,64 +1451,52 @@ private struct ClientTrainingProfileView<Settings: View>: View {
     }
 
     private var profileShortcuts: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                profileTrainingShortcuts
-                profileManagementShortcuts
+        VStack(spacing: 0) {
+            NavigationLink {
+                WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true,
+                                   showsSavedAnalysis: !account.isCoach)
+            } label: {
+                profileLink("Workout History", detail: "Completed workouts and saved analysis", icon: "clock.arrow.circlepath")
             }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) { profileTrainingShortcuts }
-                HStack(spacing: 12) { profileManagementShortcuts }
+            .accessibilityIdentifier("profile.workoutHistory")
+            FWBRule()
+            NavigationLink {
+                ProgressDashboardView(clientEmail: account.email, statsAccount: account, showsCloseButton: true,
+                                      showsWorkoutUnwrapped: !programs.isPreview)
+            } label: {
+                profileLink("Progress", detail: "Personal records and training trends", icon: "chart.xyaxis.line")
             }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 0) {
-                profileTrainingShortcuts
-                profileManagementShortcuts
-            }
+            .accessibilityIdentifier("profile.progress")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private var profileTrainingShortcuts: some View {
-        NavigationLink {
-            WorkoutHistoryView(clientEmail: account.email, dailyReadiness: dailyReadiness, showsCloseButton: true)
-        } label: {
-            profileLink("Logs", icon: "list.bullet.rectangle").accessibilityLabel("Workout logs")
-        }
-        NavigationLink {
-            ProgressDashboardView(clientEmail: account.email, statsAccount: account, showsCloseButton: true)
-        } label: {
-            profileLink("Progress", icon: "chart.xyaxis.line")
-        }
-    }
-
-    @ViewBuilder private var profileManagementShortcuts: some View {
-        if !account.isCoach {
-            NavigationLink {
-                WorkoutAnalysisHistoryView(history: history, clientEmail: account.email, isPreview: programs.isPreview)
-            } label: {
-                profileLink("Workout Analysis", icon: "chart.bar.xaxis")
+    private func profileLink(_ title: String, detail: String, icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.fwbInk)
+                Text(detail)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
             }
-            .accessibilityIdentifier("profile.workoutAnalysis")
-            Button {
-                isImportingWorkoutCSV = true
-            } label: {
-                profileLink("Import Workout", icon: "square.and.arrow.up")
-            }
-            .accessibilityIdentifier("profile.importWorkoutCSV")
-        }
-    }
-
-    private func profileLink(_ title: String, icon: String, color: Color = .fwbHeading) -> some View {
-        Label(title, systemImage: icon)
-            .font(FWBFont.footnote.weight(.semibold))
-            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 5)
+        .frame(minHeight: 49)
+        .contentShape(Rectangle())
     }
 
     private func loadCirclesCount() async {
@@ -1437,7 +1550,12 @@ struct ClientProfileActivityAuditView: View {
                 gymCheckIn: GymCheckInStore(account: account, previewMode: true),
                 history: WorkoutHistoryStore(previewSessions: sessions),
                 sample: ClientProfileSample(name: "Benjamin", squad: 1, visits: visits, measurements: stats)
-            ) { Text("Settings") }
+            )
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SquadSettingsToolbarLink { Text("Settings") }
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -1557,18 +1675,11 @@ enum ClientDockMetrics {
     static let compactSize: CGFloat = 52
     static let maximumWidth: CGFloat = 380
     static let pillPadding: CGFloat = 4
-
-    static func itemHeight(labelSize: CGFloat) -> CGFloat {
-        max(54, 36 + labelSize * 1.2 + 7)
-    }
-
-    static func expandedHeight(labelSize: CGFloat) -> CGFloat {
-        itemHeight(labelSize: labelSize) + 2 * pillPadding
-    }
-
-    static func bottomClearance(labelSize: CGFloat) -> CGFloat {
-        expandedHeight(labelSize: labelSize) + 2 * verticalInset
-    }
+    static let iconSize: CGFloat = 28
+    static let lensSize: CGFloat = 40
+    static let itemHeight: CGFloat = 54
+    static let expandedHeight = itemHeight + 2 * pillPadding
+    static let bottomClearance = expandedHeight + 2 * verticalInset
 }
 
 extension View {
@@ -1700,8 +1811,7 @@ struct ClientDockGlassBackground<S: Shape>: ViewModifier {
             shape.fill(surfaceColor)
         } else if #available(iOS 26, *) {
             shape.fill(.clear)
-                .glassEffect(.clear, in: shape)
-                .background(surfaceColor.opacity(tintOpacity), in: shape)
+                .glassEffect(.regular.tint(surfaceColor.opacity(tintOpacity)), in: shape)
         } else {
             shape.fill(.ultraThinMaterial)
                 .overlay { shape.fill(surfaceColor.opacity(tintOpacity)) }
@@ -1739,7 +1849,7 @@ private struct ClientDockIconLens: ViewModifier {
         let moves = isPressed && !reduceMotion
 
         content
-            .frame(width: 36, height: 36)
+            .frame(width: ClientDockMetrics.lensSize, height: ClientDockMetrics.lensSize)
             .background {
                 Circle()
                     .fill(blue.opacity(0.16))
@@ -1767,13 +1877,12 @@ private struct ClientDockIconLens: ViewModifier {
 
 struct ClientDockSurface<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     var maximumWidth = ClientDockMetrics.maximumWidth
     var isMinimized = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight(labelSize: labelSize)
+        let height = isMinimized ? ClientDockMetrics.compactSize : ClientDockMetrics.expandedHeight
         GeometryReader { geometry in
             let width = min(geometry.size.width, isMinimized ? ClientDockMetrics.compactSize : maximumWidth)
             let fold = ClientDuoLayout.fold(in: geometry)
@@ -1782,7 +1891,7 @@ struct ClientDockSurface<Content: View>: View {
             content()
                 .padding(isMinimized ? 0 : ClientDockMetrics.pillPadding)
                 .frame(width: width, height: height)
-                .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.74))
+                .modifier(ClientDockGlassBackground(shape: Capsule(), tintOpacity: 0.38))
                 .clipShape(Capsule())
                 .overlay { Capsule().strokeBorder(ClientDockStyle.border).allowsHitTesting(false) }
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
@@ -1804,7 +1913,7 @@ struct ClientCollapsedDockButton: View {
     var body: some View {
         Button(action: expand) {
             ClientRootTab.spotter.dockGlyph
-                .frame(width: 30, height: 24)
+                .frame(width: 32, height: 24)
                 .foregroundStyle(colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected)
                 .modifier(ClientDockIconLens(isSelected: false))
                 .overlay(alignment: .topTrailing) {
@@ -1820,51 +1929,40 @@ struct ClientCollapsedDockButton: View {
     }
 }
 
-struct ClientDockTabLabel<Icon: View>: View {
+private struct ClientDockTabIcon<Icon: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.clientDockPressed) private var isPressed
-    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
-    let title: String
     var isSelected = false
     var unreadCount = 0
     var showsExerciseCue = false
     @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        let ink = isSelected ? ClientDockStyle.selected : ClientDockStyle.inactive
         let iconInk = if isSelected || isPressed {
             colorScheme == .dark ? ClientDockStyle.electricBlue : ClientDockStyle.selected
         } else {
             ClientDockStyle.inactive
         }
-        VStack(spacing: 3) {
-            icon()
-                .foregroundStyle(iconInk)
-                .modifier(ClientDockIconLens(isSelected: isSelected))
-                .overlay(alignment: .topTrailing) {
-                    if unreadCount > 0 {
-                        UnreadMessageCountBadge(count: unreadCount).offset(x: 5, y: -1)
-                    }
+        icon()
+            .frame(width: ClientDockMetrics.iconSize, height: ClientDockMetrics.iconSize)
+            .foregroundStyle(iconInk)
+            .modifier(ClientDockIconLens(isSelected: isSelected))
+            .overlay(alignment: .topTrailing) {
+                if unreadCount > 0 {
+                    UnreadMessageCountBadge(count: unreadCount).offset(x: 5, y: -1)
                 }
-                .overlay(alignment: .top) {
-                    if showsExerciseCue {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(ClientDockStyle.selected)
-                            .offset(y: -9)
-                    }
+            }
+            .overlay(alignment: .top) {
+                if showsExerciseCue {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(ClientDockStyle.selected)
+                        .offset(y: -9)
                 }
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.custom("Inter-Regular", fixedSize: labelSize).weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 2)
-        }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity)
-        .frame(height: ClientDockMetrics.itemHeight(labelSize: labelSize))
-        .contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: ClientDockMetrics.itemHeight)
+            .contentShape(Rectangle())
     }
 }
 
@@ -1892,7 +1990,6 @@ private struct ClientNavigationDock: View {
     let selection: ClientRootTab
     let selectedTabCanReturnToRoot: Bool
     let workoutExerciseListAvailable: Bool
-    var profilePhotoData: Data? = nil
     var unreadMessages = 0
     var isMinimized = false
     var expand: () -> Void = {}
@@ -1932,41 +2029,29 @@ private struct ClientNavigationDock: View {
         if isSelected && showsExerciseCue {
             hint = "Show current workout exercises"
         } else if isSelected && selectedTabCanReturnToRoot {
-            hint = "Return to \(tab.title) start"
+            hint = "Return to \(tab.dockTitle) start"
         } else {
-            hint = "Open \(tab.title)"
+            hint = "Open \(tab.dockTitle)"
         }
         return Button {
             select(tab)
         } label: {
-            ClientDockTabLabel(
-                title: tab.title, isSelected: isSelected,
-                unreadCount: tab == .community ? unreadMessages : 0,
+            ClientDockTabIcon(
+                isSelected: isSelected,
+                unreadCount: tab == .profile ? unreadMessages : 0,
                 showsExerciseCue: showsExerciseCue
             ) {
-                tabIcon(tab, photoSize: 30)
+                tab.dockIcon
             }
         }
         .buttonStyle(ClientDockButtonStyle())
-        .accessibilityLabel(tab.title)
-        .accessibilityValue(tab == .community && unreadMessages > 0 ? "\(unreadMessages) unread" : "")
+        .accessibilityLabel(tab.dockTitle)
+        .accessibilityValue(tab == .profile && unreadMessages > 0 ? "\(unreadMessages) unread" : "")
         .accessibilityHint(hint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("client.navigation.\(tab.rawValue)")
     }
 
-    @ViewBuilder
-    private func tabIcon(_ tab: ClientRootTab, photoSize: CGFloat) -> some View {
-        if tab == .profile, let profilePhotoData, let photo = UIImage(data: profilePhotoData) {
-            Image(uiImage: photo)
-                .resizable()
-                .scaledToFill()
-                .frame(width: photoSize, height: photoSize)
-                .clipShape(Circle())
-        } else {
-            tab.dockGlyph.frame(width: 23, height: 23)
-        }
-    }
 }
 
 struct ClientDockCustomizationView: View {
@@ -1985,7 +2070,7 @@ struct ClientDockCustomizationView: View {
                     HStack(spacing: 12) {
                         tabIcon(tab)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(tab.title)
+                            Text(tab.dockTitle)
                                 .foregroundStyle(Color.fwbWarmWhite)
                             if tab == .profile {
                                 Text("Always shown")
@@ -2003,7 +2088,7 @@ struct ClientDockCustomizationView: View {
                                     .frame(width: 44, height: 44)
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Hide \(tab.title) tab")
+                            .accessibilityLabel("Hide \(tab.dockTitle) tab")
                             .accessibilityIdentifier("settings.tabs.hide.\(tab.rawValue)")
                         }
                     }
@@ -2066,7 +2151,7 @@ struct ClientDockCustomizationView: View {
     }
 
     private func tabIcon(_ tab: ClientRootTab) -> some View {
-        tab.dockGlyph
+        tab.dockIcon
             .foregroundStyle(Color.fwbLime)
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)

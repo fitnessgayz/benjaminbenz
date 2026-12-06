@@ -510,7 +510,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Find your saved plan under Workouts → Routines → Planned Routines. You can also schedule sessions in the Workout calendar.")
+                    Text("Find your saved plan in Workout → My Routines. You can schedule sessions from the Workout Calendar in Workout Tools.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
@@ -633,8 +633,7 @@ struct PlannedRoutinesView: View {
         }
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
-        .navigationTitle("Planned Routines")
-        .navigationBarTitleDisplayMode(.inline)
+        .fwbInlinePageTitle(Text("My Routines"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(isEditingRoutines ? "Done" : "Edit") { isEditingRoutines.toggle() }
@@ -664,7 +663,7 @@ struct PlannedRoutinesView: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { delete(routine) }
         } message: { routine in
-            Text("Remove \(routine.title) from your planned routines? Your workout history will be kept.")
+            Text("Remove \(routine.title) from My Routines? Your logged workouts will stay in Workout History.")
         }
     }
 
@@ -676,7 +675,7 @@ struct PlannedRoutinesView: View {
                         Label("Saved \(routine.title) to My Routines", systemImage: "checkmark.circle.fill")
                             .font(FWBFont.subheadline.weight(.semibold))
                             .foregroundStyle(Color.fwbSuccessText)
-                        Text("Find it in Workouts → Routines → Planned Routines.")
+                        Text("Find it in Workout → My Routines.")
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }

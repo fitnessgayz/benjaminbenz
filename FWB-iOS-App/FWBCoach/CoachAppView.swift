@@ -237,7 +237,10 @@ private struct ClientFeatureAuditRootView: View {
             sessionStore: sessionStore,
             account: account,
             programStore: ClientProgramStore(previewProgram: .preview),
-            initialTab: initialTab
+            initialTab: initialTab,
+            gymCheckInStore: ProcessInfo.processInfo.arguments.contains("--audit-gym-check-in")
+                ? GymCheckInStore(account: account, backend: GymCheckInAuditBackend(account: account))
+                : nil
         )
     }
 }

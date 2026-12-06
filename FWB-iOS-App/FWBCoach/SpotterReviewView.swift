@@ -8,10 +8,8 @@ struct SpotterView: View {
     @Environment(\.clientNavigationTabIsSelected) private var isSelectedTab
     @Environment(\.clientTabDockBottomClearance) private var dockClearance
     @Environment(\.scenePhase) private var scenePhase
-    @ScaledMetric(relativeTo: .caption2) private var dockLabelSize: CGFloat = 11
     @StateObject private var store: SpotterStore
     private var duoLayout = ClientDuoLayout()
-    private let onExit: () -> Void
     private let notificationUnreadCount: Int
     private let notificationRoute: SpotterNotificationRoute?
     private let onOpenNotifications: () -> Void
@@ -25,6 +23,7 @@ struct SpotterView: View {
     @State private var setupMovesForward = true
     @State private var confirmsAdult = false
     @State private var waiverPresentation: WaiverPresentation?
+    @State private var showsEditorWaiver = false
     @State private var agreesToWaiver = false
     @State private var selectedSetupPhoto: PhotosPickerItem?
     @State private var setupPhotoPreview: UIImage?
@@ -32,7 +31,7 @@ struct SpotterView: View {
     @State private var setupPhotoUploaded = false
     @State private var setupPhotoError: String?
     @State private var section = Section.discover
-    @State private var isDockMinimized = false
+    @State private var profileReturnSection = Section.discover
     @State private var expandsSavedInterests = false
     @State private var profileDestination: ProfileDestination?
     @State private var pendingProfileChatID: UUID?
@@ -74,11 +73,10 @@ struct SpotterView: View {
     init(
         account: SignedInAccount, previewMode: Bool = false, notificationUnreadCount: Int,
         notificationRoute: SpotterNotificationRoute? = nil,
-        onOpenNotifications: @escaping () -> Void, onExit: @escaping () -> Void
+        onOpenNotifications: @escaping () -> Void
     ) {
         _store = StateObject(wrappedValue: SpotterStore(accountID: account.id))
         self.previewMode = previewMode
-        self.onExit = onExit
         self.notificationUnreadCount = notificationUnreadCount
         self.notificationRoute = notificationRoute
         self.onOpenNotifications = onOpenNotifications
@@ -102,7 +100,9 @@ struct SpotterView: View {
                 profileScreen(destination)
             }
             .navigationDestination(item: $clubBoardID) { clubBoardScreen($0) }
-            .sheet(item: $waiverPresentation) { _ in waiver }
+            .sheet(item: $waiverPresentation) { _ in
+                waiver { waiverPresentation = nil }
+            }
             .sheet(isPresented: $showsDiscoveryFilters) {
                 DiscoveryFilterSheet(filters: appliedDiscoveryFilters,
                                      searchRadius: discoverySearchRadius,
@@ -117,31 +117,49 @@ struct SpotterView: View {
             } message: {
                 Text("On a real profile, Connect saves your interest privately. You’ll both be notified if you both connect.")
             }
-            .confirmationDialog("Turn off workout partner matching?", isPresented: $confirmsPause, titleVisibility: .visible) {
-                Button("Turn off matching", role: .destructive) { changeActive(false) }
-            } message: {
-                Text("Your profile will be hidden from Discover. You can still use Groups, and your matches will be here when you turn matching back on.")
-            }
     }
 
     private var spotterChrome: some View {
         duoLayout.measuring(
-            ClientDockViewport(floats: showsSpotterNavigation) {
+            Group {
                 if showsDiscovery {
                     discover
                 } else {
                     scrollContent.scrollDismissesKeyboard(.interactively)
                 }
-            } dock: {
-                spotterBottomBar
             }
         )
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsSpotterNavigation && stage == .browse && selectedSection != .profile {
+                spotterSections
+            }
+        }
         .background(Color.fwbCanvas.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Spotter"))
+        .fwbInlinePageTitle(Text(showsSpotterNavigation && selectedSection == .profile ? "Spotter Settings" : "Spotter"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
         .toolbar {
             if showsSpotterNavigation {
+                if selectedSection == .profile {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            selectSection(stage == .clubsOnly ? .groups : profileReturnSection)
+                        } label: {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            profileReturnSection = selectedSection
+                            selectSection(.profile)
+                        } label: {
+                            Image(systemName: "person.crop.circle")
+                                .accessibilityLabel("Spotter Settings")
+                        }
+                        .accessibilityIdentifier("spotter.settings.open")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onOpenNotifications) {
                         NotificationInboxBadge(unreadCount: notificationUnreadCount)
@@ -151,39 +169,13 @@ struct SpotterView: View {
             }
         }
         .tint(Color.fwbFocus)
-        .onChange(of: section) { _, _ in isDockMinimized = false }
-        .onChange(of: stage) { _, _ in isDockMinimized = false }
-        .onChange(of: isSelectedTab) { _, _ in isDockMinimized = false }
-        .onDisappear { isDockMinimized = false }
     }
 
     private var showsSpotterNavigation: Bool {
         (stage == .browse || stage == .clubsOnly) && (!previewMode || isGlassAudit)
     }
 
-    private var spotterDockClearance: CGFloat {
-        showsSpotterNavigation ? ClientDockMetrics.bottomClearance(labelSize: dockLabelSize) : 0
-    }
-
     private var matchUnreadCount: Int { acceptedConnections.reduce(0) { $0 + $1.unreadCount } }
-
-    private var spotterBottomBar: some View {
-        let collapsed = showsSpotterNavigation && isDockMinimized
-        return ClientDockSurface(
-            maximumWidth: showsSpotterNavigation ? ClientDockMetrics.maximumWidth : 96, isMinimized: collapsed
-        ) {
-            ZStack {
-                if collapsed {
-                    ClientCollapsedDockButton(unreadCount: matchUnreadCount, identifier: "spotter.navigation.expand") {
-                        isDockMinimized = false
-                    }
-                    .transition(.opacity)
-                } else {
-                    spotterSections.transition(.opacity)
-                }
-            }
-        }
-    }
 
     private var spotterLiveContent: some View {
         spotterChrome
@@ -243,12 +235,24 @@ struct SpotterView: View {
     private func profileScreen(_ destination: ProfileDestination, inConversation: Bool = false) -> some View {
         switch destination {
         case .own(let firstActivation):
-            SpotterProfileEditor(store: store) {
-                guard profileDestination == destination else { return }
-                profileDestination = nil
-                if firstActivation { open(.browse) }
-            }
+            SpotterProfileEditor(
+                store: store, showsProfileDetails: store.profile?.clubsOnly != true,
+                matchingControls: { editorMatchingControls },
+                onDone: {
+                    guard profileDestination == destination else { return }
+                    profileDestination = nil
+                    if firstActivation { open(.browse) }
+                }
+            )
             .toolbar(.visible, for: .navigationBar)
+            .sheet(isPresented: $showsEditorWaiver) {
+                waiver { showsEditorWaiver = false }
+            }
+            .confirmationDialog("Turn off workout partner matching?", isPresented: $confirmsPause, titleVisibility: .visible) {
+                Button("Turn off matching", role: .destructive) { changeActive(false) }
+            } message: {
+                Text("Your profile will be hidden from Discover. You can still use Groups, and your matches will be here when you turn matching back on.")
+            }
         case .demo(let example):
             SpotterDemoProfileView(example: example)
                 .toolbar(.visible, for: .navigationBar)
@@ -333,11 +337,11 @@ struct SpotterView: View {
                     .frame(maxWidth: stage == .browse && duoLayout.showsColumns ? 900 : 520)
                     .padding(.horizontal, 14)
                     .padding(.top, 6)
-                    .padding(.bottom, 20 + spotterDockClearance)
+                    .padding(.bottom, 20 + dockClearance)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
-            .observesClientTabDockScroll(isEnabled: showsSpotterNavigation, localDockMinimized: $isDockMinimized)
+            .observesClientTabDockScroll()
             .onChange(of: stage) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: section) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
             .onChange(of: notificationRoute) { _, _ in proxy.scrollTo("spotter.top", anchor: .top) }
@@ -617,7 +621,7 @@ struct SpotterView: View {
         }
     }
 
-    private var waiver: some View {
+    private func waiver(onDone: @escaping () -> Void) -> some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -633,9 +637,7 @@ struct SpotterView: View {
             .fwbInlinePageTitle(Text("Waiver"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") {
-                        waiverPresentation = nil
-                    }
+                    Button("Done", action: onDone)
                     .accessibilityIdentifier("spotter.waiver.done")
                 }
             }
@@ -745,47 +747,24 @@ struct SpotterView: View {
     }
 
     private var spotterSections: some View {
-        HStack(spacing: 0) {
-            if showsSpotterNavigation {
-                let tabs: [Section] = stage == .clubsOnly ? [.groups, .profile] : Section.allCases
-                ForEach(tabs) { tab in sectionButton(tab) }
-            }
-            Button(action: onExit) {
-                ClientDockTabLabel(title: "GRUNTR") {
-                    Image("SpotterDockGRUNTR")
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 23, height: 23)
+        ClientSectionBar(label: "Spotter sections") {
+            let tabs: [Section] = [.discover, .groups, .matches]
+            ForEach(tabs) { tab in
+                ClientSectionButton(title: tab == .discover ? "Nearby" : tab.rawValue, symbol: tab.symbol,
+                                    isSelected: selectedSection == tab,
+                                    unreadCount: tab == .matches ? matchUnreadCount : 0) {
+                    selectSection(tab)
                 }
+                .accessibilityIdentifier("spotter.tab.\(tab.rawValue.lowercased())")
             }
-            .buttonStyle(ClientDockButtonStyle())
-            .accessibilityLabel("Back to GRUNTR")
-            .accessibilityIdentifier("spotter.exit")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("spotter.navigation.dock")
+        .accessibilityIdentifier("spotter.navigation.sections")
     }
 
-    private func sectionButton(_ tab: Section) -> some View {
-        let unreadCount = tab == .matches ? matchUnreadCount : 0
-        let selected = selectedSection == tab
-        return Button {
-            section = tab
-            notice = nil
-            store.clearError()
-        } label: {
-            ClientDockTabLabel(title: tab.rawValue, isSelected: selected, unreadCount: unreadCount) {
-                Image(systemName: tab.symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 23, height: 23)
-            }
-        }
-        .buttonStyle(ClientDockButtonStyle())
-        .accessibilityLabel(tab.rawValue)
-        .accessibilityValue(unreadMessageLabel(unreadCount))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("spotter.tab.\(tab.rawValue.lowercased())")
+    private func selectSection(_ tab: Section) {
+        section = tab
+        notice = nil
+        store.clearError()
     }
 
     private var discover: some View {
@@ -805,10 +784,10 @@ struct SpotterView: View {
                 .frame(maxWidth: duoLayout.showsColumns ? 720 : 520, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
-                .padding(.bottom, 16 + spotterDockClearance)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
             }
-            .observesClientTabDockScroll(isEnabled: showsSpotterNavigation, localDockMinimized: $isDockMinimized)
+            .observesClientTabDockScroll()
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: discoveryScope) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
             .onChange(of: browsesDemoProfiles) { _, _ in proxy.scrollTo("spotter.discover.top", anchor: .top) }
@@ -888,8 +867,8 @@ struct SpotterView: View {
 
     private var discoveryHeading: some View {
         VStack(alignment: .leading, spacing: 3) {
-            spotterSectionTitle(isShowingDemoProfiles ? "Demo profiles" : "Nearby")
-            if let profile = store.profile, !isShowingDemoProfiles {
+            spotterSectionTitle("Nearby")
+            if let profile = store.profile {
                 note(store.defaultGroupCity?.displayName ?? "Training ZIP \(profile.zip)")
             }
         }
@@ -1061,14 +1040,16 @@ struct SpotterView: View {
 
     private var spotterProfileTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            matchingSetting
             if let profile = store.profile {
                 if profile.clubsOnly == true {
                     heading(profile.name, icon: "person.crop.circle")
+                    Button { openProfileEditor() } label: {
+                        Label("Edit Profile", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("spotter.profile.open")
                     Link("Spotter support", destination: AppConfiguration.spotterSupportURL)
                 } else {
                     profileActions(profile)
-                    profileSetupActions
                     SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
                 }
             }
@@ -1102,6 +1083,18 @@ struct SpotterView: View {
         .frame(maxWidth: 560, alignment: .leading)
     }
 
+    private var editorMatchingControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            matchingSetting
+            if store.profile?.clubsOnly != true {
+                profileSetupActions
+            }
+            if let error = store.errorMessage {
+                Text(error).font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
+            }
+        }
+    }
+
     private var matchingSetting: some View {
         Toggle(isOn: Binding(
             get: { store.profile?.active == true },
@@ -1110,6 +1103,7 @@ struct SpotterView: View {
                 if !enabled {
                     confirmsPause = true
                 } else if profile.clubsOnly == true {
+                    profileDestination = nil
                     beginSetup(clubProfile: profile)
                 } else {
                     changeActive(true)
@@ -1128,17 +1122,10 @@ struct SpotterView: View {
     }
 
     private func profileActions(_ profile: SpotterProfile) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
-            AnyLayout(HStackLayout(spacing: 8))
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Button {
-                profileDestination = .own(firstActivation: false)
-            } label: {
-                Label("Edit profile", systemImage: "pencil").frame(minHeight: 44)
-            }
-            .accessibilityLabel("Edit Spotter profile")
-            .accessibilityIdentifier("spotter.profile.open")
-
             NavigationLink {
                 ScrollView {
                     SpotterOwnProfileView(store: store, profile: profile, reloadID: ownProfileReloadID)
@@ -1151,14 +1138,23 @@ struct SpotterView: View {
                 .toolbar(.visible, for: .navigationBar)
                 .toolbarBackground(Color.fwbCanvas, for: .navigationBar)
             } label: {
-                Label("View Profile", systemImage: "person.crop.circle")
-                    .frame(minHeight: 44)
+                Label("View My Profile", systemImage: "eye")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentShape(Rectangle())
             }
             .accessibilityHint("Opens your Spotter profile")
             .accessibilityIdentifier("spotter.profile.view")
 
-            Spacer(minLength: 0)
+            Button(action: openProfileEditor) {
+                Label("Edit Profile", systemImage: "pencil")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Edit Spotter profile")
+            .accessibilityIdentifier("spotter.profile.open")
+
             profileOptions
         }
         .font(FWBFont.subheadline.weight(.semibold))
@@ -1173,16 +1169,20 @@ struct SpotterView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Button(action: editProfile) {
+            Button {
+                profileDestination = nil
+                section = .profile
+                editProfile()
+            } label: {
                 Label("Matching questionnaire", systemImage: "list.bullet.clipboard")
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .disabled(store.isWorking || previewMode)
+            .disabled(store.isWorking || (previewMode && !isGlassAudit))
             .accessibilityIdentifier("spotter.profile.questionnaire")
 
             Button {
-                waiverPresentation = .review
+                showsEditorWaiver = true
             } label: {
                 Label("View waiver", systemImage: "doc.text")
                     .frame(minHeight: 44, alignment: .leading)
@@ -1195,6 +1195,10 @@ struct SpotterView: View {
         .foregroundStyle(Color.fwbFocus)
         .padding(.horizontal, 12)
         .background(Color.fwbCard, in: .rect(cornerRadius: 13))
+    }
+
+    private func openProfileEditor() {
+        profileDestination = .own(firstActivation: false)
     }
 
     private var profileOptions: some View {
@@ -1597,27 +1601,48 @@ struct SpotterView: View {
             if members.isEmpty && store.didLoadLatestMemberPage && !store.hasMoreMembers {
                 note("No profiles match these filters.").padding(.vertical, 12)
             }
-            ForEach(members) { member in
-                SpotterDiscoveryRow(
-                    name: member.name, goal: member.goals.first, availability: member.availability.first,
-                    action: { profileDestination = .member(member, fromDiscovery: true) },
-                    portrait: { SpotterDiscoveryPortrait(store: store, member: member) }
-                )
-                .accessibilityIdentifier("spotter.discover.profile.\(member.id)")
+            if !members.isEmpty {
+                discoveryPeopleCard {
+                    ForEach(members) { member in
+                        if member.id != members.first?.id { Divider() }
+                        SpotterDiscoveryRow(
+                            name: member.name, goal: member.goals.first, availability: member.availability.first,
+                            action: { profileDestination = .member(member, fromDiscovery: true) },
+                            portrait: { SpotterDiscoveryPortrait(store: store, member: member) }
+                        )
+                        .accessibilityIdentifier("spotter.discover.profile.\(member.id)")
+                    }
+                }
             }
             discoveryListFooter
         }
     }
 
     private var demoDiscoveryRows: some View {
-        ForEach(visibleDemoProfiles) { example in
-            SpotterDiscoveryRow(
-                name: example.name, goal: example.focus, availability: example.availability,
-                action: { profileDestination = .demo(example) },
-                portrait: { SpotterDemoProfileView.portrait(example) }
-            )
-            .accessibilityIdentifier("spotter.demos.profile.\(example.id)")
+        let examples = visibleDemoProfiles
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Demo profiles")
+                .font(FWBFont.subheadline.weight(.semibold))
+                .foregroundStyle(Color.fwbMuted)
+                .accessibilityAddTraits(.isHeader)
+            discoveryPeopleCard {
+                ForEach(examples) { example in
+                    if example.id != examples.first?.id { Divider() }
+                    SpotterDiscoveryRow(
+                        name: example.name, goal: example.focus, availability: example.availability,
+                        action: { profileDestination = .demo(example) },
+                        portrait: { SpotterDemoProfileView.portrait(example) }
+                    )
+                    .accessibilityIdentifier("spotter.demos.profile.\(example.id)")
+                }
+            }
         }
+    }
+
+    private func discoveryPeopleCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0, content: content)
+            .padding(.horizontal, 12)
+            .fwbCardSurface()
     }
 
     private var discoveryListFooter: some View {

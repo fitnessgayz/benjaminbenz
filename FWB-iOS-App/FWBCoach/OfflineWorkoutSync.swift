@@ -698,7 +698,14 @@ final class WorkoutOfflineSyncStore: ObservableObject {
     /// An isolated, disconnected store for visual previews. It never starts the
     /// network monitor or reads the user's queued workouts from disk.
     static func previewStore() -> WorkoutOfflineSyncStore {
-        WorkoutOfflineSyncStore(repository: OfflineWorkoutRepository(inMemory: true), startMonitoring: false)
+        let store = WorkoutOfflineSyncStore(repository: OfflineWorkoutRepository(inMemory: true), startMonitoring: false)
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--audit-gym-check-in") {
+            store.pendingCount = 4
+            store.state = .queued(store.pendingCount)
+        }
+#endif
+        return store
     }
 
     @Published private(set) var state: State = .idle
