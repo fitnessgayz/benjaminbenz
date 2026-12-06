@@ -181,6 +181,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     // Optional for decoding recovery files written before explicit set logging.
     let loggedSetsOnly: Bool?
     let isWatchImport: Bool?
+    var clearedSetIDs: Set<UUID>? = nil
 
     init(
         clientEmail: String,
@@ -310,6 +311,7 @@ struct OfflineWorkoutSession: Codable, Equatable {
     }
 
     var saveValidationMessage: String? {
+        if clearedSetIDs != nil, !isFinished, loggableSets.isEmpty { return nil }
         let eligible = loggableWorkoutSets
         if eligible.contains(where: { $0.setType == .timed && (Double($0.duration) ?? 0) <= 0 }) {
             return "Enter a duration for every timed set before saving."
@@ -430,9 +432,13 @@ actor OfflineWorkoutRepository {
         let queueKey = session.stableSessionID.uuidString.lowercased()
         if let existing = container.queue[queueKey],
            existing.updatedAt > session.updatedAt || (existing.isFinished && !session.isFinished) { return }
-        container.queue[queueKey] = session
+        var queuedSession = session
+        if let pendingClear = container.queue[queueKey]?.clearedSetIDs {
+            queuedSession.clearedSetIDs = pendingClear.union(session.clearedSetIDs ?? [])
+        }
+        container.queue[queueKey] = queuedSession
         if container.drafts[session.id].map({ $0.updatedAt <= session.updatedAt }) ?? true {
-            container.drafts[session.id] = session
+            container.drafts[session.id] = queuedSession
         }
         if session.isWatchImport == true {
             // Persist the receipt identity with the queue in the same disk write.
@@ -921,6 +927,12 @@ final class WorkoutOfflineSyncStore: ObservableObject {
         await enqueueAndSync(session, deferNetworkSync: true)
     }
 
+    func clearWorkoutProgress(_ snapshot: OfflineWorkoutSession, setIDs: Set<UUID>) async -> OfflineWorkoutSaveResult {
+        var session = snapshot
+        session.clearedSetIDs = setIDs
+        return await enqueueAndSync(session, deferNetworkSync: true)
+    }
+
     private func enqueueAndSync(
         _ session: OfflineWorkoutSession,
         deferNetworkSync: Bool,
@@ -1218,8 +1230,22 @@ final class WorkoutOfflineSyncStore: ObservableObject {
 
         let deletionCandidateIDs = session.remoteDeletionCandidateIDs(from: remoteRecords.compactMap(\.setID))
         for record in remoteRecords {
-            guard let setID = record.setID, deletionCandidateIDs.contains(setID),
-                  let updatedAt = record.updatedAt else { continue }
+            guard let setID = record.setID else { continue }
+            if session.clearedSetIDs?.contains(setID) == true {
+                guard record.completedAt == nil, let version = record.updatedAtVersion else { continue }
+                try await client
+                    .from("client_workout_logs")
+                    .delete()
+                    .eq("client_email", value: session.clientEmail)
+                    .eq("session_id", value: session.stableSessionID.uuidString.lowercased())
+                    .eq("set_id", value: setID.uuidString.lowercased())
+                    .is("completed_at", value: nil)
+                    .eq("updated_at", value: version)
+                    .execute()
+                continue
+            }
+            guard deletionCandidateIDs.contains(setID), let updatedAt = record.updatedAt,
+                  session.clearedSetIDs == nil || record.completedAt == nil else { continue }
             let decision = WorkoutConflictResolver.decision(
                 localUpdatedAt: session.updatedAt,
                 baseRemoteUpdatedAt: session.baseRemoteUpdatedAt,

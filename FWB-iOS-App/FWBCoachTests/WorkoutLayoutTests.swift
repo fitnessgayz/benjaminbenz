@@ -147,12 +147,12 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(media.instructions, "First cue\nSecond cue")
     }
 
-    func testClientDockUsesSquadForProfileAndFeed() {
+    func testClientDockUsesSocialForProfileAndFeed() {
         XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .profile, .spotter])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
-        XCTAssertEqual(ClientRootTab.profile.dockTitle, "Squad")
+        XCTAssertEqual(ClientRootTab.profile.dockTitle, "Social")
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
-        XCTAssertEqual(ClientRootTab.workouts.title, "Workout")
+        XCTAssertEqual(ClientRootTab.workouts.title, "Routine")
     }
 
     func testSecondaryDestinationsStayOutOfPrimaryDock() {

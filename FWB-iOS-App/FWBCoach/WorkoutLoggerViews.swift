@@ -1180,14 +1180,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var duoLayout = ClientDuoLayout()
 
     let workout: Workout
-    let seedSession: WorkoutHistorySession?
+    @State private var seedSession: WorkoutHistorySession?
     let resumeSession: ActiveWorkoutSession?
     let clientEmail: String
     let embedded: Bool
     let suggestedExercises: [Exercise]
     let workoutSelector: WorkoutSelector
     let previewMode: Bool
-    let isGeneratedWorkout: Bool
+    private let openedGeneratedWorkout: Bool
+    private let opensExerciseLog: Bool
     private let squadTemplateOwner: UUID?
     let generatedWarmUpCount: Int?
     let generatedWorkingSetCount: Int?
@@ -1235,7 +1236,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var drafts: [WorkoutSetDraft]
     @State private var sessionWarmUpExercises: [WorkoutWarmUpExercise] = []
     @State private var deferredWorkoutOption: DeferredWorkoutOption?
-    @State private var pendingRepeatSession: WorkoutHistorySession?
+    @State private var didOpenInitialExerciseLog = false
     @State private var isPickingWarmUpExercises = false
     @State private var groupAssignments: [String: WorkoutGroupAssignment]
     @State private var customWorkoutFormat: CustomWorkoutFormat
@@ -1302,6 +1303,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var progressionExercise: Exercise?
     @State private var parityEditingSet: UUID?
     @State private var parityResetPrompt = false
+    @State private var startOverPrompt = false
+    @State private var isStartingOver = false
+    @State private var hasStartedOver = false
     @State private var parityFinishPrompt = false
     @State private var paritySessionStarted = false
     @State private var parityFinishedAt: Date?
@@ -1336,17 +1340,19 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         coachAccountID: UUID? = nil,
         resumeSession: ActiveWorkoutSession? = nil,
         initialWorkoutTitle: String? = nil,
+        opensExerciseLog: Bool = false,
         @ViewBuilder workoutSelector: () -> WorkoutSelector
     ) {
         self.workout = workout
-        self.seedSession = seedSession
+        _seedSession = State(initialValue: seedSession)
         self.resumeSession = resumeSession
         self.clientEmail = clientEmail
         self.embedded = embedded
         self.suggestedExercises = suggestedExercises
         self.workoutSelector = workoutSelector()
         self.previewMode = previewMode
-        self.isGeneratedWorkout = isGeneratedWorkout
+        self.openedGeneratedWorkout = isGeneratedWorkout
+        self.opensExerciseLog = opensExerciseLog
         self.squadTemplateOwner = squadTemplateOwner
         self.generatedWarmUpCount = generatedWarmUpCount
         self.generatedWorkingSetCount = generatedWorkingSetCount
@@ -1717,11 +1723,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                             .font(.body.weight(.semibold))
                             .frame(width: 48, height: 50)
                     }
-                    .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
+                    .buttonStyle(CompactWorkoutFooterButtonStyle(isSecondary: true))
                     .disabled(isDiscardWorkoutDisabled || tourTarget != nil)
                     .accessibilityLabel("Discard Workout")
                     .accessibilityIdentifier("workout.duo.discard")
                     .accessibilityHidden(tourTarget != nil)
+
+                    CompactWorkoutStartOverButton(isDisabled: isStartOverDisabled) { startOverPrompt = true }
 
                     Button { parityRequestFinish() } label: {
                         Label("Finish workout", systemImage: "checkmark")
@@ -1770,7 +1778,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             isFinishing: activeSaveIntent == .finish,
             isFinishDisabled: isFinishWorkoutDisabled,
             isDiscardDisabled: isDiscardWorkoutDisabled,
+            isStartOverDisabled: isStartOverDisabled,
             onDiscard: { exitConfirmation = .discard },
+            onStartOver: { startOverPrompt = true },
             onFinish: { parityRequestFinish() }
         )
         .disabled(isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading)
@@ -2019,10 +2029,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         .sheet(item: $exitConfirmation, onDismiss: completeConfirmedExit, content: workoutExitConfirmation)
         .sheet(item: $compactSetupSection, onDismiss: openDeferredWorkoutOption, content: compactWorkoutSetupSheet)
-        .confirmingRepeatWorkoutGym(session: $pendingRepeatSession, clientEmail: clientEmail) { plan in
-            guard canRepeatPreviousWorkout else { return }
-            openClientWorkout?(.copy(plan))
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
                 WorkoutKeyboardActionBar(
@@ -2083,6 +2089,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             prefillGymFromCheckIn()
             lastAutosavedPersistenceToken = draftPersistenceToken
             didLoadSession = true
+            if opensExerciseLog && !didOpenInitialExerciseLog {
+                didOpenInitialExerciseLog = true
+                if let first = exercises.first {
+                    duoSelectedExerciseID = first.id
+                    requestedOpenExerciseCode = first.code
+                    if inlineCardioGroups.contains(where: { $0.exercises.contains(first) }) {
+                        scrollRequest = WorkoutScrollRequest(target: "workout.inlineCardio")
+                    } else if let group = parityGroups.first(where: { $0.exercises.contains(first) }) {
+                        scrollRequest = WorkoutScrollRequest(target: "workout.parity.\(group.id)")
+                    }
+                }
+            }
             refreshEntryReferenceData()
             if !previewMode { publishWatchWorkout() }
         }
@@ -2556,6 +2574,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 .accessibilityIdentifier("workout.confirmReset")
             Button("Cancel", role: .cancel) {}
         } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
+        .alert("Start this workout over?", isPresented: $startOverPrompt) {
+            Button("Start Over", role: .destructive) { startOverWorkout() }
+                .accessibilityIdentifier("workout.confirmStartOver")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes warm-up, cardio, exercises, and set entries from this workout. Your gym stays selected.")
+        }
         .alert(
             "Exercise complete",
             isPresented: Binding(
@@ -2829,7 +2854,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var isHistoryCopy: Bool {
-        seedSession != nil || workout.focus.hasPrefix(WorkoutHistoryCopyPlan.focusPrefix)
+        !hasStartedOver && (seedSession != nil || workout.focus.hasPrefix(WorkoutHistoryCopyPlan.focusPrefix))
     }
 
     private var usesWorkoutRestDefault: Bool {
@@ -3014,7 +3039,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         case .warmUp:
             openWarmUpPicker()
         case .repeatWorkout(let session):
-            if canRepeatPreviousWorkout { pendingRepeatSession = session }
+            guard canRepeatPreviousWorkout else { return }
+            let plan = WorkoutHistoryCopyPlan(session: session, confirmedGym: WorkoutGym.cleaned(gymName))
+            openClientWorkout?(.copy(plan, opensExerciseLog: true))
         }
     }
 
@@ -4055,7 +4082,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 baseRemoteUpdatedAt: baseRemoteUpdatedAt
             ),
             startedAt: startedAt, entryDate: entryDate, workoutID: workout.id,
-            workoutFocus: workout.focus, workoutFormat: workout.format,
+            workoutFocus: hasStartedOver ? WorkoutLibraryView.customWorkout.focus : workout.focus,
+            workoutFormat: hasStartedOver ? WorkoutLibraryView.customWorkout.format : workout.format,
             isGeneratedWorkout: isGeneratedWorkout, customWorkoutFormatRaw: customWorkoutFormat.rawValue,
             energyBefore: parityEnergyBefore, energyAfter: parityEnergyAfter
         )
@@ -4128,7 +4156,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             parityMessage = "Resume your Apple Watch workout before starting another workout."
             return false
         }
-        if let squadTemplateOwner, !paritySessionStarted {
+        if let squadTemplateOwner, !hasStartedOver, !paritySessionStarted {
             guard AppConfiguration.supabase.auth.currentSession?.user.id == squadTemplateOwner,
                   let activeWorkoutStore, activeWorkoutStore.session == nil,
                   activeWorkoutStore.storageError == nil else {
@@ -4202,6 +4230,62 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var isDiscardWorkoutDisabled: Bool {
         isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading || parityFinishedAt != nil
             || isSyncing
+    }
+
+    private var isStartOverDisabled: Bool {
+        isDiscardWorkoutDisabled || isAutosaving || logStore.completedAt != nil
+            || (exercises.isEmpty && sessionWarmUpExercises.isEmpty)
+    }
+
+    private func startOverWorkout() {
+        guard !isStartOverDisabled else { return }
+        focusedField = nil
+        parityFocusedField = nil
+        gymNameFocused = false
+        let setIDs = Set(drafts.map(\.id))
+        let snapshot = OfflineWorkoutSession(
+            clientEmail: clientEmail, sessionID: sessionID, workoutTemplateID: workout.id,
+            entryDate: dateString, workoutTitle: workout.title, gymName: gymName,
+            gymWasChosen: didChooseWorkoutGym, exercises: [], drafts: [],
+            baseRemoteUpdatedAt: baseRemoteUpdatedAt, loggedSetsOnly: true
+        )
+
+        isStartingOver = true
+        Task { @MainActor in
+            defer { isStartingOver = false }
+            if !previewMode {
+                let result = await offlineSyncStore.clearWorkoutProgress(snapshot, setIDs: setIDs)
+                guard result == .synced || result == .queued else {
+                    parityMessage = "The workout couldn’t be restarted. Try again."
+                    return
+                }
+            }
+            hasStartedOver = true
+            seedSession = nil
+            exercises.removeAll()
+            drafts.removeAll()
+            groupAssignments.removeAll()
+            sessionWarmUpExercises.removeAll()
+            restSecondsOverridesByExerciseCode.removeAll()
+            substitutionOriginals.removeAll()
+            pendingSlotAssignment = nil
+            duoSelectedExerciseID = nil
+            customWorkoutTitle = nil
+            customWorkoutFormat = .single
+            parityEnergyBefore = nil
+            parityEnergyAfter = nil
+            startedAt = Date()
+            lastSuccessfulSave = nil
+            lastSavedExerciseID = nil
+            copiedDraftIDs.removeAll()
+            collapsedCompletedGroups.removeAll()
+            completedExercisePrompt = nil
+            praiseBanner = nil
+            parityMessage = nil
+            prepareParitySession(addMissingWarmUps: false)
+            restoredPersistenceToken = draftRecoveryToken
+            if !previewMode { persistActiveWorkout() }
+        }
     }
 
     private func discardWorkout() {
@@ -4442,7 +4526,11 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var isCustomWorkout: Bool {
-        workout.format.lowercased() == "custom"
+        hasStartedOver || workout.format.lowercased() == "custom"
+    }
+
+    private var isGeneratedWorkout: Bool {
+        openedGeneratedWorkout && !hasStartedOver
     }
 
     private var usesSingleSetCustomDefaults: Bool {
@@ -4450,7 +4538,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var isQuickWorkout: Bool {
-        usesSingleSetCustomDefaults && workout.focus == "Build your own"
+        usesSingleSetCustomDefaults && (hasStartedOver || workout.focus == "Build your own")
     }
 
     private var addsAutomaticWarmUp: Bool {
@@ -4480,7 +4568,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
         guard !muscles.isEmpty else {
             guard let first = exercises.first(where: { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-                return workout.title
+                return hasStartedOver ? WorkoutLibraryView.customWorkout.title : workout.title
             }
             return String(first.name.fwbTitleCased.prefix(70)) + " Workout"
         }
@@ -5578,7 +5666,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var isWorkoutSaveInProgress: Bool {
-        paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil
+        paritySavingGroup != nil || activeSaveIntent != nil || activeExerciseSaveID != nil || isStartingOver
     }
 
     /// Initial restoration and explicit saves lock edits. Background autosave owns an immutable
@@ -5586,7 +5674,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var isWorkoutEntryLocked: Bool { !didLoadSession || isWorkoutSaveInProgress }
 
     private var isWorkoutSetEntryLocked: Bool {
-        !didLoadSession || activeSaveIntent != nil || activeExerciseSaveID != nil
+        !didLoadSession || activeSaveIntent != nil || activeExerciseSaveID != nil || isStartingOver
     }
 
     private var isSyncing: Bool {
@@ -5829,7 +5917,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             lastAutosavedPersistenceToken = persistenceTokenAtSave
 
             if intent == .finish {
-                if let scheduledWorkoutID {
+                if !hasStartedOver, let scheduledWorkoutID {
                     try? CalendarWorkoutStorage.markCompleted(id: scheduledWorkoutID, clientEmail: clientEmail)
                 } else {
                     try? CalendarWorkoutStorage.markMatchingCompleted(
@@ -11546,7 +11634,9 @@ private struct CompactWorkoutFooter: View {
     let isFinishing: Bool
     let isFinishDisabled: Bool
     let isDiscardDisabled: Bool
+    let isStartOverDisabled: Bool
     let onDiscard: () -> Void
+    let onStartOver: () -> Void
     let onFinish: () -> Void
 
     var body: some View {
@@ -11557,6 +11647,7 @@ private struct CompactWorkoutFooter: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
                         discardButton
+                        startOverButton.fixedSize(horizontal: true, vertical: false)
                         finishButton.fixedSize(horizontal: true, vertical: false)
                     }
                     stackedActions
@@ -11567,9 +11658,16 @@ private struct CompactWorkoutFooter: View {
 
     private var stackedActions: some View {
         VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                discardButton
+                startOverButton
+            }
             finishButton
-            discardButton
         }
+    }
+
+    private var startOverButton: some View {
+        CompactWorkoutStartOverButton(isDisabled: isStartOverDisabled, action: onStartOver)
     }
 
     private var discardButton: some View {
@@ -11580,7 +11678,7 @@ private struct CompactWorkoutFooter: View {
         }
         .accessibilityLabel("Discard Workout")
         .accessibilityIdentifier("workout.discard")
-        .buttonStyle(CompactWorkoutFooterButtonStyle(discard: true))
+        .buttonStyle(CompactWorkoutFooterButtonStyle(isSecondary: true))
         .disabled(isDiscardDisabled || firstWorkoutTourTarget != nil)
         .accessibilityHidden(firstWorkoutTourTarget != nil)
     }
@@ -11600,10 +11698,34 @@ private struct CompactWorkoutFooter: View {
             .padding(.vertical, 4)
             .frame(minWidth: 44, minHeight: max(44, controlHeight))
         }
-        .buttonStyle(CompactWorkoutFooterButtonStyle(discard: false))
+        .buttonStyle(CompactWorkoutFooterButtonStyle(isSecondary: false))
         .disabled(isFinishDisabled || firstWorkoutTourTarget != nil)
         .accessibilityIdentifier("workout.finish")
         .firstWorkoutTourAnchor(.finish)
+        .accessibilityHidden(firstWorkoutTourTarget != nil)
+    }
+}
+
+private struct CompactWorkoutStartOverButton: View {
+    @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
+    @ScaledMetric(relativeTo: .body) private var controlHeight: CGFloat = 46
+
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Start Over", systemImage: "arrow.counterclockwise")
+                .font(.subheadline.weight(.bold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .frame(minWidth: 44, minHeight: max(44, controlHeight))
+        }
+        .buttonStyle(CompactWorkoutFooterButtonStyle(isSecondary: true))
+        .disabled(isDisabled || firstWorkoutTourTarget != nil)
+        .accessibilityIdentifier("workout.startOver")
         .accessibilityHidden(firstWorkoutTourTarget != nil)
     }
 }
@@ -11612,21 +11734,21 @@ private struct CompactWorkoutFooterButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.firstWorkoutTourTarget) private var firstWorkoutTourTarget
 
-    let discard: Bool
+    let isSecondary: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return configuration.label
-            .foregroundStyle(discard ? Color.fwbFocus : Color.fwbBrandPrimaryInk)
-            .background(discard ? Color.fwbSurfaceSoft : Color.fwbAccentFill, in: shape)
+            .foregroundStyle(isSecondary ? Color.fwbFocus : Color.fwbBrandPrimaryInk)
+            .background(isSecondary ? Color.fwbSurfaceSoft : Color.fwbAccentFill, in: shape)
             .overlay {
-                if discard {
+                if isSecondary {
                     shape.strokeBorder(Color.fwbBorder, lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
             .contentShape(shape)
-            .opacity(isEnabled || (!discard && firstWorkoutTourTarget == .finish)
+            .opacity(isEnabled || (!isSecondary && firstWorkoutTourTarget == .finish)
                 ? (configuration.isPressed ? 0.84 : 1) : 0.55)
     }
 }

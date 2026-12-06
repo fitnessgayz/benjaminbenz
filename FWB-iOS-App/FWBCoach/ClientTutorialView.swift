@@ -53,10 +53,10 @@ struct ClientTutorialVideoView: View {
                 DisclosureGroup("Read the walkthrough", isExpanded: $showsTranscript) {
                     VStack(alignment: .leading, spacing: 12) {
                         walkthroughStep("Home", "Start your next workout, check in at your gym, or reopen your last workout.")
-                        walkthroughStep("Workout", "Start a workout or browse and open saved routines in My Routines.")
+                        walkthroughStep("Routine", "Start a workout or browse and open saved routines in My Routines.")
                         walkthroughStep("Log Workout", "Enter your weight and reps, check off each set, then tap Finish Workout to save the session.")
-                        walkthroughStep("Workout history", "Open Squad → Profile → Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
-                        walkthroughStep("Squad", "Open Profile for your training history, or switch to Feed for Messages and Squad Activity.")
+                        walkthroughStep("Workout history", "Open Social → Profile → Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
+                        walkthroughStep("Social", "Open Profile for your training history, or switch to Feed for Messages and Squad Activity.")
                         walkthroughStep("Spotter", "Swipe up or down in Discover to browse workout partners. Open Groups to find clubs in your city.")
                     }
                     .padding(.vertical, 10)
@@ -428,11 +428,11 @@ private struct ClientTutorialPage {
         Self(
             icon: "dumbbell.fill",
             title: "Open Workout",
-            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Workout → My Routines → Trainer Program.",
+            message: "Start Workout on Home opens your next workout. If your membership includes coaching, find assigned workouts in Routine → My Routines → Trainer Program.",
             atariPose: .smallDumbbell,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume Workout on Home or Workout to continue your saved draft."),
-                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Squad → Profile → Workout History, choose a session, and tap Repeat Workout to start it again.")
+                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Social → Profile → Workout History, choose a session, and tap Repeat Workout to start it again.")
             ]
         ),
         Self(
@@ -508,7 +508,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "calendar.badge.plus",
             title: "Generate a weekly plan",
-            message: "Open Workout Tools → GRUNTR Trainer → Generate Workout Plan. Choose your preferences and review the schedule. Find your saved plan in Workout → My Routines."
+            message: "Open Workout Tools → GRUNTR Trainer → Generate Workout Plan. Choose your preferences and review the schedule. Find your saved plan in Routine → My Routines."
         ),
         Self(
             icon: "sparkles",
@@ -518,13 +518,13 @@ private struct ClientTutorialPage {
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Open Squad → Profile → Workout History. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
+            message: "Open Social → Profile → Workout History. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
             destinations: [
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
                 .init(icon: "pencil", title: "Correct a result", detail: "On your own completed workout, tap the pencil next to an editable set to correct it."),
                 .init(icon: "square.and.arrow.up", title: "Import workout history", detail: "Choose a Hevy, Fitbod, or compatible CSV file. Review the workout count and weight unit before importing."),
                 .init(icon: "arrow.clockwise", title: "Repeat a session", detail: "Tap Repeat Workout on a saved workout to start a fresh session now."),
-                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it in Workout → My Routines."),
+                .init(icon: "bookmark", title: "Save a routine for later", detail: "Tap Save as Routine in a workout log. Find it in Routine → My Routines."),
                 .init(icon: "heart.fill", title: "Apple Health workouts", detail: "Connected Apple Health workouts can also appear in Workout History when you allow imports.")
             ]
         ),
@@ -595,8 +595,8 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
     let icon: String
 
     static let all: [Self] = [
-        .init(id: .start, title: "Start in Workout",
-              instruction: "Open Workout and tap Start Workout to build your own. Or use Start Workout on Home to open your next workout.",
+        .init(id: .start, title: "Start in Routine",
+              instruction: "Open Routine and tap Start Workout to build your own. Or use Start Workout on Home to open your next workout.",
               icon: "play.circle"),
         .init(id: .setup, title: "Set up your exercises",
               instruction: "Tap Add Your First Exercise, or Add Exercise if you already have a list. Open Workout Options if you want to change the format, add a warm-up, or log cardio.",
@@ -611,7 +611,7 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
               instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
         .init(id: .review, title: "Find it in Workout History",
-              instruction: "Open Squad → Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",
+              instruction: "Open Social → Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",
               icon: "list.bullet.clipboard")
     ]
 }

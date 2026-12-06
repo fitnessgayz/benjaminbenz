@@ -544,6 +544,35 @@ final class FeedbackParityTests: XCTestCase {
         XCTAssertEqual(recovery, finished)
     }
 
+    func testStartOverCarriesClearedSetsThroughTheNextOfflineSave() async throws {
+        let repository = OfflineWorkoutRepository(inMemory: true)
+        let sessionID = UUID()
+        let oldSet = WorkoutSetDraft(exercise: exercise, setNumber: 1, weight: "55", reps: "8", isCompleted: true)
+        let oldProgress = makeSession(drafts: [oldSet], sessionID: sessionID, isFinished: false)
+        var cleared = makeSession(drafts: [], sessionID: sessionID,
+            updatedAt: oldProgress.updatedAt.addingTimeInterval(1), loggedSetsOnly: true, isFinished: false)
+        cleared.clearedSetIDs = [oldSet.id]
+        let finished = makeSession(sessionID: sessionID, updatedAt: cleared.updatedAt.addingTimeInterval(1))
+
+        XCTAssertNil(cleared.saveValidationMessage)
+        try await repository.enqueue(oldProgress)
+        try await repository.enqueue(cleared)
+        let recovered = await repository.draft(id: cleared.id)
+        XCTAssertTrue(recovered?.restoredDrafts.isEmpty == true)
+        try await repository.enqueue(finished)
+
+        let queued = await repository.queuedSessions()
+        XCTAssertEqual(queued.count, 1)
+        let upload = try XCTUnwrap(queued.first)
+        XCTAssertEqual(upload.clearedSetIDs, [oldSet.id])
+        XCTAssertEqual(upload.loggableSets, finished.loggableSets)
+        try await repository.removeQueuedSession(
+            sessionID: sessionID, syncedUpdatedAt: upload.updatedAt, syncedSnapshot: upload, clearDraft: true
+        )
+        let recoveryAfterSync = await repository.draft(id: finished.id)
+        XCTAssertNil(recoveryAfterSync)
+    }
+
     func testTwoSameDaySessionsRemainQueuedAndFinishingOlderPreservesNewDraft() async throws {
         let repository = OfflineWorkoutRepository(inMemory: true)
         let first = makeSession(updatedAt: Date(timeIntervalSince1970: 1_800_000_000))

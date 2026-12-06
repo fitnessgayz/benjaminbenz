@@ -24,13 +24,13 @@ enum ClientRootTab: String, CaseIterable, Codable, Hashable, Identifiable {
     static let dockTabs: [Self] = [.today, .workouts, .profile, .spotter]
 
     var id: String { rawValue }
-    var dockTitle: String { self == .profile ? "Squad" : title }
+    var dockTitle: String { self == .profile ? Self.community.title : title }
     var dockIcon: some View { (self == .profile ? Self.community : self).dockGlyph }
 
     var title: String {
         switch self {
         case .today: return "Home"
-        case .workouts: return "Workout"
+        case .workouts: return "Routine"
         case .spotter: return "Spotter"
         case .logs: return "Logs"
         case .progress: return "Progress"
@@ -213,7 +213,7 @@ private struct ClientNavigationTabIsSelectedKey: EnvironmentKey {
 
 enum ClientWorkoutRoute {
     case resume(ActiveWorkoutSession)
-    case copy(WorkoutHistoryCopyPlan)
+    case copy(WorkoutHistoryCopyPlan, opensExerciseLog: Bool = false)
     case squadTemplate(Workout, owner: UUID)
     case start(Workout)
     case scheduled(CalendarWorkoutEntry, date: Date)
@@ -438,13 +438,14 @@ struct ClientRootView: View {
                                             resumeSession: session
                                         ) { EmptyView() }
                                         .fwbInlinePageTitle(Text("Log Workout"))
-                                    case .copy(let plan):
+                                    case .copy(let plan, let opensExerciseLog):
                                         WorkoutLoggingView(
                                             workout: plan.workout,
                                             clientEmail: account.email,
                                             seedSession: plan.session,
                                             confirmedRepeatGym: plan.confirmedGym,
-                                            previewMode: programStore.isPreview
+                                            previewMode: programStore.isPreview,
+                                            opensExerciseLog: opensExerciseLog
                                         ) { EmptyView() }
                                         .id(plan.id)
                                         .fwbInlinePageTitle(Text("Log Workout"))
@@ -842,7 +843,7 @@ struct ClientRootView: View {
                 profilePhoto: profilePhotoStore,
                 dailyReadiness: dailyReadiness,
                 gymCheckIn: gymCheckIn,
-                pageTitle: "Squad"
+                pageTitle: ClientRootTab.community.title
             )
                 .safeAreaInset(edge: .top, spacing: 0) { squadSections }
                 .toolbar { squadToolbar }

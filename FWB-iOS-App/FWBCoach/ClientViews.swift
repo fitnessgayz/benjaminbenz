@@ -1234,7 +1234,7 @@ struct WorkoutLibraryView: View {
         libraryContent
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.fwbBackground.ignoresSafeArea())
-        .fwbInlinePageTitle(Text("Workout"))
+        .fwbInlinePageTitle(Text(ClientRootTab.workouts.title))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .refreshable {
             await store.reload()
@@ -1281,7 +1281,7 @@ struct WorkoutLibraryView: View {
                     : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                 layout {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Workout")
+                        Text(ClientRootTab.workouts.title)
                             .fwbPageTitleHighlight()
                             .font(FWBFont.title.weight(.bold))
                             .foregroundStyle(Color.fwbWarmWhite)

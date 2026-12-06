@@ -510,7 +510,7 @@ struct WorkoutProgramDetailView: View {
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .accessibilityIdentifier("workout.program.save")
-                    Text("Find your saved plan in Workout → My Routines. You can schedule sessions from the Workout Calendar in Workout Tools.")
+                    Text("Find your saved plan in Routine → My Routines. You can schedule sessions from the Workout Calendar in Workout Tools.")
                         .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
                 }
                 .padding(FWBLayout.pagePadding)
@@ -680,7 +680,7 @@ struct PlannedRoutinesView: View {
                         Label("Saved \(routine.title) to My Routines", systemImage: "checkmark.circle.fill")
                             .font(FWBFont.subheadline.weight(.semibold))
                             .foregroundStyle(Color.fwbSuccessText)
-                        Text("Find it in Workout → My Routines.")
+                        Text("Find it in Routine → My Routines.")
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }

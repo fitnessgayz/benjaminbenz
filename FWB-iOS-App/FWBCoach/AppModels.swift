@@ -1611,6 +1611,7 @@ struct WorkoutLogRecord: Decodable, Equatable {
     let source: String
     let sourceVersion: Int
     let updatedAt: Date?
+    let updatedAtVersion: String?
     let completedAt: Date?
     let effortScale: WorkoutEffortScale?
     let effortValue: Double?
@@ -1654,7 +1655,8 @@ struct WorkoutLogRecord: Decodable, Equatable {
         exerciseOrder = try container.decodeIfPresent(Int.self, forKey: .exerciseOrder)
         source = try container.decodeIfPresent(String.self, forKey: .source) ?? "legacy"
         sourceVersion = try container.decodeIfPresent(Int.self, forKey: .sourceVersion) ?? 0
-        updatedAt = ContinuityDateCoding.date(from: try container.decodeIfPresent(String.self, forKey: .updatedAt))
+        updatedAtVersion = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        updatedAt = ContinuityDateCoding.date(from: updatedAtVersion)
         completedAt = ContinuityDateCoding.date(from: try container.decodeIfPresent(String.self, forKey: .completedAt))
         effortScale = try container.decodeIfPresent(WorkoutEffortScale.self, forKey: .effortScale)
         effortValue = try container.decodeIfPresent(Double.self, forKey: .effortValue)

@@ -254,7 +254,7 @@ struct ClientCommunityView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
-        .fwbInlinePageTitle(Text(isSocialRoot ? "Squad" : "Community"))
+        .fwbInlinePageTitle(Text(isSocialRoot ? ClientRootTab.community.title : "Community"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .task {
             await community.load()
