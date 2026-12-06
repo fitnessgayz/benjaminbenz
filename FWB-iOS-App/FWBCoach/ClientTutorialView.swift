@@ -55,7 +55,7 @@ struct ClientTutorialVideoView: View {
                         walkthroughStep("Home", "Start your next workout, check in at your gym, or reopen your last workout.")
                         walkthroughStep("Workout", "Start a workout, open My Routines, or browse routines in Workout Tools.")
                         walkthroughStep("Log Workout", "Enter your weight and reps, check off each set, then tap Finish Workout to save the session.")
-                        walkthroughStep("Workout history", "From Profile, open Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
+                        walkthroughStep("Workout history", "Open Squad → Profile → Workout History and select a past workout. Tap Analyze Workout for next-session suggestions.")
                         walkthroughStep("Squad", "Open Profile for your training history, or switch to Feed for Messages and Squad Activity.")
                         walkthroughStep("Spotter", "Swipe up or down in Discover to browse workout partners. Open Groups to find clubs in your city.")
                     }
@@ -432,7 +432,7 @@ private struct ClientTutorialPage {
             atariPose: .smallDumbbell,
             destinations: [
                 .init(icon: "arrow.uturn.backward", title: "Resume your workout", detail: "Tap Resume Workout on Home or Workout to continue your saved draft."),
-                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Profile → Workout History, choose a session, and tap Repeat Workout to start it again.")
+                .init(icon: "arrow.clockwise", title: "Repeat a previous workout", detail: "Open Squad → Profile → Workout History, choose a session, and tap Repeat Workout to start it again.")
             ]
         ),
         Self(
@@ -518,7 +518,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "list.bullet.clipboard",
             title: "Review your workout logs",
-            message: "Open Profile → Workout History. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
+            message: "Open Squad → Profile → Workout History. Pick a workout from the calendar or list to see the session, or open an exercise to compare past results.",
             destinations: [
                 .init(icon: "calendar", title: "Find a saved workout", detail: "Tap a filled calendar date or search your training logs by exercise."),
                 .init(icon: "pencil", title: "Correct a result", detail: "On your own completed workout, tap the pencil next to an editable set to correct it."),
@@ -611,7 +611,7 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
               instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
         .init(id: .review, title: "Find it in Workout History",
-              instruction: "Open Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",
+              instruction: "Open Squad → Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",
               icon: "list.bullet.clipboard")
     ]
 }

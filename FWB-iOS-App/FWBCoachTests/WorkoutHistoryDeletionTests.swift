@@ -1026,6 +1026,6 @@ final class WorkoutLoggingGuideStepTests: XCTestCase {
         XCTAssertTrue(finish.contains("Finish Later"))
         XCTAssertTrue(finish.contains("Save and leave"))
         XCTAssertTrue(finish.contains("Resume Workout"))
-        XCTAssertTrue(steps.last?.instruction.contains("Profile → Logs") == true)
+        XCTAssertTrue(steps.last?.instruction.contains("Squad → Profile → Workout History") == true)
     }
 }

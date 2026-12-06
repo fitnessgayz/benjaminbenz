@@ -147,9 +147,10 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertEqual(media.instructions, "First cue\nSecond cue")
     }
 
-    func testClientDockKeepsGymSearchInsideWorkouts() {
-        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .community, .profile, .spotter])
+    func testClientDockUsesSquadForProfileAndFeed() {
+        XCTAssertEqual(ClientRootTab.dockTabs, [.today, .workouts, .profile, .spotter])
         XCTAssertEqual(Set(ClientRootTab.dockTabs.map(\.id)).count, ClientRootTab.dockTabs.count)
+        XCTAssertEqual(ClientRootTab.profile.dockTitle, "Squad")
         XCTAssertEqual(ClientRootTab.notifications.title, "Settings")
         XCTAssertEqual(ClientRootTab.workouts.title, "Workout")
     }
@@ -168,15 +169,15 @@ final class WorkoutLayoutTests: XCTestCase {
 
     func testClientDockCanHideShowReorderAndAlwaysKeepsProfile() {
         var layout = ClientDockLayout.default
-        layout.hide(.community)
+        layout.hide(.workouts)
         layout.hide(.profile)
-        XCTAssertEqual(layout.visible, [.today, .workouts, .profile, .spotter])
-        XCTAssertEqual(layout.hidden, [.community])
+        XCTAssertEqual(layout.visible, [.today, .profile, .spotter])
+        XCTAssertEqual(layout.hidden, [.workouts])
 
-        layout.moveVisible(from: IndexSet(integer: 1), to: 0)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .profile, .spotter])
-        layout.show(.community)
-        XCTAssertEqual(layout.visible, [.workouts, .today, .community, .profile, .spotter])
+        layout.moveVisible(from: IndexSet(integer: 2), to: 0)
+        XCTAssertEqual(layout.visible, [.spotter, .today, .profile])
+        layout.show(.workouts)
+        XCTAssertEqual(layout.visible, [.spotter, .today, .workouts, .profile])
         XCTAssertTrue(layout.hidden.isEmpty)
     }
 
@@ -188,19 +189,23 @@ final class WorkoutLayoutTests: XCTestCase {
         let firstAccount = UUID()
         let secondAccount = UUID()
         let first = ClientDockPreferences(accountID: firstAccount, defaults: defaults)
-        first.hide(.community)
-        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.community])
+        first.hide(.workouts)
+        XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout.hidden, [.workouts])
         XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, .default)
 
-        let previousDefault = ClientDockLayout(visible: ClientDockLayout.previousDefaultOrder, hidden: [])
-        defaults.set(try JSONEncoder().encode(previousDefault), forKey: "fwb.clientDockLayout.v1.\(secondAccount.uuidString.lowercased())")
+        let legacyDefault = try JSONSerialization.data(withJSONObject: [
+            "visible": ClientDockLayout.previousDefaultOrder.map(\.rawValue),
+            "hidden": [String]()
+        ])
+        defaults.set(legacyDefault, forKey: "fwb.clientDockLayout.v1.\(secondAccount.uuidString.lowercased())")
         let migrated = ClientDockPreferences(accountID: secondAccount, defaults: defaults)
         XCTAssertEqual(migrated.layout, .default)
-        migrated.moveVisible(from: IndexSet(integer: 4), to: 2)
-        XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout, previousDefault)
+        migrated.moveVisible(from: IndexSet(integer: 3), to: 2)
+        XCTAssertEqual(ClientDockPreferences(accountID: secondAccount, defaults: defaults).layout.visible,
+                       [.today, .workouts, .spotter, .profile])
 
         let repaired = ClientDockLayout(visible: [.workouts, .workouts, .logs, .progress], hidden: [.notifications, .today, .profile])
-        XCTAssertEqual(repaired.visible, [.workouts, .community, .profile, .spotter])
+        XCTAssertEqual(repaired.visible, [.workouts, .profile, .spotter])
         XCTAssertEqual(repaired.hidden, [.today])
         first.reset()
         XCTAssertEqual(ClientDockPreferences(accountID: firstAccount, defaults: defaults).layout, .default)
