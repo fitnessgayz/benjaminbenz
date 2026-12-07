@@ -4,6 +4,47 @@ import ImageIO
 import Supabase
 import UIKit
 
+struct SpotterTrainerProfile: Codable, Equatable {
+    static let textLimit = 600
+    static let experienceRange = 0...80
+
+    var certifications = ""
+    var yearsExperience: Int?
+    var specialties = ""
+    var gymAffiliations = ""
+    var trainingLocations = ""
+    var availability = ""
+    var directConnections = false
+    var showTrainerProfile: Bool?
+
+    var isVisible: Bool { showTrainerProfile != false }
+
+    enum CodingKeys: String, CodingKey {
+        case certifications, specialties, availability
+        case yearsExperience = "years_experience"
+        case gymAffiliations = "gym_affiliations"
+        case trainingLocations = "training_locations"
+        case directConnections = "direct_connections"
+        case showTrainerProfile = "show_trainer_profile"
+    }
+
+    var isValid: Bool {
+        [certifications, specialties, gymAffiliations, trainingLocations, availability]
+            .allSatisfy { $0.unicodeScalars.count <= Self.textLimit }
+            && (yearsExperience.map(Self.experienceRange.contains) ?? true)
+    }
+
+    var trimmed: Self {
+        var profile = self
+        profile.certifications = certifications.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.specialties = specialties.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.gymAffiliations = gymAffiliations.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.trainingLocations = trainingLocations.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.availability = availability.trimmingCharacters(in: .whitespacesAndNewlines)
+        return profile
+    }
+}
+
 struct SpotterProfile: Codable, Equatable {
     var name = ""
     var about = ""
@@ -21,7 +62,7 @@ struct SpotterProfile: Codable, Equatable {
     var gender = "undisclosed"
     var active = false
     var clubsOnly: Bool?
-
+    var trainerProfile: SpotterTrainerProfile?
 
     enum CodingKeys: String, CodingKey {
         case name, about, goals, preferences, availability, level, gym, zip, radius, frequency, gender, active
@@ -29,6 +70,7 @@ struct SpotterProfile: Codable, Equatable {
         case otherGym = "other_gym"
         case searchArea = "search_area"
         case clubsOnly = "clubs_only"
+        case trainerProfile = "trainer_profile"
     }
 }
 
@@ -50,10 +92,12 @@ struct SpotterMember: Decodable, Identifiable, Equatable {
     let frequency: String
     let gender: String
     let portraitPath: String?
+    var trainerProfile: SpotterTrainerProfile? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, about, goals, preferences, availability, level, gym, frequency, gender
         case portraitPath = "portrait_path"
+        case trainerProfile = "trainer_profile"
     }
 }
 
@@ -261,6 +305,7 @@ struct SpotterDiscoveryFilters: Codable, Equatable {
     var goals: [String] = []
     var days: [SpotterAvailabilityDay] = []
     var periods: [SpotterAvailabilityPeriod] = []
+    var trainersOnly: Bool?
 
     var requiresFilteredSearch: Bool {
         photosOnly || !gym.isEmpty || !goals.isEmpty || !days.isEmpty || !periods.isEmpty
@@ -269,6 +314,7 @@ struct SpotterDiscoveryFilters: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case gender, gym, goals, days, periods
         case photosOnly = "photos_only"
+        case trainersOnly = "trainers_only"
     }
 }
 
@@ -371,8 +417,8 @@ struct SpotterProfileDetails: Decodable, Equatable {
 @MainActor
 final class SpotterStore: ObservableObject {
     static let waiverVersion = "spotter-waiver-v1"
-    static let outsidePilotMessage = "Workout partner matching isn’t available in your area yet. You can still join city clubs."
-    static let invalidTrainingZIPMessage = "Enter a valid U.S. training ZIP."
+    nonisolated static let outsidePilotMessage = "Workout partner matching isn’t available in your area yet. You can still join city clubs."
+    nonisolated static let invalidTrainingZIPMessage = "Enter a valid U.S. training ZIP."
     static let clubWaiverVersion = "spotter-club-waiver-v1"
     static let clubPostLimit = 1_000
     static let messageLimit = 1_000
@@ -497,7 +543,9 @@ final class SpotterStore: ObservableObject {
         }
 
         func encode(to encoder: Encoder) throws {
-            try profile.encode(to: encoder)
+            var editableProfile = profile
+            editableProfile.trainerProfile = nil
+            try editableProfile.encode(to: encoder)
             if adult || waiverVersion != nil {
                 var consent = encoder.container(keyedBy: CodingKeys.self)
                 try consent.encode(adult, forKey: .adult)
@@ -534,13 +582,21 @@ final class SpotterStore: ObservableObject {
             sample.searchArea = "radius"
             sample.radius = 10
         }
+        let auditTrainer = ProcessInfo.processInfo.arguments.contains("--spotter-audit-trainer")
+            ? SpotterTrainerProfile(certifications: "NASM Certified Personal Trainer", yearsExperience: 8,
+                                    specialties: "Strength and mobility", gymAffiliations: "Northside Strength",
+                                    trainingLocations: "Gym, outdoors, and online", availability: "Weekday evenings",
+                                    directConnections: true)
+            : nil
+        sample.trainerProfile = auditTrainer
         applyProfile(sample)
         let member = SpotterMember(
             id: UUID(), name: "Mateo",
             about: "I usually train after work and like sticking to a steady lifting schedule.",
             goals: ["Build strength"], preferences: ["A regular workout buddy", "Accountability"],
             availability: ["Weekday evenings"], level: "Intermediate", gym: "I have a gym membership",
-            frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo"
+            frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo",
+            trainerProfile: auditTrainer
         )
         members = [member]
         if previewsNearbyList {
@@ -624,6 +680,9 @@ final class SpotterStore: ObservableObject {
     }
 
     func refresh() async {
+        #if DEBUG
+        if isGlassAudit { return }
+        #endif
         guard !isWorking else { return }
         let requestID = UUID()
         profileRequestID = requestID
@@ -715,6 +774,99 @@ final class SpotterStore: ObservableObject {
         }
     }
 
+    enum TrainerLocationError: LocalizedError {
+        case invalidZIP, outsidePilot, radiusUnavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidZIP: SpotterStore.invalidTrainingZIPMessage
+            case .outsidePilot: SpotterStore.outsidePilotMessage
+            case .radiusUnavailable: "Radius search is unavailable for this ZIP. Choose Same ZIP in Nearby filters first."
+            }
+        }
+    }
+
+    func saveTrainerProfile(_ draft: SpotterTrainerProfile, trainingZIP: String) async throws {
+        struct TrainerInput: Encodable {
+            let profile: SpotterTrainerProfile
+            let zip: String
+
+            func encode(to encoder: Encoder) throws {
+                var fields = profile
+                fields.showTrainerProfile = nil
+                try fields.encode(to: encoder)
+                var location = encoder.container(keyedBy: CodingKeys.self)
+                try location.encode(zip, forKey: .trainingZIP)
+            }
+
+            enum CodingKeys: String, CodingKey { case trainingZIP = "training_zip" }
+        }
+        struct Parameters: Encodable { let p_details: TrainerInput }
+
+        let details = draft.trimmed
+        let zip = trainingZIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard zip.utf8.count == 5, zip != "00000", zip.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw TrainerLocationError.invalidZIP
+        }
+        guard !isWorking, profile?.trainerProfile != nil, details.isValid else {
+            throw SpotterError.notConfirmed
+        }
+        #if DEBUG
+        if isGlassAudit, var current = profile {
+            current.trainerProfile = details
+            current.zip = zip
+            applyProfileMutation(current)
+            return
+        }
+        #endif
+        isWorking = true
+        defer { isWorking = false }
+        let confirmed: Bool
+        do {
+            confirmed = try await rpc("spotter_save_trainer_profile", params: Parameters(
+                p_details: TrainerInput(profile: details, zip: zip)
+            ))
+        } catch let error as PostgrestError where error.code == "22023" {
+            switch error.details {
+            case SpotterMatchingEligibility.invalidZIP.rawValue: throw TrainerLocationError.invalidZIP
+            case SpotterMatchingEligibility.outsidePilot.rawValue: throw TrainerLocationError.outsidePilot
+            default:
+                if error.message.hasPrefix("Radius search is unavailable") { throw TrainerLocationError.radiusUnavailable }
+                throw error
+            }
+        }
+        guard confirmed, var updated = profile, let saved = updated.trainerProfile else {
+            throw SpotterError.notConfirmed
+        }
+        updated.trainerProfile = details
+        updated.trainerProfile?.showTrainerProfile = saved.showTrainerProfile
+        updated.zip = zip
+        applyProfileMutation(updated)
+    }
+
+    func setTrainerProfileVisibility(_ isVisible: Bool) async throws {
+        struct Parameters: Encodable { let p_visible: Bool }
+
+        guard !isWorking, var current = profile, current.trainerProfile != nil else {
+            throw SpotterError.notConfirmed
+        }
+        #if DEBUG
+        if isGlassAudit {
+            current.trainerProfile?.showTrainerProfile = isVisible
+            applyProfileMutation(current)
+            return
+        }
+        #endif
+        isWorking = true
+        defer { isWorking = false }
+        let confirmed: Bool = try await rpc("spotter_set_trainer_profile_visibility", params: Parameters(p_visible: isVisible))
+        guard confirmed, var updated = profile, updated.trainerProfile != nil else {
+            throw SpotterError.notConfirmed
+        }
+        updated.trainerProfile?.showTrainerProfile = isVisible
+        applyProfileMutation(updated)
+    }
+
     func refreshMembers(filters: SpotterDiscoveryFilters) async {
         guard profile?.active == true else { return }
         if filters != memberFilters { members = [] }
@@ -738,7 +890,9 @@ final class SpotterStore: ObservableObject {
             let p_filters: SpotterDiscoveryFilters
             let p_offset: Int
         }
-        let filters = memberFilters
+        var filters = memberFilters
+        // The trainer filter uses the returned profiles and preserves the backend’s matching order.
+        filters.trainersOnly = nil
         let requestID = UUID()
         membersRequestID = requestID
         isLoadingMembers = true
@@ -1203,6 +1357,15 @@ final class SpotterStore: ObservableObject {
 
     func connect(memberID: UUID) async -> ConnectResult? {
         struct Parameters: Encodable { let p_member_id: UUID }
+        #if DEBUG
+        if isGlassAudit, let member = members.first(where: { $0.id == memberID }),
+           member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true {
+            connections.removeAll { $0.member.id == memberID }
+            connections.append(.init(auditMember: member, direction: .outgoing, status: .accepted))
+            removeFromDiscover(memberID: memberID)
+            return .matched
+        }
+        #endif
         var result: ConnectResult?
         let succeeded = await mutation("Couldn’t save your interest. Try again.") {
             result = try await rpc("spotter_connect_intent", params: Parameters(p_member_id: memberID))

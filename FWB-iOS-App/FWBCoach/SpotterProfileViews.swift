@@ -14,6 +14,7 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
     @State private var isSaving = false
     @State private var busySlot: Int?
     @State private var error: String?
+    @State private var modeError: String?
     @State private var loadID = UUID()
 
     private var isBusy: Bool { isSaving || busySlot != nil }
@@ -22,6 +23,7 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 matchingControls()
+                if let trainer = store.profile?.trainerProfile { profileMode(trainer) }
                 if showsProfileDetails {
                     profileDetailsEditor
                 }
@@ -35,10 +37,16 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
         .fwbInlinePageTitle(Text("Edit Spotter Profile"))
         .interactiveDismissDisabled(isBusy)
         .task(id: loadID) {
-            if showsProfileDetails { await load() }
+            if showsProfileDetails {
+                await store.refresh()
+                guard !Task.isCancelled else { return }
+                await load()
+            }
         }
-        .task {
-            if showsProfileDetails { latestStats = await store.loadShareableStats() }
+        .task(id: store.profile?.trainerProfile?.isVisible) {
+            if showsProfileDetails && store.profile?.trainerProfile?.isVisible != true {
+                latestStats = await store.loadShareableStats()
+            }
         }
     }
 
@@ -47,21 +55,63 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
         if let details {
             heading(details)
             photoEditor(details)
-            SpotterTrainingDetailsFields(details: profileFields)
-            SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
-            SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
-            statsEditor(details)
-            errorLabel
-            Button("Save profile", action: save)
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .disabled(isBusy || !details.isValidTrainingDetails
-                    || !details.isValidAvailability || !details.isValidGyms)
+            if let profile = store.profile, let trainer = profile.trainerProfile, trainer.isVisible {
+                SpotterTrainerEditor(profile: trainer, trainingZIP: profile.zip,
+                                     disabled: busySlot != nil, isSaving: $isSaving) { draft, zip in
+                    try await store.saveTrainerProfile(draft, trainingZIP: zip)
+                    onDone()
+                }
+                errorLabel
+            } else {
+                SpotterTrainingDetailsFields(details: profileFields)
+                SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
+                SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
+                statsEditor(details)
+                errorLabel
+                Button("Save profile", action: save)
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(isBusy || !details.isValidTrainingDetails
+                        || !details.isValidAvailability || !details.isValidGyms)
+            }
         } else if let error {
             Text(error).foregroundStyle(Color.fwbMuted)
             Button("Try again") { loadID = UUID() }
                 .buttonStyle(FWBPrimaryButtonStyle(expands: false))
         } else {
             ProgressView("Loading Spotter profile")
+        }
+    }
+
+    private func profileMode(_ trainer: SpotterTrainerProfile) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Show Trainer Profile", isOn: Binding(
+                get: { store.profile?.trainerProfile?.isVisible == true },
+                set: setTrainerVisibility
+            ))
+            .tint(Color.fwbActionTint)
+            .disabled(isBusy || store.isWorking)
+            .accessibilityIdentifier("spotter.trainer.visibility")
+            Text(trainer.isVisible
+                 ? "Nearby members see your coaching details."
+                 : "Nearby members see your workout-partner profile.")
+                .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            if let modeError {
+                Text(modeError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+        }
+        .padding(14)
+        .fwbCardSurface()
+    }
+
+    private func setTrainerVisibility(_ visible: Bool) {
+        guard !isBusy, store.profile?.trainerProfile?.isVisible != visible else { return }
+        isSaving = true
+        modeError = nil
+        Task {
+            defer { isSaving = false }
+            do { try await store.setTrainerProfileVisibility(visible) }
+            catch is CancellationError { }
+            catch { modeError = "Profile visibility couldn’t be changed. Try again." }
         }
     }
 
@@ -196,6 +246,135 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
             } catch is CancellationError { }
             catch { self.error = "The photo could not be removed. Try again." }
         }
+    }
+}
+
+private struct SpotterTrainerEditor: View {
+    let disabled: Bool
+    @Binding var isSaving: Bool
+    let onSave: @MainActor (SpotterTrainerProfile, String) async throws -> Void
+
+    @State private var draft: SpotterTrainerProfile
+    @State private var years: String
+    @State private var trainingZIP: String
+    @State private var saveError: String?
+
+    init(profile: SpotterTrainerProfile, trainingZIP: String, disabled: Bool, isSaving: Binding<Bool>,
+         onSave: @escaping @MainActor (SpotterTrainerProfile, String) async throws -> Void) {
+        self.disabled = disabled
+        _isSaving = isSaving
+        self.onSave = onSave
+        _draft = State(initialValue: profile)
+        _years = State(initialValue: profile.yearsExperience.map(String.init) ?? "")
+        _trainingZIP = State(initialValue: trainingZIP)
+    }
+
+    private var experienceText: String { years.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validExperience: Bool {
+        experienceText.isEmpty
+            || (Int(experienceText).map(SpotterTrainerProfile.experienceRange.contains) ?? false)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Trainer Questionnaire")
+                .font(FWBFont.headline.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("These details appear on your Spotter trainer profile.")
+                .font(FWBFont.subheadline)
+                .foregroundStyle(Color.fwbMuted)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Training Location").font(FWBFont.subheadline.weight(.semibold))
+                SpotterTrainingZIPField(zip: $trainingZIP, accessibilityID: "spotter.trainer.trainingZIP")
+                Text("Your ZIP is used for matching and is private.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
+            field("Certifications & Education", text: $draft.certifications)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Years Training Clients").font(FWBFont.subheadline.weight(.semibold))
+                TextField("Optional", text: $years)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numberPad)
+                    .accessibilityLabel("Years Training Clients")
+            }
+            field("Coaching Specialties", text: $draft.specialties)
+            field("Gym Affiliations", text: $draft.gymAffiliations)
+            field("Where I Train Clients", text: $draft.trainingLocations)
+            field("Availability", text: $draft.availability)
+            Toggle("Allow Direct Connections", isOn: $draft.directConnections)
+                .tint(Color.fwbActionTint)
+                .accessibilityIdentifier("spotter.trainer.directConnections")
+            Text("Members can start a conversation without waiting for you to connect back.")
+                .font(FWBFont.footnote)
+                .foregroundStyle(Color.fwbMuted)
+            if !draft.isValid || !validExperience {
+                Text("Use 0–80 years and up to 600 characters per field.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
+            }
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.circle")
+                    .font(FWBFont.subheadline).foregroundStyle(Color.fwbRed)
+            }
+            Button(isSaving ? "Saving…" : "Save Trainer Profile", action: save)
+                .buttonStyle(FWBPrimaryButtonStyle())
+                .disabled(!draft.isValid || !validExperience || trainingZIP.utf8.count != 5)
+                .accessibilityIdentifier("spotter.trainer.save")
+        }
+        .disabled(disabled || isSaving)
+    }
+
+    private func field(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(FWBFont.subheadline.weight(.semibold))
+            TextField("Optional", text: text, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...5)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private func save() {
+        guard !isSaving, !disabled, draft.isValid, validExperience else { return }
+        var updates = draft
+        updates.yearsExperience = Int(experienceText)
+        isSaving = true
+        saveError = nil
+        Task {
+            defer { isSaving = false }
+            do { try await onSave(updates, trainingZIP) }
+            catch is CancellationError { }
+            catch let error as SpotterStore.TrainerLocationError { saveError = error.errorDescription }
+            catch { saveError = "Your trainer profile couldn’t be saved. Try again." }
+        }
+    }
+}
+
+private struct SpotterTrainerDetails: View {
+    let profile: SpotterTrainerProfile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !profile.certifications.isEmpty {
+                SpotterProfileField("Certifications & Education", profile.certifications)
+            }
+            if let years = profile.yearsExperience {
+                SpotterProfileField("Years Training Clients", years.formatted())
+            }
+            if !profile.specialties.isEmpty { SpotterProfileField("Coaching Specialties", profile.specialties) }
+            if !profile.gymAffiliations.isEmpty { SpotterProfileField("Gym Affiliations", profile.gymAffiliations) }
+            if !profile.trainingLocations.isEmpty { SpotterProfileField("Where I Train Clients", profile.trainingLocations) }
+            if !profile.availability.isEmpty { SpotterProfileField("Availability", profile.availability) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("spotter.trainer.details")
+    }
+}
+
+private struct SpotterTrainerLabel: View {
+    var body: some View {
+        Text("Personal Trainer")
+            .font(FWBFont.footnote.weight(.semibold))
+            .foregroundStyle(Color.fwbFocus)
     }
 }
 
@@ -784,18 +963,22 @@ struct SpotterOwnProfileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             identity
-            if let details { measurements(details) }
-            if !profile.preferences.isEmpty {
-                SpotterProfileField("Looking for", profile.preferences.joined(separator: " · "))
-            }
-            if !profile.goals.isEmpty {
-                SpotterProfileField("Goals", profile.goals.joined(separator: " · "))
-            }
-            trainingDetails
-            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: profile.availability)
-            if let details {
-                SpotterProfileCommunityFields(details: details)
-                SpotterProfileStats(stats: details.sharedStats)
+            if let trainer = profile.trainerProfile, trainer.isVisible {
+                SpotterTrainerDetails(profile: trainer)
+            } else {
+                if let details { measurements(details) }
+                if !profile.preferences.isEmpty {
+                    SpotterProfileField("Looking for", profile.preferences.joined(separator: " · "))
+                }
+                if !profile.goals.isEmpty {
+                    SpotterProfileField("Goals", profile.goals.joined(separator: " · "))
+                }
+                trainingDetails
+                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: profile.availability)
+                if let details {
+                    SpotterProfileCommunityFields(details: details)
+                    SpotterProfileStats(stats: details.sharedStats)
+                }
             }
             if loadFailed {
                 Text("Spotter couldn’t load your profile details.")
@@ -844,7 +1027,8 @@ struct SpotterOwnProfileView: View {
                 .font(FWBFont.title2.bold())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("spotter.profile.name")
-            if !profile.about.isEmpty {
+            if profile.trainerProfile?.isVisible == true { SpotterTrainerLabel() }
+            if profile.trainerProfile?.isVisible != true && !profile.about.isEmpty {
                 Text(profile.about)
                     .font(FWBFont.body)
                     .foregroundStyle(Color.fwbMuted)
@@ -969,6 +1153,10 @@ struct SpotterMemberProfileView: View {
     }
 
     private var isMatched: Bool { matchedMember != nil }
+    private var trainer: SpotterTrainerProfile? {
+        let value = (matchedMember ?? member).trainerProfile
+        return value?.isVisible == true ? value : nil
+    }
 
     private var visiblePhotos: [SpotterPhoto] {
         (details?.photos ?? [])
@@ -1069,11 +1257,15 @@ struct SpotterMemberProfileView: View {
                     if isMatched { matchedLabel }
                 }
             }
-            SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
-                                       fallback: member.availability, usesBanner: true,
-                                       lookingFor: member.preferences.joined(separator: " · "))
+            if trainer == nil {
+                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
+                                           fallback: member.availability, usesBanner: true,
+                                           lookingFor: member.preferences.joined(separator: " · "))
+            }
             profilePhoto(height: photoHeight)
-            if let matchedMember {
+            if let trainer {
+                SpotterTrainerDetails(profile: trainer)
+            } else if let matchedMember {
                 matchedProfileDetails(matchedMember)
             } else {
                 trainingFields(member)
@@ -1142,14 +1334,17 @@ struct SpotterMemberProfileView: View {
     }
 
     private var nameHeading: some View {
-        Text(member.name)
-            .font(FWBFont.largeTitle.weight(.bold))
-            .foregroundStyle(Color.fwbInk)
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(member.name)
+                .font(FWBFont.largeTitle.weight(.bold))
+                .foregroundStyle(Color.fwbInk)
+                .accessibilityAddTraits(.isHeader)
+            if trainer != nil { SpotterTrainerLabel() }
+        }
     }
 
     private var matchedLabel: some View {
-        Text("Matched")
+        Text(trainer != nil ? "Connected" : "Matched")
             .font(FWBFont.caption.weight(.semibold))
             .foregroundStyle(Color.fwbGoldText)
             .padding(.horizontal, 9)
@@ -1414,6 +1609,7 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
     let name: String
     let goal: String?
     let availability: String?
+    var isTrainer = false
     let action: () -> Void
     @ViewBuilder let portrait: () -> Portrait
 
@@ -1428,6 +1624,7 @@ struct SpotterDiscoveryRow<Portrait: View>: View {
                     Text(name)
                         .font(FWBFont.headline)
                         .foregroundStyle(Color.fwbInk)
+                    if isTrainer { SpotterTrainerLabel() }
                     if let goal, !goal.isEmpty { Text(goal) }
                     if let availability, !availability.isEmpty { Text(availability) }
                 }

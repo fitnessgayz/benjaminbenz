@@ -819,7 +819,7 @@ struct SpotterView: View {
     }
 
     private var canShowDemoProfiles: Bool {
-        !discoveryPreferences.demosAreHidden && !visibleDemoProfiles.isEmpty
+        appliedDiscoveryFilters.trainersOnly != true && !discoveryPreferences.demosAreHidden && !visibleDemoProfiles.isEmpty
     }
 
     private var isShowingDemoProfiles: Bool {
@@ -1184,17 +1184,19 @@ struct SpotterView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Button {
-                profileDestination = nil
-                section = .profile
-                editProfile()
-            } label: {
-                Label("Matching questionnaire", systemImage: "list.bullet.clipboard")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+            if store.profile?.trainerProfile?.isVisible != true {
+                Button {
+                    profileDestination = nil
+                    section = .profile
+                    editProfile()
+                } label: {
+                    Label("Matching questionnaire", systemImage: "list.bullet.clipboard")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .disabled(store.isWorking || (previewMode && !isGlassAudit))
+                .accessibilityIdentifier("spotter.profile.questionnaire")
             }
-            .disabled(store.isWorking || (previewMode && !isGlassAudit))
-            .accessibilityIdentifier("spotter.profile.questionnaire")
 
             Button {
                 showsEditorWaiver = true
@@ -1620,8 +1622,11 @@ struct SpotterView: View {
                 discoveryPeopleCard {
                     ForEach(members) { member in
                         if member.id != members.first?.id { Divider() }
+                        let trainer = member.trainerProfile.flatMap { $0.isVisible ? $0 : nil }
                         SpotterDiscoveryRow(
-                            name: member.name, goal: member.goals.first, availability: member.availability.first,
+                            name: member.name, goal: trainer == nil ? member.goals.first : trainer?.specialties,
+                            availability: trainer == nil ? member.availability.first : trainer?.availability,
+                            isTrainer: trainer != nil,
                             action: { profileDestination = .member(member, fromDiscovery: true) },
                             portrait: { SpotterDiscoveryPortrait(store: store, member: member) }
                         )
@@ -1712,9 +1717,9 @@ struct SpotterView: View {
         SpotterDiscoveryButtonStyle(prominent: false)
     }
 
-    private func connectDiscoveryButton(identifier: String, action: @escaping () -> Void) -> some View {
+    private func connectDiscoveryButton(_ title: String = "Connect", identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label("Connect", systemImage: "person.badge.plus")
+            Label(title, systemImage: "person.badge.plus")
         }
         .buttonStyle(SpotterDiscoveryButtonStyle(prominent: true))
         .disabled(store.isWorking)
@@ -1730,6 +1735,10 @@ struct SpotterView: View {
                 Label("Message", systemImage: "bubble.left")
             }
             .buttonStyle(SpotterDiscoveryButtonStyle(prominent: true))
+        } else if member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true {
+            connectDiscoveryButton("Connect with Trainer", identifier: "spotter.discover.connectTrainer") {
+                connectToMember(member)
+            }
         } else if store.connections.contains(where: {
             $0.member.id == member.id && $0.status == .pending && $0.direction == .outgoing
         }) {
@@ -1739,10 +1748,22 @@ struct SpotterView: View {
             note("They’ll only know if they connect with you too.")
                 .multilineTextAlignment(.center)
             connectDiscoveryButton(identifier: "spotter.discover.connect") {
-                Task {
-                    guard !previewMode, let result = await store.connect(memberID: member.id) else { return }
-                    notice = result == .matched ? "It’s a match!" : "Interest saved."
+                connectToMember(member)
+            }
+        }
+    }
+
+    private func connectToMember(_ member: SpotterMember) {
+        Task {
+            guard !previewMode || isGlassAudit, let result = await store.connect(memberID: member.id) else { return }
+            if member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true, result == .matched {
+                if let connection = acceptedConnections.first(where: { $0.member.id == member.id }) {
+                    openChat(connection.id)
+                } else {
+                    notice = "You’re connected. Open Matches to message this trainer."
                 }
+            } else {
+                notice = result == .matched ? "It’s a match!" : "Interest saved."
             }
         }
     }
@@ -2365,7 +2386,10 @@ struct SpotterView: View {
         // Preserve the backend’s matching order across pages.
         guard loadedDiscoveryScope == discoveryScope else { return [] }
         let excluded = discoveryPreferences.hiddenMembers.union(acceptedConnections.lazy.map(\.member.id))
-        return store.members.filter { !excluded.contains($0.id) }
+        let trainersOnly = appliedDiscoveryFilters.trainersOnly == true
+        return store.members.filter {
+            !excluded.contains($0.id) && (!trainersOnly || $0.trainerProfile?.isVisible == true)
+        }
     }
 
     private var canLoadNextDiscoveryPage: Bool {
@@ -3049,6 +3073,11 @@ private extension SpotterView {
                             .accessibilityIdentifier("spotter.filters.saveError")
                     }
                     SwiftUI.Section {
+                        Toggle("Personal Trainers Only", isOn: Binding(
+                            get: { filters.trainersOnly == true },
+                            set: { filters.trainersOnly = $0 ? true : nil }
+                        ))
+                        .accessibilityIdentifier("spotter.filters.trainersOnly")
                         Toggle("Profiles with a photo only", isOn: $filters.photosOnly)
                             .accessibilityIdentifier("spotter.filters.photosOnly")
                         Picker("Partner gender", selection: partnerGenderSelection) {
