@@ -308,11 +308,32 @@ private struct MessageBubble: View {
         )
     }
 
+    private var weeklyCoachingLink: (range: Range<String.Index>, url: URL)? {
+        guard !account.isCoach, !isOwn, message.senderRole == .coach,
+              let range = message.body.range(
+                of: #"(?<!\S)https://gruntr\.app/weekly-coaching\.html\?week=[0-9]{4}-[0-9]{2}-[0-9]{2}(?=\s|$)"#,
+                options: .regularExpression
+              ),
+              let url = URL(string: String(message.body[range])) else { return nil }
+        return (range, url)
+    }
+
     var body: some View {
         HStack {
             if isOwn { Spacer(minLength: 36) }
             VStack(alignment: .leading, spacing: 7) {
-                if let range = recapLinkRange {
+                if let report = weeklyCoachingLink {
+                    messageText(String(message.body[..<report.range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    Link(destination: report.url) {
+                        Label("View your Weekly Coaching Note", systemImage: "arrow.up.right")
+                            .font(FWBFont.body.weight(.semibold))
+                            .foregroundStyle(Color.fwbActionTint)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("messaging.weeklyCoachingNote")
+                    messageText(String(message.body[report.range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let range = recapLinkRange {
                     messageText(String(message.body[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
                     NavigationLink {
                         WorkoutUnwrappedView(account: account)
@@ -341,7 +362,7 @@ private struct MessageBubble: View {
             .background(isOwn ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(isOwn ? Color.fwbLime.opacity(0.35) : Color.fwbLine))
             if !isOwn { Spacer(minLength: 36) }
-        }.accessibilityElement(children: recapLinkRange == nil ? .combine : .contain)
+        }.accessibilityElement(children: recapLinkRange == nil && weeklyCoachingLink == nil ? .combine : .contain)
     }
 
     @ViewBuilder
