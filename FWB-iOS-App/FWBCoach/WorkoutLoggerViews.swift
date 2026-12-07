@@ -1309,7 +1309,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var completedExercisePrompt: CompletedExercisePrompt?
     @State private var parityRestGroup: String?
     @State private var parityRestRound: Int?
-    @State private var clientRestExerciseCode: String?
+    @State private var clientRestDraftID: UUID?
     @State private var parityMessage: String?
     @State private var parityPRHistory: WorkoutPRHistoryRequest?
     @State private var parityPRLoad: WorkoutPRLoadRequest?
@@ -1546,6 +1546,9 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     }
                     if coachAccountID == nil {
                         restTimerControl.frame(maxWidth: .infinity, alignment: .leading)
+                        if clientRestDraftID == nil && parityFinishedAt == nil {
+                            WorkoutInlineRestTimer(store: restTimerStore)
+                        }
                     }
                     VStack(spacing: 10) {
                         if coachAccountID != nil { paritySessionSummary }
@@ -1606,18 +1609,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if usesDuoWorkoutLayout && canShowWorkoutRestTimer {
-                    WorkoutRestTimerTray(store: restTimerStore)
-                }
-            }
         }
         .background(Color.fwbBackground.ignoresSafeArea())
-    }
-
-    private var canShowWorkoutRestTimer: Bool {
-        coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused
-            && focusedField == nil && parityFocusedField == nil && completedExercisePrompt == nil
     }
 
     private var usesDuoWorkoutLayout: Bool {
@@ -2088,15 +2081,13 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     restTimer: coachAccountID == nil ? restTimerStore : nil
                 )
             } else if coachAccountID == nil && parityFinishedAt == nil && !gymNameFocused && !usesDuoWorkoutLayout {
-                VStack(spacing: 0) {
-                    floatingWorkoutActionBar
-                        .accessibilityHidden(firstWorkoutTourStep != nil)
-                        .allowsHitTesting(firstWorkoutTourStep == nil)
-                    if canShowWorkoutRestTimer {
-                        WorkoutRestTimerTray(store: restTimerStore)
-                    }
-                }
+                floatingWorkoutActionBar
+                    .accessibilityHidden(firstWorkoutTourStep != nil)
+                    .allowsHitTesting(firstWorkoutTourStep == nil)
             }
+        }
+        .onChange(of: drafts.contains { $0.id == clientRestDraftID && $0.isCompleted }) { _, hasLoggedAnchor in
+            if !hasLoggedAnchor, clientRestDraftID != nil { dismissClientSetRest() }
         }
         .task(id: dateString) { await refreshAutoShareFinish() }
         .task(id: dateString) {
@@ -3260,7 +3251,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             }
             ForEach([30, 60, 90, 120, 180], id: \.self) { seconds in
                 Button("Start \(seconds.isMultiple(of: 60) ? "\(seconds / 60) minute\(seconds == 60 ? "" : "s")" : "\(seconds) seconds")") {
-                    clientRestExerciseCode = nil
+                    clientRestDraftID = nil
                     restTimerStore.start(seconds: seconds, exerciseName: "Manual rest", hapticsEnabled: restTimerHapticsEnabled)
                 }
             }
@@ -3439,6 +3430,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             exerciseMinimizeRequest: exerciseMinimizeRequest,
             restTimer: restTimerStore,
             restingRound: coachAccountID != nil && parityRestGroup == group.id ? parityRestRound : nil,
+            restingSetID: clientRestDraftID,
             actions: WorkoutParityActions(
                 deleteExercise: { exercise in
                     guard !isWorkoutEntryLocked else { return }
@@ -3474,7 +3466,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         drafts[index].isCompleted = false
                         parityFinishedAt = nil
                         parityValidation[group.id] = nil
-                        if clientRestExerciseCode == drafts[index].exerciseCode || parityRestGroup == group.id {
+                        if clientRestDraftID == id || parityRestGroup == group.id {
                             restTimerStore.dismiss()
                         }
                     }
@@ -3489,7 +3481,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     restSecondsOverridesByExerciseCode[exercise.code] = seconds
                     persistActiveWorkout()
                     if effectiveRestSeconds(for: exercise.code) == nil,
-                       clientRestExerciseCode == exercise.code || parityRestGroup == group.id {
+                       drafts.contains(where: { $0.id == clientRestDraftID && $0.exerciseCode == exercise.code })
+                        || parityRestGroup == group.id {
                         restTimerStore.dismiss()
                     }
                 },
@@ -3590,7 +3583,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         parityCopies = [:]
         parityRestGroup = nil
         parityRestRound = nil
-        clientRestExerciseCode = nil
+        clientRestDraftID = nil
     }
 
     private func presentExercisePickerAfterSheetDismissal() {
@@ -3971,7 +3964,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 let advanceKeyboard = keyboardFocus != nil && parityFocusedField == keyboardFocus
                 parityFocusedField = nil
                 pendingParityKeyboardFocus = nil
-                if clientRestExerciseCode == promptRow.exerciseCode { restTimerStore.dismiss() }
+                dismissClientSetRest()
                 completedExercisePrompt = CompletedExercisePrompt(
                     draftID: promptRow.id, exerciseName: promptRow.exerciseName, advanceKeyboard: advanceKeyboard
                 )
@@ -3980,9 +3973,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             if promptRow != nil, let keyboardFocus, parityFocusedField == keyboardFocus {
                 advanceAfterParityLog(keyboardFocus.draftID)
             }
-            let nextExercise = rows.count == 1
-                ? openNextParityGroupExercise(after: rows[0], in: group)
-                : nil
             if coachAccountID == nil {
                 if autoCollapseCompletedExercises {
                     let loggedExerciseCodes = Set(rows.lazy.filter { !$0.isWarmUp }.map(\.exerciseCode))
@@ -3994,13 +3984,14 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                         exerciseMinimizeRequest = WorkoutExerciseMinimizeRequest(exerciseCodes: completedExerciseCodes)
                     }
                 }
-                if let row = rows.last(where: {
-                    $0.exerciseCode.uppercased() != "CARDIO" && effectiveRestSeconds(for: $0.exerciseCode) != nil
-                }) {
-                    startClientRest(after: row)
+                if let row = rows.last, row.exerciseCode.uppercased() != "CARDIO" {
+                    if startClientRest(after: row) { return }
+                    dismissClientSetRest()
                 }
+                if rows.count == 1 { _ = openNextParityGroupExercise(after: rows[0], in: group) }
                 return
             }
+            let nextExercise = rows.count == 1 ? openNextParityGroupExercise(after: rows[0], in: group) : nil
             guard roundComplete else { return }
             parityRestGroup = group.id
             parityRestRound = round
@@ -4051,10 +4042,18 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         }
     }
 
-    private func startClientRest(after row: WorkoutSetDraft) {
-        guard let seconds = effectiveRestSeconds(for: row.exerciseCode) else { return }
-        clientRestExerciseCode = row.exerciseCode
+    @discardableResult
+    private func startClientRest(after row: WorkoutSetDraft) -> Bool {
+        guard let seconds = effectiveRestSeconds(for: row.exerciseCode) else { return false }
+        clientRestDraftID = row.id
         restTimerStore.start(seconds: seconds, exerciseName: row.exerciseName, hapticsEnabled: restTimerHapticsEnabled)
+        return true
+    }
+
+    private func dismissClientSetRest() {
+        guard clientRestDraftID != nil else { return }
+        restTimerStore.dismiss()
+        clientRestDraftID = nil
     }
 
     private func openNextParityGroupExercise(after row: WorkoutSetDraft, in group: WorkoutParityGroup) -> Exercise? {
@@ -6200,9 +6199,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         focusedField = nil
         if usesWorkoutRestDefault {
             restSecondsOverridesByExerciseCode.removeValue(forKey: exercise.code)
-            if clientRestExerciseCode == exercise.code {
-                restTimerStore.dismiss()
-                clientRestExerciseCode = nil
+            if drafts.contains(where: { $0.id == clientRestDraftID && $0.exerciseCode == exercise.code }) {
+                dismissClientSetRest()
             }
         }
         withAnimation(.easeOut(duration: 0.18)) {

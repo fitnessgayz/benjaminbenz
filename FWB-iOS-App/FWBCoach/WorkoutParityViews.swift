@@ -222,6 +222,7 @@ struct WorkoutParityGroupView: View {
     let exerciseMinimizeRequest: WorkoutExerciseMinimizeRequest?
     @ObservedObject var restTimer: RestTimerStore
     let restingRound: Int?
+    let restingSetID: UUID?
     let actions: WorkoutParityActions
     var canCopyPR = false
     var showInlineGrouping = true
@@ -268,13 +269,20 @@ struct WorkoutParityGroupView: View {
     private var exerciseGutter: CGFloat { isClientLogger ? FWBLayout.pagePadding : 11 }
     private var setGutter: CGFloat { isClientLogger ? FWBLayout.pagePadding : 10 }
 
+    private var restingExerciseCode: String? {
+        guard isClientLogger, restTimer.isVisible, let restingSetID else { return nil }
+        return groupDrafts.first { $0.id == restingSetID }?.exerciseCode
+    }
+
+    private var showsCollapsedGroup: Bool { isCollapsed && restingExerciseCode == nil }
+
     var body: some View {
         VStack(spacing: isClientLogger ? 0 : 14) {
             if group.exercises.count > 1 {
                 coachCard(WorkoutParityStyle.cream) {
                     VStack(spacing: 0) {
                         groupHeading
-                        if !isCollapsed {
+                        if !showsCollapsedGroup {
                             VStack(spacing: isClientLogger ? 0 : 10) {
                                 ForEach(group.exercises) { exercise in
                                     if isClientLogger && exercise.id != group.exercises.first?.id { separator }
@@ -287,7 +295,7 @@ struct WorkoutParityGroupView: View {
                 }
             }
 
-            if isCollapsed {
+            if showsCollapsedGroup {
                 if group.exercises.count == 1 {
                     collapsedSingleCard
                 }
@@ -595,6 +603,10 @@ struct WorkoutParityGroupView: View {
                         guard !Task.isCancelled else { return }
                         focusMountedRow(keyboardFocusRequest)
                     }
+                    if isClientLogger && restingSetID == draft.id {
+                        WorkoutInlineRestTimer(store: restTimer)
+                            .padding(.horizontal, setGutter)
+                    }
                     if validationDraftID == draft.id, let validationMessage, !validationMessage.isEmpty {
                         Text(validationMessage)
                             .font(FWBFont.sized(12).weight(.semibold))
@@ -866,16 +878,19 @@ struct WorkoutParityGroupView: View {
     }
 
     private func exerciseSetsAreExpanded(_ exercise: Exercise) -> Bool {
-        group.exercises.count == 1 ? !isCollapsed : exerciseExpansionOverrides[exercise.code] ?? true
+        if restingExerciseCode == exercise.code { return true }
+        return group.exercises.count == 1 ? !isCollapsed : exerciseExpansionOverrides[exercise.code] ?? true
     }
 
     private func toggleExerciseSets(_ exercise: Exercise) {
         focusedField = nil
-        if group.exercises.count == 1 {
-            toggleCollapse()
-        } else {
-            withAnimation(.easeOut(duration: 0.18)) {
-                exerciseExpansionOverrides[exercise.code] = !exerciseSetsAreExpanded(exercise)
+        let expand = !exerciseSetsAreExpanded(exercise)
+        withAnimation(.easeOut(duration: 0.18)) {
+            if !expand, restingExerciseCode == exercise.code { restTimer.dismiss() }
+            if group.exercises.count == 1 {
+                isCollapsed = !expand
+            } else {
+                exerciseExpansionOverrides[exercise.code] = expand
             }
         }
     }
