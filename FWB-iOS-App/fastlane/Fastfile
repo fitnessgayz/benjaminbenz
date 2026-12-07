@@ -96,7 +96,7 @@ platform :ios do
     action = ENV.fetch("TESTFLIGHT_ACTION")
     UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_gruntr_testers release_gruntr_testers].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
+    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0 1427.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
     gruntr_group = %w[audit_gruntr_testers release_gruntr_testers].include?(action)
     release_to_gruntr = action == "release_gruntr_testers"
@@ -214,11 +214,16 @@ platform :ios do
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    exact_recipient_required = build.version == "1427.1.0"
+    known_email_fingerprint = if exact_recipient_required
+      "7c5788f3adfdc409bca295091e737c4ebe75a24e99324b1ada62f39d3cf7c90f"
+    else
+      "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
+    end
     matches = roster.select do |tester|
       OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    if matches.empty?
+    if matches.empty? && !exact_recipient_required
       expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
       matches = roster.select do |tester|
         name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")

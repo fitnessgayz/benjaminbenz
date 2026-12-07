@@ -201,7 +201,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       ((contains(fromJSON('["1375.1.0","1378.1.0","1379.1.0","1380.1.0","1382.1.0","1383.1.0","1384.1.0","1388.1.0","1390.1.0","1391.1.0","1392.1.0","1393.1.0","1394.1.0","1397.1.0","1398.1.0","1399.1.0","1402.1.0","1405.1.0","1407.1.0","1408.1.0","1409.1.0","1410.1.0","1411.1.0","1414.1.0","1415.1.0","1416.1.0","1418.1.0","1419.1.0"]'), inputs.expected_client_build) &&
         contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
-       (inputs.expected_client_build == '1379.1.0' && inputs.qa_action == 'release_to_benjamin') ||
+       (contains(fromJSON('["1379.1.0","1427.1.0"]'), inputs.expected_client_build) && inputs.qa_action == 'release_to_benjamin') ||
        (inputs.expected_client_build == '1420.1.0' &&
         contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
        (contains(fromJSON('["1422.1.0","1423.1.0","1424.1.0","1425.1.0"]'), inputs.expected_client_build) &&
