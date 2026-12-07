@@ -1475,6 +1475,13 @@ private struct ClientTrainingProfileView: View {
                 profileLink("Progress", detail: "Personal records and training trends", icon: "chart.xyaxis.line")
             }
             .accessibilityIdentifier("profile.progress")
+            if !account.isCoach, !programs.isPreview, let url = URL(string: "https://gruntr.app/weekly-coaching.html") {
+                FWBRule()
+                Link(destination: url) {
+                    profileLink("Weekly Coaching Note", detail: "Your weekly summary and game plan", icon: "doc.text")
+                }
+                .accessibilityIdentifier("profile.weeklyCoachingNote")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
