@@ -204,7 +204,7 @@ jobs:
        (inputs.expected_client_build == '1379.1.0' && inputs.qa_action == 'release_to_benjamin') ||
        (inputs.expected_client_build == '1420.1.0' &&
         contains(fromJSON('["audit_beta_release","release_beta"]'), inputs.qa_action)) ||
-       (contains(fromJSON('["1422.1.0","1423.1.0","1424.1.0","1425.1.0","1428.1.0"]'), inputs.expected_client_build) &&
+       (contains(fromJSON('["1422.1.0","1423.1.0","1424.1.0","1425.1.0","1429.1.0"]'), inputs.expected_client_build) &&
         contains(fromJSON('["audit_gruntr_testers","release_gruntr_testers"]'), inputs.qa_action)))
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -4,6 +4,21 @@ import ImageIO
 import Supabase
 import UIKit
 
+enum SpotterProfessionalKind: String, Codable, CaseIterable, Hashable {
+    case personalTrainer = "personal_trainer"
+    case fitnessInstructor = "fitness_instructor"
+
+    var title: String { self == .fitnessInstructor ? "Fitness Instructor" : "Personal Trainer" }
+    var questionnaire: String { self == .fitnessInstructor ? "Instructor Questionnaire" : "Trainer Questionnaire" }
+    var visibilityTitle: String { self == .fitnessInstructor ? "Show Instructor Profile" : "Show Trainer Profile" }
+    var saveTitle: String { self == .fitnessInstructor ? "Save Instructor Profile" : "Save Trainer Profile" }
+    var yearsTitle: String { self == .fitnessInstructor ? "Years Teaching Classes" : "Years Training Clients" }
+    var specialtiesTitle: String { self == .fitnessInstructor ? "Class Formats" : "Coaching Specialties" }
+    var affiliationsTitle: String { self == .fitnessInstructor ? "Studios & Gyms" : "Gym Affiliations" }
+    var locationsTitle: String { self == .fitnessInstructor ? "Where I Teach" : "Where I Train Clients" }
+    var availabilityTitle: String { self == .fitnessInstructor ? "Class Schedule" : "Availability" }
+}
+
 struct SpotterTrainerProfile: Codable, Equatable {
     static let textLimit = 600
     static let experienceRange = 0...80
@@ -16,8 +31,10 @@ struct SpotterTrainerProfile: Codable, Equatable {
     var availability = ""
     var directConnections = false
     var showTrainerProfile: Bool?
+    var profileType: SpotterProfessionalKind?
 
     var isVisible: Bool { showTrainerProfile != false }
+    var kind: SpotterProfessionalKind { profileType ?? .personalTrainer }
 
     enum CodingKeys: String, CodingKey {
         case certifications, specialties, availability
@@ -26,6 +43,7 @@ struct SpotterTrainerProfile: Codable, Equatable {
         case trainingLocations = "training_locations"
         case directConnections = "direct_connections"
         case showTrainerProfile = "show_trainer_profile"
+        case profileType = "profile_type"
     }
 
     var isValid: Bool {
@@ -63,6 +81,14 @@ struct SpotterProfile: Codable, Equatable {
     var active = false
     var clubsOnly: Bool?
     var trainerProfile: SpotterTrainerProfile?
+    var instructorProfile: SpotterTrainerProfile?
+
+    var professionalProfile: SpotterTrainerProfile? { instructorProfile ?? trainerProfile }
+
+    mutating func updateProfessionalProfile(_ profile: SpotterTrainerProfile) {
+        if profile.kind == .fitnessInstructor { instructorProfile = profile }
+        else { trainerProfile = profile }
+    }
 
     enum CodingKeys: String, CodingKey {
         case name, about, goals, preferences, availability, level, gym, zip, radius, frequency, gender, active
@@ -71,6 +97,7 @@ struct SpotterProfile: Codable, Equatable {
         case searchArea = "search_area"
         case clubsOnly = "clubs_only"
         case trainerProfile = "trainer_profile"
+        case instructorProfile = "instructor_profile"
     }
 }
 
@@ -93,11 +120,18 @@ struct SpotterMember: Decodable, Identifiable, Equatable {
     let gender: String
     let portraitPath: String?
     var trainerProfile: SpotterTrainerProfile? = nil
+    var instructorProfile: SpotterTrainerProfile? = nil
+
+    var visibleProfessionalProfile: SpotterTrainerProfile? {
+        let listing = instructorProfile ?? trainerProfile
+        return listing?.isVisible == true ? listing : nil
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, name, about, goals, preferences, availability, level, gym, frequency, gender
         case portraitPath = "portrait_path"
         case trainerProfile = "trainer_profile"
+        case instructorProfile = "instructor_profile"
     }
 }
 
@@ -306,6 +340,18 @@ struct SpotterDiscoveryFilters: Codable, Equatable {
     var days: [SpotterAvailabilityDay] = []
     var periods: [SpotterAvailabilityPeriod] = []
     var trainersOnly: Bool?
+    var instructorsOnly: Bool?
+
+    var professionalKind: SpotterProfessionalKind? {
+        get {
+            if instructorsOnly == true { return .fitnessInstructor }
+            return trainersOnly == true ? .personalTrainer : nil
+        }
+        set {
+            trainersOnly = newValue == .personalTrainer ? true : nil
+            instructorsOnly = newValue == .fitnessInstructor ? true : nil
+        }
+    }
 
     var requiresFilteredSearch: Bool {
         photosOnly || !gym.isEmpty || !goals.isEmpty || !days.isEmpty || !periods.isEmpty
@@ -315,6 +361,7 @@ struct SpotterDiscoveryFilters: Codable, Equatable {
         case gender, gym, goals, days, periods
         case photosOnly = "photos_only"
         case trainersOnly = "trainers_only"
+        case instructorsOnly = "instructors_only"
     }
 }
 
@@ -545,6 +592,7 @@ final class SpotterStore: ObservableObject {
         func encode(to encoder: Encoder) throws {
             var editableProfile = profile
             editableProfile.trainerProfile = nil
+            editableProfile.instructorProfile = nil
             try editableProfile.encode(to: encoder)
             if adult || waiverVersion != nil {
                 var consent = encoder.container(keyedBy: CodingKeys.self)
@@ -582,6 +630,12 @@ final class SpotterStore: ObservableObject {
             sample.searchArea = "radius"
             sample.radius = 10
         }
+        let auditInstructor = ProcessInfo.processInfo.arguments.contains("--spotter-audit-instructor")
+            ? SpotterTrainerProfile(certifications: "Group Fitness Instructor Certification", yearsExperience: 6,
+                                    specialties: "Indoor cycling and strength classes", gymAffiliations: "Northside Studio",
+                                    trainingLocations: "San Francisco and online", availability: "Tuesday and Thursday evenings",
+                                    directConnections: true, profileType: .fitnessInstructor)
+            : nil
         let auditTrainer = ProcessInfo.processInfo.arguments.contains("--spotter-audit-trainer")
             ? SpotterTrainerProfile(certifications: "NASM Certified Personal Trainer", yearsExperience: 8,
                                     specialties: "Strength and mobility", gymAffiliations: "Northside Strength",
@@ -589,6 +643,7 @@ final class SpotterStore: ObservableObject {
                                     directConnections: true)
             : nil
         sample.trainerProfile = auditTrainer
+        sample.instructorProfile = auditInstructor
         applyProfile(sample)
         let member = SpotterMember(
             id: UUID(), name: "Mateo",
@@ -596,7 +651,7 @@ final class SpotterStore: ObservableObject {
             goals: ["Build strength"], preferences: ["A regular workout buddy", "Accountability"],
             availability: ["Weekday evenings"], level: "Intermediate", gym: "I have a gym membership",
             frequency: "3 sessions", gender: "man", portraitPath: "spotter-glass-audit-mateo",
-            trainerProfile: auditTrainer
+            trainerProfile: auditTrainer, instructorProfile: auditInstructor
         )
         members = [member]
         if previewsNearbyList {
@@ -794,6 +849,7 @@ final class SpotterStore: ObservableObject {
             func encode(to encoder: Encoder) throws {
                 var fields = profile
                 fields.showTrainerProfile = nil
+                fields.profileType = nil
                 try fields.encode(to: encoder)
                 var location = encoder.container(keyedBy: CodingKeys.self)
                 try location.encode(zip, forKey: .trainingZIP)
@@ -808,12 +864,12 @@ final class SpotterStore: ObservableObject {
         guard zip.utf8.count == 5, zip != "00000", zip.utf8.allSatisfy({ (48...57).contains($0) }) else {
             throw TrainerLocationError.invalidZIP
         }
-        guard !isWorking, profile?.trainerProfile != nil, details.isValid else {
+        guard !isWorking, profile?.professionalProfile?.kind == details.kind, details.isValid else {
             throw SpotterError.notConfirmed
         }
         #if DEBUG
         if isGlassAudit, var current = profile {
-            current.trainerProfile = details
+            current.updateProfessionalProfile(details)
             current.zip = zip
             applyProfileMutation(current)
             return
@@ -835,11 +891,12 @@ final class SpotterStore: ObservableObject {
                 throw error
             }
         }
-        guard confirmed, var updated = profile, let saved = updated.trainerProfile else {
+        guard confirmed, var updated = profile, let saved = updated.professionalProfile, saved.kind == details.kind else {
             throw SpotterError.notConfirmed
         }
-        updated.trainerProfile = details
-        updated.trainerProfile?.showTrainerProfile = saved.showTrainerProfile
+        var updatedListing = details
+        updatedListing.showTrainerProfile = saved.showTrainerProfile
+        updated.updateProfessionalProfile(updatedListing)
         updated.zip = zip
         applyProfileMutation(updated)
     }
@@ -847,12 +904,13 @@ final class SpotterStore: ObservableObject {
     func setTrainerProfileVisibility(_ isVisible: Bool) async throws {
         struct Parameters: Encodable { let p_visible: Bool }
 
-        guard !isWorking, var current = profile, current.trainerProfile != nil else {
+        guard !isWorking, var current = profile, var listing = current.professionalProfile else {
             throw SpotterError.notConfirmed
         }
+        listing.showTrainerProfile = isVisible
         #if DEBUG
         if isGlassAudit {
-            current.trainerProfile?.showTrainerProfile = isVisible
+            current.updateProfessionalProfile(listing)
             applyProfileMutation(current)
             return
         }
@@ -860,10 +918,12 @@ final class SpotterStore: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         let confirmed: Bool = try await rpc("spotter_set_trainer_profile_visibility", params: Parameters(p_visible: isVisible))
-        guard confirmed, var updated = profile, updated.trainerProfile != nil else {
+        guard confirmed, var updated = profile,
+              var refreshedListing = updated.professionalProfile, refreshedListing.kind == listing.kind else {
             throw SpotterError.notConfirmed
         }
-        updated.trainerProfile?.showTrainerProfile = isVisible
+        refreshedListing.showTrainerProfile = isVisible
+        updated.updateProfessionalProfile(refreshedListing)
         applyProfileMutation(updated)
     }
 
@@ -891,8 +951,8 @@ final class SpotterStore: ObservableObject {
             let p_offset: Int
         }
         var filters = memberFilters
-        // The trainer filter uses the returned profiles and preserves the backend’s matching order.
-        filters.trainersOnly = nil
+        // Filter professional profiles locally to preserve the backend’s matching order.
+        filters.professionalKind = nil
         let requestID = UUID()
         membersRequestID = requestID
         isLoadingMembers = true
@@ -1359,7 +1419,7 @@ final class SpotterStore: ObservableObject {
         struct Parameters: Encodable { let p_member_id: UUID }
         #if DEBUG
         if isGlassAudit, let member = members.first(where: { $0.id == memberID }),
-           member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true {
+           member.visibleProfessionalProfile?.directConnections == true {
             connections.removeAll { $0.member.id == memberID }
             connections.append(.init(auditMember: member, direction: .outgoing, status: .accepted))
             removeFromDiscover(memberID: memberID)

@@ -417,11 +417,11 @@ struct SpotterView: View {
             .frame(maxWidth: .infinity)
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Connect with a Personal Trainer")
+                Text("Find a Trainer or Fitness Instructor")
                     .font(FWBFont.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text("See nearby trainers’ specialties, training locations, and availability. Message trainers who allow direct connections.")
-                Text("To request a personal trainer profile, email [support@gruntr.com](mailto:support@gruntr.com).")
+                Text("Find nearby trainers and instructors, see what they teach, and message those who allow direct connections.")
+                Text("To request a trainer or instructor profile, email [support@gruntr.com](mailto:support@gruntr.com).")
             }
             .font(FWBFont.subheadline)
             .foregroundStyle(Color.fwbMuted)
@@ -821,7 +821,7 @@ struct SpotterView: View {
     }
 
     private var canShowDemoProfiles: Bool {
-        appliedDiscoveryFilters.trainersOnly != true && !discoveryPreferences.demosAreHidden && !visibleDemoProfiles.isEmpty
+        appliedDiscoveryFilters.professionalKind == nil && !discoveryPreferences.demosAreHidden && !visibleDemoProfiles.isEmpty
     }
 
     private var isShowingDemoProfiles: Bool {
@@ -1186,7 +1186,7 @@ struct SpotterView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            if store.profile?.trainerProfile?.isVisible != true {
+            if store.profile?.professionalProfile?.isVisible != true {
                 Button {
                     profileDestination = nil
                     section = .profile
@@ -1624,11 +1624,11 @@ struct SpotterView: View {
                 discoveryPeopleCard {
                     ForEach(members) { member in
                         if member.id != members.first?.id { Divider() }
-                        let trainer = member.trainerProfile.flatMap { $0.isVisible ? $0 : nil }
+                        let listing = member.visibleProfessionalProfile
                         SpotterDiscoveryRow(
-                            name: member.name, goal: trainer == nil ? member.goals.first : trainer?.specialties,
-                            availability: trainer == nil ? member.availability.first : trainer?.availability,
-                            isTrainer: trainer != nil,
+                            name: member.name, goal: listing == nil ? member.goals.first : listing?.specialties,
+                            availability: listing == nil ? member.availability.first : listing?.availability,
+                            professionalKind: listing?.kind,
                             action: { profileDestination = .member(member, fromDiscovery: true) },
                             portrait: { SpotterDiscoveryPortrait(store: store, member: member) }
                         )
@@ -1737,8 +1737,9 @@ struct SpotterView: View {
                 Label("Message", systemImage: "bubble.left")
             }
             .buttonStyle(SpotterDiscoveryButtonStyle(prominent: true))
-        } else if member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true {
-            connectDiscoveryButton("Connect with Trainer", identifier: "spotter.discover.connectTrainer") {
+        } else if let listing = member.visibleProfessionalProfile, listing.directConnections {
+            connectDiscoveryButton(listing.kind == .fitnessInstructor ? "Connect with Instructor" : "Connect with Trainer",
+                                   identifier: "spotter.discover.connectTrainer") {
                 connectToMember(member)
             }
         } else if store.connections.contains(where: {
@@ -1758,11 +1759,11 @@ struct SpotterView: View {
     private func connectToMember(_ member: SpotterMember) {
         Task {
             guard !previewMode || isGlassAudit, let result = await store.connect(memberID: member.id) else { return }
-            if member.trainerProfile?.isVisible == true, member.trainerProfile?.directConnections == true, result == .matched {
+            if member.visibleProfessionalProfile?.directConnections == true, result == .matched {
                 if let connection = acceptedConnections.first(where: { $0.member.id == member.id }) {
                     openChat(connection.id)
                 } else {
-                    notice = "You’re connected. Open Matches to message this trainer."
+                    notice = "You’re connected. Open Matches to send a message."
                 }
             } else {
                 notice = result == .matched ? "It’s a match!" : "Interest saved."
@@ -2412,9 +2413,9 @@ struct SpotterView: View {
         // Preserve the backend’s matching order across pages.
         guard loadedDiscoveryScope == discoveryScope else { return [] }
         let excluded = discoveryPreferences.hiddenMembers.union(acceptedConnections.lazy.map(\.member.id))
-        let trainersOnly = appliedDiscoveryFilters.trainersOnly == true
+        let kind = appliedDiscoveryFilters.professionalKind
         return store.members.filter {
-            !excluded.contains($0.id) && (!trainersOnly || $0.trainerProfile?.isVisible == true)
+            !excluded.contains($0.id) && (kind == nil || $0.visibleProfessionalProfile?.kind == kind)
         }
     }
 
@@ -3112,11 +3113,13 @@ private extension SpotterView {
                             .accessibilityIdentifier("spotter.filters.saveError")
                     }
                     SwiftUI.Section {
-                        Toggle("Personal Trainers Only", isOn: Binding(
-                            get: { filters.trainersOnly == true },
-                            set: { filters.trainersOnly = $0 ? true : nil }
-                        ))
-                        .accessibilityIdentifier("spotter.filters.trainersOnly")
+                        Picker("Profile Type", selection: $filters.professionalKind) {
+                            Text("Everyone").tag(nil as SpotterProfessionalKind?)
+                            ForEach(SpotterProfessionalKind.allCases, id: \.self) { kind in
+                                Text(kind.title).tag(Optional(kind))
+                            }
+                        }
+                        .accessibilityIdentifier("spotter.filters.profileType")
                         Toggle("Profiles with a photo only", isOn: $filters.photosOnly)
                             .accessibilityIdentifier("spotter.filters.photosOnly")
                         Picker("Partner gender", selection: partnerGenderSelection) {

@@ -1,6 +1,35 @@
 import XCTest
 @testable import FWBCoach
 
+final class SpotterProfessionalProfileTests: XCTestCase {
+    func testInstructorDecodesAsItsOwnProfileTypeAndCanStayHidden() throws {
+        var own = SpotterProfile()
+        own.instructorProfile = SpotterTrainerProfile(specialties: "Cycling",
+                                                      showTrainerProfile: false, profileType: .fitnessInstructor)
+        let decoded = try JSONDecoder().decode(SpotterProfile.self, from: JSONEncoder().encode(own))
+        XCTAssertNil(decoded.trainerProfile)
+        XCTAssertEqual(decoded.professionalProfile?.kind, .fitnessInstructor)
+        XCTAssertEqual(decoded.professionalProfile?.isVisible, false)
+        XCTAssertEqual(decoded.professionalProfile?.specialties, "Cycling")
+    }
+
+    func testLegacyTrainerAndDiscoverySelectionRemainCompatible() throws {
+        let trainer = SpotterTrainerProfile(specialties: "Strength")
+        let decoded = try JSONDecoder().decode(SpotterTrainerProfile.self, from: JSONEncoder().encode(trainer))
+        XCTAssertEqual(decoded.kind, .personalTrainer)
+        XCTAssertTrue(decoded.isVisible)
+
+        var filters = SpotterDiscoveryFilters(trainersOnly: true)
+        XCTAssertEqual(filters.professionalKind, .personalTrainer)
+        filters.professionalKind = .fitnessInstructor
+        let saved = try JSONDecoder().decode(SpotterDiscoveryFilters.self, from: JSONEncoder().encode(filters))
+        XCTAssertEqual(saved.professionalKind, .fitnessInstructor)
+        XCTAssertNil(saved.trainersOnly)
+        filters.professionalKind = nil
+        XCTAssertEqual(filters, SpotterDiscoveryFilters())
+    }
+}
+
 final class SquadNotificationRoutingTests: XCTestCase {
     func testOnlyTheRecipientCanRouteTheExactSquadRequestAction() {
         let account = SignedInAccount(id: UUID(), email: "client@example.invalid")
