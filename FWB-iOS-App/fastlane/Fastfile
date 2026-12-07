@@ -96,11 +96,11 @@ platform :ios do
     action = ENV.fetch("TESTFLIGHT_ACTION")
     UI.user_error!("Unknown beta release action.") unless %w[audit_beta_release release_beta release_to_benjamin audit_gruntr_testers release_gruntr_testers].include?(action)
     build_number = FWBRelease.validate_expected_client_build!(ENV["EXPECTED_CLIENT_BUILD"])
-    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0 1427.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
+    allowed_builds = action == "release_to_benjamin" ? %w[1379.1.0] : %w[1375.1.0 1378.1.0 1379.1.0 1380.1.0 1382.1.0 1383.1.0 1384.1.0 1388.1.0 1390.1.0 1391.1.0 1392.1.0 1393.1.0 1394.1.0 1397.1.0 1398.1.0 1399.1.0 1402.1.0 1405.1.0 1407.1.0 1408.1.0 1409.1.0 1410.1.0 1411.1.0 1414.1.0 1415.1.0 1416.1.0 1418.1.0 1419.1.0]
     allowed_builds << "1420.1.0" if %w[audit_beta_release release_beta].include?(action)
     gruntr_group = %w[audit_gruntr_testers release_gruntr_testers].include?(action)
     release_to_gruntr = action == "release_gruntr_testers"
-    allowed_builds = %w[1422.1.0 1423.1.0 1424.1.0 1425.1.0] if gruntr_group
+    allowed_builds = %w[1422.1.0 1423.1.0 1424.1.0 1425.1.0 1428.1.0] if gruntr_group
     UI.user_error!("This build is not approved for the client beta release lane.") unless allowed_builds.include?(build_number)
     version = FWBRelease::MARKETING_VERSION
     group_id = gruntr_group ? "3198a3b5-30bb-40d4-87d9-ac9c2cc95338" : "6663d58a-8eaa-4b19-b3e6-80ff908d7892"
@@ -141,7 +141,8 @@ platform :ios do
       previous_legacy_builds = {
         "1423.1.0" => "1420.1.0",
         "1424.1.0" => "1423.1.0",
-        "1425.1.0" => "1424.1.0"
+        "1425.1.0" => "1424.1.0",
+        "1428.1.0" => "1425.1.0"
       }
       if gruntr_group && (previous_legacy_build = previous_legacy_builds[build_number])
         legacy_group = groups.find { |candidate| candidate.id == "6663d58a-8eaa-4b19-b3e6-80ff908d7892" }
@@ -214,16 +215,11 @@ platform :ios do
     UI.user_error!("Enter What to Test notes for the selected build.") if notes.empty?
 
     roster = app.get_beta_testers.reject { |tester| tester.is_deleted }
-    exact_recipient_required = build.version == "1427.1.0"
-    known_email_fingerprint = if exact_recipient_required
-      "7c5788f3adfdc409bca295091e737c4ebe75a24e99324b1ada62f39d3cf7c90f"
-    else
-      "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
-    end
+    known_email_fingerprint = "607574b85a999b6ded70d52ebb345f1ae897ac8ea3441cb84937e18bcc88d581"
     matches = roster.select do |tester|
       OpenSSL::Digest::SHA256.hexdigest(tester.email.to_s.strip.downcase) == known_email_fingerprint
     end
-    if matches.empty? && !exact_recipient_required
+    if matches.empty?
       expected_names = ["benjamin gonzales", "ben gonzales", "benjamin benz", "ben benz"]
       matches = roster.select do |tester|
         name = "#{tester.first_name} #{tester.last_name}".downcase.split.join(" ")
@@ -232,26 +228,6 @@ platform :ios do
     end
     UI.user_error!("Could not uniquely identify Benjamin in the app's current TestFlight roster (#{matches.size} matches).") unless matches.one?
     tester_id = matches.first.id
-
-    if exact_recipient_required
-      processing_groups = app.get_beta_groups.select do |group|
-        group.is_internal_group && group.name == "FWB Client Build Processing" &&
-          group.fetch_builds.any? { |entry| entry.id == build.id }
-      end
-      UI.user_error!("Multiple internal processing groups are assigned to this build.") if processing_groups.size > 1
-      if (processing_group = processing_groups.first)
-        UI.message("Processing group's automatic distribution: #{processing_group.has_access_to_all_builds.inspect}.")
-        client.delete("v1/betaGroups/#{processing_group.id}/relationships/builds", nil, {
-          data: [{ type: "builds", id: build.id }]
-        })
-        removed = 5.times.any? do |attempt|
-          sleep(5) if attempt.positive?
-          processing_group.fetch_builds.none? { |entry| entry.id == build.id }
-        end
-        UI.user_error!("Apple still reports build #{build.version} in the internal processing group.") unless removed
-        UI.message("Verified build #{build.version} was removed from the internal processing group.")
-      end
-    end
 
     individuals = "v1/builds/#{build.id}/individualTesters"
     assert_audience = lambda do |report = false|
