@@ -156,8 +156,12 @@ struct SpotterView: View {
                             profileReturnSection = selectedSection
                             selectSection(.profile)
                         } label: {
-                            Image(systemName: "person.crop.circle")
-                                .accessibilityLabel("Spotter Settings")
+                            HStack(spacing: 6) {
+                                Image(systemName: "person.crop.circle")
+                                    .accessibilityHidden(true)
+                                Text("Profile")
+                                    .font(FWBFont.footnote.weight(.semibold))
+                            }
                         }
                         .accessibilityIdentifier("spotter.settings.open")
                     }

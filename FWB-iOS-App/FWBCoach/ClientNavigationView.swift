@@ -815,11 +815,13 @@ struct ClientRootView: View {
                 showsCommunityPreview: false,
                 onWeeklyCheckInCompleted: completeMondayReminder
             )
+            .toolbar { settingsToolbarItem(identifier: "home.settings") }
         case .workouts:
             WorkoutLibraryView(store: programStore, clientEmail: account.email,
                 initiallySelected: workoutProgramOverviewRequest != nil, homeDestination: homeWorkoutDestination,
                 resumeSession: activeWorkout.session,
                 exerciseLibraryStore: exerciseLibraryStore, observesTabDock: true)
+            .toolbar { settingsToolbarItem(identifier: "routine.settings") }
         case .spotter:
             SpotterView(
                 account: account, previewMode: programStore.isPreview,
@@ -860,11 +862,15 @@ struct ClientRootView: View {
         }
     }
 
+    private func settingsToolbarItem(identifier: String) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            ClientSettingsToolbarLink(identifier: identifier) { accountSettings }
+        }
+    }
+
     @ToolbarContentBuilder
     private var squadToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            SquadSettingsToolbarLink { accountSettings }
-        }
+        settingsToolbarItem(identifier: "profile.settings")
         ToolbarItem(placement: .topBarTrailing) {
             SocialMessagingToolbarLink(store: messagingStore)
         }
@@ -1209,7 +1215,8 @@ struct ClientRootView: View {
 
 }
 
-private struct SquadSettingsToolbarLink<Destination: View>: View {
+private struct ClientSettingsToolbarLink<Destination: View>: View {
+    let identifier: String
     @ViewBuilder let destination: () -> Destination
 
     var body: some View {
@@ -1217,7 +1224,7 @@ private struct SquadSettingsToolbarLink<Destination: View>: View {
             Image(systemName: "gearshape")
                 .accessibilityLabel("Settings")
         }
-        .accessibilityIdentifier("profile.settings")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1554,7 +1561,7 @@ struct ClientProfileActivityAuditView: View {
             )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    SquadSettingsToolbarLink { Text("Settings") }
+                    ClientSettingsToolbarLink(identifier: "profile.settings") { Text("Settings") }
                 }
             }
         }

@@ -19,10 +19,8 @@ struct ClientDashboardView: View {
     var showsCommunityPreview = true
     var highlightsNotificationButton = false
     var onWeeklyCheckInCompleted: (String) -> Void = { _ in }
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @AppStorage(AppAppearancePreference.modeKey) private var appearanceMode = AppAppearancePreference.defaultMode.rawValue
     @State private var isShowingNotificationInbox = false
 
     var body: some View {
@@ -31,20 +29,6 @@ struct ClientDashboardView: View {
         .fwbInlinePageTitle(Text("Home"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                let nextMode: AppAppearanceMode = colorScheme == .dark ? .light : .dark
-                Button {
-                    appearanceMode = nextMode.rawValue
-                } label: {
-                    Image(systemName: nextMode == .light ? "sun.max" : "moon")
-                        .imageScale(.large)
-                        .foregroundStyle(Color.fwbFocus)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .accessibilityLabel("Switch to \(nextMode.title.lowercased()) mode")
-                .accessibilityIdentifier("home.toggleAppearance")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     isShowingNotificationInbox = true
