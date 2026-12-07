@@ -233,6 +233,20 @@ platform :ios do
     UI.user_error!("Could not uniquely identify Benjamin in the app's current TestFlight roster (#{matches.size} matches).") unless matches.one?
     tester_id = matches.first.id
 
+    if exact_recipient_required
+      processing_groups = app.get_beta_groups.select do |group|
+        group.is_internal_group && group.name == "FWB Client Build Processing" &&
+          group.fetch_builds.any? { |entry| entry.id == build.id }
+      end
+      UI.user_error!("Multiple internal processing groups are assigned to this build.") if processing_groups.size > 1
+      if (processing_group = processing_groups.first)
+        client.delete("v1/builds/#{build.id}/relationships/betaGroups", nil, {
+          data: [{ type: "betaGroups", id: processing_group.id }]
+        })
+        UI.message("Removed build #{build.version} from the internal processing group.")
+      end
+    end
+
     individuals = "v1/builds/#{build.id}/individualTesters"
     assert_audience = lambda do |report = false|
       assigned_groups = app.get_beta_groups.select { |group| group.fetch_builds.any? { |entry| entry.id == build.id } }
