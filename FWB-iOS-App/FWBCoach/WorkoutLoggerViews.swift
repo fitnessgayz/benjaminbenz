@@ -1236,6 +1236,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var offeredFirstWorkoutTour = false
     @State private var entryDate = Date()
     @State private var gymName = ""
+    @State private var workoutActionsCollapsed = false
     @State private var didChooseWorkoutGym = false
     @State private var canPrefillCheckInGym = false
     @State private var recentGymNames: [String] = []
@@ -1576,6 +1577,17 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .observesClientTabDockScroll(
+                isEnabled: coachAccountID == nil && !usesDuoWorkoutLayout,
+                localDockMinimized: Binding(
+                    get: { workoutActionsCollapsed },
+                    set: { collapsed in
+                        guard focusedField == nil, parityFocusedField == nil, !gymNameFocused,
+                              firstWorkoutTourStep == nil else { return }
+                        workoutActionsCollapsed = collapsed
+                    }
+                )
+            )
             .task(id: firstWorkoutTourScrollTarget) {
                 guard let request = firstWorkoutTourScrollTarget else { return }
                 let target = request.target
@@ -1791,27 +1803,20 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private var floatingWorkoutActionBar: some View {
-        CompactWorkoutFooter(
-            isFinishing: activeSaveIntent == .finish,
-            isFinishDisabled: isFinishWorkoutDisabled,
-            isDiscardDisabled: isDiscardWorkoutDisabled,
-            isStartOverDisabled: isStartOverDisabled,
-            onDiscard: { exitConfirmation = .discard },
-            onStartOver: { startOverPrompt = true },
-            onFinish: { parityRequestFinish() }
-        )
-        .disabled(isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading)
-        .padding(.horizontal, FWBLayout.pagePadding)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background {
-            LinearGradient(
-                colors: [Color.fwbBackground.opacity(0), Color.fwbBackground.opacity(0.96), Color.fwbBackground],
-                startPoint: .top,
-                endPoint: .bottom
+        CollapsibleWorkoutActionBar(
+            isCollapsed: workoutActionsCollapsed && firstWorkoutTourStep == nil,
+            expand: { workoutActionsCollapsed = false }
+        ) {
+            CompactWorkoutFooter(
+                isFinishing: activeSaveIntent == .finish,
+                isFinishDisabled: isFinishWorkoutDisabled,
+                isDiscardDisabled: isDiscardWorkoutDisabled,
+                isStartOverDisabled: isStartOverDisabled,
+                onDiscard: { exitConfirmation = .discard },
+                onStartOver: { startOverPrompt = true },
+                onFinish: { parityRequestFinish() }
             )
-            .ignoresSafeArea(edges: .bottom)
+            .disabled(isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading)
         }
     }
 
@@ -4394,6 +4399,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     }
 
     private func parityReset() {
+        workoutActionsCollapsed = false
         if !previewMode, coachAccountID == nil {
             WorkoutSystemFeatures.shared.endWorkoutActivity(sessionID: sessionID)
         }
@@ -11610,6 +11616,54 @@ private struct EmptyWorkoutSetGrid: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Color.fwbSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.fwbLine.opacity(0.6), lineWidth: 1) }
+    }
+}
+
+private struct CollapsibleWorkoutActionBar<Actions: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let isCollapsed: Bool
+    let expand: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        actions()
+            .opacity(isCollapsed ? 0 : 1)
+            .scaleEffect(isCollapsed && !reduceMotion ? 0.84 : 1, anchor: .leading)
+            .allowsHitTesting(!isCollapsed)
+            .accessibilityHidden(isCollapsed)
+            .frame(minHeight: ClientDockMetrics.compactSize)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if isCollapsed {
+                    Button(action: expand) {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.fwbFocus)
+                            .frame(width: ClientDockMetrics.compactSize, height: ClientDockMetrics.compactSize)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(ClientDockGlassBackground(shape: Circle(), tintOpacity: 0.38))
+                    .overlay { Circle().strokeBorder(Color.fwbBorder).allowsHitTesting(false) }
+                    .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+                    .accessibilityLabel("Expand workout actions")
+                    .accessibilityIdentifier("workout.expandActions")
+                    .transition(reduceMotion ? .identity : .scale(scale: 0.82).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, FWBLayout.pagePadding)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background {
+                LinearGradient(
+                    colors: [Color.fwbBackground.opacity(0), Color.fwbBackground.opacity(0.96), Color.fwbBackground],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .opacity(isCollapsed ? 0 : 1)
+                .ignoresSafeArea(edges: .bottom)
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.08), value: isCollapsed)
     }
 }
 
