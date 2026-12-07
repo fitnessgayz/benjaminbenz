@@ -59,6 +59,14 @@ struct ClientNotification: Codable, Identifiable, Equatable {
             && webURL == "/client-dashboard.html?tab=profile&feedback=1"
     }
 
+    func weeklyCoachingURL(for account: SignedInAccount) -> URL? {
+        guard !account.isCoach, userID == account.id, kind == "general",
+              let webURL,
+              let expected = webURL.range(of: #"^/weekly-coaching[.]html[?]week=[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression),
+              expected == webURL.startIndex..<webURL.endIndex else { return nil }
+        return URL(string: "https://gruntr.app" + webURL)
+    }
+
     func opensWorkoutUnwrapped(for account: SignedInAccount) -> Bool {
         !account.isCoach && userID == account.id && category == .coachReply
             && webURL == "/workout-unwrapped.html"
@@ -984,6 +992,14 @@ private struct NotificationDetailView: View {
                         }
                         .buttonStyle(FWBPrimaryButtonStyle())
                         .accessibilityIdentifier("notifications.openFeedback")
+                    } else if let account, let url = notification.weeklyCoachingURL(for: account) {
+                        Link(destination: url) {
+                            Label("View Weekly Coaching Note", systemImage: "arrow.up.right")
+                                .font(FWBFont.headline.weight(.bold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .accessibilityIdentifier("notifications.openWeeklyCoachingNote")
                     } else if notification.category == .monthlyReport {
                         NavigationLink {
                             MonthlyTrainingReportView(monthKey: notification.webURL

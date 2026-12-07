@@ -78,6 +78,8 @@ struct AppleHealthImportSettingsView: View {
                         .font(FWBFont.headline)
                     Text("Device access does not turn on sharing. Choose categories below to sync the last 30 days to your GRUNTR account service and display them on the web and to your coach. Turning a category off deletes its imported GRUNTR records. Manual logs and Apple Health records are unchanged.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                    Text("For your Weekly Coaching Note, share Daily Steps and Sleep, Resting Heart Rate & HRV, then tap Sync now.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
                     ForEach(AppleHealthImportCategory.allCases.filter(\.canShare)) { category in
                         Toggle(category.title, isOn: Binding(
                             get: { store.sharedCategories.contains(category) },
