@@ -375,48 +375,63 @@ struct SpotterView: View {
     }
 
     private var spotterPreview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heading("Join a group or find a workout partner", icon: "person.3")
-            Text("Create a GRUNTR account or sign in to join a local group. You can create a Spotter profile just for Groups and keep workout partner matching off.")
-            note("You can turn on Discover and Matches later in your Spotter profile.")
+        spotterIntroduction {
+            note("Create a GRUNTR account or sign in to get started.")
         }
     }
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            GeometryReader { geometry in
-                HStack(spacing: 2) {
-                    Image("SpotterDemoMateo")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width * 0.56 - 1, height: 220)
-                        .clipped()
-                    Image("SpotterDemoJanelle")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width * 0.44 - 1, height: 220)
-                        .clipped()
-                }
-            }
-                .frame(height: 220)
-                .overlay(alignment: .bottomLeading) {
-                    Text("SAMPLE PROFILES")
-                        .font(FWBFont.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(8)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 7))
-                        .padding(12)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: FWBLayout.cardRadius))
-                .accessibilityHidden(true)
-            heading("Join a group or find a workout partner", icon: "person.2.fill")
-            Text("Join local groups with workout partner matching off. Turn it on whenever you want to use Discover and Matches.")
-            Button("Join groups only") { beginSetup(groupsOnly: true) }
-                .buttonStyle(FWBPrimaryButtonStyle())
-                .accessibilityIdentifier("spotter.beginGroupsOnly")
+        spotterIntroduction {
             Button("Set up workout partner matching") { beginSetup() }
-                .buttonStyle(FWBSecondaryButtonStyle())
+                .buttonStyle(FWBPrimaryButtonStyle())
                 .accessibilityIdentifier("spotter.beginSetup")
+            Button("Join groups only") { beginSetup(groupsOnly: true) }
+                .buttonStyle(FWBSecondaryButtonStyle())
+                .accessibilityIdentifier("spotter.beginGroupsOnly")
+        }
+    }
+
+    private func spotterIntroduction<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Train together")
+                .font(FWBFont.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            introFeature(
+                "Find a Workout Partner",
+                description: "Match with someone nearby who shares your training goals and schedule."
+            )
+            Divider()
+            introFeature(
+                "Join a Local Community",
+                description: "Join local fitness groups and meet people who enjoy the same activities."
+            )
+            VStack(spacing: 8) {
+                actions()
+                Text("18+ · Matching in select areas")
+                    .font(FWBFont.caption)
+                    .foregroundStyle(Color.fwbMuted)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Connect with a Personal Trainer")
+                    .font(FWBFont.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("See nearby trainers’ specialties, training locations, and availability. Message trainers who allow direct connections.")
+                Text("To request a personal trainer profile, email [support@gruntr.com](mailto:support@gruntr.com).")
+            }
+            .font(FWBFont.subheadline)
+            .foregroundStyle(Color.fwbMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func introFeature(_ title: String, description: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(FWBFont.headline)
+                .accessibilityAddTraits(.isHeader)
+            note(description)
         }
     }
 
