@@ -938,6 +938,8 @@ enum ExerciseNameIdentity {
 
     private static let inclineBarbellBenchPress = "Incline Barbell Bench Press"
     private static let inclineBarbellBenchPressKey = "incline barbell bench press"
+    private static let machineStepUp = "Machine Step-Up"
+    private static let machineStepUpKey = "machine step up"
     private static let builtInNamesByKey: [String: String] = {
         Dictionary(ExerciseLibrary.items.map { item in
             (key(for: item.exercise.name), item.exercise.name.fwbTitleCased)
@@ -966,13 +968,19 @@ enum ExerciseNameIdentity {
         switch tokens {
         case "incline bench press", "incline bench press barbell", "barbell incline bench press":
             return inclineBarbellBenchPressKey
+        case "step up machine bootybuilder", "booty builder selectorized step up", "booty builder step up machine":
+            return machineStepUpKey
         default:
             return tokens
         }
     }
 
     static func catalogCanonicalName(forKey key: String) -> String? {
-        key == inclineBarbellBenchPressKey ? inclineBarbellBenchPress : nil
+        switch key {
+        case inclineBarbellBenchPressKey: return inclineBarbellBenchPress
+        case machineStepUpKey: return machineStepUp
+        default: return nil
+        }
     }
 
     static func canonicalCatalogExercise(forKey key: String, in exercises: [ApprovedExercise]) -> ApprovedExercise? {
@@ -990,8 +998,10 @@ enum ExerciseNameIdentity {
                 }
             }
         }
-        if let canonical = canonicalCatalogExercise(forKey: inclineBarbellBenchPressKey, in: exercises) {
-            entries[inclineBarbellBenchPressKey] = canonical
+        for key in [inclineBarbellBenchPressKey, machineStepUpKey] {
+            if let canonical = canonicalCatalogExercise(forKey: key, in: exercises) {
+                entries[key] = canonical
+            }
         }
         return entries
     }

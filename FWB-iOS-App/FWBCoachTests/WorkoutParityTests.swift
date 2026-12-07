@@ -1745,6 +1745,33 @@ final class WorkoutParityTests: XCTestCase {
             exerciseIdentity: identity).changes.isEmpty)
     }
 
+    func testBootyBuilderStepUpHistoryMatchesWebWithOrWithoutTheCatalog() throws {
+        let canonical = approvedExercise("Machine Step-Up", aliases: ["Booty Builder Step-Up Machine"],
+            equipment: "machine")
+        let branded = approvedExercise("Step-Up Machine (BootyBuilder)", equipment: "machine")
+        let selected = Exercise(code: "A1", name: canonical.name)
+        let legacy = record(Exercise(code: "C2", name: branded.name), weight: 110, reps: 6, gym: "Club Studio")
+        let dumbbell = record(Exercise(code: "A1", name: "Dumbbell Step-Up"), weight: 55, reps: 10, gym: "Club Studio")
+        let session = WorkoutHistorySession(entryDate: legacy.entryDate, workoutTitle: legacy.workoutTitle,
+            records: [legacy, dumbbell])
+
+        for catalog in [[], [branded, canonical]] {
+            let identity = ExerciseHistoryIdentity(approvedExercises: catalog)
+            XCTAssertTrue(identity.matches(canonical.name, branded.name))
+            XCTAssertTrue(identity.matches(canonical.name, "Booty Builder Selectorized Step-Up"))
+            XCTAssertFalse(identity.matches(canonical.name, dumbbell.exerciseName))
+            XCTAssertEqual(identity.canonicalName(for: branded.name), canonical.name)
+
+            let grouped = try XCTUnwrap(session.exercises(using: identity).first { $0.name == canonical.name })
+            XCTAssertEqual(grouped.records, [legacy])
+            XCTAssertEqual(PreviousWorkoutResults.sets(for: selected, before: "9999-12-31", in: [session],
+                gymName: "Club Studio", exerciseIdentity: identity)[1]?.firstValue, 110)
+        }
+
+        let catalogEntries = ExerciseNameIdentity.catalogEntriesByName([branded, canonical])
+        XCTAssertEqual(catalogEntries[ExerciseNameIdentity.key(for: branded.name)]?.id, canonical.id)
+    }
+
     func testApprovedHistoryAliasesRespectCanonicalNamesAndAmbiguity() {
         let narrow = approvedExercise("Narrow-Grip Seated Cable Row", aliases: ["Seated Neutral Grip Row", "Seated Row"])
         let wide = approvedExercise("Wide-Grip Seated Cable Row", aliases: ["Seated Row", narrow.name])
