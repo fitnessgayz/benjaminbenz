@@ -882,8 +882,7 @@ struct ClientRootView: View {
                 selectSquadSection(.profile)
             }
             .accessibilityIdentifier("client.squad.profile")
-            ClientSectionButton(title: "Feed", symbol: "person.2", isSelected: selectedTab == .community,
-                                unreadCount: messagingStore.socialUnreadCount) {
+            ClientSectionButton(title: "Feed", symbol: "person.2", isSelected: selectedTab == .community) {
                 selectSquadSection(.community)
             }
             .accessibilityIdentifier("client.squad.feed")

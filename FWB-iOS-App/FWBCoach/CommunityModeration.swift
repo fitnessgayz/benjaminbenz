@@ -94,6 +94,7 @@ private struct CommunityModerationRepository {
 struct CommunityModerationMenu: View {
     let ownerID: UUID
     let target: CommunityModerationTarget
+    var removeFromSquad: (() -> Void)? = nil
     @State private var showsReport = false
     @State private var confirmsBlock = false
     @State private var isBlocking = false
@@ -101,6 +102,10 @@ struct CommunityModerationMenu: View {
 
     var body: some View {
         Menu {
+            if let removeFromSquad {
+                Button("Remove from Squad", systemImage: "person.badge.minus", role: .destructive, action: removeFromSquad)
+                Divider()
+            }
             Button(target.kind.title, systemImage: "flag") { showsReport = true }
             if target.memberID != nil {
                 Button("Block member", systemImage: "hand.raised", role: .destructive) { confirmsBlock = true }

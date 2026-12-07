@@ -294,6 +294,55 @@ private struct MessageFramePreference: PreferenceKey {
     }
 }
 
+struct MessageWebLink {
+    let range: Range<String.Index>
+    let url: URL
+
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func detect(in text: String) -> [Self] {
+        let matches = detector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        return matches.compactMap { match in
+            guard let range = Range(match.range, in: text), let url = match.url,
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = url.host, !host.isEmpty else { return nil }
+            return Self(range: range, url: url)
+        }
+    }
+
+    var isWeeklyCoachingNote: Bool {
+        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "gruntr.app",
+              url.port == nil, url.user == nil, url.password == nil,
+              ["/weekly-coaching", "/weekly-coaching.html"].contains(url.path) else { return false }
+        let weeks = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "week" } ?? []
+        return weeks.isEmpty || (weeks.count == 1 &&
+            weeks[0].value?.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil)
+    }
+}
+
+private struct MessageBodyText: View {
+    let text: String
+    let links: [MessageWebLink]
+
+    var body: some View {
+        if links.isEmpty {
+            Text(text).textSelection(.enabled)
+        } else {
+            Text(linkedText)
+        }
+    }
+
+    private var linkedText: AttributedString {
+        var attributed = AttributedString(text)
+        for link in links {
+            if let range = Range(link.range, in: attributed) {
+                attributed[range].link = link.url
+            }
+        }
+        return attributed
+    }
+}
+
 private struct MessageBubble: View {
     let message: CoachMessage
     let account: SignedInAccount
@@ -308,32 +357,27 @@ private struct MessageBubble: View {
         )
     }
 
-    private var weeklyCoachingLink: (range: Range<String.Index>, url: URL)? {
-        guard !account.isCoach, !isOwn, message.senderRole == .coach,
-              let range = message.body.range(
-                of: #"(?<!\S)https://gruntr\.app/weekly-coaching\.html\?week=[0-9]{4}-[0-9]{2}-[0-9]{2}(?=\s|$)"#,
-                options: .regularExpression
-              ),
-              let url = URL(string: String(message.body[range])) else { return nil }
-        return (range, url)
-    }
-
     var body: some View {
+        let links = MessageWebLink.detect(in: message.body)
+        let report = !account.isCoach && !isOwn && message.senderRole == .coach
+            ? links.first(where: \.isWeeklyCoachingNote) : nil
+        let recap = recapLinkRange
         HStack {
             if isOwn { Spacer(minLength: 36) }
             VStack(alignment: .leading, spacing: 7) {
-                if let report = weeklyCoachingLink {
+                if let report {
                     messageText(String(message.body[..<report.range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
                     Link(destination: report.url) {
                         Label("View your Weekly Coaching Note", systemImage: "arrow.up.right")
                             .font(FWBFont.body.weight(.semibold))
                             .foregroundStyle(Color.fwbActionTint)
                             .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("messaging.weeklyCoachingNote")
                     messageText(String(message.body[report.range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
-                } else if let range = recapLinkRange {
+                } else if let range = recap {
                     messageText(String(message.body[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
                     NavigationLink {
                         WorkoutUnwrappedView(account: account)
@@ -348,7 +392,10 @@ private struct MessageBubble: View {
                     .accessibilityIdentifier("messaging.workoutUnwrapped")
                     messageText(String(message.body[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
                 } else {
-                    messageText(message.body)
+                    MessageBodyText(text: message.body, links: links)
+                        .font(FWBFont.body)
+                        .tint(Color.fwbActionTint)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 5) {
                     Text(isOwn ? "You · \(message.senderRole.title)" : message.senderRole.title)
@@ -362,13 +409,15 @@ private struct MessageBubble: View {
             .background(isOwn ? Color.fwbFocusSurface(opacity: 0.12) : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(isOwn ? Color.fwbLime.opacity(0.35) : Color.fwbLine))
             if !isOwn { Spacer(minLength: 36) }
-        }.accessibilityElement(children: recapLinkRange == nil && weeklyCoachingLink == nil ? .combine : .contain)
+        }.accessibilityElement(children: recap == nil && links.isEmpty ? .combine : .contain)
     }
 
     @ViewBuilder
     private func messageText(_ text: String) -> some View {
         if !text.isEmpty {
-            Text(text).font(FWBFont.body).textSelection(.enabled)
+            MessageBodyText(text: text, links: MessageWebLink.detect(in: text))
+                .font(FWBFont.body)
+                .tint(Color.fwbActionTint)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -637,8 +686,10 @@ private struct SquadMessageThreadView: View {
 
     private func bubble(_ message: SquadMessage) -> some View {
         let own = message.senderID == repository.accountID
+        let links = MessageWebLink.detect(in: message.body)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(message.body).textSelection(.enabled)
+            MessageBodyText(text: message.body, links: links)
+                .tint(own ? Color.fwbBrandPrimaryInk : Color.fwbActionTint)
             if let date = CheckInDateCoding.date(from: message.createdAt) {
                 Text(date.formatted(date: .omitted, time: .shortened)).font(FWBFont.caption)
             }
@@ -648,8 +699,8 @@ private struct SquadMessageThreadView: View {
         .foregroundStyle(own ? Color.fwbBrandPrimaryInk : Color.fwbHeading)
         .background(own ? Color.fwbAccentFill : Color.fwbCard, in: RoundedRectangle(cornerRadius: 17))
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(own ? "You" : contact.name): \(message.body)"))
+        .accessibilityElement(children: links.isEmpty ? .ignore : .contain)
+        .accessibilityLabel(Text(links.isEmpty ? "\(own ? "You" : contact.name): \(message.body)" : (own ? "You" : contact.name)))
     }
 
     private func refresh(before: Int64? = nil) async {

@@ -1194,7 +1194,7 @@ struct ClientCommunityView: View {
                 CommunityModerationMenu(ownerID: account.id, target: CommunityModerationTarget(
                     kind: .profile, contentID: peer.uuidString.lowercased(), memberID: peer,
                     memberName: community.peers[peer]?.displayName ?? "Community member"
-                ))
+                ), removeFromSquad: connection.isAccepted(for: account.id) ? { removalConnection = connection } : nil)
             }
             Text(connection.status == "accepted" ? "In your Squad" : connection.requestedBy == account.id ? "Squad request sent" : "Squad request received")
                 .font(FWBFont.footnote)
@@ -1213,44 +1213,62 @@ struct ClientCommunityView: View {
                 Text("\(props?.receivedCount ?? 0) props received")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
             }
-            HStack {
+            let actionLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(spacing: 8))
+            actionLayout {
                 if connection.status == "pending" && connection.requestedBy != account.id {
-                    Button("Approve") { Task { await community.accept(connection, requestsOnly: opensSquadRequests) } }
-                        .buttonStyle(FWBPrimaryButtonStyle())
-                        .disabled(community.busy)
+                    squadConnectionAction("Approve", symbol: "checkmark", prominent: true) {
+                        Task { await community.accept(connection, requestsOnly: opensSquadRequests) }
+                    }
+                    .disabled(community.busy)
+                    squadConnectionAction("Decline", symbol: "xmark") {
+                        Task { await community.remove(connection, requestsOnly: opensSquadRequests) }
+                    }
+                    .disabled(community.busy)
                 }
                 if connection.status == "accepted" {
-                    Button(props?.sentToday == true ? "Props sent today" : "Give props 👏") {
+                    squadConnectionAction(props?.sentToday == true ? "Props sent" : "Give Props",
+                                          symbol: props?.sentToday == true ? "checkmark" : "hands.clap",
+                                          prominent: true) {
                         Task { await community.giveProps(to: peer) }
                     }
-                    .buttonStyle(FWBPrimaryButtonStyle())
                     .disabled(props?.sentToday == true || community.busy)
-                }
-                if connection.isOutgoingPending(for: account.id) {
-                    if community.canCancelSquadRequests {
-                        Button("Cancel request") {
-                            Task { await community.cancelOutgoingSquadRequest(connectionID: connection.id, member: peer) }
-                        }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .disabled(community.isCancelingSquadRequest(to: peer))
+                    squadConnectionAction("Challenge", symbol: "flag.checkered") {
+                        challengeConnection = connection
                     }
-                } else if connection.status == "accepted" {
-                    Button("Remove from Squad", role: .destructive) { removalConnection = connection }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                } else if connection.status == "pending" && connection.requestedBy != account.id {
-                    Button("Decline") { Task { await community.remove(connection, requestsOnly: opensSquadRequests) } }
-                        .buttonStyle(FWBSecondaryButtonStyle())
-                        .disabled(community.busy)
-                }
-            }
-            if connection.status == "accepted" {
-                Button("Send a Challenge") { challengeConnection = connection }
-                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .accessibilityLabel("Send a Challenge")
                     .disabled(community.busy)
+                }
+                if connection.isOutgoingPending(for: account.id), community.canCancelSquadRequests {
+                    squadConnectionAction("Cancel request", symbol: "xmark") {
+                        Task { await community.cancelOutgoingSquadRequest(connectionID: connection.id, member: peer) }
+                    }
+                    .disabled(community.isCancelingSquadRequest(to: peer))
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
+    }
+
+    private func squadConnectionAction(
+        _ title: LocalizedStringKey, symbol: String, prominent: Bool = false, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(FWBFont.footnote.weight(.semibold))
+                .foregroundStyle(prominent ? Color.fwbBrandPrimaryInk : Color.fwbActionTint)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(prominent ? Color.fwbAccentFill : Color.fwbCard, in: RoundedRectangle(cornerRadius: 10))
+                .overlay {
+                    if !prominent { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.fwbLine) }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func publishAchievements() async {
