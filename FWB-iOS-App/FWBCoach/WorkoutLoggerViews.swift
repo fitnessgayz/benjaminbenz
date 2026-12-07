@@ -491,11 +491,35 @@ enum BundledExerciseAnatomy {
         card.offlineNames.map { (ExerciseNameIdentity.key(for: $0), card.asset) }
     })
 
+    // Built-in sports routines can reference exercises outside the active catalog.
+    private static let routineAssetsByName = Dictionary(uniqueKeysWithValues: [
+        ("Ankle CARs", "ExerciseRoutine-AnkleCARs"),
+        ("Arm Circles", "ExerciseRoutine-ArmCircles"),
+        ("Bodyweight Squat", "ExerciseRoutine-BodyweightSquat"),
+        ("Brisk March", "ExerciseRoutine-BriskMarch"),
+        ("Child's Pose Lat Stretch", "ExerciseRoutine-ChildsPoseLatStretch"),
+        ("Easy Jog", "ExerciseRoutine-EasyJog"),
+        ("Front-to-Back Leg Swings", "ExerciseRoutine-FrontToBackLegSwings"),
+        ("High Knees", "ExerciseRoutine-HighKnees"),
+        ("Jumping Jack", "ExerciseRoutine-JumpingJack"),
+        ("Lateral Leg Swings", "ExerciseRoutine-LateralLegSwings"),
+        ("Lateral Shuffle", "ExerciseRoutine-LateralShuffle"),
+        ("Pickleball Split Step", "ExerciseRoutine-PickleballSplitStep"),
+        ("Snap-Down Landing Drill", "ExerciseRoutine-SnapDownLandingDrill"),
+        ("Standing Calf Stretch", "ExerciseRoutine-StandingCalfStretch"),
+        ("Tennis Shadow Swings", "ExerciseRoutine-TennisShadowSwings"),
+        ("Volleyball Approach Footwork", "ExerciseRoutine-VolleyballApproachFootwork"),
+        ("Walking Lunge With Rotation", "ExerciseRoutine-WalkingLungeWithRotation"),
+        ("Wrist Flexor Stretch", "ExerciseRoutine-WristFlexorStretch"),
+    ].map { (ExerciseNameIdentity.key(for: $0.0), $0.1) })
+
     static var mappedAssets: [String] { cards.map(\.asset) }
 
     static func assetName(for name: String, approvedID: UUID? = nil) -> String? {
-        if let approvedID { return assetsByID[approvedID.uuidString.lowercased()] }
-        return assetsByName[ExerciseNameIdentity.key(for: name)]
+        let key = ExerciseNameIdentity.key(for: name)
+        let routineAsset = routineAssetsByName[key]
+        if let approvedID { return assetsByID[approvedID.uuidString.lowercased()] ?? routineAsset }
+        return assetsByName[key] ?? routineAsset
     }
 }
 

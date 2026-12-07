@@ -1080,7 +1080,7 @@ private struct PlannedRoutineEditor: View {
     }
 }
 
-/// Compact form photos match the trainer workout rows and open the exercise guide.
+/// Routine and program thumbnails show the starting pose and open the exercise guide.
 struct ExerciseBrandedPreview: View {
     let exercise: Exercise
     let approvedExercises: [ApprovedExercise]
@@ -1090,30 +1090,26 @@ struct ExerciseBrandedPreview: View {
     private var media: ExerciseMedia { .preview(for: exercise, approvedExercises: approvedExercises) }
 
     var body: some View {
+        let thumbnailSize: CGFloat = usesCompactThumbnail ? 48 : 50
         Button {
             guide = ExerciseMediaViewerRequest(exerciseName: exercise.name, media: media)
         } label: {
             HStack(spacing: 6) {
-                Group {
-                    if usesCompactThumbnail {
-                        ExerciseCompactThumbnailArtwork(exerciseName: exercise.name, media: media)
-                    } else {
-                        ExercisePrimaryArtwork(media: media)
+                ExerciseCompactThumbnailArtwork(exerciseName: exercise.name, media: media)
+                    .frame(width: thumbnailSize, height: thumbnailSize)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(width: usesCompactThumbnail ? thumbnailSize : 76)
+                    .overlay(alignment: .bottomTrailing) {
+                        if !usesCompactThumbnail {
+                            Image(systemName: "info")
+                                .font(FWBFont.sized(7).weight(.heavy))
+                                .foregroundStyle(Color.fwbBrandPrimary)
+                                .frame(width: 15, height: 15)
+                                .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
+                                .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
+                                .padding(2)
+                        }
                     }
-                }
-                .frame(width: usesCompactThumbnail ? 48 : 76, height: usesCompactThumbnail ? 48 : 50)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(alignment: .bottomTrailing) {
-                    if !usesCompactThumbnail {
-                        Image(systemName: "info")
-                            .font(FWBFont.sized(7).weight(.heavy))
-                            .foregroundStyle(Color.fwbBrandPrimary)
-                            .frame(width: 15, height: 15)
-                            .background(Color.fwbInkDeep, in: RoundedRectangle(cornerRadius: 4))
-                            .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.fwbBrandPrimary.opacity(0.9), lineWidth: 0.75) }
-                            .padding(2)
-                    }
-                }
                 if showsName {
                     Text(exercise.name.fwbTitleCased)
                         .font(FWBFont.footnote.weight(.semibold))
