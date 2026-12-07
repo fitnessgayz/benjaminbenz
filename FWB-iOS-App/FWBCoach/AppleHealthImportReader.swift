@@ -151,17 +151,31 @@ final class AppleHealthImportReader: AppleHealthImportReading {
                 days[AppleHealthImportRules.day(start)]?.sleepMinutes = AppleHealthImportRules.minutesInUnion(sleep, clippedTo: DateInterval(start: start, end: end))
             }
         }
+        // Profile history is local. Only the existing 30-day daily summary can be shared.
+        let measurementSince = calendar.date(byAdding: .day, value: -364, to: today) ?? since
+        var measurements: [String: AppleHealthBodyMeasurement] = [:]
         if categories.contains(.bodyWeight) {
-            let weights = try await samples(type: HKQuantityType(.bodyMass), since: since, until: now, limit: 1_001)
-                .compactMap { $0 as? HKQuantitySample }.sorted { $0.endDate > $1.endDate }
-            for weight in weights {
-                let day = AppleHealthImportRules.day(weight.endDate)
-                guard days[day]?.bodyWeightKG == nil,
-                      let value = AppleHealthImportRules.valid(weight.quantity.doubleValue(for: .gramUnit(with: .kilo)), in: 1...700) else { continue }
-                days[day]?.bodyWeightKG = value
-                days[day]?.bodyWeightSampleID = weight.uuid
+            let weights = try await dailyMeasurementSamples(.bodyMass, unit: .gramUnit(with: .kilo),
+                range: 1...700, since: measurementSince, until: now)
+            for (day, sample) in weights {
+                measurements[day, default: AppleHealthBodyMeasurement(day: day)].weightKG = sample.value
+                days[day]?.bodyWeightKG = sample.value
+                days[day]?.bodyWeightSampleID = sample.id
             }
         }
+        if categories.contains(.bodyComposition) {
+            async let fat = dailyMeasurementSamples(.bodyFatPercentage, unit: .percent(),
+                range: 0...1, since: measurementSince, until: now)
+            async let lean = dailyMeasurementSamples(.leanBodyMass, unit: .gramUnit(with: .kilo),
+                range: 1...700, since: measurementSince, until: now)
+            for (day, sample) in try await fat {
+                measurements[day, default: AppleHealthBodyMeasurement(day: day)].bodyFatPercent = sample.value * 100
+            }
+            for (day, sample) in try await lean {
+                measurements[day, default: AppleHealthBodyMeasurement(day: day)].leanMassKG = sample.value
+            }
+        }
+        snapshot.bodyMeasurements = measurements.values.sorted { $0.day > $1.day }
         try Task.checkCancellation()
         snapshot.daily = days.values.filter(\.hasData).sorted { $0.date > $1.date }
         return snapshot
@@ -242,7 +256,25 @@ final class AppleHealthImportReader: AppleHealthImportReading {
         if categories.contains(.activity) { result.append(HKQuantityType(.stepCount)) }
         if categories.contains(.recovery) { result += [HKCategoryType(.sleepAnalysis), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN)] }
         if categories.contains(.bodyWeight) { result.append(HKQuantityType(.bodyMass)) }
+        if categories.contains(.bodyComposition) { result += [HKQuantityType(.bodyFatPercentage), HKQuantityType(.leanBodyMass)] }
         return result
+    }
+
+    private func dailyMeasurementSamples(
+        _ identifier: HKQuantityTypeIdentifier, unit: HKUnit, range: ClosedRange<Double>,
+        since: Date, until: Date
+    ) async throws -> [String: (value: Double, id: UUID)] {
+        let samples = try await samples(type: HKQuantityType(identifier), since: since, until: until,
+                                        limit: HKObjectQueryNoLimit)
+        var daily: [String: (value: Double, id: UUID)] = [:]
+        for case let sample as HKQuantitySample in samples {
+            try Task.checkCancellation()
+            guard sample.endDate <= until,
+                  let value = AppleHealthImportRules.valid(sample.quantity.doubleValue(for: unit), in: range) else { continue }
+            let day = AppleHealthImportRules.day(sample.endDate)
+            if daily[day] == nil { daily[day] = (value, sample.uuid) }
+        }
+        return daily
     }
 
     private func sleepIntervals(since: Date, until: Date) async throws -> [DateInterval] {
@@ -262,7 +294,7 @@ final class AppleHealthImportReader: AppleHealthImportReading {
                 predicate: HKQuery.predicateForSamples(withStart: since, end: until, options: strictStart ? [.strictStartDate] : []),
                 limit: limit, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, samples, error in
                     if let error { continuation.resume(throwing: error) }
-                    else if (samples?.count ?? 0) >= limit { continuation.resume(throwing: AppleHealthImportError.tooManySamples) }
+                    else if limit != HKObjectQueryNoLimit, (samples?.count ?? 0) >= limit { continuation.resume(throwing: AppleHealthImportError.tooManySamples) }
                     else { continuation.resume(returning: samples ?? []) }
                 }
             healthStore.execute(query)

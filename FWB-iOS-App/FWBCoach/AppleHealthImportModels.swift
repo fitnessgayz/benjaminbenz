@@ -1,14 +1,16 @@
 import Foundation
 
 enum AppleHealthImportCategory: String, CaseIterable, Codable, Identifiable {
-    case workouts, activity, recovery, bodyWeight
+    case workouts, activity, recovery, bodyWeight, bodyComposition
     var id: String { rawValue }
+    var canShare: Bool { self != .bodyComposition }
     var sharingFields: String {
         switch self {
         case .workouts: "Workout type, dates, duration, active calories, distance, average heart rate, source app and workout identifiers."
         case .activity: "Daily step counts."
         case .recovery: "Daily sleep duration, resting heart rate and heart-rate variability (HRV)."
         case .bodyWeight: "Daily body weight and measurement identifiers."
+        case .bodyComposition: ""
         }
     }
     var title: String {
@@ -16,7 +18,8 @@ enum AppleHealthImportCategory: String, CaseIterable, Codable, Identifiable {
         case .workouts: "Workouts & workout heart rate"
         case .activity: "Daily steps"
         case .recovery: "Sleep, resting heart rate & HRV"
-        case .bodyWeight: "Body weight"
+        case .bodyWeight: "Body Weight"
+        case .bodyComposition: "Body Composition (body fat and lean mass)"
         }
     }
 }
@@ -64,13 +67,32 @@ struct AppleHealthDailySummary: Codable, Identifiable, Equatable {
     }
 }
 
+struct AppleHealthBodyMeasurement: Equatable {
+    let day: String
+    var weightKG: Double?
+    var bodyFatPercent: Double?
+    var leanMassKG: Double?
+
+    func filtered(to categories: Set<AppleHealthImportCategory>) -> Self? {
+        var copy = self
+        if !categories.contains(.bodyWeight) { copy.weightKG = nil }
+        if !categories.contains(.bodyComposition) {
+            copy.bodyFatPercent = nil
+            copy.leanMassKG = nil
+        }
+        return copy.weightKG != nil || copy.bodyFatPercent != nil || copy.leanMassKG != nil ? copy : nil
+    }
+}
+
 struct AppleHealthImportSnapshot: Equatable {
     var since: Date
     var workouts: [AppleHealthImportedWorkout] = []
     var daily: [AppleHealthDailySummary] = []
+    var bodyMeasurements: [AppleHealthBodyMeasurement] = []
     func filtered(to categories: Set<AppleHealthImportCategory>) -> Self {
         Self(since: since, workouts: categories.contains(.workouts) ? workouts : [],
-             daily: daily.map { $0.filtered(to: categories) }.filter(\.hasData))
+             daily: daily.map { $0.filtered(to: categories) }.filter(\.hasData),
+             bodyMeasurements: bodyMeasurements.compactMap { $0.filtered(to: categories) })
     }
 }
 

@@ -4,6 +4,27 @@ import XCTest
 
 @MainActor
 final class ClientStatsTests: XCTestCase {
+    func testAppleHealthMeasurementsFillMissingStatsAndPreserveManualValues() throws {
+        let manual = try decodeEntry(measurements: #"{"waist":31.5}"#)
+        let health = [
+            AppleHealthBodyMeasurement(day: manual.entryDate, weightKG: 75, leanMassKG: 60),
+            AppleHealthBodyMeasurement(day: "2026-12-01", weightKG: 80, bodyFatPercent: 17.5)
+        ]
+        let weights = ClientStatsMetric.bodyweight.points(in: [manual], healthMeasurements: health)
+        XCTAssertEqual(weights.count, 2)
+        XCTAssertEqual(weights.first?.value, 160)
+        XCTAssertEqual(weights.first?.isFromAppleHealth, false)
+        XCTAssertEqual(try XCTUnwrap(weights.last?.value), 176.37, accuracy: 0.01)
+        XCTAssertEqual(weights.last?.isFromAppleHealth, true)
+
+        let bodyFat = ClientStatsMetric.bodyfat.points(in: [], healthMeasurements: health)
+        XCTAssertEqual(bodyFat.map(\.value), [17.5])
+        let leanMass = ClientStatsMetric.leanMass.points(in: [manual], healthMeasurements: health)
+        XCTAssertEqual(try XCTUnwrap(leanMass.last?.value), 132.28, accuracy: 0.01)
+        XCTAssertTrue(ClientStatsMetric.muscleMass.points(in: [manual], healthMeasurements: health).isEmpty)
+        XCTAssertEqual(ClientStatsMetric.waist.points(in: [manual], healthMeasurements: health).map(\.value), [31.5])
+    }
+
     func testMeasurementEntryDecodesNullTapeMeasurementsAsMissingValues() throws {
         let entry = try decodeEntry(
             measurements: #"{"chest":null,"waist":31.5,"hips":null,"arm":null,"thigh":null}"#

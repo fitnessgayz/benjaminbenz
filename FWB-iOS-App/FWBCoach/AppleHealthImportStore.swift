@@ -67,6 +67,18 @@ final class AppleHealthImportStore: ObservableObject {
         scheduleBackgroundDelivery()
     }
 
+    func isConfigured(for accountID: UUID) -> Bool { account?.id == accountID }
+
+    func refresh(force: Bool, for accountID: UUID) async {
+        guard isConfigured(for: accountID) else { return }
+        await refresh(force: force)
+    }
+
+    func bodyMeasurements(for accountID: UUID) -> [AppleHealthBodyMeasurement] {
+        guard account?.id == accountID else { return [] }
+        return snapshot?.bodyMeasurements ?? []
+    }
+
     func select(_ category: AppleHealthImportCategory, enabled: Bool) {
         guard let account, !isWorking, !isUpdatingSharing else { return }
         if enabled { selectedCategories.insert(category) } else { selectedCategories.remove(category) }
@@ -183,8 +195,8 @@ final class AppleHealthImportStore: ObservableObject {
                 await detectionNotifications.process(workouts: result.workouts, accountID: account.id, now: now)
                 guard token == generation, !Task.isCancelled else { return false }
             }
-            message = result.workouts.isEmpty && result.daily.isEmpty
-                ? "No readable information in the last 30 days. You may have no records, or Apple Health access may be off."
+            message = result.workouts.isEmpty && result.daily.isEmpty && result.bodyMeasurements.isEmpty
+                ? "No readable information for your selections. You may have no records, or Apple Health access may be off."
                 : "Available information refreshed. Missing values mean no readable data; they are not zero."
             if !sharingLoaded { await loadSharing() }
             guard token == generation, !Task.isCancelled else { return false }
@@ -249,6 +261,7 @@ final class AppleHealthImportStore: ObservableObject {
     /// Called only after the user confirms the category and FWB/coach destination.
     func setSharing(_ categories: Set<AppleHealthImportCategory>) async {
         guard let account, let repository, sharingLoaded, !isUpdatingSharing, !isWorking,
+              categories.allSatisfy(\.canShare),
               categories.subtracting(sharedCategories).isSubset(of: selectedCategories) else { return }
         let token = generation
         sharingRevision += 1

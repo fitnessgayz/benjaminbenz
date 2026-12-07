@@ -709,7 +709,7 @@ private enum ClientStatsSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-private enum ClientStatsMetric: String, CaseIterable, Identifiable {
+enum ClientStatsMetric: String, CaseIterable, Identifiable {
     case bodyweight
     case bodyfat
     case muscleMass
@@ -768,21 +768,39 @@ private enum ClientStatsMetric: String, CaseIterable, Identifiable {
         }
     }
 
-    @MainActor
-    func points(in entries: [ClientMeasurementEntry]) -> [ClientStatsPoint] {
-        entries.compactMap { entry in
-            guard let date = ClientStatsStore.apiDateFormatter.date(from: entry.entryDate),
-                  let value = value(in: entry), value.isFinite else { return nil }
-            return ClientStatsPoint(id: entry.id, date: date, value: value)
+    private func value(in measurement: AppleHealthBodyMeasurement) -> Double? {
+        switch self {
+        case .bodyweight: measurement.weightKG.map { $0 / 0.45359237 }
+        case .bodyfat: measurement.bodyFatPercent
+        case .leanMass: measurement.leanMassKG.map { $0 / 0.45359237 }
+        default: nil
         }
-        .sorted { $0.date < $1.date }
+    }
+
+    @MainActor
+    func points(
+        in entries: [ClientMeasurementEntry], healthMeasurements: [AppleHealthBodyMeasurement] = []
+    ) -> [ClientStatsPoint] {
+        var pointsByDay: [String: ClientStatsPoint] = [:]
+        for measurement in healthMeasurements {
+            guard let value = value(in: measurement), value.isFinite,
+                  let date = ClientStatsStore.apiDateFormatter.date(from: measurement.day) else { continue }
+            pointsByDay[measurement.day] = ClientStatsPoint(id: measurement.day, date: date, value: value, isFromAppleHealth: true)
+        }
+        for entry in entries {
+            guard let value = value(in: entry), value.isFinite,
+                  let date = ClientStatsStore.apiDateFormatter.date(from: entry.entryDate) else { continue }
+            pointsByDay[entry.entryDate] = ClientStatsPoint(id: entry.entryDate, date: date, value: value, isFromAppleHealth: false)
+        }
+        return pointsByDay.values.sorted { $0.date < $1.date }
     }
 }
 
-private struct ClientStatsPoint: Identifiable {
-    let id: UUID
+struct ClientStatsPoint: Identifiable {
+    let id: String
     let date: Date
     let value: Double
+    let isFromAppleHealth: Bool
 }
 
 private struct ClientMeasurementTrendChart: View {
@@ -907,28 +925,36 @@ struct ClientProfileMeasurementsCard: View {
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
     @StateObject private var store: ClientStatsStore
+    @ObservedObject private var health: AppleHealthImportStore
     @State private var selectedMetric: ClientStatsMetric = .bodyweight
     @State private var isEditing = false
 
-    init(account: SignedInAccount, store: ClientStatsStore? = nil, dexaStore: ClientDexaStore? = nil) {
+    init(
+        account: SignedInAccount, store: ClientStatsStore? = nil, dexaStore: ClientDexaStore? = nil,
+        healthStore: AppleHealthImportStore? = nil
+    ) {
         self.account = account
         self.dexaStore = dexaStore
+        health = healthStore ?? .shared
         _store = StateObject(wrappedValue: store ?? ClientStatsStore())
     }
 
     var body: some View {
+        let healthMeasurements = health.bodyMeasurements(for: account.id)
         let metrics = ClientStatsMetric.allCases.compactMap { metric in
-            store.measurements.lazy.compactMap { metric.value(in: $0) }.first.map { (metric: metric, value: $0) }
+            let points = metric.points(in: store.measurements, healthMeasurements: healthMeasurements)
+            return points.last.map { (metric: metric, latest: $0, points: points) }
         }
         let selected = metrics.first(where: { $0.metric == selectedMetric }) ?? metrics.first
-        let summary = selected.map { display($0.value, metric: $0.metric) }
+        let summary = selected.map { display($0.latest.value, metric: $0.metric) }
         ClientProfileInsightCard(
             title: "Stats & Measurements", icon: "ruler", summary: summary,
-            summaryDescription: selected.map { "\($0.metric.title): \(display($0.value, metric: $0.metric))" },
+            summaryDescription: selected.map { "\($0.metric.title): \(display($0.latest.value, metric: $0.metric))" },
             identifier: "profile.measurements"
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                if let metric = selected?.metric {
+                if let selected {
+                    let metric = selected.metric
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(metrics, id: \.metric) { item in
@@ -939,7 +965,7 @@ struct ClientProfileMeasurementsCard: View {
                                         Text(item.metric.shortTitle)
                                             .font(FWBFont.caption.weight(.semibold))
                                             .foregroundStyle(Color.fwbMuted)
-                                        Text(display(item.value, metric: item.metric))
+                                        Text(display(item.latest.value, metric: item.metric))
                                             .font(FWBFont.footnote.weight(.bold))
                                             .monospacedDigit()
                                     }
@@ -957,14 +983,29 @@ struct ClientProfileMeasurementsCard: View {
                             }
                         }
                     }
-                    ClientMeasurementTrendChart(metric: metric, points: metric.points(in: store.measurements))
+                    ClientMeasurementTrendChart(metric: metric, points: selected.points)
                         .chartYScale(domain: .automatic(includesZero: false))
                         .frame(height: 110)
                         .accessibilityLabel("\(metric.title) trend")
+                    if selected.points.contains(where: \.isFromAppleHealth) {
+                        Label("Includes Apple Health readings", systemImage: "heart")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
                 } else {
                     switch store.state {
                     case .idle, .loading: ProgressView("Loading measurements")
-                    case .loaded: message("Add a measurement to start tracking your progress.")
+                    case .loaded:
+                        if health.isConfigured(for: account.id), health.isAvailable {
+                            message("Add a measurement or allow GRUNTR to read Body Weight or Body Composition in Apple Health.")
+                            NavigationLink("Apple Health Settings") {
+                                AppleHealthImportSettingsView(account: account, store: health)
+                            }
+                            .font(FWBFont.footnote.weight(.semibold))
+                            .foregroundStyle(Color.fwbLime)
+                        } else {
+                            message("Add a measurement to start tracking your progress.")
+                        }
                     case .offline(let reason), .failed(let reason): message(reason)
                     }
                 }
@@ -999,7 +1040,7 @@ struct ClientProfileMeasurementsCard: View {
 
     private var fullPageLink: some View {
         NavigationLink {
-            ClientStatsView(account: account, store: store, dexaStore: dexaStore)
+            ClientStatsView(account: account, store: store, dexaStore: dexaStore, healthStore: health)
         } label: {
             Text("View Full Stats").frame(minHeight: 44)
         }
@@ -1180,24 +1221,32 @@ struct ClientStatsView: View {
     let account: SignedInAccount
 
     @StateObject private var store: ClientStatsStore
+    @ObservedObject private var health: AppleHealthImportStore
     @StateObject private var dexaStore: ClientDexaStore
-    @State private var selectedMetric: ClientStatsMetric = .bodyweight
+    @State private var requestedMetric: ClientStatsMetric?
     @State private var presentedSheet: ClientStatsSheet?
 
     init(account: SignedInAccount) {
         self.account = account
+        health = .shared
         _store = StateObject(wrappedValue: ClientStatsStore())
         _dexaStore = StateObject(wrappedValue: ClientDexaStore(accountID: account.id, email: account.email))
     }
 
-    init(account: SignedInAccount, store: ClientStatsStore, dexaStore: ClientDexaStore? = nil) {
+    init(
+        account: SignedInAccount, store: ClientStatsStore, dexaStore: ClientDexaStore? = nil,
+        healthStore: AppleHealthImportStore? = nil
+    ) {
         self.account = account
+        health = healthStore ?? .shared
         _store = StateObject(wrappedValue: store)
         _dexaStore = StateObject(wrappedValue: dexaStore ?? ClientDexaStore(accountID: account.id, email: account.email))
     }
 
-    private var chartPoints: [ClientStatsPoint] {
-        selectedMetric.points(in: store.measurements)
+    private var healthMeasurements: [AppleHealthBodyMeasurement] { health.bodyMeasurements(for: account.id) }
+
+    private func points(for metric: ClientStatsMetric) -> [ClientStatsPoint] {
+        metric.points(in: store.measurements, healthMeasurements: healthMeasurements)
     }
 
     var body: some View {
@@ -1206,14 +1255,15 @@ struct ClientStatsView: View {
 
             Group {
                 switch store.state {
-                case .idle, .loading:
+                case .idle where healthMeasurements.isEmpty,
+                     .loading where healthMeasurements.isEmpty:
                     FWBLoadingState(
                         title: "Loading your stats",
                         message: "Measurements and private progress records will appear here."
                     )
                         .tint(.fwbLime)
                         .foregroundStyle(Color.fwbMuted)
-                case .offline(let message):
+                case .offline(let message) where healthMeasurements.isEmpty:
                     StatsLoadErrorView(
                         message: message,
                         systemImage: "wifi.slash",
@@ -1221,11 +1271,11 @@ struct ClientStatsView: View {
                     ) {
                         Task { await store.reload(email: account.email) }
                     }
-                case .failed(let message):
+                case .failed(let message) where healthMeasurements.isEmpty:
                     StatsLoadErrorView(message: message) {
                         Task { await store.reload(email: account.email) }
                     }
-                case .loaded:
+                default:
                     statsContent
                 }
             }
@@ -1319,7 +1369,9 @@ struct ClientStatsView: View {
         }
         .observesClientTabDockScroll()
         .refreshable {
-            await store.reload(email: account.email)
+            async let savedMeasurements: Void = store.reload(email: account.email)
+            await health.refresh(force: true, for: account.id)
+            await savedMeasurements
         }
     }
 
@@ -1395,7 +1447,9 @@ struct ClientStatsView: View {
     }
 
     private var measurementChartSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let selectedMetric = requestedMetric ?? ClientStatsMetric.allCases.first { !points(for: $0).isEmpty } ?? .bodyweight
+        let chartPoints = points(for: selectedMetric)
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeading(kicker: "TRENDS", title: selectedMetric.title)
                 Spacer()
@@ -1410,7 +1464,7 @@ struct ClientStatsView: View {
                 HStack(spacing: 8) {
                     ForEach(ClientStatsMetric.allCases) { metric in
                         Button(metric.shortTitle) {
-                            selectedMetric = metric
+                            requestedMetric = metric
                         }
                         .font(FWBFont.footnote.weight(.bold))
                         .foregroundStyle(selectedMetric == metric ? Color.black : Color.fwbWarmWhite)
@@ -1448,6 +1502,11 @@ struct ClientStatsView: View {
                         }
                     }
 
+                    if chartPoints.contains(where: \.isFromAppleHealth) {
+                        Label("Includes Apple Health readings", systemImage: "heart")
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
                     ClientMeasurementTrendChart(metric: selectedMetric, points: chartPoints)
                         .frame(height: 210)
                 }

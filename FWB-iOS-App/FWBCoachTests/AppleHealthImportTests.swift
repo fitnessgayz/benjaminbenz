@@ -70,6 +70,40 @@ final class AppleHealthImportTests: XCTestCase {
         XCTAssertFalse(row.filtered(to: []).hasData)
     }
 
+    func testProfileMeasurementsAppearAfterRefreshAndRespectAccountAndCategory() async {
+        let (store, reader) = makeStore()
+        store.configure(account: first)
+        store.select(.bodyWeight, enabled: true)
+        store.select(.bodyComposition, enabled: true)
+        let measurements = AppleHealthBodyMeasurement(day: "2026-09-25",
+            weightKG: 80, bodyFatPercent: 18.5, leanMassKG: 65.2)
+        reader.result.bodyMeasurements = [measurements]
+        XCTAssertTrue(store.bodyMeasurements(for: first.id).isEmpty)
+        await store.requestAccess()
+        XCTAssertEqual(store.bodyMeasurements(for: first.id), [measurements])
+        XCTAssertTrue(store.bodyMeasurements(for: second.id).isEmpty)
+
+        store.select(.bodyComposition, enabled: false)
+        XCTAssertEqual(store.bodyMeasurements(for: first.id),
+            [AppleHealthBodyMeasurement(day: "2026-09-25", weightKG: 80)])
+        store.select(.bodyWeight, enabled: false)
+        XCTAssertTrue(store.bodyMeasurements(for: first.id).isEmpty)
+    }
+
+    func testBodyCompositionIsExcludedFromCloudUpload() throws {
+        let snapshot = AppleHealthImportSnapshot(since: date,
+            daily: [AppleHealthDailySummary(date: "2026-09-25", bodyWeightKG: 80)],
+            bodyMeasurements: [AppleHealthBodyMeasurement(day: "2026-09-25",
+                weightKG: 80, bodyFatPercent: 18.5, leanMassKG: 65.2)])
+        let upload = AppleHealthSnapshotUpload(snapshot: snapshot,
+            categories: [.bodyWeight, .bodyComposition], accountID: first.id)
+        XCTAssertEqual(upload.p_categories, ["bodyWeight"])
+        XCTAssertEqual(upload.p_daily.first?.bodyWeightKG, 80)
+        let json = String(decoding: try JSONEncoder().encode(upload), as: UTF8.self)
+        XCTAssertFalse(json.contains("18.5"))
+        XCTAssertFalse(json.contains("65.2"))
+    }
+
     func testReadAccessAndAccountStartOptedOut() async {
         let (store, reader) = makeStore()
         store.configure(account: first)

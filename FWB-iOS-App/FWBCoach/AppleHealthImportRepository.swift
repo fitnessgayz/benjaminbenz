@@ -59,10 +59,11 @@ struct AppleHealthSnapshotUpload: Encodable {
 
     init(snapshot: AppleHealthImportSnapshot, categories: Set<AppleHealthImportCategory>, accountID: UUID) {
         p_expected_user_id = accountID
-        let selected = snapshot.filtered(to: categories)
+        let shareable = categories.filter(\.canShare)
+        let selected = snapshot.filtered(to: shareable)
         p_since = snapshot.since.ISO8601Format()
         p_since_day = AppleHealthImportRules.day(snapshot.since)
-        p_categories = categories.map(\.rawValue).sorted()
+        p_categories = shareable.map(\.rawValue).sorted()
         p_workouts = selected.workouts.map(WorkoutUpload.init)
         p_daily = selected.daily
     }

@@ -5,6 +5,10 @@ import SwiftUI
 struct AppleFeaturesAuditView: View {
     private let account = SignedInAccount(id: UUID(uuidString: "11111111-1111-4111-8111-111111111111")!, email: "fixture@example.test")
     @StateObject private var health = AppleHealthImportStore(reader: AuditHealthReader(), defaults: UserDefaults(suiteName: "fwb.apple.audit")!, repository: AuditHealthRepository())
+    @StateObject private var measurements = ClientStatsStore(
+        measurementLoader: { _ in [] }, photoLoader: { _ in [] }, retriesPendingMeasurements: false
+    )
+
     var body: some View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("--apple-health-history-audit") {
@@ -17,6 +21,20 @@ struct AppleFeaturesAuditView: View {
             } else { List {
                 Text("Apple feature preview · fixture data").font(.caption)
                 NavigationLink("Apple Health") { AppleHealthImportSettingsView(account: account, store: health) }
+                NavigationLink("Profile measurements") {
+                    ScrollView {
+                        ClientProfileMeasurementsCard(account: account, store: measurements, healthStore: health)
+                            .padding(FWBLayout.pagePadding)
+                        Button("Sync fixture measurements") {
+                            Task {
+                                health.select(.bodyWeight, enabled: true)
+                                health.select(.bodyComposition, enabled: true)
+                                await health.refresh(force: true)
+                            }
+                        }
+                    }
+                    .navigationTitle("Profile")
+                }
                 NavigationLink("Detected workout preview") {
                     AppleHealthDetectedWorkoutView(account: account,
                         workoutID: UUID(uuidString: "22222222-2222-4222-8222-222222222222")!, health: health)
@@ -42,7 +60,9 @@ private final class AuditHealthReader: AppleHealthImportReading {
         AppleHealthImportSnapshot(since: now.addingTimeInterval(-86400), workouts: [
             AppleHealthImportedWorkout(healthkitID: UUID(uuidString: "22222222-2222-4222-8222-222222222222")!, activityType: "Running", startedAt: now.addingTimeInterval(-7200), endedAt: now.addingTimeInterval(-5400), durationSeconds: 1800, activeCalories: 280, distanceMeters: 5000, averageHeartRate: 142, sourceName: "Apple Watch"),
             AppleHealthImportedWorkout(healthkitID: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!, activityType: "Yoga", startedAt: now.addingTimeInterval(-18000), endedAt: now.addingTimeInterval(-16200), durationSeconds: 1800, sourceName: "Health app")
-        ], daily: [AppleHealthDailySummary(date: AppleHealthImportRules.day(now), steps: 7000, sleepMinutes: 450, restingHeartRate: 60, hrvMS: 50, bodyWeightKG: 80)]).filtered(to: categories)
+        ], daily: [AppleHealthDailySummary(date: AppleHealthImportRules.day(now), steps: 7000, sleepMinutes: 450, restingHeartRate: 60, hrvMS: 50, bodyWeightKG: 80)],
+        bodyMeasurements: [AppleHealthBodyMeasurement(day: AppleHealthImportRules.day(now),
+            weightKG: 80, bodyFatPercent: 18.5, leanMassKG: 65.2)]).filtered(to: categories)
     }
     func observe(categories: Set<AppleHealthImportCategory>, changed: @escaping @MainActor () async -> Void) {}
     func stopObserving() {}

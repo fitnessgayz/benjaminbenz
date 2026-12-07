@@ -19,7 +19,7 @@ struct AppleHealthImportSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionHeading(kicker: "Your health", title: "Apple Health")
-                Text("View the last 30 days of information you choose to allow. Completed workouts from Apple Watch and apps that save to Apple Health appear in Logs.")
+                Text("See the last 30 days of activity and recovery data you allow. Imported workouts appear in Logs. Stats & Measurements shows up to a year of permitted weight and body composition readings.")
                     .foregroundStyle(Color.fwbMuted)
                 Divider()
                 VStack(alignment: .leading, spacing: 16) {
@@ -78,7 +78,7 @@ struct AppleHealthImportSettingsView: View {
                         .font(FWBFont.headline)
                     Text("Device access does not turn on sharing. Choose categories below to sync the last 30 days to your GRUNTR account service and display them on the web and to your coach. Turning a category off deletes its imported GRUNTR records. Manual logs and Apple Health records are unchanged.")
                         .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
-                    ForEach(AppleHealthImportCategory.allCases) { category in
+                    ForEach(AppleHealthImportCategory.allCases.filter(\.canShare)) { category in
                         Toggle(category.title, isOn: Binding(
                             get: { store.sharedCategories.contains(category) },
                             set: { enabled in

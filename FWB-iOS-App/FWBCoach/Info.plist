@@ -44,7 +44,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>GRUNTR uses Apple Music to show your playlists and control playback during workouts.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>GRUNTR reads the health data you allow to show your fitness history and suggest workout intensity and step goals. You choose separately whether to share supported fitness data with your GRUNTR account and coach.</string>
+	<string>GRUNTR reads the health data you allow to show your fitness history and body measurements, and suggest workout intensity and step goals. You choose separately whether to share supported fitness data with your GRUNTR account and coach.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>GRUNTR saves completed strength and cardio workouts to Apple Health so your activity history stays together.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
