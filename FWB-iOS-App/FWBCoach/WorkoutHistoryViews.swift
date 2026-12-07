@@ -842,7 +842,7 @@ struct WorkoutHistoryView: View {
 
     private func exerciseResults(matching query: String?, in sourceSessions: [WorkoutHistorySession]? = nil) -> [WorkoutExerciseSearchResult] {
         let exerciseIdentity = historyExerciseIdentity
-        let lookup = WorkoutHistoryExerciseLookup(approvedExercises: exerciseLibraryStore.exercises)
+        let approvedByKey = ExerciseNameIdentity.catalogEntriesByName(exerciseLibraryStore.exercises)
         let namedOccurrences = (sourceSessions ?? filteredSessions).flatMap { session in
             session.exercises(using: exerciseIdentity).compactMap { exercise -> (key: String, occurrence: WorkoutExerciseOccurrence)? in
                 if let query, !matchesExerciseSearch(query, name: exercise.name, using: exerciseIdentity),
@@ -860,37 +860,16 @@ struct WorkoutHistoryView: View {
 
         return grouped.compactMap { _, entries in
             guard let first = entries.first else { return nil }
+            let exercise = first.occurrence.exercise
+            let approved = approvedByKey[ExerciseNameIdentity.key(for: exercise.name)]
             return WorkoutExerciseSearchResult(
-                name: first.occurrence.exercise.name,
-                code: first.occurrence.exercise.code,
+                name: exercise.name,
+                code: exercise.code,
                 occurrences: entries.map(\.occurrence).sorted { $0.session.entryDate > $1.session.entryDate },
-                imageURL: lookup.imageURL(for: first.occurrence.exercise.name),
-                muscleAssetName: lookup.muscleAssetName(for: first.occurrence.exercise.name)
+                media: ExerciseMedia.preview(for: Exercise(code: exercise.code, name: exercise.name),
+                                             approvedExercises: [approved].compactMap { $0 })
             )
         }
-    }
-}
-
-private struct WorkoutHistoryExerciseLookup {
-    private let approvedByKey: [String: ApprovedExercise]
-
-    init(approvedExercises: [ApprovedExercise]) {
-        approvedByKey = ExerciseNameIdentity.catalogEntriesByName(approvedExercises)
-    }
-
-    func imageURL(for name: String) -> URL? {
-        let key = ExerciseNameIdentity.key(for: name)
-        guard let raw = approvedByKey[key]?.imageURL,
-              let url = URL(string: raw), url.scheme?.lowercased() == "https",
-              let host = url.host?.lowercased(),
-              host.hasSuffix(".supabase.co") || host == "benjaminbenz.com",
-              ExerciseMediaURL.isBrandedCard(url) else { return nil }
-        return url
-    }
-
-    func muscleAssetName(for name: String) -> String? {
-        let key = ExerciseNameIdentity.key(for: name)
-        return ExerciseMuscleHighlight.assetName(for: name, primaryMuscle: approvedByKey[key]?.primaryMuscle)
     }
 }
 
@@ -942,16 +921,14 @@ private struct WorkoutExerciseSearchResult: Identifiable {
     let name: String
     let code: String
     let occurrences: [WorkoutExerciseOccurrence]
-    let imageURL: URL?
-    let muscleAssetName: String?
+    let media: ExerciseMedia?
 
     init(name: String, code: String, occurrences: [WorkoutExerciseOccurrence],
-         imageURL: URL? = nil, muscleAssetName: String? = nil) {
+         media: ExerciseMedia? = nil) {
         self.name = name
         self.code = code
         self.occurrences = occurrences
-        self.imageURL = imageURL
-        self.muscleAssetName = muscleAssetName
+        self.media = media
     }
 
     var id: String { name.lowercased() }
@@ -1023,25 +1000,10 @@ private struct WorkoutExerciseSearchResultCard: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Group {
-                if let imageURL = result.imageURL {
-                    ExerciseBrandedArtwork(
-                        urls: [ExerciseMediaURL.thumbnail(for: imageURL), imageURL].compactMap { $0 },
-                        isBranded: true
-                    )
-                } else if let asset = result.muscleAssetName {
-                    Image(asset).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "dumbbell")
-                        .font(FWBFont.title3.weight(.bold))
-                        .foregroundStyle(Color.fwbBrandPrimaryInk)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.fwbAccentFill)
-                }
-            }
-            .frame(width: 68, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .accessibilityHidden(true)
+            ExerciseCompactThumbnailArtwork(exerciseName: result.name, media: result.media)
+                .frame(width: 68, height: 68)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
                 if showsCode && !result.code.isEmpty {

@@ -1303,7 +1303,7 @@ final class ExerciseMediaTests: XCTestCase {
         XCTAssertFalse(ExerciseMediaURL.isBrandedCard(outside))
     }
 
-    func testExerciseMediaUsesThumbnailBeforeFullResolutionFallback() throws {
+    func testExerciseMediaDoesNotDisplayLegacyPhotoCards() throws {
         let full = try XCTUnwrap(URL(string: "https://example.com/card-768.webp"))
         let thumbnail = try XCTUnwrap(URL(string: "https://example.com/card-480.webp"))
         let media = ExerciseMedia(
@@ -1315,7 +1315,7 @@ final class ExerciseMediaTests: XCTestCase {
             fallbackDemoURL: nil
         )
 
-        XCTAssertTrue(media.hasVisual)
+        XCTAssertFalse(media.hasVisual)
         XCTAssertEqual(media.thumbnailURLs, [thumbnail, full])
         XCTAssertFalse(media.instructions.isEmpty)
         XCTAssertFalse(media.cropsThumbnailToPhotoPanels)

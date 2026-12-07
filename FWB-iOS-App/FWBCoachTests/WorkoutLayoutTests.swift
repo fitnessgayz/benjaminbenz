@@ -735,7 +735,8 @@ extension WorkoutLayoutTests {
         XCTAssertEqual(matching.motionURL?.absoluteString, pinned.motionURL)
         XCTAssertEqual(matching.fallbackDemoURL?.absoluteString, pinned.demoURL)
         let unmatched = ExerciseMedia.preview(for: Exercise(code: "A2", name: ambiguous.name), approvedExercises: [ambiguous, pinned])
-        XCTAssertEqual(unmatched.primaryStaticArtwork, .photo)
+        XCTAssertEqual(unmatched.primaryStaticArtwork, .none)
+        XCTAssertFalse(unmatched.hasStaticArtwork)
         XCTAssertEqual(unmatched.motionURL?.absoluteString, ambiguous.motionURL)
     }
 }

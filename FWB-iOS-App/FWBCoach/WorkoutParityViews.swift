@@ -1039,7 +1039,7 @@ struct WorkoutParityGroupView: View {
 
     private func coachExerciseActionRow(_ exercise: Exercise, media: ExerciseMedia?) -> some View {
         HStack(spacing: 9) {
-            if media?.imageURL == nil {
+            if media?.hasStaticArtwork != true {
                 exerciseFallbackArtwork(exercise, media: media, size: 54)
             }
             Spacer(minLength: 0)
@@ -1166,7 +1166,7 @@ struct WorkoutParityGroupView: View {
                         Button { actions.showMedia(exercise) } label: {
                             ZStack(alignment: .bottomTrailing) {
                                 ExercisePrimaryArtwork(media: media)
-                                    .frame(width: 112, height: media.cropsThumbnailToPhotoPanels ? 73 : 74)
+                                    .frame(width: 112, height: 74)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 Image(systemName: "info")
                                     .font(FWBFont.sized(8).weight(.heavy))
@@ -1241,7 +1241,7 @@ struct WorkoutParityGroupView: View {
                         .accessibilityLabel("Exercise history for \(exercise.name)")
                         .accessibilityIdentifier("workout.parity.exerciseHistory.\(exercise.code)")
                     }
-                    if media?.imageURL == nil, let url = media?.fallbackDemoURL ?? exercise.demoURL {
+                    if media?.hasStaticArtwork != true, let url = media?.fallbackDemoURL ?? exercise.demoURL {
                         ExerciseVideoButton(exerciseName: exercise.name, url: url) {
                             Image(systemName: "play.rectangle")
                                 .font(FWBFont.sized(19).weight(.semibold))

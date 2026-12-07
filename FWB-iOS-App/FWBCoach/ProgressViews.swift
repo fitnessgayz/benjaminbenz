@@ -773,44 +773,14 @@ private struct ProgressExerciseThumbnail: View {
     let name: String
     let size: CGFloat
 
-    private var imageURL: URL? {
-        if let approved = exercise?.imageURL.flatMap(URL.init(string:)) { return approved }
-#if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("--ui-audit") else { return nil }
-        let slug: String?
-        switch name.lowercased() {
-        case "seated cable row": slug = "seated-cable-row-neutral-grip"
-        case "dumbbell chest press": slug = "bosu-dumbbell-chest-press"
-        case "romanian deadlift": slug = "barbell-romanian-deadlift"
-        default: slug = nil
-        }
-        return slug.flatMap {
-            URL(string: "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/approved/2026-11-04/webp-480/\($0).webp")
-        }
-#else
-        return nil
-#endif
-    }
-
     var body: some View {
-        Group {
-            if let imageURL {
-                ExerciseBrandedArtwork(
-                    urls: [ExerciseMediaURL.thumbnail(for: imageURL), imageURL].compactMap { $0 },
-                    isBranded: ExerciseMediaURL.isBrandedCard(imageURL)
-                )
-            } else {
-                Image(systemName: "dumbbell")
-                    .font(FWBFont.headline)
-                    .foregroundStyle(Color.fwbLime)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.fwbSurface)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.fwbLine) }
-        .accessibilityHidden(true)
+        let media = ExerciseMedia.preview(for: Exercise(code: "", name: name),
+                                          approvedExercises: [exercise].compactMap { $0 })
+        ExerciseCompactThumbnailArtwork(exerciseName: name, media: media)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.fwbLine) }
+            .accessibilityHidden(true)
     }
 }
 

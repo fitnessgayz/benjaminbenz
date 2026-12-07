@@ -562,7 +562,6 @@ struct ExerciseMedia: Equatable {
     enum StaticArtwork: Equatable {
         case illustration(String)
         case catalogIllustration(URL)
-        case photo
         case none
     }
 
@@ -571,16 +570,11 @@ struct ExerciseMedia: Equatable {
             return .catalogIllustration(catalogAnatomyURL)
         }
         if let anatomyAssetName { return .illustration(anatomyAssetName) }
-        return thumbnailURLs.isEmpty ? .none : .photo
+        return .none
     }
 
     var hasStaticArtwork: Bool { primaryStaticArtwork != .none }
-    var hasAnatomyArtwork: Bool {
-        switch primaryStaticArtwork {
-        case .illustration, .catalogIllustration: true
-        case .photo, .none: false
-        }
-    }
+    var hasAnatomyArtwork: Bool { hasStaticArtwork }
     var hasVisual: Bool { hasStaticArtwork || motionURL != nil }
     var cropsThumbnailToPhotoPanels: Bool {
         ExerciseMediaURL.isBrandedCard(imageURL) || ExerciseMediaURL.isBrandedCard(thumbnailURL)
@@ -621,14 +615,13 @@ struct ExercisePrimaryArtwork: View {
                                    fallbackAnatomyAsset: fallbackAnatomyAsset,
                                    showsPoseLabels: showsPoseLabels)
                 .id(url)
-        case .photo, .none:
-            let urls = prefersFullSizePhoto ? [media.imageURL].compactMap { $0 } + media.thumbnailURLs : media.thumbnailURLs
-            ExerciseBrandedArtwork(urls: urls,
-                                   isBranded: media.cropsThumbnailToPhotoPanels,
-                                   preservesPhotoAspectRatio: prefersFullSizePhoto,
-                                   prefersFirstPose: prefersFirstPose,
-                                   fallbackAnatomyAsset: fallbackAnatomyAsset,
-                                   showsPoseLabels: showsPoseLabels)
+        case .none:
+            if let fallbackAnatomyAsset {
+                Image(fallbackAnatomyAsset).resizable().scaledToFit()
+            } else {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .foregroundStyle(Color.fwbMuted)
+            }
         }
     }
 }
@@ -641,7 +634,6 @@ struct ExerciseCompactThumbnailArtwork: View {
         let anatomy = ExerciseMuscleHighlight.thumbnailFallbackAsset(for: exerciseName, primaryMuscle: media?.primaryMuscle)
         if let media, media.hasStaticArtwork {
             ExercisePrimaryArtwork(media: media, prefersFirstPose: true, fallbackAnatomyAsset: anatomy)
-                .id(media.thumbnailURLs)
         } else {
             Image(anatomy).resizable().scaledToFit()
         }
