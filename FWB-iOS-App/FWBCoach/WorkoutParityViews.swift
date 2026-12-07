@@ -155,11 +155,15 @@ struct WorkoutParityCountStepper: View {
 
 struct WorkoutParityFormatPicker: View {
     @Binding var selection: CustomWorkoutFormat
+    var title = "Format"
+    var showsGuide = false
+    var identifier = "customWorkout.formatPicker"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Format")
+            Text(title)
                 .font(FWBFont.subheadline.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
             Menu {
                 ForEach(CustomWorkoutFormat.allCases) { format in
                     Button {
@@ -174,7 +178,7 @@ struct WorkoutParityFormatPicker: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(selection == .single ? "Straight sets" : selection.title)
+                    Text(selection.title)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
@@ -185,8 +189,14 @@ struct WorkoutParityFormatPicker: View {
                 .background(WorkoutParityStyle.paper, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(WorkoutParityStyle.line, lineWidth: 1) }
             }
-            .accessibilityLabel("Format, \(selection.title)")
-            .accessibilityIdentifier("customWorkout.formatPicker")
+            .accessibilityLabel("\(title), \(selection.title)")
+            .accessibilityIdentifier(identifier)
+            if showsGuide {
+                Text(selection.guide)
+                    .font(FWBFont.footnote)
+                    .foregroundStyle(Color.fwbMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .foregroundStyle(WorkoutParityStyle.ink)
         .padding(.horizontal, 2)

@@ -453,7 +453,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "mappin.and.ellipse",
             title: "Choose gym location",
-            message: "Tap Gym at the top of the logger and choose your location. Use the same gym name each time to keep its workout history together. To change workout preferences, open Workout Options → Workout Settings."
+            message: "Tap Gym at the top of the logger and choose your location. Use the same gym name each time to keep its workout history together. To change workout preferences, open Workout Options and scroll to Workout Settings."
         ),
         Self(
             icon: "plus.square.fill",
@@ -492,7 +492,7 @@ private struct ClientTutorialPage {
         Self(
             icon: "flag.checkered",
             title: "Finish the entire workout",
-            message: "Tap Finish Workout to save the completed session to Workout History. Use Finish Later to keep a draft or Back → Save and leave to leave without finishing.",
+            message: "Tap Finish Workout to save the completed session to Workout History. To keep a draft, tap Back and choose Save and leave.",
             atariPose: .celebrating
         ),
         Self(
@@ -605,10 +605,10 @@ struct WorkoutLoggingGuideStep: Identifiable, Equatable {
               instruction: "Enter weight and reps, or duration for a timed set, then tap the set’s checkmark. Review any prefilled values before logging the next set.",
               icon: "checkmark.circle"),
         .init(id: .rest, title: "Set your rest timer",
-              instruction: "Use Rest on the exercise to change its timer. Open Workout Options → Workout Settings to set your default rest timer.",
+              instruction: "Use Rest on the exercise to change its timer. Open Workout Options and scroll to Workout Settings to set your default rest timer.",
               icon: "timer"),
         .init(id: .finish, title: "Finish or save for later",
-              instruction: "Tap Finish Workout to save the completed session. If you’re not done, tap Finish Later, or use Back → Save and leave. Choose Resume Workout when you return.",
+              instruction: "Tap Finish Workout to save the completed session. To keep a draft, tap Back and choose Save and leave. Choose Resume Workout when you return.",
               icon: "flag.checkered"),
         .init(id: .review, title: "Find it in Workout History",
               instruction: "Open Social → Profile → Workout History and choose your workout. Tap a set’s pencil to correct it, Repeat Workout to start it again, or Save as Routine to find it later in My Routines.",

@@ -1328,7 +1328,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @State private var parityFinishedAt: Date?
     @State private var autoShareFinishDecision: (owner: UUID, timestamp: String)?
     @State private var exitConfirmation: ExitAction?
-    @State private var confirmedExit: ExitAction?
     @State private var isLeavingWorkout = false
     @State private var parityEnergyBefore: Int?
     @State private var parityEnergyAfter: Int?
@@ -2036,23 +2035,32 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                     .accessibilityIdentifier("workout.leave")
                 }
             }
-            if coachAccountID == nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { finishWorkoutLater() } label: {
-                        Image(systemName: "tray.and.arrow.down")
-                            .font(FWBFont.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.fwbLime)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(isSyncing || paritySavingGroup != nil || logStore.state == .loading || firstWorkoutTourStep != nil)
-                    .accessibilityLabel("Finish Later")
-                    .accessibilityIdentifier("workout.finishLater")
-                    .accessibilityHidden(firstWorkoutTourStep != nil)
+        }
+        .confirmationDialog(
+            exitConfirmation == .discard ? "Discard this workout?" : "Leave this workout?",
+            isPresented: Binding(
+                get: { exitConfirmation != nil },
+                set: { if !$0 { exitConfirmation = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: exitConfirmation
+        ) { action in
+            Button(action == .discard ? "Discard Workout" : "Save and leave",
+                   role: action == .discard ? .destructive : nil) {
+                exitConfirmation = nil
+                switch action {
+                case .leave: leaveWorkout()
+                case .discard: discardWorkout()
                 }
             }
+            .accessibilityIdentifier(action == .discard ? "workout.confirmDiscard" : "workout.confirmLeave")
+            Button("Cancel", role: .cancel) { exitConfirmation = nil }
+                .accessibilityIdentifier("workout.cancelActionSheet")
+        } message: { action in
+            Text(action == .discard ? "This removes the current workout draft."
+                 : paritySessionStarted ? "Your workout will be available from Resume workout."
+                 : "Your entered sets will be saved as a draft.")
         }
-        .sheet(item: $exitConfirmation, onDismiss: completeConfirmedExit, content: workoutExitConfirmation)
         .sheet(item: $compactSetupSection, onDismiss: openDeferredWorkoutOption, content: compactWorkoutSetupSheet)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if parityFocusedField != nil {
@@ -2594,24 +2602,25 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 if let exercise = parityCalculatorExercise { insertWarmUps(weights, for: exercise) }
             }
         }
-        .alert("Reset this workout?", isPresented: $parityResetPrompt) {
+        .confirmationDialog("Reset this workout?", isPresented: $parityResetPrompt, titleVisibility: .visible) {
             Button("Reset Workout", role: .destructive) { parityReset() }
                 .accessibilityIdentifier("workout.confirmReset")
             Button("Cancel", role: .cancel) {}
         } message: { Text("This clears entered sets in the current draft. Saved workout history stays unchanged.") }
-        .alert("Start this workout over?", isPresented: $startOverPrompt) {
+        .confirmationDialog("Start this workout over?", isPresented: $startOverPrompt, titleVisibility: .visible) {
             Button("Start Over", role: .destructive) { startOverWorkout() }
                 .accessibilityIdentifier("workout.confirmStartOver")
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes warm-up, cardio, exercises, and set entries from this workout. Your gym stays selected.")
         }
-        .alert(
+        .confirmationDialog(
             "Exercise Complete",
             isPresented: Binding(
                 get: { completedExercisePrompt != nil },
                 set: { if !$0 { completedExercisePrompt = nil } }
             ),
+            titleVisibility: .visible,
             presenting: completedExercisePrompt
         ) { prompt in
             Button("Add Another Set") { resolveCompletedExercise(prompt, addSet: true) }
@@ -2624,7 +2633,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         .onChange(of: completedExercisePrompt) { _, prompt in
             if prompt == nil { logNextQueuedParitySet() }
         }
-        .alert("Finish this workout?", isPresented: $parityFinishPrompt) {
+        .confirmationDialog("Finish this workout?", isPresented: $parityFinishPrompt, titleVisibility: .visible) {
             Button("Finish Workout") { parityRequestFinish(confirmed: true) }
                 .accessibilityIdentifier("workout.confirmFinish")
             if autoShareFinishDecision != nil {
@@ -2637,34 +2646,29 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                  ? "Save this workout to Logs and end the session?"
                  : "Save to Logs and share a generic completion, or finish privately without sharing.")
         }
-        .sheet(isPresented: Binding(
-            get: { parityEditingSet != nil },
-            set: { if !$0 { parityEditingSet = nil } }
-        )) {
-            WorkoutLoggerActionSheet(title: "Set options", onCancel: { parityEditingSet = nil }) {
-                if let id = parityEditingSet,
-                   let row = drafts.first(where: { $0.id == id }),
-                   let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
-                    if exercise.code != "CARDIO" {
-                        ForEach(WorkoutSetType.allCases, id: \.self) { type in
-                            Button(type.title) {
-                                updateSetType(type, for: id, in: exercise)
-                                parityEditingSet = nil
-                            }
-                            .buttonStyle(WorkoutLoggerSheetButtonStyle())
-                        }
+        .confirmationDialog(
+            "Set options",
+            isPresented: Binding(
+                get: { parityEditingSet != nil },
+                set: { if !$0 { parityEditingSet = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: parityEditingSet
+        ) { id in
+            if let row = drafts.first(where: { $0.id == id }),
+               let exercise = exercises.first(where: { $0.code == row.exerciseCode }) {
+                if exercise.code != "CARDIO" {
+                    ForEach(WorkoutSetType.allCases, id: \.self) { type in
+                        Button(type.title) { updateSetType(type, for: id, in: exercise) }
                     }
-                    Button(role: .destructive) {
-                        deleteSet(id, from: exercise)
-                        parityEditingSet = nil
-                    } label: {
-                        Label("Delete set", systemImage: "trash")
-                    }
-                    .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: .destructive))
-                    .accessibilityIdentifier("workout.deleteEditingSet")
                 }
+                Button("Delete set", systemImage: "trash", role: .destructive) {
+                    deleteSet(id, from: exercise)
+                }
+                .accessibilityIdentifier("workout.deleteEditingSet")
             }
-            .presentationDetents([.large])
+            Button("Cancel", role: .cancel) {}
+                .accessibilityIdentifier("workout.cancelActionSheet")
         }
         .confirmationDialog(
             "Replace entered set values?",
@@ -2971,7 +2975,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     private var workoutOptionsContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if isCustomWorkout {
-                compactWorkoutFormatChoices
+                WorkoutParityFormatPicker(
+                    selection: customWorkoutFormatBinding,
+                    title: "Workout Format",
+                    showsGuide: true,
+                    identifier: "workout.options.format"
+                )
             } else {
                 Label(compactWorkoutFormatTitle, systemImage: "square.stack.3d.up")
                     .font(FWBFont.subheadline.weight(.semibold))
@@ -3018,13 +3027,15 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 }
                 .accessibilityIdentifier("workout.options.repeatPrevious")
             }
-            NavigationLink {
-                WorkoutSettingsView(showsReminders: false, showsMusic: true, showsAutoCollapse: true)
-                    .withoutClientTabDock()
-            } label: {
-                workoutOptionLabel("Workout Settings", symbol: "gearshape")
-            }
-            .accessibilityIdentifier("workout.compactSetup.settings")
+            Divider()
+                .padding(.vertical, 6)
+            Label("Workout Settings", systemImage: "gearshape")
+                .font(FWBFont.headline)
+                .foregroundStyle(Color.fwbHeading)
+                .accessibilityAddTraits(.isHeader)
+            WorkoutSettingsView(presentation: .workoutOptions)
+                .padding(.top, 4)
+                .accessibilityIdentifier("workout.compactSetup.settings")
         }
         .buttonStyle(.plain)
     }
@@ -3087,39 +3098,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         Task { @MainActor in
             await Task.yield()
             scrollRequest = WorkoutScrollRequest(target: row.target)
-        }
-    }
-
-    private var compactWorkoutFormatChoices: some View {
-        ForEach(CustomWorkoutFormat.allCases) { format in
-            Button {
-                customWorkoutFormatBinding.wrappedValue = format
-                compactSetupSection = nil
-            } label: {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(format.title)
-                            .font(FWBFont.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.fwbWarmWhite)
-                        Text(format.guide)
-                            .font(FWBFont.footnote)
-                            .foregroundStyle(Color.fwbMuted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if customWorkoutFormat == format {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.fwbLime)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .padding(.horizontal, 14)
-                .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 12))
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(customWorkoutFormat == format ? .isSelected : [])
-            .accessibilityIdentifier("workout.compactFormat.\(format.rawValue)")
         }
     }
 
@@ -4214,45 +4192,6 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         gymName = WorkoutGym.cleaned(gymName) ?? ""
     }
 
-    private func finishWorkoutLater() {
-        if sessionWarmUpExercises.isEmpty,
-           exercises.allSatisfy({ $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            closeWorkout(returnToWorkouts: true)
-            return
-        }
-        guard parityStart() else { return }
-        leaveWorkout(returnToWorkouts: true)
-    }
-
-    private func workoutExitConfirmation(_ action: ExitAction) -> some View {
-        let discarding = action == .discard
-        let leaveMessage = paritySessionStarted
-            ? "Your workout will be available from Resume workout."
-            : "Your entered sets will be saved as a draft."
-        return WorkoutLoggerActionSheet(
-            title: discarding ? "Discard this workout?" : "Leave this workout?",
-            message: discarding ? "This removes the current workout draft." : leaveMessage,
-            onCancel: { exitConfirmation = nil }
-        ) {
-            Button(discarding ? "Discard Workout" : "Save and leave", role: discarding ? .destructive : nil) {
-                confirmedExit = action
-                exitConfirmation = nil
-            }
-            .buttonStyle(WorkoutLoggerSheetButtonStyle(kind: discarding ? .destructive : .primary))
-            .accessibilityIdentifier(discarding ? "workout.confirmDiscard" : "workout.confirmLeave")
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func completeConfirmedExit() {
-        guard let action = confirmedExit else { return }
-        confirmedExit = nil
-        switch action {
-        case .leave: leaveWorkout()
-        case .discard: discardWorkout()
-        }
-    }
-
     private var isDiscardWorkoutDisabled: Bool {
         isLeavingWorkout || isWorkoutEntryLocked || logStore.state == .loading || parityFinishedAt != nil
             || isSyncing
@@ -4351,7 +4290,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
         if returnToWorkouts { openClientWorkouts?() }
     }
 
-    private func leaveWorkout(returnToWorkouts: Bool = false) {
+    private func leaveWorkout() {
         guard !isLeavingWorkout else { return }
         focusedField = nil
         parityFocusedField = nil
@@ -4363,12 +4302,12 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityMessage = error
                 return
             }
-            closeWorkout(returnToWorkouts: returnToWorkouts)
+            closeWorkout(returnToWorkouts: false)
             return
         }
 
         guard !previewMode, coachAccountID == nil, shouldPersistDraft else {
-            closeWorkout(returnToWorkouts: returnToWorkouts)
+            closeWorkout(returnToWorkouts: false)
             return
         }
         isLeavingWorkout = true
@@ -4393,7 +4332,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
                 parityMessage = error
                 return
             }
-            closeWorkout(returnToWorkouts: returnToWorkouts)
+            closeWorkout(returnToWorkouts: false)
         }
     }
 
@@ -12025,70 +11964,4 @@ struct WorkoutHistoryCopyPlan: Identifiable {
         return WorkoutHistorySession(entryDate: session.entryDate, workoutTitle: session.workoutTitle, records: records).exercises
     }
 
-}
-
-
-private struct WorkoutLoggerActionSheet<Actions: View>: View {
-    let title: String
-    var message: String? = nil
-    let onCancel: () -> Void
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title)
-                    .font(FWBFont.title.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                if let message {
-                    Text(message)
-                        .font(FWBFont.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                actions
-                Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(WorkoutLoggerSheetButtonStyle())
-                    .accessibilityIdentifier("workout.cancelActionSheet")
-            }
-            .foregroundStyle(Color.fwbInk)
-            .padding(20)
-            .padding(.top, 8)
-        }
-        .background(Color.fwbBackground.ignoresSafeArea())
-        .presentationBackground(Color.fwbBackground)
-        .presentationDragIndicator(.visible)
-    }
-}
-
-private struct WorkoutLoggerSheetButtonStyle: ButtonStyle {
-    enum Kind { case normal, destructive, primary }
-    var kind: Kind = .normal
-
-    func makeBody(configuration: Configuration) -> some View {
-        let foreground: Color = switch kind {
-        case .normal: .fwbInk
-        case .destructive: .fwbRed
-        case .primary: .fwbBrandPrimaryInk
-        }
-        let fill: Color = switch kind {
-        case .normal: .fwbCard
-        case .destructive: .fwbBackground
-        case .primary: .fwbAccentFill
-        }
-        configuration.label
-            .font(FWBFont.body.weight(.semibold))
-            .foregroundStyle(foreground)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .background(fill, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                if configuration.isPressed || kind == .destructive {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(foreground, lineWidth: configuration.isPressed ? 2 : 1)
-                }
-            }
-            .contentShape(Rectangle())
-    }
 }

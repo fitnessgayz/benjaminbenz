@@ -156,9 +156,14 @@ enum WorkoutExerciseCompletionPopupPreference {
 }
 
 struct WorkoutSettingsView: View {
-    private let showsReminders: Bool
-    private let showsMusic: Bool
-    private let showsAutoCollapse: Bool
+    enum Presentation {
+        case settings
+        case workoutOptions
+    }
+
+    private let presentation: Presentation
+
+    private var isInWorkoutOptions: Bool { presentation == .workoutOptions }
 
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
@@ -193,47 +198,35 @@ struct WorkoutSettingsView: View {
         ReminderDay(symbol: "S", fullName: "Saturday", weekday: 7)
     ]
 
-    init(showsReminders: Bool = true, showsMusic: Bool = false, showsAutoCollapse: Bool = true) {
-        self.showsReminders = showsReminders
-        self.showsMusic = showsMusic
-        self.showsAutoCollapse = showsAutoCollapse
+    init(presentation: Presentation = .settings) {
+        self.presentation = presentation
     }
 
     var body: some View {
-        ZStack {
-            Color.fwbBackground.ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    restTimerSettings
-                    Divider()
-                    workoutTools
-                    Divider()
-                    feedbackSettings
-                    Divider()
-                    appleHealthSettings
-                    if showsReminders {
-                        Divider()
-                        reminderSettings
-                    }
+        Group {
+            if isInWorkoutOptions {
+                settingsContent
+            } else {
+                ScrollView {
+                    settingsContent.padding(FWBLayout.pagePadding)
                 }
-                .padding(FWBLayout.pagePadding)
+                .background(Color.fwbBackground.ignoresSafeArea())
+                .observesClientTabDockScroll()
+                .fwbInlinePageTitle(Text("Workout Settings"))
+                .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+                .sheet(isPresented: $showsPlateCalculator) {
+                    WorkoutCalculatorSheet(
+                        kind: .plates,
+                        exerciseName: "barbell",
+                        suggestedWorkingWeight: 0,
+                        onInsertWarmUps: { _ in }
+                    )
+                }
             }
-            .observesClientTabDockScroll()
-        }
-        .fwbInlinePageTitle(Text("Workout Settings"))
-        .toolbarBackground(Color.fwbBackground, for: .navigationBar)
-        .sheet(isPresented: $showsPlateCalculator) {
-            WorkoutCalculatorSheet(
-                kind: .plates,
-                exerciseName: "barbell",
-                suggestedWorkingWeight: 0,
-                onInsertWarmUps: { _ in }
-            )
         }
         .task {
-            healthKitStore.refreshAuthorizationStatus()
-            if showsReminders {
+            if !isInWorkoutOptions {
+                healthKitStore.refreshAuthorizationStatus()
                 loadPreferences()
                 await reminderManager.refreshAuthorizationStatus()
             }
@@ -241,12 +234,12 @@ struct WorkoutSettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task {
-                if showsReminders { await reminderManager.refreshAuthorizationStatus() }
+                if !isInWorkoutOptions { await reminderManager.refreshAuthorizationStatus() }
                 await restTimerNotifications.refreshAuthorizationStatus()
             }
         }
         .onChange(of: workoutRemindersEnabled) { enabled in
-            guard showsReminders, hasLoadedPreferences else { return }
+            guard !isInWorkoutOptions, hasLoadedPreferences else { return }
             reminderUpdateTask?.cancel()
 
             if enabled {
@@ -259,6 +252,22 @@ struct WorkoutSettingsView: View {
                 }
             } else {
                 reminderManager.disable()
+            }
+        }
+    }
+
+    private var settingsContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            restTimerSettings
+            Divider()
+            workoutTools
+            Divider()
+            feedbackSettings
+            if !isInWorkoutOptions {
+                Divider()
+                appleHealthSettings
+                Divider()
+                reminderSettings
             }
         }
     }
@@ -310,7 +319,7 @@ struct WorkoutSettingsView: View {
                 || !restTimerNotifications.message.isEmpty {
                 notificationStatus(restTimerNotifications.authorizationLabel, message: restTimerNotifications.message)
             }
-            if restTimerNotifications.authorizationStatus == .denied {
+            if !isInWorkoutOptions, restTimerNotifications.authorizationStatus == .denied {
                 openIPhoneSettingsLink
             }
         }
@@ -326,27 +335,13 @@ struct WorkoutSettingsView: View {
 
             FWBRule()
 
-            if showsAutoCollapse {
-                Toggle(isOn: $autoCollapseCompletedExercises) {
-                    settingLabel("Auto-collapse completed exercises", detail: "Minimize an exercise after you log its last working set.")
-                }
-                .tint(Color.fwbActionTint)
-                .accessibilityIdentifier("workout.settings.autoCollapseCompletedExercises")
-
-                FWBRule()
+            Toggle(isOn: $autoCollapseCompletedExercises) {
+                settingLabel("Auto-collapse completed exercises", detail: "Minimize an exercise after you log its last working set.")
             }
+            .tint(Color.fwbActionTint)
+            .accessibilityIdentifier("workout.settings.autoCollapseCompletedExercises")
 
-            if showsMusic {
-                NavigationLink {
-                    WorkoutMusicView()
-                } label: {
-                    workoutToolRow("Workout Music", detail: "Connect Apple Music or open a Spotify playlist.")
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.settings.music")
-
-                FWBRule()
-            }
+            FWBRule()
 
             Toggle(isOn: $workoutKeepScreenAwake) {
                 settingLabel("Keep screen awake", detail: "Keep the display on while logging a workout.")
@@ -354,15 +349,17 @@ struct WorkoutSettingsView: View {
             .tint(Color.fwbActionTint)
             .accessibilityIdentifier("workout.settings.keepScreenAwake")
 
-            FWBRule()
+            if !isInWorkoutOptions {
+                FWBRule()
 
-            Button {
-                showsPlateCalculator = true
-            } label: {
-                workoutToolRow("Plate calculator", detail: "Find the plates to load on each side of the bar.")
+                Button {
+                    showsPlateCalculator = true
+                } label: {
+                    workoutToolRow("Plate calculator", detail: "Find the plates to load on each side of the bar.")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workout.settings.plateCalculator")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("workout.settings.plateCalculator")
         }
     }
 
@@ -386,19 +383,21 @@ struct WorkoutSettingsView: View {
             }
             .tint(Color.fwbActionTint)
 
-            FWBRule()
+            if !isInWorkoutOptions {
+                FWBRule()
 
-            Stepper(value: $weeklyWorkoutGoal, in: 1...7) {
-                HStack(spacing: 8) {
-                    settingLabel("Weekly workout goal", detail: "Used for weekly goal feedback.")
-                    Spacer()
-                    Text(weeklyWorkoutGoal.formatted())
-                        .font(FWBFont.headline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(Color.fwbHeading)
-                        .accessibilityHidden(true)
+                Stepper(value: $weeklyWorkoutGoal, in: 1...7) {
+                    HStack(spacing: 8) {
+                        settingLabel("Weekly workout goal", detail: "Used for weekly goal feedback.")
+                        Spacer()
+                        Text(weeklyWorkoutGoal.formatted())
+                            .font(FWBFont.headline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color.fwbHeading)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .accessibilityValue("\(weeklyWorkoutGoal) workouts")
             }
-            .accessibilityValue("\(weeklyWorkoutGoal) workouts")
         }
     }
 

@@ -1023,7 +1023,7 @@ final class WorkoutLoggingGuideStepTests: XCTestCase {
         XCTAssertTrue(steps.allSatisfy { !$0.title.isEmpty && !$0.instruction.isEmpty })
         let finish = steps.first { $0.id == .finish }?.instruction ?? ""
         XCTAssertTrue(finish.contains("Finish Workout"))
-        XCTAssertTrue(finish.contains("Finish Later"))
+        XCTAssertTrue(finish.contains("Back"))
         XCTAssertTrue(finish.contains("Save and leave"))
         XCTAssertTrue(finish.contains("Resume Workout"))
         XCTAssertTrue(steps.last?.instruction.contains("Social → Profile → Workout History") == true)
