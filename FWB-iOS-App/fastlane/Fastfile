@@ -240,10 +240,16 @@ platform :ios do
       end
       UI.user_error!("Multiple internal processing groups are assigned to this build.") if processing_groups.size > 1
       if (processing_group = processing_groups.first)
-        client.delete("v1/builds/#{build.id}/relationships/betaGroups", nil, {
-          data: [{ type: "betaGroups", id: processing_group.id }]
+        UI.message("Processing group's automatic distribution: #{processing_group.has_access_to_all_builds.inspect}.")
+        client.delete("v1/betaGroups/#{processing_group.id}/relationships/builds", nil, {
+          data: [{ type: "builds", id: build.id }]
         })
-        UI.message("Removed build #{build.version} from the internal processing group.")
+        removed = 5.times.any? do |attempt|
+          sleep(5) if attempt.positive?
+          processing_group.fetch_builds.none? { |entry| entry.id == build.id }
+        end
+        UI.user_error!("Apple still reports build #{build.version} in the internal processing group.") unless removed
+        UI.message("Verified build #{build.version} was removed from the internal processing group.")
       end
     end
 
