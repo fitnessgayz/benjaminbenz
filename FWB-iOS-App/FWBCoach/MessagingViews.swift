@@ -394,13 +394,14 @@ struct SocialMessagesView: View {
     @State private var contacts: [SquadMessageContact] = []
     @State private var isLoading = true
     @State private var loadFailed = false
+    @State private var contactsRead = UUID()
 
     private var repository: SupabaseMessagingRepository {
         SupabaseMessagingRepository(accountID: coachMessages.account.id)
     }
 
     var body: some View {
-        List {
+        SquadRequestsInbox(account: coachMessages.account, onRefresh: refresh) {
             Section {
                 NavigationLink {
                     MessageConversationView(store: coachMessages.conversation())
@@ -441,24 +442,31 @@ struct SocialMessagesView: View {
         .fwbInlinePageTitle(Text("Messages"))
         .task {
             await coachMessages.restorePrefetchedMessages()
-            async let contacts: Void = load()
-            async let counts: Void = coachMessages.refresh()
-            _ = await (contacts, counts)
+            await refresh()
         }
-        .refreshable {
-            async let contacts: Void = load()
-            async let counts: Void = coachMessages.refresh()
-            _ = await (contacts, counts)
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
+            guard update.object as? UUID == coachMessages.account.id else { return }
+            Task { await load() }
         }
     }
 
+    private func refresh() async {
+        async let contacts: Void = load()
+        async let counts: Void = coachMessages.refresh()
+        _ = await (contacts, counts)
+    }
+
     private func load() async {
-        defer { isLoading = false }
+        let read = UUID()
+        contactsRead = read
+        defer { if contactsRead == read { isLoading = false } }
         do {
-            contacts = try await repository.squadContacts()
+            let members = try await repository.squadContacts()
+            guard !Task.isCancelled, contactsRead == read else { return }
+            contacts = members
             loadFailed = false
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, contactsRead == read else { return }
             contacts = []
             loadFailed = true
         }

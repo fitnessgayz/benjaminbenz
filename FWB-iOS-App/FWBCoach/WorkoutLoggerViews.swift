@@ -1233,6 +1233,7 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage(WorkoutAutoCollapsePreference.key) private var autoCollapseCompletedExercises = WorkoutAutoCollapsePreference.defaultEnabled
+    @AppStorage(WorkoutExerciseCompletionPopupPreference.key) private var exerciseCompletionPopupEnabled = WorkoutExerciseCompletionPopupPreference.defaultEnabled
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
     @AppStorage("workoutEffortScale") private var workoutEffortScale = WorkoutEffortScale.rpe.rawValue
@@ -2614,16 +2615,16 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             Text("This removes warm-up, cardio, exercises, and set entries from this workout. Your gym stays selected.")
         }
         .alert(
-            "Exercise complete",
+            "Exercise Complete",
             isPresented: Binding(
                 get: { completedExercisePrompt != nil },
                 set: { if !$0 { completedExercisePrompt = nil } }
             ),
             presenting: completedExercisePrompt
         ) { prompt in
-            Button("Add another set") { resolveCompletedExercise(prompt, addSet: true) }
+            Button("Add Another Set") { resolveCompletedExercise(prompt, addSet: true) }
                 .accessibilityIdentifier("workout.addAnotherSet")
-            Button("Finish exercise") { resolveCompletedExercise(prompt, addSet: false) }
+            Button("Finish Exercise") { resolveCompletedExercise(prompt, addSet: false) }
                 .accessibilityIdentifier("workout.finishExercise")
         } message: { prompt in
             Text("All sets for \(prompt.exerciseName) are logged.")
@@ -3995,7 +3996,8 @@ struct WorkoutLoggingView<WorkoutSelector: View>: View {
             } else {
                 parityMessage = previewMode ? "Preview: set saved locally for this test." : nil
             }
-            if let promptRow, WorkoutParityModel.canPromptForAnotherSet(after: promptRow.id, drafts: drafts) {
+            if exerciseCompletionPopupEnabled, let promptRow,
+               WorkoutParityModel.canPromptForAnotherSet(after: promptRow.id, drafts: drafts) {
                 let advanceKeyboard = keyboardFocus != nil && parityFocusedField == keyboardFocus
                 parityFocusedField = nil
                 pendingParityKeyboardFocus = nil

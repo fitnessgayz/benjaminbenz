@@ -967,14 +967,10 @@ struct SpotterOwnProfileView: View {
                 SpotterTrainerDetails(profile: trainer)
             } else {
                 if let details { measurements(details) }
-                if !profile.preferences.isEmpty {
-                    SpotterProfileField("Looking for", profile.preferences.joined(separator: " · "))
-                }
                 if !profile.goals.isEmpty {
                     SpotterProfileField("Goals", profile.goals.joined(separator: " · "))
                 }
                 trainingDetails
-                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [], fallback: profile.availability)
                 if let details {
                     SpotterProfileCommunityFields(details: details)
                     SpotterProfileStats(stats: details.sharedStats)
@@ -1018,6 +1014,11 @@ struct SpotterOwnProfileView: View {
                 SpotterPhotoImage(store: store, path: nil, name: displayName, aspectRatio: 1)
                     .frame(width: 72, height: 72)
                     .clipShape(.circle)
+            }
+            if profile.trainerProfile?.isVisible != true {
+                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
+                                           fallback: profile.availability, usesBanner: true,
+                                           lookingFor: profile.preferences.joined(separator: " · "))
             }
             if let details {
                 SpotterPrimaryPhotoStatus(status: details.photos.first { $0.slot == 0 }?.status)
@@ -1257,20 +1258,20 @@ struct SpotterMemberProfileView: View {
                     if isMatched { matchedLabel }
                 }
             }
-            if trainer == nil {
-                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
-                                           fallback: member.availability, usesBanner: true,
-                                           lookingFor: member.preferences.joined(separator: " · "))
-            }
             profilePhoto(height: photoHeight)
             if let trainer {
                 SpotterTrainerDetails(profile: trainer)
-            } else if let matchedMember {
-                matchedProfileDetails(matchedMember)
             } else {
-                trainingFields(member)
-                if let details {
-                    SpotterProfileCommunityFields(details: details, showsActivities: false)
+                SpotterProfileAvailability(schedule: details?.availabilitySchedule ?? [],
+                                           fallback: member.availability, usesBanner: true,
+                                           lookingFor: member.preferences.joined(separator: " · "))
+                if let matchedMember {
+                    matchedProfileDetails(matchedMember)
+                } else {
+                    trainingFields(member)
+                    if let details {
+                        SpotterProfileCommunityFields(details: details, showsActivities: false)
+                    }
                 }
             }
             if let photoNotice { Text(photoNotice).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
@@ -1666,10 +1667,10 @@ struct SpotterDemoProfileView: View {
                     .font(FWBFont.largeTitle.weight(.bold))
                     .foregroundStyle(Color.fwbInk)
                     .accessibilityAddTraits(.isHeader)
-                SpotterProfileAvailability(schedule: [], fallback: [example.availability],
-                                           usesBanner: true, lookingFor: example.lookingFor)
                 Self.portrait(example, aspectRatio: 0.94)
                     .clipShape(.rect(cornerRadius: 16))
+                SpotterProfileAvailability(schedule: [], fallback: [example.availability],
+                                           usesBanner: true, lookingFor: example.lookingFor)
                 SpotterProfileField("Training goals", example.focus)
                 SpotterProfileField("Training level", example.level)
             }

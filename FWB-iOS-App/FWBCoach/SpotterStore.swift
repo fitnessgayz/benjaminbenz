@@ -1394,6 +1394,26 @@ final class SpotterStore: ObservableObject {
         }
     }
 
+    func removeMatch(connectionID: UUID) async -> Bool {
+        struct Parameters: Encodable { let p_connection_id: UUID }
+
+        guard let match = connections.first(where: { $0.id == connectionID && $0.status == .accepted }) else {
+            return false
+        }
+        return await mutation("Couldn’t remove this match. Try again.") {
+            let confirmed: Bool = try await rpc("spotter_remove_match", params: Parameters(p_connection_id: connectionID))
+            guard confirmed else { throw SpotterError.notConfirmed }
+            removeFromDiscover(memberID: match.member.id)
+            invalidateConnectionsRequest()
+            pendingMessages.removeValue(forKey: connectionID)
+            lastMarkedMessage.removeValue(forKey: connectionID)
+            if selectedConversation == connectionID { closeConversation() }
+            connections.removeAll { $0.id == connectionID }
+            await refreshConnections()
+            await refreshMembers(filters: memberFilters)
+        }
+    }
+
     func refreshMessages(connectionID: UUID, quietly: Bool = false) async {
         guard profile?.active == true else { return }
         if quietly {

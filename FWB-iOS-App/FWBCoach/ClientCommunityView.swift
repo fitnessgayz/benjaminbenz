@@ -142,6 +142,94 @@ struct SocialMessagingToolbarLink: View {
     }
 }
 
+struct SquadRequestsInbox<Content: View>: View {
+    private let account: SignedInAccount
+    private let onRefresh: () async -> Void
+    @ViewBuilder private let content: () -> Content
+    @StateObject private var requests: ClientCommunityStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.clientNavigationTabIsSelected) private var tabIsSelected
+
+    init(account: SignedInAccount, onRefresh: @escaping () async -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.account = account
+        self.onRefresh = onRefresh
+        self.content = content
+        _requests = StateObject(wrappedValue: ClientCommunityStore(account: account))
+    }
+
+    var body: some View {
+        List {
+            if !requests.connections.isEmpty || !requests.message.isEmpty {
+                Section("Squad Requests") {
+                    ForEach(requests.connections) { request in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                let sender = requests.peers[request.requestedBy]
+                                CommunityMemberAvatar(emojiID: sender?.avatarID ?? "strength", photoPath: nil, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(sender?.displayName ?? "Community member").font(FWBFont.headline)
+                                    Text("Sent you a Squad request")
+                                        .font(FWBFont.footnote)
+                                        .foregroundStyle(Color.fwbMuted)
+                                }
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                HStack { requestActions(request) }
+                                VStack(alignment: .leading) { requestActions(request) }
+                            }
+                            // A List row can forward a tap to every automatic button in the row.
+                            .buttonStyle(.borderless)
+                            .disabled(requests.busy)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityIdentifier("messages.squadRequest.\(request.id)")
+                    }
+                    if !requests.message.isEmpty {
+                        Text(requests.message)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+                }
+            }
+            content()
+        }
+        .refreshable {
+            await reloadRequests()
+            await onRefresh()
+        }
+        .task(id: scenePhase == .active && tabIsSelected) {
+            guard scenePhase == .active, tabIsSelected else { return }
+            await reloadRequests()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                if requests.message.isEmpty { await reloadRequests() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbSquadRelationshipChanged)) { update in
+            guard update.object as? UUID == account.id else { return }
+            Task { await reloadRequests() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fwbCommunityBlockChanged)) { update in
+            guard let change = update.object as? CommunityBlockChange, change.ownerID == account.id else { return }
+            requests.applyBlockChange(change)
+            Task { await reloadRequests() }
+        }
+    }
+
+    @ViewBuilder
+    private func requestActions(_ request: CommunityConnection) -> some View {
+        Button("Approve") { Task { await requests.accept(request, requestsOnly: true) } }
+            .accessibilityIdentifier("messages.squadRequest.approve")
+        Button("Decline", role: .destructive) { Task { await requests.remove(request, requestsOnly: true) } }
+            .accessibilityIdentifier("messages.squadRequest.decline")
+    }
+
+    private func reloadRequests() async {
+        guard !requests.busy else { return }
+        await requests.loadSquadRequests()
+    }
+}
+
 private struct SocialMessageBadge: View {
     let unreadCount: Int
 
@@ -388,6 +476,19 @@ struct ClientCommunityView: View {
 
     private var socialFeed: some View {
         VStack(alignment: .leading, spacing: 16) {
+            squadActivityLink
+            let pendingCount = community.connections.filter { $0.isIncomingPending(for: account.id) }.count
+            if pendingCount > 0 {
+                NavigationLink {
+                    ClientCommunityView(account: account, opensSquadRequests: true)
+                } label: {
+                    squadActivityRow("Squad Requests", subtitle: "\(pendingCount) pending", icon: "person.badge.plus")
+                        .padding(.horizontal, 14)
+                        .fwbCardSurface()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("community.pendingSquadRequests")
+            }
             Text("Squad Feed")
                 .fwbPageTitleHighlight()
                 .font(FWBFont.title.weight(.bold))
@@ -605,7 +706,6 @@ struct ClientCommunityView: View {
 
     private var wallContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            let secondPostID = community.wallEvents.dropFirst().first?.id
             if !isSocialRoot {
                 Text("Feed")
                     .font(FWBFont.title3.weight(.bold))
@@ -621,7 +721,6 @@ struct ClientCommunityView: View {
             ForEach(community.wallEvents) { event in
                 if isSocialRoot {
                     wallPost(event).fwbCard()
-                    if event.id == secondPostID { squadActivityLink }
                 } else {
                     if event.id != community.wallEvents.first?.id { Divider() }
                     wallPost(event).padding(.vertical, 4)
@@ -634,7 +733,6 @@ struct ClientCommunityView: View {
                     .accessibilityIdentifier("community.wall.status")
             }
             if isSocialRoot {
-                if secondPostID == nil { squadActivityLink }
                 NavigationLink {
                     ScrollView {
                         ClientSharedWorkoutFeed(account: account).padding(FWBLayout.pagePadding)
@@ -1119,6 +1217,7 @@ struct ClientCommunityView: View {
                 if connection.status == "pending" && connection.requestedBy != account.id {
                     Button("Approve") { Task { await community.accept(connection, requestsOnly: opensSquadRequests) } }
                         .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(community.busy)
                 }
                 if connection.status == "accepted" {
                     Button(props?.sentToday == true ? "Props sent today" : "Give props 👏") {
@@ -1141,6 +1240,7 @@ struct ClientCommunityView: View {
                 } else if connection.status == "pending" && connection.requestedBy != account.id {
                     Button("Decline") { Task { await community.remove(connection, requestsOnly: opensSquadRequests) } }
                         .buttonStyle(FWBSecondaryButtonStyle())
+                        .disabled(community.busy)
                 }
             }
             if connection.status == "accepted" {
@@ -2477,7 +2577,7 @@ private struct CommunityProfile: Decodable {
     }
 }
 
-private struct CommunityPeer: Decodable {
+private struct CommunityPeer: Decodable, Equatable {
     let userID: UUID
     let displayName: String
     let avatarID: String
@@ -2774,6 +2874,10 @@ struct CommunityConnection: Decodable, Identifiable {
         Self.isOutgoingPending(status: status, requestedBy: requestedBy, participants: [userA, userB], owner: owner)
     }
 
+    func isIncomingPending(for owner: UUID) -> Bool {
+        status == "pending" && (userA == owner || userB == owner) && requestedBy == peer(for: owner)
+    }
+
     static func isOutgoingPending(status: String, requestedBy: UUID, participants: Set<UUID>, owner: UUID) -> Bool {
         status == "pending" && requestedBy == owner && participants.contains(owner)
     }
@@ -2935,6 +3039,7 @@ private final class ClientCommunityStore: ObservableObject {
     private let account: SignedInAccount
     private let client: SupabaseClient
     private var usesLegacyAvatarBackend = false
+    private var squadRequestRead = UUID()
 
     init(account: SignedInAccount, client: SupabaseClient = AppConfiguration.supabase) {
         self.account = account
@@ -3101,22 +3206,23 @@ private final class ClientCommunityStore: ObservableObject {
     func loadSquadRequests() async {
         guard authorized else { return }
         let id = account.id.uuidString.lowercased()
+        let read = UUID()
+        squadRequestRead = read
         do {
             let rows: [CommunityConnection] = try await client.from("client_community_connections")
                 .select("id,user_a,user_b,requested_by,status")
                 .or("user_a.eq.\(id),user_b.eq.\(id)")
                 .eq("status", value: "pending").neq("requested_by", value: id).execute().value
-            let incoming = rows.filter {
-                $0.status == "pending" && $0.requestedBy == $0.peer(for: account.id)
-                    && ($0.userA == account.id || $0.userB == account.id)
-            }
+            let incoming = rows.filter { $0.isIncomingPending(for: account.id) }
             let people = incoming.isEmpty ? [] : (try? await connectionPeerProfiles()) ?? []
-            guard authorized, !Task.isCancelled else { return }
-            connections = incoming.filter { !locallyBlockedMembers.contains($0.peer(for: account.id)) }
-            peers = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
-            message = ""
+            guard authorized, !Task.isCancelled, squadRequestRead == read else { return }
+            let next = incoming.filter { !locallyBlockedMembers.contains($0.peer(for: account.id)) }
+            if connections.map(\.id) != next.map(\.id) { connections = next }
+            let nextPeers = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
+            if peers != nextPeers { peers = nextPeers }
+            if !message.isEmpty { message = "" }
         } catch {
-            guard authorized, !Task.isCancelled else { return }
+            guard authorized, !Task.isCancelled, squadRequestRead == read else { return }
             message = "Squad requests couldn’t load. Pull to refresh."
         }
     }
@@ -3446,7 +3552,15 @@ private final class ClientCommunityStore: ObservableObject {
     }
 
     func accept(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
-        await mutate(requestsOnly: requestsOnly) { try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute() }
+        guard connection.isIncomingPending(for: account.id) else { return }
+        let accepted = await mutate(requestsOnly: requestsOnly) {
+            squadRequestRead = UUID()
+            try await client.rpc("community_accept_connection", params: ["p_connection_id": connection.id.uuidString]).execute()
+        }
+        if accepted {
+            if requestsOnly { connections.removeAll { $0.id == connection.id } }
+            announceSquadRelationshipChange(owner: account.id, member: connection.requestedBy)
+        }
     }
 
     func removeAccepted(_ connection: CommunityConnection) async {
@@ -3473,11 +3587,16 @@ private final class ClientCommunityStore: ObservableObject {
     }
 
     func remove(_ connection: CommunityConnection, requestsOnly: Bool = false) async {
-        guard connection.status == "pending", connection.requestedBy != account.id else { return }
+        guard connection.isIncomingPending(for: account.id) else { return }
         let removed = await mutate(requestsOnly: requestsOnly) {
+            squadRequestRead = UUID()
             try await client.rpc("community_remove_connection", params: ["p_connection_id": connection.id.uuidString]).execute()
         }
-        if removed { feedSquadRequests[connection.peer(for: account.id)] = nil }
+        if removed {
+            if requestsOnly { connections.removeAll { $0.id == connection.id } }
+            feedSquadRequests[connection.requestedBy] = nil
+            announceSquadRelationshipChange(owner: account.id, member: connection.requestedBy)
+        }
     }
 
     func saveSharing(xp: Bool, badges: Bool, workouts: Bool, gymVisits: Bool,

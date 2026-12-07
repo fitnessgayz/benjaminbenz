@@ -150,6 +150,11 @@ enum WorkoutAutoCollapsePreference {
     static let defaultEnabled = true
 }
 
+enum WorkoutExerciseCompletionPopupPreference {
+    static let key = "workoutExerciseCompletionPopupEnabled"
+    static let defaultEnabled = false
+}
+
 struct WorkoutSettingsView: View {
     private let showsReminders: Bool
     private let showsMusic: Bool
@@ -158,6 +163,7 @@ struct WorkoutSettingsView: View {
     @AppStorage(WorkoutRestTimerPreference.secondsKey) private var workoutDefaultRestSeconds = 0
     @AppStorage("workoutKeepScreenAwake") private var workoutKeepScreenAwake = false
     @AppStorage(WorkoutAutoCollapsePreference.key) private var autoCollapseCompletedExercises = WorkoutAutoCollapsePreference.defaultEnabled
+    @AppStorage(WorkoutExerciseCompletionPopupPreference.key) private var exerciseCompletionPopupEnabled = WorkoutExerciseCompletionPopupPreference.defaultEnabled
     @AppStorage("restTimerHapticsEnabled") private var restTimerHapticsEnabled = true
     @AppStorage("workoutPraiseHapticsEnabled") private var workoutPraiseHapticsEnabled = true
     @AppStorage("weeklyWorkoutGoal") private var weeklyWorkoutGoal = 3
@@ -312,6 +318,14 @@ struct WorkoutSettingsView: View {
 
     private var workoutTools: some View {
         settingsGroup("Workout tools", icon: "wrench.and.screwdriver") {
+            Toggle(isOn: $exerciseCompletionPopupEnabled) {
+                settingLabel("Exercise Complete Pop-Up", detail: "Ask whether to add another set after you log the last working set.")
+            }
+            .tint(Color.fwbActionTint)
+            .accessibilityIdentifier("workout.settings.exerciseCompletionPopup")
+
+            FWBRule()
+
             if showsAutoCollapse {
                 Toggle(isOn: $autoCollapseCompletedExercises) {
                     settingLabel("Auto-collapse completed exercises", detail: "Minimize an exercise after you log its last working set.")

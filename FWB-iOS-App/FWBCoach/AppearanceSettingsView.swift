@@ -34,7 +34,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
 enum AppAppearancePreference {
     static let modeKey = "appAppearanceMode"
-    static let defaultMode = AppAppearanceMode.system
+    static let defaultMode = AppAppearanceMode.dark
 
     static func mode(for storedValue: String) -> AppAppearanceMode {
         AppAppearanceMode(rawValue: storedValue) ?? defaultMode

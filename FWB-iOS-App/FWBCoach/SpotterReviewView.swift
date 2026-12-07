@@ -64,6 +64,8 @@ struct SpotterView: View {
     @State private var reportReason = "Harassment"
     @State private var reportDetails = ""
     @State private var blockTarget: SpotterMember?
+    @State private var matchToRemove: SpotterConnection?
+    @State private var showsRemoveMatchError = false
     @State private var confirmsPause = false
     @State private var notice: String?
     private let previewMode: Bool
@@ -284,7 +286,7 @@ struct SpotterView: View {
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        moderationMenu(member, canHideFromDiscovery: fromDiscovery)
+                        moderationMenu(member, canHideFromDiscovery: fromDiscovery, match: connection)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -2180,10 +2182,14 @@ struct SpotterView: View {
     }
 
     private func moderationMenu(_ member: SpotterMember, messageID: UUID? = nil,
-                                canHideFromDiscovery: Bool = false) -> some View {
+                                canHideFromDiscovery: Bool = false, match: SpotterConnection? = nil) -> some View {
         Menu {
             if canHideFromDiscovery {
                 Button("Hide from Discover", systemImage: "eye.slash") { hideFromDiscovery(member) }
+            }
+            if let match {
+                Button("Remove Match", systemImage: "link.badge.minus", role: .destructive) { matchToRemove = match }
+                    .disabled(store.isWorking)
             }
             Button(messageID == nil ? "Report profile" : "Report message", systemImage: "flag") {
                 store.clearError()
@@ -2228,6 +2234,26 @@ struct SpotterView: View {
                 Button("Block \(member.name)", role: .destructive) { block(member) }
             } message: { _ in
                 Text("This member will be removed from your matches, requests, and chats.")
+            }
+            .confirmationDialog(
+                "Remove this match?",
+                isPresented: Binding(
+                    get: { moderationSurface == surface && matchToRemove != nil },
+                    set: { if !$0, moderationSurface == surface { matchToRemove = nil } }
+                ),
+                titleVisibility: .visible, presenting: matchToRemove
+            ) { match in
+                Button("Remove Match", role: .destructive) { removeMatch(match) }
+            } message: { match in
+                Text("Your Spotter match and chat with \(match.member.name) will close for both of you. You won’t be able to match again in Spotter.")
+            }
+            .alert("Couldn’t remove match", isPresented: Binding(
+                get: { moderationSurface == surface && showsRemoveMatchError },
+                set: { if moderationSurface == surface { showsRemoveMatchError = $0 } }
+            )) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text("Try again in a moment.")
             }
     }
 
@@ -2687,6 +2713,19 @@ struct SpotterView: View {
                 conversationProfileDestination = nil
             }
             notice = "Member blocked."
+        }
+    }
+
+    private func removeMatch(_ match: SpotterConnection) {
+        Task {
+            guard await store.removeMatch(connectionID: match.id) else {
+                showsRemoveMatchError = true
+                return
+            }
+            if selectedChatID == match.id { closeChat() }
+            if profileDestination?.memberID == match.member.id { profileDestination = nil }
+            if conversationProfileDestination?.memberID == match.member.id { conversationProfileDestination = nil }
+            notice = "Match removed."
         }
     }
 

@@ -677,7 +677,7 @@ extension WorkoutLayoutTests {
 
     func testAtHomeRoutineIllustrationsArePackagedAndRejectDifferentVariants() throws {
         let expected = [
-            "Push-Up", "Goblet Squat", "Dumbbell Romanian Deadlift", "One-Arm Dumbbell Row",
+            "Push-Up", "Bodyweight Squat", "Goblet Squat", "Dumbbell Romanian Deadlift", "One-Arm Dumbbell Row",
             "Dumbbell Reverse Fly", "Hammer Curl", "Dead Bug", "Standing Dumbbell Shoulder Press",
             "Front Plank", "Side Plank",
         ]

@@ -22,6 +22,7 @@ struct CommunityContactsView: View {
     @State private var discoverable: Bool?
     @State private var updatingPreference = false
     @State private var preferenceError: String?
+    @State private var contactDiscoveryUnavailable = false
     @State private var showingContacts = false
     @State private var pickedEmail: String?
     @State private var searchedEmail: String?
@@ -41,7 +42,7 @@ struct CommunityContactsView: View {
                         showingContacts = true
                     }
                     .buttonStyle(FWBPrimaryButtonStyle())
-                    .disabled(isLookingUp)
+                    .disabled(isLookingUp || contactDiscoveryUnavailable)
                     .accessibilityIdentifier("contacts.find")
                     lookupResult
                 } else {
@@ -61,11 +62,11 @@ struct CommunityContactsView: View {
                         get: { discoverable ?? false },
                         set: { value in Task { await changePreference(value) } }
                     ))
-                    .disabled(discoverable == nil || updatingPreference)
+                    .disabled(discoverable == nil || updatingPreference || contactDiscoveryUnavailable)
                     .accessibilityIdentifier("contacts.discoverable")
                     if let preferenceError {
                         Text(preferenceError).font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
-                        if discoverable == nil {
+                        if discoverable == nil || contactDiscoveryUnavailable {
                             Button("Retry") { Task { await changePreference(nil) } }
                         }
                     }
@@ -164,8 +165,16 @@ struct CommunityContactsView: View {
             }
             guard !Task.isCancelled, AppConfiguration.supabase.auth.currentUser?.id == accountID else { return }
             discoverable = preference
+            contactDiscoveryUnavailable = false
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            guard !Task.isCancelled, AppConfiguration.supabase.auth.currentUser?.id == accountID else { return }
+            contactDiscoveryUnavailable = true
+            preferenceError = "Contact discovery is temporarily unavailable. You can still invite a friend."
         } catch {
-            preferenceError = "Your contact discovery setting couldn’t be loaded or saved."
+            guard !Task.isCancelled, AppConfiguration.supabase.auth.currentUser?.id == accountID else { return }
+            preferenceError = newValue == nil
+                ? "Couldn’t load your contact discovery setting."
+                : "Couldn’t save your contact discovery setting. Try again."
         }
     }
 

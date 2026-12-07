@@ -1486,7 +1486,7 @@ struct WorkoutLibraryView: View {
                     trainerProgramContent
                 }
             } label: {
-                WorkoutTrainingChoiceRow(title: "My Routines", description: "Saved routines and workout plans",
+                WorkoutTrainingChoiceRow(title: "My Routines", description: "Saved routines, workout plans, and Trainer Program",
                                          icon: "list.bullet.clipboard")
             }
             .buttonStyle(.plain)
