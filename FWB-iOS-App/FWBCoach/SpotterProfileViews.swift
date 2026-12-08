@@ -25,6 +25,10 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
                 matchingControls()
                 if let listing = store.profile?.professionalProfile { profileMode(listing) }
                 if showsProfileDetails {
+                    if store.profile?.professionalProfile == nil {
+                        SpotterProfessionalApplicationCard(store: store)
+                    }
+                    SpotterTrainingShowcaseEditor(store: store)
                     profileDetailsEditor
                 }
             }
@@ -59,7 +63,7 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
                 professionalEditor(listing, trainingZIP: profile.zip)
                 errorLabel
             } else {
-                SpotterTrainingDetailsFields(details: profileFields)
+                SpotterTrainingDetailsFields(store: store, details: profileFields)
                 SpotterAvailabilityFields(schedule: profileFields.availabilitySchedule)
                 SpotterGymsFields(names: profileFields.gymNames, share: profileFields.shareGyms)
                 statsEditor(details)
@@ -68,9 +72,9 @@ struct SpotterProfileEditor<MatchingControls: View>: View {
                     .buttonStyle(FWBPrimaryButtonStyle())
                     .disabled(isBusy || !details.isValidTrainingDetails
                         || !details.isValidAvailability || !details.isValidGyms)
-                if let profile = store.profile, let instructor = profile.instructorProfile {
-                    DisclosureGroup("Edit Instructor Profile") {
-                        professionalEditor(instructor, trainingZIP: profile.zip)
+                if let profile = store.profile, let listing = profile.professionalProfile {
+                    DisclosureGroup(listing.kind == .fitnessInstructor ? "Edit Instructor Profile" : "Edit Trainer Profile") {
+                        professionalEditor(listing, trainingZIP: profile.zip)
                             .padding(.top, 12)
                     }
                     .padding(14)
@@ -394,14 +398,333 @@ private struct SpotterTrainerLabel: View {
     }
 }
 
+
+private struct SpotterTrainingShowcaseEditor: View {
+    let store: SpotterStore
+    @State private var expanded = false
+    @State private var options: [SpotterSharedLift]?
+    @State private var selected: [String] = []
+    @State private var shareBadges = false
+    @State private var search = ""
+    @State private var isSaving = false
+    @State private var loadFailed = false
+    @State private var status: String?
+
+    var body: some View {
+        DisclosureGroup("Heavy Lifts & Badges", isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 11) {
+                if let options {
+                    Text("Choose up to 3 lifts · Matches only")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                    if options.isEmpty {
+                        Text("Log a weighted working set to add a lift.")
+                            .font(FWBFont.subheadline).foregroundStyle(Color.fwbMuted)
+                    } else {
+                        if options.count > 8 {
+                            TextField("Search your logged lifts", text: $search).textFieldStyle(.roundedBorder)
+                        }
+                        let matches = options.filter {
+                            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
+                        }
+                        ForEach(matches) { lift in
+                            Toggle(isOn: Binding(
+                                get: { selected.contains(lift.id) },
+                                set: { enabled in
+                                    if enabled { selected.append(lift.id) }
+                                    else { selected.removeAll { $0 == lift.id } }
+                                }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(lift.name)
+                                    Text(lift.setLabel).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                                }
+                            }
+                            .tint(Color.fwbActionTint)
+                            .disabled(isSaving || (selected.count >= 3 && !selected.contains(lift.id)))
+                        }
+                    }
+                    Toggle("Share earned badges with matches", isOn: $shareBadges)
+                        .tint(Color.fwbActionTint)
+                        .disabled(isSaving)
+                    Button("Save Shared Lifts & Badges", action: save)
+                        .buttonStyle(FWBPrimaryButtonStyle())
+                        .disabled(isSaving)
+                    if let status { Text(status).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted) }
+                } else if loadFailed {
+                    Button("Retry Shared Lifts") { Task { await load() } }
+                        .buttonStyle(FWBSecondaryButtonStyle())
+                } else {
+                    ProgressView("Loading your shared lifts")
+                }
+            }
+            .padding(.top, 10)
+        }
+        .padding(14)
+        .fwbCardSurface()
+        .task(id: expanded) {
+            if expanded && options == nil { await load() }
+        }
+    }
+
+    private func load() async {
+        loadFailed = false
+        do {
+            async let saved = store.trainingShowcase()
+            let available = try await store.trainingShowcaseOptions()
+            guard let showcase = try await saved, !Task.isCancelled else { return }
+            let validIDs = Set(available.map(\.id))
+            selected = showcase.lifts.map(\.id).filter(validIDs.contains)
+            shareBadges = showcase.shareBadges == true
+            options = available
+        } catch is CancellationError { }
+        catch { loadFailed = true }
+    }
+
+    private func save() {
+        isSaving = true
+        status = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await store.saveTrainingShowcase(exerciseKeys: selected, shareBadges: shareBadges)
+                status = "Shared lifts and badges saved."
+            } catch is CancellationError { }
+            catch { status = "Couldn’t save your shared lifts and badges. Try again." }
+        }
+    }
+}
+
+private struct SpotterTrainingShowcaseCard: View {
+    let showcase: SpotterTrainingShowcase
+    var memberName: String? = nil
+
+    private var comparable: [String: SpotterSharedLift] {
+        Dictionary((showcase.viewerLifts ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var scale: Double? {
+        let weights = showcase.lifts.flatMap { lift in
+            comparable[lift.id].map { [lift.weightPounds, $0.weightPounds] } ?? []
+        }
+        return weights.max().map { ceil($0 / 50) * 50 }
+    }
+
+    var body: some View {
+        let badges = ClientAchievementEngine.evaluate(records: [], today: "").badges.filter {
+            showcase.badgeIDs.contains($0.id)
+        }
+        if !badges.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Earned Badges").font(FWBFont.headline.bold())
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 10) {
+                    ForEach(badges) { badge in
+                        VStack(spacing: 5) {
+                            Image(systemName: badge.icon)
+                                .foregroundStyle(badgeColor(badge.tier))
+                                .frame(width: 32, height: 32)
+                                .background(badgeColor(badge.tier).opacity(0.15), in: Circle())
+                                .accessibilityHidden(true)
+                            Text(badge.title).font(FWBFont.caption.weight(.semibold))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
+                }
+            }
+            .padding(14)
+            .fwbCardSurface()
+        }
+        if !showcase.lifts.isEmpty {
+            let maxWeight = scale
+            VStack(alignment: .leading, spacing: 9) {
+                Text(maxWeight == nil ? "Heavy Lifts" : "Compare Lifts").font(FWBFont.headline.bold())
+                if memberName == nil {
+                    Label("Matches only", systemImage: "lock")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                }
+                ForEach(showcase.lifts) { lift in
+                    Divider()
+                    Text(lift.name).font(FWBFont.subheadline.weight(.semibold))
+                    if let memberName, let own = comparable[lift.id], let maxWeight, maxWeight > 0 {
+                        bar("You", own, maximum: maxWeight, color: Color.fwbBrandPrimary)
+                        bar(memberName, lift, maximum: maxWeight, color: .purple)
+                    } else {
+                        Text(lift.setLabel).font(FWBFont.footnote.monospacedDigit())
+                    }
+                }
+                if let maxWeight {
+                    HStack {
+                        Text("0")
+                        Spacer()
+                        Text("\(maxWeight.formatted()) lb")
+                    }
+                    .font(FWBFont.caption).foregroundStyle(Color.fwbMuted)
+                    .accessibilityHidden(true)
+                }
+            }
+            .padding(14)
+            .fwbCardSurface()
+        }
+    }
+
+    private func bar(_ title: String, _ lift: SpotterSharedLift, maximum: Double, color: Color) -> some View {
+        HStack(spacing: 7) {
+            Text(title).lineLimit(1).frame(width: 57, alignment: .leading)
+            GeometryReader { geometry in
+                Capsule().fill(Color.fwbSurfaceRaised)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(color)
+                            .frame(width: geometry.size.width * min(1, max(0, lift.weightPounds / maximum)))
+                    }
+            }
+            .frame(height: 8)
+            .accessibilityHidden(true)
+            Text(lift.setLabel).monospacedDigit().fixedSize()
+        }
+        .font(FWBFont.caption)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badgeColor(_ tier: String) -> Color {
+        switch tier {
+        case "gold": .yellow
+        case "silver": Color.fwbHeading
+        case "platinum": .purple
+        default: .orange
+        }
+    }
+}
+
+private struct SpotterProfessionalApplicationCard: View {
+    @ObservedObject var store: SpotterStore
+    @State private var application: SpotterProfessionalApplication?
+    @State private var selection: SpotterProfessionalKind?
+    @State private var certifications = ""
+    @State private var locations = ""
+    @State private var isLoading = true
+    @State private var isSubmitting = false
+    @State private var loadError = false
+    @State private var submitError = false
+
+    private var canSubmit: Bool {
+        [certifications, locations].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && $0.unicodeScalars.count <= SpotterTrainerProfile.textLimit
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Professional Profile").font(FWBFont.headline.bold())
+            if isLoading {
+                ProgressView("Checking application status")
+            } else if loadError {
+                Button("Retry Application Status") { Task { await load() } }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+            } else if application?.status == .pending {
+                Label("\(application?.profileType.title ?? "Professional") Application Pending", systemImage: "clock")
+                Text("Your application is under review. Check back here for an update.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            } else if application?.status == .approved {
+                Text("Application Approved")
+                Text("Reopen your Spotter profile to set up your professional listing.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            } else if let selection {
+                Text(selection.title).font(FWBFont.subheadline.weight(.semibold))
+                TextField("Certifications or Relevant Experience", text: $certifications, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                TextField(selection.locationsTitle, text: $locations, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                Text("Your answers go to GRUNTR Admin for review.")
+                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                if submitError {
+                    Text("Couldn’t submit your application. Try again.").foregroundStyle(Color.fwbRed)
+                }
+                Button("Submit Application") { submit(selection) }
+                    .buttonStyle(FWBPrimaryButtonStyle())
+                    .disabled(!canSubmit || isSubmitting)
+                Button("Cancel") { self.selection = nil }
+                    .disabled(isSubmitting)
+            } else {
+                if application?.status == .declined {
+                    Text("Your last application wasn’t approved. You can apply again with updated details.")
+                        .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                }
+                ForEach(SpotterProfessionalKind.allCases, id: \.self) { type in
+                    Button("Apply as a \(type.title)") {
+                        certifications = ""
+                        locations = ""
+                        submitError = false
+                        selection = type
+                    }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                }
+            }
+        }
+        .padding(14)
+        .fwbCardSurface()
+        .task { await load() }
+    }
+
+    private func load() async {
+        isLoading = true
+        loadError = false
+        defer { isLoading = false }
+        do { application = try await store.professionalApplication() }
+        catch is CancellationError { }
+        catch { loadError = true }
+    }
+
+    private func submit(_ type: SpotterProfessionalKind) {
+        guard !isSubmitting, canSubmit else { return }
+        isSubmitting = true
+        submitError = false
+        Task {
+            defer { isSubmitting = false }
+            do {
+                application = try await store.submitProfessionalApplication(
+                    type: type, certifications: certifications, locations: locations
+                )
+                selection = nil
+            } catch is CancellationError { }
+            catch { submitError = true }
+        }
+    }
+}
+
 struct SpotterTrainingDetailsFields: View {
+    let store: SpotterStore
     @Binding var details: SpotterProfileDetails
+    @State private var isImporting = false
+    @State private var importMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             Text("Training details").font(FWBFont.headline.bold())
+            if details.heightInches == nil || details.weightPounds == nil {
+                Button("Use My Saved Measurements") { Task { await importMeasurements() } }
+                    .buttonStyle(FWBSecondaryButtonStyle())
+                    .disabled(isImporting)
+            }
+            if let importMessage {
+                Text(importMessage).font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+            }
             height
+            Toggle("Share height with accepted connections", isOn: Binding(
+                get: { details.heightInches != nil && (details.shareHeight ?? (details.shareMeasurements == true)) },
+                set: { details.shareHeight = $0 }
+            ))
+            .font(FWBFont.subheadline)
+            .tint(Color.fwbActionTint)
+            .disabled(details.heightInches == nil)
             weight
+            Toggle("Share weight with accepted connections", isOn: Binding(
+                get: { details.weightPounds != nil && (details.shareWeight ?? (details.shareMeasurements == true)) },
+                set: { details.shareWeight = $0 }
+            ))
+            .font(FWBFont.subheadline)
+            .tint(Color.fwbActionTint)
+            .disabled(details.weightPounds == nil)
             SpotterBodyTypeField(value: details.bodyType, selection: $details.bodyType)
             TextField("Current workout program (optional)", text: $details.currentProgram)
                 .textFieldStyle(.roundedBorder)
@@ -420,18 +743,32 @@ struct SpotterTrainingDetailsFields: View {
             Text("Visible to your Spotter matches.")
                 .font(FWBFont.footnote)
                 .foregroundStyle(Color.fwbMuted)
-            Toggle("Share height and weight with accepted connections", isOn: Binding(
-                get: { details.shareMeasurements == true },
-                set: { details.shareMeasurements = $0 }
-            ))
-            .font(FWBFont.subheadline)
-            .tint(Color.fwbActionTint)
-            .disabled(details.heightInches == nil && details.weightPounds == nil)
             if !details.isValidTrainingDetails {
                 Text("Use a height between 3 ft and 8 ft, a weight between 40 and 900 lb, and keep training details brief.")
                     .font(FWBFont.footnote).foregroundStyle(Color.fwbRed)
             }
         }
+    }
+
+    private func importMeasurements() async {
+        isImporting = true
+        defer { isImporting = false }
+        do {
+            let suggestions = try await store.setupSuggestions()
+            var changed = false
+            if details.heightInches == nil, let value = suggestions.heightInches {
+                details.heightInches = value
+                details.shareHeight = false
+                changed = true
+            }
+            if details.weightPounds == nil, let value = suggestions.weightPounds {
+                details.weightPounds = value
+                details.shareWeight = false
+                changed = true
+            }
+            importMessage = changed ? "Review the copied measurements and choose what to share." : "No additional saved measurements to copy."
+        } catch is CancellationError { }
+        catch { importMessage = "Couldn’t load saved measurements. Try again." }
     }
 
     private var height: some View {
@@ -973,12 +1310,14 @@ struct SpotterOwnProfileView: View {
     @State private var loadFailed = false
     @State private var retryID = UUID()
     @State private var selectedPhoto: SpotterPhoto?
+    @State private var showcase: SpotterTrainingShowcase?
 
     private var displayName: String { profile.name.isEmpty ? "My Spotter profile" : profile.name }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             identity
+            if let showcase { SpotterTrainingShowcaseCard(showcase: showcase) }
             if let trainer = profile.professionalProfile, trainer.isVisible {
                 SpotterTrainerDetails(profile: trainer)
             } else {
@@ -1006,6 +1345,7 @@ struct SpotterOwnProfileView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: [reloadID, retryID]) { await loadDetails() }
+        .task(id: reloadID) { showcase = try? await store.trainingShowcase() }
         .sheet(item: $selectedPhoto) { photo in
             NavigationStack {
                 SpotterPhotoImage(store: store, path: photo.path, name: displayName, aspectRatio: 1)
@@ -1160,6 +1500,7 @@ struct SpotterMemberProfileView: View {
     let onMessage: (() -> Void)?
 
     @State private var details: SpotterProfileDetails?
+    @State private var showcase: SpotterTrainingShowcase?
     @State private var selectedPhotoSlot = 0
     @State private var showsFullPhoto = false
     @State private var reportingPhoto: SpotterPhoto?
@@ -1203,6 +1544,11 @@ struct SpotterMemberProfileView: View {
         .task(id: isMatched) {
             let fetched = try? await store.profileDetails(memberID: member.id)
             if !Task.isCancelled { details = fetched }
+        }
+        .task(id: isMatched) {
+            guard isMatched else { showcase = nil; return }
+            let fetched = try? await store.trainingShowcase(memberID: member.id)
+            if !Task.isCancelled { showcase = fetched }
         }
         .onChange(of: visiblePhotos.map(\.id)) { _, slots in
             if !slots.contains(selectedPhotoSlot) { selectedPhotoSlot = slots.first ?? 0 }
@@ -1274,6 +1620,9 @@ struct SpotterMemberProfileView: View {
                 }
             }
             profilePhoto(height: photoHeight)
+            if isMatched, let showcase {
+                SpotterTrainingShowcaseCard(showcase: showcase, memberName: member.name)
+            }
             if let trainer {
                 SpotterTrainerDetails(profile: trainer)
             } else {

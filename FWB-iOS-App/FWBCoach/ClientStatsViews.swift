@@ -922,8 +922,10 @@ struct ClientProfileInsightCard<Details: View>: View {
 struct ClientProfileMeasurementsCard: View {
     let account: SignedInAccount
     private let dexaStore: ClientDexaStore?
+    private let heightInches: Int?
 
     @Environment(\.clientNavigationTabIsSelected) private var isSelected
+    @Environment(\.clientFitnessGoalsMeasurementRevision) private var measurementRevision
     @StateObject private var store: ClientStatsStore
     @ObservedObject private var health: AppleHealthImportStore
     @State private var selectedMetric: ClientStatsMetric = .bodyweight
@@ -931,10 +933,11 @@ struct ClientProfileMeasurementsCard: View {
 
     init(
         account: SignedInAccount, store: ClientStatsStore? = nil, dexaStore: ClientDexaStore? = nil,
-        healthStore: AppleHealthImportStore? = nil
+        healthStore: AppleHealthImportStore? = nil, heightInches: Int? = nil
     ) {
         self.account = account
         self.dexaStore = dexaStore
+        self.heightInches = heightInches
         health = healthStore ?? .shared
         _store = StateObject(wrappedValue: store ?? ClientStatsStore())
     }
@@ -953,6 +956,11 @@ struct ClientProfileMeasurementsCard: View {
             identifier: "profile.measurements"
         ) {
             VStack(alignment: .leading, spacing: 12) {
+                if let heightInches {
+                    Text("Height · \(heightInches / 12) ft \(heightInches % 12) in")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbInk)
+                }
                 if let selected {
                     let metric = selected.metric
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1004,7 +1012,11 @@ struct ClientProfileMeasurementsCard: View {
                             .font(FWBFont.footnote.weight(.semibold))
                             .foregroundStyle(Color.fwbLime)
                         } else {
-                            message("Add a measurement to start tracking your progress.")
+                            if heightInches != nil {
+                                message("Add weight or body fat to see trends.")
+                            } else {
+                                message("Add a measurement to start tracking your progress.")
+                            }
                         }
                     case .offline(let reason), .failed(let reason): message(reason)
                     }
@@ -1021,7 +1033,7 @@ struct ClientProfileMeasurementsCard: View {
                 .foregroundStyle(Color.fwbLime)
             }
         }
-        .task(id: isSelected) {
+        .task(id: isSelected ? measurementRevision : nil) {
             guard isSelected else { return }
             await store.reload(email: account.email)
         }
@@ -1220,6 +1232,7 @@ struct ClientStatsPreviewCard: View {
 struct ClientStatsView: View {
     let account: SignedInAccount
 
+    @Environment(\.clientFitnessGoalsPreference) private var fitnessGoals
     @StateObject private var store: ClientStatsStore
     @ObservedObject private var health: AppleHealthImportStore
     @StateObject private var dexaStore: ClientDexaStore
@@ -1335,6 +1348,11 @@ struct ClientStatsView: View {
     private var statsContent: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
+                if let height = fitnessGoals?.heightInches {
+                    Label("Height · \(height / 12) ft \(height % 12) in", systemImage: "ruler")
+                        .font(FWBFont.subheadline)
+                        .foregroundStyle(Color.fwbInk)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CLIENT PROFILE")
                         .font(FWBFont.footnote.bold())

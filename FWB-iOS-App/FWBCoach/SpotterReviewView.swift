@@ -600,6 +600,20 @@ struct SpotterView: View {
         case .location:
             SpotterTrainingZIPField(zip: $draft.zip, accessibilityID: "spotter.setup.zip")
                 .onChange(of: draft.zip) { _, _ in trainingZIPError = nil }
+            if draft.zip.isEmpty {
+                Button("Use My Saved Training ZIP") {
+                    Task {
+                        do {
+                            let suggestions = try await store.setupSuggestions()
+                            guard draft.zip.isEmpty else { return }
+                            if let zip = suggestions.trainingZIP { draft.zip = zip }
+                            else { trainingZIPError = "There’s no saved training ZIP on your GRUNTR profile." }
+                        } catch is CancellationError { }
+                        catch { trainingZIPError = "Couldn’t load your saved training ZIP. Try again." }
+                    }
+                }
+                .buttonStyle(FWBSecondaryButtonStyle())
+            }
             note("Your ZIP code is used for matching and hidden from other members.")
             if let trainingZIPError {
                 Text(trainingZIPError)
@@ -636,7 +650,7 @@ struct SpotterView: View {
                 .textFieldStyle(.roundedBorder)
             if !editingProfile {
                 FWBRule()
-                SpotterTrainingDetailsFields(details: $trainingDetailsDraft)
+                SpotterTrainingDetailsFields(store: store, details: $trainingDetailsDraft)
                 note("You can add a separate Spotter profile photo after these questions. It will be reviewed before appearing in Discover.")
             }
         }

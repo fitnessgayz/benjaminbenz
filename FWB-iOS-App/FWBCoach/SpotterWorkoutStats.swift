@@ -4,6 +4,20 @@ import Supabase
 @MainActor
 enum SpotterWorkoutStats {
     static func load(email: String) async -> SpotterSharedStats? {
+        guard let history = await loadHistory(email: email) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return summarize(sessions: history.sessions, today: Date(), calendar: calendar)
+    }
+
+    static func earnedBadgeIDs(email: String) async -> [String]? {
+        guard let history = await loadHistory(email: email) else { return nil }
+        let today = ReadinessCheckIn.localDateKey(for: Date(), calendar: .current)
+        let result = ClientAchievementEngine.evaluate(records: history.sessions.flatMap(\.records), today: today)
+        return result.badges.filter(\.unlocked).map(\.id)
+    }
+
+    private static func loadHistory(email: String) async -> WorkoutHistoryStore? {
         let email = ContinuitySync.normalize(email: email)
         let auth = AppConfiguration.supabase.auth
         guard !email.isEmpty, let owner = auth.currentSession?.user,
@@ -15,9 +29,7 @@ enum SpotterWorkoutStats {
               let current = auth.currentSession?.user, current.id == owner.id,
               ContinuitySync.normalize(email: current.email ?? "") == email else { return nil }
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        return summarize(sessions: history.sessions, today: Date(), calendar: calendar)
+        return history
     }
 
     static func summarize(sessions: [WorkoutHistorySession], today: Date, calendar: Calendar) -> SpotterSharedStats {

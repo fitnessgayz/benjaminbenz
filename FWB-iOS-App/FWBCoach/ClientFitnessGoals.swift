@@ -47,10 +47,16 @@ struct ClientFitnessGoals: Equatable, Decodable {
     let goal: String?
     let experience: String?
     let firstLoginRequired: Bool
+    var trainingLocation: String? = nil
+    var trainingZIP: String? = nil
+    var heightInches: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case goal, experience
         case firstLoginRequired = "first_login_required"
+        case trainingLocation = "training_location"
+        case trainingZIP = "training_zip"
+        case heightInches = "height_inches"
     }
 
     var programGoal: WorkoutProgramGoal? { goal.flatMap(Goal.init(rawValue:))?.programGoal }
@@ -80,6 +86,7 @@ struct ClientFitnessGoals: Equatable, Decodable {
 final class ClientFitnessGoalsStore: ObservableObject {
     @Published private(set) var goals: ClientFitnessGoals?
     @Published private(set) var hasLoaded = false
+    @Published private(set) var measurementRevision = 0
     private let account: SignedInAccount
     private var revision = 0
 
@@ -98,7 +105,8 @@ final class ClientFitnessGoalsStore: ObservableObject {
         let requestRevision = revision
         do {
             let rows: [ClientFitnessGoals] = try await client.from("client_fitness_goals")
-                .select("goal,experience,first_login_required").eq("user_id", value: accountID)
+                .select("goal,experience,first_login_required,training_location,training_zip,height_inches")
+                .eq("user_id", value: accountID)
                 .limit(1).execute().value
             guard requestRevision == revision, client.auth.currentSession?.user.id == accountID,
                   !Task.isCancelled else { return }
@@ -109,29 +117,33 @@ final class ClientFitnessGoalsStore: ObservableObject {
         }
     }
 
-    func save(goal: ClientFitnessGoals.Goal, experience: ClientFitnessGoals.Experience) async throws {
+    func save(
+        goal: ClientFitnessGoals.Goal, experience: ClientFitnessGoals.Experience,
+        trainingLocation: String, trainingZIP: String, height: Int?, weight: Double?, bodyFatPercent: Double?
+    ) async throws {
+        struct Parameters: Encodable {
+            let p_goal: String
+            let p_experience: String
+            let p_training_location: String
+            let p_training_zip: String
+            let p_height_inches: Int?
+            let p_weight_lb: Double?
+            let p_body_fat_percent: Double?
+            let p_measurement_date: String
+        }
         let client = AppConfiguration.supabase
         guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
-        let values = ["goal": goal.rawValue, "experience": experience.rawValue]
-        struct SavedRow: Decodable { let goal: String }
-        let update = { () async throws -> [SavedRow] in
-            try await client.from("client_fitness_goals").update(values)
-                .eq("user_id", value: self.accountID).select("goal").execute().value
-        }
-        let updated = try await update()
-        guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
-        if updated.isEmpty {
-            do {
-                try await client.from("client_fitness_goals").insert(values).execute()
-            } catch let error as PostgrestError where error.code == "23505" {
-                guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
-                _ = try await update()
-            }
-        }
+        let saved: ClientFitnessGoals = try await client.rpc("gruntr_save_profile_setup", params: Parameters(
+            p_goal: goal.rawValue, p_experience: experience.rawValue,
+            p_training_location: trainingLocation, p_training_zip: trainingZIP, p_height_inches: height,
+            p_weight_lb: weight, p_body_fat_percent: bodyFatPercent,
+            p_measurement_date: ClientStatsStore.apiDateFormatter.string(from: Date())
+        )).execute().value
         guard client.auth.currentSession?.user.id == accountID else { throw CancellationError() }
         revision += 1
-        goals = ClientFitnessGoals(goal: goal.rawValue, experience: experience.rawValue, firstLoginRequired: false)
+        goals = saved
         hasLoaded = true
+        if weight != nil || bodyFatPercent != nil { measurementRevision += 1 }
     }
 }
 
@@ -143,6 +155,10 @@ private struct ClientFitnessGoalsPreferenceKey: EnvironmentKey {
     static let defaultValue: ClientFitnessGoals? = nil
 }
 
+private struct ClientFitnessGoalsMeasurementRevisionKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
 extension EnvironmentValues {
     var clientFitnessGoalsStore: ClientFitnessGoalsStore? {
         get { self[ClientFitnessGoalsStoreKey.self] }
@@ -152,6 +168,11 @@ extension EnvironmentValues {
     var clientFitnessGoalsPreference: ClientFitnessGoals? {
         get { self[ClientFitnessGoalsPreferenceKey.self] }
         set { self[ClientFitnessGoalsPreferenceKey.self] = newValue }
+    }
+
+    var clientFitnessGoalsMeasurementRevision: Int {
+        get { self[ClientFitnessGoalsMeasurementRevisionKey.self] }
+        set { self[ClientFitnessGoalsMeasurementRevisionKey.self] = newValue }
     }
 }
 
@@ -213,9 +234,27 @@ private struct ClientFitnessGoalsForm: View {
     var onFirstSave: () -> Void
     @State private var goal: ClientFitnessGoals.Goal?
     @State private var experience: ClientFitnessGoals.Experience?
+    @State private var trainingLocation = ""
+    @State private var trainingZIP = ""
+    @State private var height = ""
+    @State private var weightText = ""
+    @State private var bodyFatText = ""
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var loadedFields = false
+
+    private var isSetup: Bool { store.needsFirstLogin }
+    private var location: String { trainingLocation.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var zip: String { trainingZIP.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var weight: Double? { try? FloatingPointFormatStyle<Double>.number.parseStrategy.parse(weightText) }
+    private var bodyFatPercent: Double? { try? FloatingPointFormatStyle<Double>.number.parseStrategy.parse(bodyFatText) }
+    private var validProfile: Bool {
+        location.unicodeScalars.count <= 100
+            && (zip.isEmpty || (zip.utf8.count == 5 && zip != "00000" && zip.utf8.allSatisfy { (48...57).contains($0) }))
+            && (height.isEmpty || Int(height).map { (36...96).contains($0) } == true)
+            && (weightText.isEmpty || weight.map { (40...900).contains($0) } == true)
+            && (bodyFatText.isEmpty || bodyFatPercent.map { (0...100).contains($0) } == true)
+    }
 
     var body: some View {
         Form {
@@ -240,28 +279,60 @@ private struct ClientFitnessGoalsForm: View {
             }
             .disabled(isSaving)
             Section {
-                Button(isSaving ? "Saving…" : "Save fitness goals") {
-                    guard let goal, let experience else { return }
+                TextField("City and state", text: $trainingLocation)
+                    .textContentType(.addressCityAndState)
+                TextField("Training ZIP", text: $trainingZIP)
+                    .textContentType(.postalCode)
+                    .keyboardType(.numberPad)
+            } header: {
+                Text("Training Location")
+            } footer: {
+                Text("Optional. You can choose to use your training ZIP in Spotter.")
+            }
+            .disabled(isSaving)
+            Section {
+                TextField("Height in inches", text: $height)
+                    .keyboardType(.numberPad)
+                TextField("Weight (lb)", text: $weightText)
+                    .keyboardType(.decimalPad)
+                TextField("Body Fat (%)", text: $bodyFatText)
+                    .keyboardType(.decimalPad)
+            } header: {
+                Text("Measurements")
+            } footer: {
+                Text("Optional. Answers appear in Stats & Measurements. Weight and body fat are logged for today.")
+            }
+            .disabled(isSaving)
+            Section {
+                if !validProfile {
+                    Text("Use a five-digit ZIP, a height from 36 to 96 inches, a weight from 40 to 900 lb, and a body fat percentage from 0 to 100.")
+                        .foregroundStyle(Color.fwbRed)
+                }
+                Button(isSaving ? "Saving…" : "Save Profile") {
+                    guard let goal, let experience, validProfile else { return }
                     let firstSave = store.goals?.goal == nil
                     isSaving = true
                     saveFailed = false
                     Task {
                         defer { isSaving = false }
                         do {
-                            try await store.save(goal: goal, experience: experience)
+                            try await store.save(
+                                goal: goal, experience: experience, trainingLocation: location,
+                                trainingZIP: zip, height: Int(height), weight: weight, bodyFatPercent: bodyFatPercent
+                            )
                             if firstSave { onFirstSave() } else { dismiss() }
                         } catch {
                             saveFailed = true
                         }
                     }
                 }
-                .disabled(goal == nil || experience == nil || isSaving)
+                .disabled(goal == nil || experience == nil || !validProfile || !loadedFields || isSaving)
                 if saveFailed {
-                    Text("Couldn’t save your fitness goals. Try again.").foregroundStyle(Color.fwbRed)
+                    Text("Couldn’t save your profile. Try again.").foregroundStyle(Color.fwbRed)
                 }
             }
         }
-        .fwbInlinePageTitle(Text("Fitness Goals"))
+        .fwbInlinePageTitle(Text(isSetup ? "Set Up Your GRUNTR Profile" : "Training Profile"))
         .interactiveDismissDisabled(store.needsFirstLogin || isSaving)
         .task {
             if !store.hasLoaded { await store.load() }
@@ -269,6 +340,9 @@ private struct ClientFitnessGoalsForm: View {
             loadedFields = true
             goal = store.goals?.goal.flatMap(ClientFitnessGoals.Goal.init(rawValue:))
             experience = store.goals?.experience.flatMap(ClientFitnessGoals.Experience.init(rawValue:))
+            trainingLocation = store.goals?.trainingLocation ?? ""
+            trainingZIP = store.goals?.trainingZIP ?? ""
+            height = store.goals?.heightInches.map { String($0) } ?? ""
         }
     }
 }

@@ -719,6 +719,7 @@ struct ClientRootView: View {
         .environment(\.openClientSpotterNotification, openSpotterNotification)
         .environment(\.clientFitnessGoalsStore, fitnessGoals.hasLoaded ? fitnessGoals : nil)
         .environment(\.clientFitnessGoalsPreference, fitnessGoals.goals)
+        .environment(\.clientFitnessGoalsMeasurementRevision, fitnessGoals.measurementRevision)
         .environment(\.clientMotionDisabled, true)
     }
 
@@ -1302,9 +1303,34 @@ private struct ClientTrainingProfileView: View {
                     }
                 }
                 profileFitnessGoals
+                if fitnessGoalsStore != nil && !account.isCoach && !programs.isPreview {
+                    NavigationLink {
+                        ClientFitnessGoalsDestination()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "location").foregroundStyle(Color.fwbHeading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Training Location").font(FWBFont.subheadline.weight(.semibold))
+                                Text(fitnessGoalsPreference?.trainingLocation ?? "Add your city")
+                                    .font(FWBFont.footnote).foregroundStyle(Color.fwbMuted)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(FWBFont.footnote.weight(.semibold))
+                                .foregroundStyle(Color.fwbMuted)
+                        }
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 3)
+                        .background(Color.fwbCard, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
                 VStack(spacing: 8) {
                     if !account.isCoach && (!programs.isPreview || sample != nil) {
-                        ClientProfileMeasurementsCard(account: account, store: sample?.measurements)
+                        ClientProfileMeasurementsCard(
+                            account: account, store: sample?.measurements,
+                            heightInches: fitnessGoalsPreference?.heightInches
+                        )
                             .id(account.id)
                     }
                     ClientProfileTrainingSnapshot(history: history)

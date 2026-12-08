@@ -19,6 +19,58 @@ enum SpotterProfessionalKind: String, Codable, CaseIterable, Hashable {
     var availabilityTitle: String { self == .fitnessInstructor ? "Class Schedule" : "Availability" }
 }
 
+struct SpotterProfessionalApplication: Decodable {
+    enum Status: String, Decodable { case pending, approved, declined }
+    let profileType: SpotterProfessionalKind
+    let status: Status
+
+    enum CodingKeys: String, CodingKey {
+        case profileType = "profile_type"
+        case status
+    }
+}
+
+struct SpotterSetupSuggestions: Decodable {
+    let trainingZIP: String?
+    let heightInches: Int?
+    let weightPounds: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case trainingZIP = "training_zip"
+        case heightInches = "height_inches"
+        case weightPounds = "weight_lb"
+    }
+}
+
+struct SpotterSharedLift: Decodable, Identifiable {
+    let exerciseKey: String
+    let name: String
+    let weightPounds: Double
+    let reps: Int
+    var id: String { exerciseKey }
+    var setLabel: String { "\(weightPounds.formatted(.number.precision(.fractionLength(0...2)))) lb × \(reps)" }
+
+    enum CodingKeys: String, CodingKey {
+        case exerciseKey = "exercise_key"
+        case weightPounds = "weight_lb"
+        case name, reps
+    }
+}
+
+struct SpotterTrainingShowcase: Decodable {
+    let lifts: [SpotterSharedLift]
+    let badgeIDs: [String]
+    let shareBadges: Bool?
+    let viewerLifts: [SpotterSharedLift]?
+
+    enum CodingKeys: String, CodingKey {
+        case lifts
+        case badgeIDs = "badge_ids"
+        case shareBadges = "share_badges"
+        case viewerLifts = "viewer_lifts"
+    }
+}
+
 struct SpotterTrainerProfile: Codable, Equatable {
     static let textLimit = 600
     static let experienceRange = 0...80
@@ -396,6 +448,8 @@ struct SpotterProfileDetails: Decodable, Equatable {
     var heightInches: Int?
     var weightPounds: Double?
     var shareMeasurements: Bool?
+    var shareHeight: Bool? = nil
+    var shareWeight: Bool? = nil
     var availabilitySchedule: [SpotterAvailabilitySlot] = []
     var gymNames: [String] = []
     var shareGyms = false
@@ -412,6 +466,8 @@ struct SpotterProfileDetails: Decodable, Equatable {
         case heightInches = "height_inches"
         case weightPounds = "weight_lb"
         case shareMeasurements = "share_measurements"
+        case shareHeight = "share_height"
+        case shareWeight = "share_weight"
         case availabilitySchedule = "availability_schedule"
         case gymNames = "gym_names"
         case shareGyms = "share_gyms"
@@ -925,6 +981,58 @@ final class SpotterStore: ObservableObject {
         refreshedListing.showTrainerProfile = isVisible
         updated.updateProfessionalProfile(refreshedListing)
         applyProfileMutation(updated)
+    }
+
+    func professionalApplication() async throws -> SpotterProfessionalApplication? {
+        struct Parameters: Encodable {}
+        return try await rpc("spotter_professional_application", params: Parameters())
+    }
+
+    func submitProfessionalApplication(
+        type: SpotterProfessionalKind, certifications: String, locations: String
+    ) async throws -> SpotterProfessionalApplication {
+        struct Parameters: Encodable {
+            let p_profile_type: SpotterProfessionalKind
+            let p_certifications: String
+            let p_training_locations: String
+        }
+        return try await rpc("spotter_submit_professional_application", params: Parameters(
+            p_profile_type: type, p_certifications: certifications, p_training_locations: locations
+        ))
+    }
+
+    func setupSuggestions() async throws -> SpotterSetupSuggestions {
+        struct Parameters: Encodable {}
+        return try await rpc("gruntr_spotter_setup_suggestions", params: Parameters())
+    }
+
+    func trainingShowcase(memberID: UUID? = nil) async throws -> SpotterTrainingShowcase? {
+        struct Parameters: Encodable { let p_member_id: UUID? }
+        return try await rpc("spotter_training_showcase", params: Parameters(p_member_id: memberID))
+    }
+
+    func trainingShowcaseOptions() async throws -> [SpotterSharedLift] {
+        struct Parameters: Encodable {}
+        return try await rpc("spotter_training_showcase_options", params: Parameters())
+    }
+
+    func saveTrainingShowcase(exerciseKeys: [String], shareBadges: Bool) async throws {
+        struct Parameters: Encodable {
+            let p_exercise_keys: [String]
+            let p_badge_ids: [String]
+            let p_share_badges: Bool
+        }
+        let session = try await verifiedSession()
+        var badges: [String] = []
+        if shareBadges {
+            guard let email = session.user.email,
+                  let earned = await SpotterWorkoutStats.earnedBadgeIDs(email: email) else { throw SpotterError.notConfirmed }
+            badges = earned
+        }
+        let showcase: SpotterTrainingShowcase? = try await rpc("spotter_save_training_showcase", params: Parameters(
+            p_exercise_keys: exerciseKeys, p_badge_ids: badges, p_share_badges: shareBadges
+        ))
+        guard showcase != nil else { throw SpotterError.notConfirmed }
     }
 
     func refreshMembers(filters: SpotterDiscoveryFilters) async {
@@ -1688,20 +1796,22 @@ final class SpotterStore: ObservableObject {
             let p_shared_stats: SpotterSharedStats
             let p_height_inches: Int?
             let p_weight_lb: Double?
-            let p_share_measurements: Bool
+            let p_share_height: Bool
+            let p_share_weight: Bool
             let p_availability_schedule: [SpotterAvailabilitySlot]
             let p_gym_names: [String]
             let p_share_gyms: Bool
             let p_activities: String?
         }
-        return try await rpc("spotter_save_profile_details_with_activities", params: Parameters(
+        return try await rpc("spotter_save_profile_details_with_measurement_choices", params: Parameters(
             p_body_type: details.bodyType,
             p_supplements: details.supplements.trimmingCharacters(in: .whitespacesAndNewlines),
             p_current_program: details.currentProgram.trimmingCharacters(in: .whitespacesAndNewlines),
             p_shared_stats: details.sharedStats,
             p_height_inches: details.heightInches,
             p_weight_lb: details.weightPounds,
-            p_share_measurements: details.shareMeasurements == true,
+            p_share_height: details.shareHeight ?? (details.shareMeasurements == true),
+            p_share_weight: details.shareWeight ?? (details.shareMeasurements == true),
             p_availability_schedule: details.availabilitySchedule,
             p_gym_names: details.cleanedGymNames,
             p_share_gyms: details.shareGyms && !details.cleanedGymNames.isEmpty,
