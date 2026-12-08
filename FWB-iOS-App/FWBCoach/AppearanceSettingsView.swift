@@ -41,9 +41,48 @@ enum AppAppearancePreference {
     }
 }
 
+enum AppTextSize: String, CaseIterable, Identifiable {
+    case device
+    case small
+    case large
+    case extraLarge
+
+    static let preferenceKey = "appTextSize"
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .device: "Default"
+        case .small: "Small"
+        case .large: "Large"
+        case .extraLarge: "Extra Large"
+        }
+    }
+
+    var dynamicTypeSize: DynamicTypeSize? {
+        switch self {
+        case .device: nil
+        case .small: .medium
+        case .large: .xLarge
+        case .extraLarge: .accessibility1
+        }
+    }
+}
+
+struct AppTextSizeModifier: ViewModifier {
+    @AppStorage(AppTextSize.preferenceKey) private var storedSize = AppTextSize.device
+    @Environment(\.dynamicTypeSize) private var deviceSize
+
+    func body(content: Content) -> some View {
+        content.dynamicTypeSize(storedSize.dynamicTypeSize ?? deviceSize)
+    }
+}
+
 struct AppearanceSettingsView: View {
     @AppStorage(AppAppearancePreference.modeKey) private var storedMode = AppAppearancePreference.defaultMode.rawValue
+    @AppStorage(AppTextSize.preferenceKey) private var textSize = AppTextSize.device
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var selectedMode: Binding<AppAppearanceMode> {
         Binding(
@@ -71,17 +110,36 @@ struct AppearanceSettingsView: View {
                             .font(FWBFont.title3.weight(.black))
                             .foregroundStyle(Color.fwbHeading)
 
-                        Picker("Color mode", selection: selectedMode) {
-                            ForEach(AppAppearanceMode.allCases) { mode in
-                                Label(mode.title, systemImage: mode.icon).tag(mode)
-                            }
+                        if dynamicTypeSize.isAccessibilitySize {
+                            colorModePicker.pickerStyle(.menu)
+                        } else {
+                            colorModePicker.pickerStyle(.segmented)
                         }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("appearance.mode")
 
                         FWBRule()
 
                         Text(statusText)
+                            .font(FWBFont.footnote)
+                            .foregroundStyle(Color.fwbMuted)
+                    }
+
+                    FWBRule()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Text Size")
+                            .font(FWBFont.title3.weight(.bold))
+                            .foregroundStyle(Color.fwbHeading)
+                            .accessibilityAddTraits(.isHeader)
+
+                        Picker("Text Size", selection: $textSize) {
+                            ForEach(AppTextSize.allCases) { size in
+                                Text(size.title).tag(size)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .accessibilityIdentifier("appearance.textSize")
+
+                        Text("Default follows your device’s text size.")
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }
@@ -92,6 +150,15 @@ struct AppearanceSettingsView: View {
         }
         .fwbInlinePageTitle(Text("Appearance & Tabs"))
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
+    }
+
+    private var colorModePicker: some View {
+        Picker("Color mode", selection: selectedMode) {
+            ForEach(AppAppearanceMode.allCases) { mode in
+                Label(mode.title, systemImage: mode.icon).tag(mode)
+            }
+        }
+        .accessibilityIdentifier("appearance.mode")
     }
 
     private var statusText: String {

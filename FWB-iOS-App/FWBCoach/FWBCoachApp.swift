@@ -11,7 +11,7 @@ struct FWBCoachApp: App {
 
     var body: some Scene {
         WindowGroup {
-            rootView
+            rootView.modifier(AppTextSizeModifier())
         }
     }
 

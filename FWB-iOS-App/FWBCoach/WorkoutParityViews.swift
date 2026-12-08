@@ -204,6 +204,7 @@ struct WorkoutParityFormatPicker: View {
 }
 
 struct WorkoutParityGroupView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let group: WorkoutParityGroup
     @Binding var drafts: [WorkoutSetDraft]
     @FocusState.Binding var focusedField: WorkoutParityField?
@@ -557,8 +558,10 @@ struct WorkoutParityGroupView: View {
                         .padding(.bottom, 5)
                 }
                 separator
-                exerciseTableHeadings(for: exercise, showsRIRColumn: showsRIRColumn)
-                separator
+                if !isClientLogger || !dynamicTypeSize.isAccessibilitySize {
+                    exerciseTableHeadings(for: exercise, showsRIRColumn: showsRIRColumn)
+                    separator
+                }
 
                 ForEach(rows, id: \.draft.id) { draft, guidance in
                     let round = draft.isWarmUp ? 0 : draft.setNumber
@@ -1644,6 +1647,8 @@ enum WorkoutParityField: Hashable {
 }
 
 private struct WorkoutParitySetRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @Binding var draft: WorkoutSetDraft
     let code: String
     let previous: WorkoutHistoryRecord?
@@ -1669,6 +1674,7 @@ private struct WorkoutParitySetRow: View {
     private var isAssisted: Bool { WorkoutAssistance.kind(draft.exerciseName) != nil }
     private var isTimedCardio: Bool { draft.exerciseCode == "CARDIO" && draft.setType == .timed }
     private var usesPersonalRecord: Bool { showsPersonalRecord && !isTimedCardio }
+    private var usesStackedFields: Bool { showsPersonalRecord && dynamicTypeSize.isAccessibilitySize }
     private var visiblePlanRepTarget: String? { !draft.isCompleted && draft.reps.isEmpty ? planRepTarget : nil }
 
     private var planRepHint: String? {
@@ -1681,54 +1687,34 @@ private struct WorkoutParitySetRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if showsColumnHeadings { columnHeadings }
-            HStack(alignment: warmUpLoadFraction == nil ? .center : .top, spacing: 7) {
-                exerciseMarker
-                referenceCell
-                if isTimedCardio {
-                    numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
-                } else {
-                    VStack(spacing: 2) {
-                        numericField(isAssisted ? "Assistance (lb)" : "Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
-                            placeholder: isAssisted ? "" : weightPlaceholder)
-                        if let warmUpLoadFraction {
-                            Text(warmUpLoadFraction, format: .percent.precision(.fractionLength(0)))
-                                .font(FWBFont.sized(11).weight(.semibold))
-                                .foregroundStyle(WorkoutParityStyle.emphasis)
-                                .accessibilityLabel(Text("\(warmUpLoadFraction, format: .percent.precision(.fractionLength(0))) of working weight"))
-                        }
+            if usesStackedFields {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        exerciseMarker
+                        referenceCell
+                        Spacer(minLength: 0)
+                        logButton
                     }
+                    HStack(alignment: .top, spacing: 8) { entryFields }
                 }
-                if draft.setType == .timed {
-                    numericField("Seconds", text: $draft.duration, field: .duration(draft.id), decimal: false,
-                        placeholder: isTimedCardio || weightPlaceholder.isEmpty ? "" :
-                            previous?.durationSeconds.map(WorkoutParityModel.numberStringForDisplay) ?? "0")
-                } else {
-                    numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
-                        placeholder: repsPlaceholder, hint: planRepHint)
-                }
-                if showsRIRColumn {
-                    Group {
-                        if showsRepsInReserve {
-                            effortCell
-                        } else {
-                            Color.clear.frame(height: 1).accessibilityHidden(true)
+            } else {
+                if showsColumnHeadings { columnHeadings }
+                HStack(alignment: warmUpLoadFraction == nil ? .center : .top, spacing: 7) {
+                    exerciseMarker
+                    referenceCell
+                    entryFields
+                    if showsRIRColumn {
+                        Group {
+                            if showsRepsInReserve {
+                                effortCell
+                            } else {
+                                Color.clear.frame(height: 1).accessibilityHidden(true)
+                            }
                         }
+                        .frame(width: WorkoutParityStyle.repsInReserveWidth)
                     }
-                    .frame(width: WorkoutParityStyle.repsInReserveWidth)
+                    logButton
                 }
-                Button(action: draft.isCompleted ? onReopen : onLog) {
-                    Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
-                        .font(FWBFont.sized(25))
-                        .foregroundStyle(draft.isCompleted ? Color.fwbSuccessText : isQueued ? WorkoutParityStyle.emphasis : WorkoutParityStyle.muted)
-                        .frame(width: WorkoutParityStyle.logColumnWidth, height: 44)
-                }
-                .buttonStyle(.plain)
-                .disabled(isQueued)
-                .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" :
-                    isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
-                .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
-                .firstWorkoutTourAnchor(.logSet(draft.id))
             }
             if showsSetPlanTarget, let visiblePlanRepTarget {
                 Text("Set \(code) target reps: \(visiblePlanRepTarget)")
@@ -1736,7 +1722,7 @@ private struct WorkoutParitySetRow: View {
                     .foregroundStyle(WorkoutParityStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if showsRepsInReserve && !showsRIRColumn {
+            if showsRepsInReserve && (!showsRIRColumn || usesStackedFields) {
                 HStack(spacing: 7) {
                     Spacer(minLength: 0)
                     Text(draft.effortScale == .rpe ? "Effort" : "RIR")
@@ -1790,6 +1776,47 @@ private struct WorkoutParitySetRow: View {
     }
 
     @ViewBuilder
+    private var entryFields: some View {
+        if isTimedCardio {
+            numericField("Distance (mi)", text: $draft.reps, field: .reps(draft.id), decimal: true, placeholder: "")
+        } else {
+            VStack(spacing: 2) {
+                numericField(isAssisted ? "Assistance (lb)" : "Weight", text: $draft.weight, field: .weight(draft.id), decimal: true,
+                    placeholder: isAssisted ? "" : weightPlaceholder)
+                if let warmUpLoadFraction {
+                    Text(warmUpLoadFraction, format: .percent.precision(.fractionLength(0)))
+                        .font(FWBFont.sized(11).weight(.semibold))
+                        .foregroundStyle(WorkoutParityStyle.emphasis)
+                        .accessibilityLabel(Text("\(warmUpLoadFraction, format: .percent.precision(.fractionLength(0))) of working weight"))
+                }
+            }
+        }
+        if draft.setType == .timed {
+            numericField("Seconds", text: $draft.duration, field: .duration(draft.id), decimal: false,
+                placeholder: isTimedCardio || weightPlaceholder.isEmpty ? "" :
+                    previous?.durationSeconds.map(WorkoutParityModel.numberStringForDisplay) ?? "0")
+        } else {
+            numericField("Reps", text: $draft.reps, field: .reps(draft.id), decimal: false,
+                placeholder: repsPlaceholder, hint: planRepHint)
+        }
+    }
+
+    private var logButton: some View {
+        Button(action: draft.isCompleted ? onReopen : onLog) {
+            Image(systemName: draft.isCompleted ? "checkmark.square.fill" : isQueued ? "hourglass" : "square")
+                .font(FWBFont.sized(25))
+                .foregroundStyle(draft.isCompleted ? Color.fwbSuccessText : isQueued ? WorkoutParityStyle.emphasis : WorkoutParityStyle.muted)
+                .frame(width: WorkoutParityStyle.logColumnWidth, height: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(isQueued)
+        .accessibilityLabel(draft.isCompleted ? "Reopen \(draft.exerciseName) set \(code)" :
+            isQueued ? "Queued \(draft.exerciseName) set \(code) to log" : "Log \(draft.exerciseName) set \(code)")
+        .accessibilityIdentifier("workout.parity.complete.\(draft.id)")
+        .firstWorkoutTourAnchor(.logSet(draft.id))
+    }
+
+    @ViewBuilder
     private var referenceCell: some View {
         if usesPersonalRecord, draft.setType != .timed, let workingRecord, workingRecord.reps != nil {
             Button { onShowPRLoads(workingRecord) } label: {
@@ -1809,9 +1836,9 @@ private struct WorkoutParitySetRow: View {
     private var referenceLabel: some View {
         Text(referenceText)
             .font(FWBFont.sized(11).weight(.semibold))
-            .lineLimit(1)
+            .lineLimit(usesStackedFields ? nil : 1)
             .minimumScaleFactor(0.75)
-            .frame(width: showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78)
+            .frame(width: usesStackedFields ? nil : showsPersonalRecord ? WorkoutParityStyle.personalRecordWidth : 78)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -1921,12 +1948,13 @@ private struct WorkoutParitySetRow: View {
         }
     }
 
+    @ViewBuilder
     private func numericField(_ label: String, text: Binding<String>, field: WorkoutParityField, decimal: Bool, placeholder: String = "0", hint: String? = nil) -> some View {
         let isWeight = field == .weight(draft.id)
         let isRecommendation = (isWeight || field == .reps(draft.id)) && WorkoutLogPlaceholder.isRecommendation(placeholder)
         let defaultPromptColor = isWeight ? WorkoutParityStyle.ink.opacity(0.25) : WorkoutParityStyle.muted
         let placeholderColor = isRecommendation ? WorkoutLogPlaceholder.recommendationColor : defaultPromptColor
-        return TextField("", text: text, prompt: Text(placeholder).foregroundStyle(placeholderColor))
+        let input = TextField("", text: text, prompt: Text(placeholder).foregroundStyle(placeholderColor))
             .font(WorkoutParityStyle.heading(16))
             .keyboardType(decimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.center)
@@ -1942,6 +1970,19 @@ private struct WorkoutParitySetRow: View {
                     ? "Suggested value: \(placeholder). Use Log to accept an exact suggestion, or enter your own value."
                     : "Enter the \(label.lowercased()) for this set."))
             .accessibilityIdentifier("workout.parity.\(label.lowercased()).\(draft.id)")
+
+        if usesStackedFields, label != "RIR" {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                    .font(FWBFont.caption.weight(.semibold))
+                    .foregroundStyle(WorkoutParityStyle.muted)
+                    .accessibilityHidden(true)
+                input
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            input
+        }
     }
 
 }
