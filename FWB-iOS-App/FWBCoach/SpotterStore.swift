@@ -1006,6 +1006,19 @@ final class SpotterStore: ObservableObject {
         return try await rpc("gruntr_spotter_setup_suggestions", params: Parameters())
     }
 
+    func suggestedDisplayName(programName: String?) -> String {
+        guard let user = client.auth.currentSession?.user, user.id == accountID else { return "" }
+        let metadata = user.userMetadata
+        let names = [programName, metadata["full_name"]?.stringValue, metadata["name"]?.stringValue,
+                     metadata["display_name"]?.stringValue]
+        for name in names.compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) }) {
+            guard !name.isEmpty, !["client", "your profile"].contains(name.lowercased()) else { continue }
+            return String(String.UnicodeScalarView(name.unicodeScalars.prefix(Self.displayNameLimit)))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
     func trainingShowcase(memberID: UUID? = nil) async throws -> SpotterTrainingShowcase? {
         struct Parameters: Encodable { let p_member_id: UUID? }
         return try await rpc("spotter_training_showcase", params: Parameters(p_member_id: memberID))

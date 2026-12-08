@@ -828,6 +828,7 @@ struct ClientRootView: View {
                 account: account, previewMode: programStore.isPreview,
                 notificationUnreadCount: notificationStore.badgeUnreadCount(messages: messagingStore),
                 notificationRoute: spotterNotificationRoute,
+                gruntrName: programStore.isPreview ? nil : programStore.program?.clientName,
                 onOpenNotifications: { showNotificationModal(.notifications) }
             )
                 .id(account.id)

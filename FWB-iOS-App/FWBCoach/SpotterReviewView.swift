@@ -12,6 +12,7 @@ struct SpotterView: View {
     private var duoLayout = ClientDuoLayout()
     private let notificationUnreadCount: Int
     private let notificationRoute: SpotterNotificationRoute?
+    private let gruntrName: String?
     private let onOpenNotifications: () -> Void
     @State private var stage = Stage.welcome
     @State private var draft = SpotterProfile()
@@ -75,12 +76,14 @@ struct SpotterView: View {
     init(
         account: SignedInAccount, previewMode: Bool = false, notificationUnreadCount: Int,
         notificationRoute: SpotterNotificationRoute? = nil,
+        gruntrName: String? = nil,
         onOpenNotifications: @escaping () -> Void
     ) {
         _store = StateObject(wrappedValue: SpotterStore(accountID: account.id))
         self.previewMode = previewMode
         self.notificationUnreadCount = notificationUnreadCount
         self.notificationRoute = notificationRoute
+        self.gruntrName = gruntrName
         self.onOpenNotifications = onOpenNotifications
         let key = "gruntr.spotter.discovery.\(account.id.uuidString.lowercased())"
         discoveryPreferencesKey = key
@@ -2545,6 +2548,9 @@ struct SpotterView: View {
 
     private func beginSetup(clubProfile: SpotterProfile? = nil, groupsOnly: Bool = false) {
         draft = clubProfile ?? SpotterProfile()
+        if clubProfile == nil {
+            draft.name = store.suggestedDisplayName(programName: gruntrName)
+        }
         draftPartnerGender = partnerGender
         trainingDetailsDraft = SpotterProfileDetails()
         activationDetailsFailed = false
