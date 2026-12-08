@@ -42,7 +42,8 @@ enum AppAppearancePreference {
 }
 
 enum AppTextSize: String, CaseIterable, Identifiable {
-    case device
+    // Keep the stored value for anyone who already selected Default.
+    case standard = "device"
     case small
     case large
     case extraLarge
@@ -52,16 +53,16 @@ enum AppTextSize: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .device: "Default"
+        case .standard: "Default"
         case .small: "Small"
         case .large: "Large"
         case .extraLarge: "Extra Large"
         }
     }
 
-    var dynamicTypeSize: DynamicTypeSize? {
+    var dynamicTypeSize: DynamicTypeSize {
         switch self {
-        case .device: nil
+        case .standard: .large
         case .small: .medium
         case .large: .xLarge
         case .extraLarge: .accessibility1
@@ -70,17 +71,16 @@ enum AppTextSize: String, CaseIterable, Identifiable {
 }
 
 struct AppTextSizeModifier: ViewModifier {
-    @AppStorage(AppTextSize.preferenceKey) private var storedSize = AppTextSize.device
-    @Environment(\.dynamicTypeSize) private var deviceSize
+    @AppStorage(AppTextSize.preferenceKey) private var storedSize = AppTextSize.standard
 
     func body(content: Content) -> some View {
-        content.dynamicTypeSize(storedSize.dynamicTypeSize ?? deviceSize)
+        content.dynamicTypeSize(storedSize.dynamicTypeSize)
     }
 }
 
 struct AppearanceSettingsView: View {
     @AppStorage(AppAppearancePreference.modeKey) private var storedMode = AppAppearancePreference.defaultMode.rawValue
-    @AppStorage(AppTextSize.preferenceKey) private var textSize = AppTextSize.device
+    @AppStorage(AppTextSize.preferenceKey) private var textSize = AppTextSize.standard
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -139,7 +139,7 @@ struct AppearanceSettingsView: View {
                         .labelsHidden()
                         .accessibilityIdentifier("appearance.textSize")
 
-                        Text("Default follows your device’s text size.")
+                        Text("Default uses GRUNTR’s standard text size.")
                             .font(FWBFont.footnote)
                             .foregroundStyle(Color.fwbMuted)
                     }
