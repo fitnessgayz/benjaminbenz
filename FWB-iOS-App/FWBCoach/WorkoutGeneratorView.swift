@@ -144,9 +144,6 @@ struct WorkoutGeneratorView: View {
         .background(Color.fwbBackground.ignoresSafeArea())
         .foregroundStyle(Color.fwbWarmWhite)
         .fwbInlinePageTitle(Text(plannedDate == nil ? "Generate Today’s Workout" : "Generate Day Workout"))
-        .toolbar {
-            if plan != nil { WorkoutMusicToolbarItem() }
-        }
         .toolbarBackground(Color.fwbBackground, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             if plan != nil {

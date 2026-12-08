@@ -7,7 +7,6 @@ New since 1378.1.0
 - Workout analysis and logging. Analyze Workout compares a completed session with earlier sets and suggests a next weight or rep target when enough history is available. Tap a PR in the logger for estimated training loads. Exercise thumbnails are compact and use muscle anatomy when a custom illustration is unavailable.
 - Explore Routines. Open Benjamin’s Routine, filter Training Programs, or browse Sports Training, Targeted Routines, and At-Home Routines. Sports Training includes warm-ups, mobility, and strength for pickleball, tennis, basketball, volleyball, swimming, and running.
 - HIIT and Apple Watch. Choose a workout type, set work and rest intervals, and save the completed session to Logs. On a paired Watch, try starting or continuing a strength workout and logging supersets or circuits.
-- Workout Music. Control Apple Music where available, or open a Spotify playlist from the app. Try it alongside HIIT phase cues.
 - Workout imports. Use Settings → Import Workout for supported CSV files.
 - Navigation and branding. Tap the selected dock tab again to return to its main screen. Look for the new GRUNTR pulse icon.
 

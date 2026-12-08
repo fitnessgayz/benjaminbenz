@@ -1322,9 +1322,6 @@ struct WorkoutLibraryView: View {
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text("Trainer Program"))
-        .toolbar {
-            if trainingAccess == .available { WorkoutMusicToolbarItem() }
-        }
     }
 
     @ViewBuilder
@@ -1602,7 +1599,6 @@ struct WorkoutLibraryView: View {
         .observesClientTabDockScroll()
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text("GRUNTR Trainer"))
-        .toolbar { WorkoutMusicToolbarItem() }
         .navigationDestination(isPresented: $isGeneratingProgram) {
             WorkoutProgramGeneratorView(
                 clientEmail: clientEmail,
@@ -2331,7 +2327,6 @@ private struct WorkoutRoutineDetailView: View {
         }
         .background(Color.fwbBackground.ignoresSafeArea())
         .fwbInlinePageTitle(Text("Workout details"))
-        .toolbar { WorkoutMusicToolbarItem() }
     }
 
     private var routineContent: some View {

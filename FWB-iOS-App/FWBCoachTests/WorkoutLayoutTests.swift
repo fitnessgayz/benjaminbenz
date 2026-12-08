@@ -27,27 +27,6 @@ final class WorkoutLayoutTests: XCTestCase {
         XCTAssertNil(ClientHomeColumns.fit(width: 637, division: vertical.offsetBy(dx: 36, dy: 0), allowsColumns: true))
     }
 
-    func testWorkoutMusicAcceptsOnlySpotifyPlaylistLinks() {
-        let playlist = "37i9dQZF1DX76Wlfdnj7AP"
-        let expected = "https://open.spotify.com/playlist/\(playlist)"
-        for input in [
-            "  \(expected)?si=share-id  ",
-            "https://open.spotify.com/intl-es/playlist/\(playlist)",
-            "spotify:playlist:\(playlist)"
-        ] {
-            XCTAssertEqual(WorkoutMusicLink.spotifyPlaylist(input)?.absoluteString, expected)
-        }
-        for input in [
-            "https://open.spotify.com.evil.example/playlist/\(playlist)",
-            "https://open.spotify.com@elsewhere.example/playlist/\(playlist)",
-            "http://open.spotify.com/playlist/\(playlist)",
-            "https://open.spotify.com/track/\(playlist)",
-            "spotify:playlist:too-short"
-        ] {
-            XCTAssertNil(WorkoutMusicLink.spotifyPlaylist(input), input)
-        }
-    }
-
     func testIntervalSoundAssetsAreBundled() throws {
         for name in ["work", "rest", "finished", "three-beeps", "chime", "whistle", "soft-gong", "boxing-bell"] {
             let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "HIITCues"), name)
