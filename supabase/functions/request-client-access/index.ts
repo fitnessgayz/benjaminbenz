@@ -3,7 +3,9 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.1
 
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
-  "https://www.benjaminbenz.com"
+  "https://www.benjaminbenz.com",
+  "https://gruntr.app",
+  "https://www.gruntr.app"
 ]);
 
 function headers(request: Request) {
@@ -37,21 +39,31 @@ async function digest(key: string) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function issueMemberInvite(request: Request, admin: SupabaseClient) {
+async function confirmedMemberId(request: Request, admin: SupabaseClient) {
   const match = request.headers.get("Authorization")?.match(/^Bearer ([^\s]+)$/i);
-  if (!match) return reply(request, { error: "Sign in to invite a friend." }, 401);
+  if (!match) return null;
   const { data: tokenClaims, error: tokenError } = await admin.auth.getClaims(match[1]);
-  if (tokenError || tokenClaims?.claims.role !== "authenticated" || tokenClaims.claims.client_id != null) {
-    return reply(request, { error: "Sign in to invite a friend." }, 401);
-  }
+  if (tokenError || tokenClaims?.claims.role !== "authenticated" || tokenClaims.claims.client_id != null) return null;
   const { data, error: authError } = await admin.auth.getUser(match[1]);
-  if (authError || !data.user?.email_confirmed_at) {
-    return reply(request, { error: "Sign in to invite a friend." }, 401);
-  }
+  return !authError && data.user?.email_confirmed_at ? data.user.id : null;
+}
+
+async function personalInviteLink(request: Request, admin: SupabaseClient) {
+  const memberId = await confirmedMemberId(request, admin);
+  if (!memberId) return reply(request, { error: "Sign in to invite a friend." }, 401);
+  const { data: code, error } = await admin.rpc("get_gruntr_personal_invite_code", { p_user_id: memberId });
+  if (error) return reply(request, { error: "Couldn’t load your invite link. Try again." }, 503);
+  if (!code) return reply(request, { error: "An active GRUNTR account is needed to invite a friend." }, 403);
+  return reply(request, { code });
+}
+
+async function issueMemberInvite(request: Request, admin: SupabaseClient) {
+  const memberId = await confirmedMemberId(request, admin);
+  if (!memberId) return reply(request, { error: "Sign in to invite a friend." }, 401);
 
   const token = inviteKey();
   const { data: result, error } = await admin.rpc("issue_gruntr_member_invite", {
-    p_id: data.user.id, p_hash: await digest(token)
+    p_id: memberId, p_hash: await digest(token)
   });
   if (result === "ineligible") return reply(request, { error: "An active GRUNTR account is needed to invite a friend." }, 403);
   if (result === "limit") return reply(request, { error: "You’ve made 10 invite links in the last 24 hours. Try again later." }, 429);
@@ -113,9 +125,12 @@ serve(async (request) => {
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   if (body.action === "issue_member_invite") return await issueMemberInvite(request, admin);
+  if (body.action === "get_personal_invite_link") return await personalInviteLink(request, admin);
 
   // A hidden field lets the form quietly discard simple bot submissions.
-  if (value(body.website, 100)) return reply(request, { message: "Request received." });
+  const accepted = () => reply(request, { message: "Request received.", signupAccepted: true });
+  if (value(body.website, 100)) return Object.hasOwn(body, "inviteToken")
+    ? reply(request, { inviteAccepted: true }) : accepted();
 
   const name = value(body.name, 120);
   const email = value(body.email, 180).toLowerCase();
@@ -129,9 +144,26 @@ serve(async (request) => {
   if (Object.hasOwn(body, "inviteToken")) {
     return await redeemMemberInvite(request, admin, value(body.inviteToken, 64), email, name);
   }
-  const { error } = await admin.from("client_access_requests").insert({ name, email, phone, goals });
-  if (error && error.code !== "23505") {
-    return reply(request, { error: "Could not submit your request. Please try again." }, 503);
-  }
-  return reply(request, { message: "Request received." });
+  const referral = Object.hasOwn(body, "referralCode") ? value(body.referralCode, 32) : null;
+  const invalidReferral = () => reply(request, { error: "Invite link is invalid.", code: "invalid_referral_code" }, 400);
+  if (referral !== null && !/^[0-9a-f]{32}$/.test(referral)) return invalidReferral();
+
+  const claim = inviteKey();
+  const { data: state, error } = await admin.rpc("reserve_gruntr_public_signup", {
+    p_email: email, p_name: name, p_phone: phone, p_goals: goals,
+    p_claim_hash: await digest(claim), p_referral_code: referral
+  });
+  const unavailable = () => reply(request, { error: "Couldn’t start account setup. Try again in a few minutes." }, 503);
+  if (error) return unavailable();
+  if (state === "invalid_referral") return invalidReferral();
+  if (state === "invalid") return reply(request, { error: "Add your name and a valid email." }, 400);
+  if (state === "check_email") return accepted();
+  if (state !== "reserved") return unavailable();
+
+  const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: "https://benjaminbenz.com/client-invite.html",
+    data: { client_name: name, client_email: email, gruntr_public_signup_claim: claim }
+  });
+  if (inviteError?.code === "email_exists") return accepted();
+  return inviteError ? unavailable() : accepted();
 });

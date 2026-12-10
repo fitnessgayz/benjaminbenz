@@ -50,8 +50,9 @@ function requestForm({ hash = '', result = {}, ok = true } = {}) {
   return { requests, button, status, optionalFields, reviewLink, installLink, form };
 }
 
-test('sign-up requests approval and does not create a client account', async () => {
-  const { requests, button, status, form } = requestForm();
+test('public signup prompts for email verification after account setup starts', async () => {
+  const { requests, button, status, form, installLink } = requestForm({ result: { signupAccepted: true } });
+  await form.handler({ preventDefault() {} });
   await form.handler({ preventDefault() {} });
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /\/functions\/v1\/request-client-access$/);
@@ -60,8 +61,9 @@ test('sign-up requests approval and does not create a client account', async () 
     name: 'Ben Tester', email: 'ben@example.com', phone: '', goals: 'Get stronger', website: ''
   });
   assert.equal(form.resetCalled, true);
-  assert.match(status.textContent, /review.*invitation if approved/i);
-  assert.equal(button.disabled, false);
+  assert.match(status.textContent, /check your email.*secure setup link/i);
+  assert.equal(installLink.hidden, false);
+  assert.equal(button.disabled, true);
 });
 
 test('a valid member link opens invite signup and uses its secure email setup', async () => {
@@ -82,7 +84,7 @@ test('a valid member link opens invite signup and uses its secure email setup', 
   assert.equal(button.disabled, true);
 });
 
-test('a malformed or expired member link does not turn into a manual signup', async () => {
+test('a malformed or expired member link does not turn into a public signup', async () => {
   const malformed = requestForm({ hash: '#invite=bad' });
   assert.equal(malformed.button.disabled, true);
   assert.equal(malformed.form.handler, null);
@@ -95,7 +97,7 @@ test('a malformed or expired member link does not turn into a manual signup', as
   assert.equal(expired.form.resetCalled, false);
 });
 
-test('a member reaching their limit offers the review-based request as a separate action', async () => {
+test('a member reaching their limit offers public signup as a separate action', async () => {
   const { form, requests, reviewLink } = requestForm({
     hash: `#invite=${'b'.repeat(64)}`, result: { code: 'invite_limit_reached' }, ok: false
   });
@@ -104,10 +106,10 @@ test('a member reaching their limit offers the review-based request as a separat
   assert.equal(reviewLink.hidden, false);
 });
 
-test('the signed-out client login links to the review-based request form', () => {
+test('the signed-out client login links to signup with email verification', () => {
   const login = fs.readFileSync(path.join(root, 'client-login.html'), 'utf8');
   const request = fs.readFileSync(path.join(root, 'client-access-request.html'), 'utf8');
   assert.match(login, /href="client-access-request\.html"[^>]*>Sign up/);
-  assert.match(request, /Submitting a request does not create an account/);
+  assert.match(request, /verify your email and finish setting up your account/);
   assert.match(request, /js\/client-access-request\.js/);
 });

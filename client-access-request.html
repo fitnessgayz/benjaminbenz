@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#19191b" />
   <script src="/js/client-theme.js?v=system-default-2"></script>
-  <title>Request Access | GRUNTR</title>
-  <meta name="description" content="Request access to GRUNTR. Benjamin reviews every request before sending an invitation." />
+  <title>Sign Up | GRUNTR</title>
+  <meta name="description" content="Sign up for GRUNTR and verify your email to get started." />
   <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -25,26 +25,27 @@
   <main class="client-access">
     <section class="access-intro" aria-labelledby="client-access-request-title">
       <p class="kicker">GRUNTR</p>
-      <h1 id="client-access-request-title">Request access</h1>
-      <p id="client-access-request-intro">GRUNTR is a fitness app for everyone. Tell Benjamin a little about yourself so he can review your request and send you an invitation.</p>
+      <h1 id="client-access-request-title">Create your account</h1>
+      <p id="client-access-request-intro">GRUNTR is a fitness app for everyone. Enter your name and email to get started.</p>
     </section>
     <section class="access-panel client-access-request-panel" aria-labelledby="client-access-request-form-title">
       <div class="access-panel-heading"><p class="kicker">Sign up</p><h2 id="client-access-request-form-title">Join GRUNTR</h2></div>
       <form class="login-form" id="client-access-request-form">
         <label>Full name <input name="name" autocomplete="name" maxlength="120" required /></label>
         <label>Email <input name="email" type="email" autocomplete="email" maxlength="180" required /></label>
-        <label data-client-manual-approval><span>Phone <small class="client-access-request-optional">Optional</small></span><input name="phone" type="tel" autocomplete="tel" maxlength="60" /></label>
-        <label data-client-manual-approval><span>What are you working toward? <small class="client-access-request-optional">Optional</small></span><textarea name="goals" rows="4" maxlength="2000" placeholder="Share your training goals"></textarea></label>
+        <label data-client-signup-details><span>Phone <small class="client-access-request-optional">Optional</small></span><input name="phone" type="tel" autocomplete="tel" maxlength="60" /></label>
+        <label data-client-signup-details><span>What are you working toward? <small class="client-access-request-optional">Optional</small></span><textarea name="goals" rows="4" maxlength="2000" placeholder="Share your training goals"></textarea></label>
         <label class="client-access-request-trap" aria-hidden="true">Website <input name="website" autocomplete="off" tabindex="-1" /></label>
-        <button class="button button-dark" type="submit">Send sign-up request</button>
-        <p class="login-status" id="client-access-request-status" role="status" aria-live="polite">Submitting a request does not create an account. Benjamin will review it first.</p>
+        <button class="button button-dark" type="submit">Sign up</button>
+        <p class="login-status" id="client-access-request-status" role="status" aria-live="polite">We’ll email you a secure link to verify your email and finish setting up your account.</p>
       </form>
-      <p class="client-access-request-return" data-client-invite-full hidden><a href="client-access-request.html">Request access for review</a>.</p>
+      <p class="client-access-request-return" data-client-invite-full hidden><a href="client-access-request.html">Sign up for GRUNTR</a>.</p>
       <p class="client-access-request-return" data-client-invite-install hidden><a href="https://gruntr.app/">Get GRUNTR for iPhone</a>.</p>
-      <p class="client-access-request-return">Already have access? <a href="client-login.html">Sign in</a>.</p>
+      <p class="client-access-request-return">Already have an account? <a href="client-login.html">Sign in</a>.</p>
+      <p class="client-access-request-return"><a href="client-signup.html">Need a fresh setup link?</a></p>
     </section>
   </main>
   <script src="js/supabase-config.js?v=manual-sessions-1"></script>
-  <script src="js/client-access-request.js?v=2"></script>
+  <script src="js/client-access-request.js?v=automatic-signup-1"></script>
 </body>
 </html>

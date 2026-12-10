@@ -7,7 +7,7 @@
   const config = root.FWB_SUPABASE_CONFIG || {};
   const inviteToken = new URLSearchParams(root.location.hash.slice(1)).get("invite");
   const invited = inviteToken !== null;
-  const reviewLink = root.document.querySelector("[data-client-invite-full]");
+  const signupLink = root.document.querySelector("[data-client-invite-full]");
   const installLink = root.document.querySelector("[data-client-invite-install]");
   let submitting = false;
   let completed = false;
@@ -19,7 +19,7 @@
     root.document.getElementById("client-access-request-intro").textContent =
       "A GRUNTR member invited you. Enter your name and email to set up your app account.";
     button.textContent = "Accept invite";
-    form.querySelectorAll("[data-client-manual-approval]").forEach((field) => { field.hidden = true; });
+    form.querySelectorAll("[data-client-signup-details]").forEach((field) => { field.hidden = true; });
     message("We’ll email you a secure setup link.");
     if (!/^[0-9a-f]{64}$/.test(inviteToken)) {
       button.disabled = true;
@@ -41,13 +41,13 @@
       return;
     }
     if (!/^https:\/\/[^/]+\.supabase\.co\/?$/.test(config.url || "") || !config.anonKey) {
-      message("Sign-up requests are temporarily unavailable. Please try again later.");
+      message("Sign-up is temporarily unavailable. Please try again later.");
       return;
     }
 
     submitting = true;
     button.disabled = true;
-    message(invited ? "Accepting your invite…" : "Sending your request…");
+    message(invited ? "Accepting your invite…" : "Starting account setup…");
     const controller = new AbortController();
     const timeout = root.setTimeout(() => controller.abort(), 12000);
     try {
@@ -65,22 +65,27 @@
       if (invited) {
         if (!response.ok || result.inviteAccepted !== true) {
           message(result.error || "We couldn’t complete this invite. Try again in a few minutes.");
-          if (reviewLink) reviewLink.hidden = result.code !== "invite_limit_reached";
+          if (signupLink) signupLink.hidden = result.code !== "invite_limit_reached";
           return;
         }
         completed = true;
-        if (reviewLink) reviewLink.hidden = true;
+        if (signupLink) signupLink.hidden = true;
         if (installLink) installLink.hidden = false;
         form.reset();
         message("Check your email for the secure link to set up your GRUNTR account.");
         return;
       }
-      if (!response.ok) throw new Error("Request failed");
+      if (!response.ok || result.signupAccepted !== true) {
+        message(result.error || "We couldn’t start account setup. Try again in a few minutes.");
+        return;
+      }
+      completed = true;
+      if (installLink) installLink.hidden = false;
       form.reset();
-      message("Your request was received. Benjamin will review it and send an account invitation if approved.");
+      message("Check your email for a secure setup link. If you already have an account, sign in.");
     } catch (_error) {
       message(invited ? "We couldn’t complete this invite. Check your connection and try again."
-        : "We couldn’t send your request. Check your connection and try again.");
+        : "We couldn’t start account setup. Check your connection and try again.");
     } finally {
       root.clearTimeout(timeout);
       button.disabled = completed;
