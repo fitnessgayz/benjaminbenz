@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -68,6 +69,24 @@ describe("FWB Training Client plugin", () => {
     expect(tools.tools.some((tool) => /approve|contact_benjamin/.test(tool.name))).toBe(false);
     expect(tools.tools.find((tool) => tool.name === "log_my_set")?.annotations?.idempotentHint).toBe(true);
     expect(tools.tools.find((tool) => tool.name === "log_my_workout")?.annotations?.readOnlyHint).toBe(false);
+  });
+
+  it("lists the empty workout cancel tool as destructive without changing its scope", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === "cancel_my_empty_workout")?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+      idempotentHint: true,
+    });
+    expect(tools.find((tool) => tool.name === "finish_my_workout")?.annotations?.destructiveHint).toBe(false);
+  });
+
+  it("uses Healthcare as the client plugin review category", () => {
+    const manifest = JSON.parse(readFileSync(
+      new URL("../client-plugin/.codex-plugin/plugin.json", import.meta.url), "utf8",
+    ));
+    expect(manifest.interface.category).toBe("Healthcare");
   });
 
   it("accepts a live set with explicit kg and returns persisted IDs", async () => {

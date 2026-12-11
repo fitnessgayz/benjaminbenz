@@ -14,7 +14,7 @@
     "shortDescription": "Log and review workouts",
     "longDescription": "For Fitness with Benjamin clients with an active GRUNTR account. Start a workout, log performed sets as you train, and finish the session in ChatGPT. Review your exercise history and use comparable sessions and recorded effort to plan your next workout. Preview changes to a routine and open your signed-in GRUNTR dashboard to approve them. Completed workouts appear in GRUNTR on the web and iOS. Use GRUNTR for fitness guidance.",
     "developerName": "Benjamin Benz",
-    "category": "Other",
+    "category": "Healthcare",
     "capabilities": [
       "Live and completed workout logging",
       "Exercise history",

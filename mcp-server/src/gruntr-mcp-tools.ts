@@ -112,7 +112,7 @@ export function registerGruntrTools(server: McpServer, workouts: GruntrWorkouts,
   server.registerTool("cancel_my_empty_workout", {
     description: "Cancel an empty ChatGPT workout draft after the user asks. Drafts containing performed sets cannot be canceled with this tool.",
     inputSchema: { request_id: requestId, session_id: z.uuid() },
-    annotations: annotations(false),
+    annotations: annotations(false, true),
   }, ({ request_id, ...input }) => reportWorkout(async () =>
     toolResult("GRUNTR canceled the empty draft.", await workouts.write("cancel", request_id, input))));
 
