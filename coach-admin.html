@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
   <script defer src="/js/coach-install.js?v=1"></script>
-  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1&amp;danger-zone=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1&amp;danger-zone=1&amp;today-queue=1" />
   <link rel="stylesheet" href="css/coach-clients.css?v=alex-packs-2&amp;sections=1&amp;phone-roster=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=charcoal-glass-1" />
 </head>
@@ -242,13 +242,12 @@
                 <button class="button button-ghost" type="button" id="archived-clients-button" aria-pressed="false">Archived clients</button>
               </div>
               <div class="coach-client-phone-controls">
-                <label for="coach-client-device-filter">Phone</label>
-                <select id="coach-client-device-filter" aria-controls="coach-client-phone-rows" disabled>
-                  <option value="all">All phones</option>
-                  <option value="iphone">iPhone</option>
-                  <option value="android">Android</option>
-                  <option value="unknown">Not confirmed</option>
-                </select>
+                <div class="coach-client-platform-tabs" id="coach-client-device-filter" role="group" aria-label="Filter clients by phone">
+                  <button type="button" data-coach-client-device="all" aria-pressed="true" aria-controls="coach-client-phone-rows" disabled>All <span data-coach-client-device-count="all"></span></button>
+                  <button type="button" data-coach-client-device="iphone" aria-pressed="false" aria-controls="coach-client-phone-rows" disabled>iOS <span data-coach-client-device-count="iphone"></span></button>
+                  <button type="button" data-coach-client-device="android" aria-pressed="false" aria-controls="coach-client-phone-rows" disabled>Android <span data-coach-client-device-count="android"></span></button>
+                  <button type="button" data-coach-client-device="unknown" aria-pressed="false" aria-controls="coach-client-phone-rows" disabled>Not confirmed <span data-coach-client-device-count="unknown"></span></button>
+                </div>
                 <span id="coach-client-device-count" role="status"></span>
               </div>
               <p class="client-selector-status" id="client-selector-status" role="status" aria-live="polite"></p>
@@ -374,6 +373,15 @@
               <strong id="coach-home-needs-attention">0</strong>
             </button>
           </div>
+          <section class="coach-home-module coach-home-do-next" aria-labelledby="coach-home-do-next-title">
+            <div class="coach-home-module-heading">
+              <h3 id="coach-home-do-next-title" tabindex="-1">Do next</h3>
+              <span class="coach-home-do-next-count" id="coach-home-do-next-count" aria-live="polite"></span>
+            </div>
+            <div class="coach-home-list" id="coach-home-do-next-list">
+              <p class="empty-state">Loading your clients…</p>
+            </div>
+          </section>
           <section class="coach-spotter-summary" data-coach-spotter-summary aria-labelledby="coach-spotter-summary-title">
             <header class="coach-spotter-summary-header">
               <h3 id="coach-spotter-summary-title">Spotter summary</h3>
@@ -1328,6 +1336,6 @@
   <script src="js/apple-health-sync.js?v=1"></script>
   <script src="js/workout-progression.js?v=1"></script>
   <script src="js/coach-workout-corrections.js?v=weight-corrections-1"></script>
-  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1&amp;coach-cleanup=1"></script>
+  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1&amp;coach-cleanup=1&amp;today-queue=1"></script>
 </body>
 </html>

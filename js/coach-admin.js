@@ -4117,6 +4117,8 @@ function renderCoachHome() {
   renderCoachAlexSummary();
   setText("coach-home-needs-attention", attentionEmails.size);
 
+  renderCoachHomeDoNext({ sessionAlerts, inactiveClients, pendingMembershipRequests });
+
   const membershipList = document.getElementById("coach-home-membership-requests");
   if (membershipList) {
     membershipList.innerHTML = pendingMembershipRequests.length
@@ -4194,6 +4196,67 @@ function renderCoachHome() {
         `).join("")
       : '<p class="empty-state">Every active client has logged a workout in the last 14 days.</p>';
   }
+}
+
+// One prioritized list of what the coach should act on next.
+function coachHomeDoNextItems({ sessionAlerts = [], inactiveClients = [], pendingMembershipRequests = [] } = {}) {
+  const items = [];
+  const seen = new Set();
+  const add = (program, item) => {
+    const email = normalizeEmail(program?.client_email);
+    const key = `${item.kind}:${email}`;
+    if (!email || seen.has(key)) return;
+    seen.add(key);
+    items.push({ ...item, email, name: program.client_name || program.client_email || "Client" });
+  };
+
+  sessionAlerts
+    .filter((entry) => entry.remaining === 0)
+    .forEach(({ program, total }) => add(program, {
+      kind: "sessions", priority: 0, badge: "Out", tone: "is-out",
+      detail: `All ${total} sessions used`, action: "Renew package", attr: "data-coach-home-open-sessions"
+    }));
+  sessionAlerts
+    .filter((entry) => entry.remaining > 0)
+    .forEach(({ program, remaining, total }) => add(program, {
+      kind: "sessions", priority: 1, badge: `${remaining} left`, tone: "is-low",
+      detail: `${remaining} of ${total} sessions left`, action: "Sessions", attr: "data-coach-home-open-sessions"
+    }));
+  pendingMembershipRequests.forEach((program) => add(program, {
+    kind: "membership", priority: 2, badge: "Membership", tone: "is-low",
+    detail: `Picked ${program.membership_requested_type === "personal_training" ? "Personal training" : "Online training"}`,
+    action: "Confirm", attr: "data-coach-home-open-membership"
+  }));
+  inactiveClients.forEach(({ program, workout, daysSince }) => add(program, {
+    kind: "inactive", priority: 3, badge: workout ? `${daysSince} days` : "No logs", tone: "is-inactive",
+    detail: workout ? `No workout since ${formatAdminDate(workout.entry_date)}` : "No saved workout yet",
+    action: "Training logs", attr: "data-coach-home-open-logs"
+  }));
+
+  return items.sort((a, b) => a.priority - b.priority);
+}
+
+function renderCoachHomeDoNext(sources) {
+  const list = document.getElementById("coach-home-do-next-list");
+  if (!list) return;
+  const items = coachHomeDoNextItems(sources);
+  const count = document.getElementById("coach-home-do-next-count");
+  if (count) count.textContent = items.length ? `${items.length} item${items.length === 1 ? "" : "s"}` : "";
+
+  list.innerHTML = items.length
+    ? items.slice(0, 8).map((item) => `
+        <article class="coach-home-list-row">
+          <span class="coach-home-status-badge ${item.tone}">${escapeHtml(item.badge)}</span>
+          <div class="coach-home-row-copy">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span>${escapeHtml(item.detail)}</span>
+          </div>
+          <button class="coach-home-row-action" type="button" ${item.attr}="${escapeHtml(item.email)}">${escapeHtml(item.action)}</button>
+        </article>
+      `).join("") + (items.length > 8
+        ? `<button class="coach-home-row-action coach-home-do-next-more" type="button" data-coach-home-shortcut="attention">See all ${items.length}</button>`
+        : "")
+    : '<p class="empty-state">You’re all caught up. No sessions, memberships or inactive clients need you right now.</p>';
 }
 
 function renderTrainingLogSummaryList(targetId, logs = [], options = {}) {
@@ -4723,8 +4786,18 @@ function renderCoachClientWorkspace() {
   const filter = document.getElementById("coach-client-device-filter");
   const count = document.getElementById("coach-client-device-count");
   if (filter) {
-    filter.disabled = coachClientDeviceState !== "ready";
-    filter.value = coachClientDeviceFilter;
+    const unfiltered = coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients);
+    for (const option of filter.querySelectorAll("[data-coach-client-device]")) {
+      const value = option.dataset.coachClientDevice;
+      option.disabled = coachClientDeviceState !== "ready";
+      option.setAttribute("aria-pressed", String(value === coachClientDeviceFilter));
+      const optionCount = option.querySelector("[data-coach-client-device-count]");
+      if (optionCount) {
+        optionCount.textContent = coachClientDeviceState === "ready"
+          ? String(unfiltered.filter((program) => coachClientPhoneSelection(value, coachClientPhoneRecord(program)?.device)).length)
+          : "";
+      }
+    }
   }
   if (count) {
     const total = `${clients.length} ${clients.length === 1 ? "person" : "people"}`;
@@ -4769,18 +4842,16 @@ function setCoachClientsSection(section) {
   document.querySelectorAll("[data-admin-client-context], #clients .client-list-actions").forEach((panel) => {
     panel.hidden = section !== "roster";
   });
-  if (section === "approvals" && !document.getElementById("coach-admin-workspace")?.hidden) {
-    void loadClientAccessRequests();
-  }
 }
 
 function handleCoachClientWorkspace() {
   const panel = document.getElementById("clients");
   if (!panel) return;
   document.getElementById("coach-client-device-save")?.addEventListener("click", saveCoachClientDevice);
-  document.getElementById("coach-client-device-filter")?.addEventListener("change", (event) => {
-    if (coachClientDeviceState !== "ready") return;
-    coachClientDeviceFilter = event.target.value;
+  document.getElementById("coach-client-device-filter")?.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-coach-client-device]");
+    if (!option || coachClientDeviceState !== "ready") return;
+    coachClientDeviceFilter = option.dataset.coachClientDevice;
     activeClientSuggestion = -1;
     renderCoachClientWorkspace();
     renderClientSuggestions();

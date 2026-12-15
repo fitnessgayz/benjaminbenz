@@ -254,3 +254,30 @@ test("Coach Home exposes the exact photo review count only when the coach can op
   assert.equal(shortcut.hidden, true);
   assert.equal(summary.hidden, true);
 });
+
+test("Home leads with a Do next queue ordered by urgency", () => {
+  const vm = require("node:vm");
+  const home = adminHtml.slice(adminHtml.indexOf('data-admin-panel="home"'), adminHtml.indexOf('data-admin-panel="inbox"'));
+  assert.match(home, /<h3 id="coach-home-do-next-title" tabindex="-1">Do next<\/h3>/);
+  assert.match(home, /id="coach-home-do-next-list"/);
+
+  const context = {
+    normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
+    formatAdminDate: (value) => `on ${value}`
+  };
+  vm.runInNewContext(javascriptFunction("coachHomeDoNextItems"), context);
+  const client = (name) => ({ client_name: name, client_email: `${name.toLowerCase()}@example.invalid` });
+  const items = context.coachHomeDoNextItems({
+    inactiveClients: [{ program: client("Ivy"), workout: { entry_date: "2026-11-01" }, daysSince: 20 }],
+    pendingMembershipRequests: [{ ...client("Mo"), membership_requested_type: "online_training" }],
+    sessionAlerts: [
+      { program: client("Lo"), remaining: 2, total: 20 },
+      { program: client("Ox"), remaining: 0, total: 10 }
+    ]
+  });
+
+  assert.deepEqual([...items].map((item) => item.name), ["Ox", "Lo", "Mo", "Ivy"]);
+  assert.equal(items[0].attr, "data-coach-home-open-sessions");
+  assert.equal(items[2].attr, "data-coach-home-open-membership");
+  assert.equal(items[3].attr, "data-coach-home-open-logs");
+});
