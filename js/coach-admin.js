@@ -307,7 +307,7 @@ async function restoreCoachAdminUser() {
   try {
     const { data, error } = await withRequestTimeout(
       coachSupabase.auth.getSession(),
-      "GRUNTR Coach access check timed out."
+      "FWB Coach access check timed out."
     );
     if (error) throw error;
 
@@ -1059,7 +1059,6 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   if (nextTab === "home") {
     renderCoachHome();
     void refreshCoachAlexHistory();
-    void loadCoachSpotterSummary();
     if (workspace && !workspace.hidden) void loadClientAccessRequests();
   }
 
@@ -4041,8 +4040,13 @@ function latestWorkoutByClient(logs = recentTrainingLogs) {
   return latestByEmail;
 }
 
+// Home is about paying training clients. App-only accounts aren't clients.
+function coachTrainingClients() {
+  return activeClientPrograms().filter((program) => coachClientMembership(program) !== "app_access_only");
+}
+
 function coachHomeSessionAlerts() {
-  return activeClientPrograms()
+  return coachTrainingClients()
     .map((program) => {
       const used = normalizeSessionCount(program.session_count_used);
       const total = normalizeSessionCount(program.session_count_total);
@@ -4059,7 +4063,7 @@ function coachHomeSessionAlerts() {
 }
 
 function coachHomeInactiveClients(latestByEmail = latestWorkoutByClient()) {
-  return activeClientPrograms()
+  return coachTrainingClients()
     .map((program) => {
       const workout = latestByEmail.get(normalizeEmail(program.client_email));
       const daysSince = workout ? daysSinceIsoDate(workout.entry_date) : null;
@@ -4072,41 +4076,6 @@ function coachHomeInactiveClients(latestByEmail = latestWorkoutByClient()) {
       if (a.workout && !b.workout) return 1;
       return Number(b.daysSince || 0) - Number(a.daysSince || 0);
     });
-}
-
-async function loadCoachSpotterSummary() {
-  const workspace = document.getElementById("coach-admin-workspace");
-  const summary = workspace?.querySelector("[data-coach-spotter-summary]");
-  if (!coachSupabase || workspace?.hidden || !summary || summary.hidden || summary.getAttribute("aria-busy") === "true") return;
-
-  const photoShortcut = workspace.querySelector("[data-coach-home-photo-approvals]");
-  const photoCount = photoShortcut?.querySelector("[data-spotter-count]");
-  const metrics = [...summary.querySelectorAll("[data-spotter-count]"), ...(photoCount ? [photoCount] : [])];
-  const status = summary.querySelector("[data-spotter-summary-status]");
-  summary.setAttribute("aria-busy", "true");
-  status.hidden = true;
-
-  try {
-    const { data, error } = await coachSupabase.rpc("gruntr_admin_spotter_summary");
-    if (error?.code === "42501") {
-      summary.hidden = true;
-      if (photoShortcut) photoShortcut.hidden = true;
-      return;
-    }
-    const values = metrics.map((metric) => data?.[metric.dataset.spotterCount]);
-    if (error || !values.every((value) => Number.isSafeInteger(value) && value >= 0)) {
-      throw new Error("Spotter summary unavailable");
-    }
-    metrics.forEach((metric, index) => { metric.textContent = values[index].toLocaleString(); });
-    if (photoShortcut) photoShortcut.hidden = data.pending_photos === 0;
-  } catch {
-    if (photoShortcut) photoShortcut.hidden = true;
-    for (const metric of metrics) metric.textContent = "—";
-    status.textContent = "Spotter summary is unavailable.";
-    status.hidden = false;
-  } finally {
-    summary.removeAttribute("aria-busy");
-  }
 }
 
 function renderCoachHome() {
@@ -4134,7 +4103,7 @@ function renderCoachHome() {
     if (node) node.textContent = String(value);
   };
 
-  setText("coach-home-active-clients", activeClients.length);
+  setText("coach-home-active-clients", coachTrainingClients().length);
   setText("coach-home-recent-workouts", recentSevenDayCount);
   renderCoachAlexSummary();
   setText("coach-home-needs-attention", attentionEmails.size);
@@ -5030,7 +4999,6 @@ function handleCoachClientWorkspace() {
     if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
     if (activeAdminTab === "home") {
       void loadClientAccessRequests();
-      void loadCoachSpotterSummary();
     }
   });
   renderCoachClientWorkspace();
@@ -5120,7 +5088,7 @@ async function loadPrograms() {
   const { data, error } = programResult;
 
   if (error) {
-    adminStatus("Could not load clients. Check the GRUNTR Coach Supabase policy.");
+    adminStatus("Could not load clients. Check the FWB Coach Supabase policy.");
     return;
   }
 
@@ -6766,7 +6734,6 @@ async function showAdminWorkspace(user) {
   initializeCoachMessages(user);
   if (activeAdminTab === "home") {
     void refreshCoachAlexHistory();
-    void loadCoachSpotterSummary();
   }
   if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
 
@@ -7717,7 +7684,7 @@ async function deleteClientProgram(program, button) {
 
   const label = program.client_name || program.client_email || "this client";
   const expected = String(program.client_name || program.client_email || "").trim();
-  const typed = window.prompt(`Delete ${label} from GRUNTR Coach? This removes their saved programs from this workspace and can't be undone.\n\nType ${expected || "DELETE"} to confirm.`);
+  const typed = window.prompt(`Delete ${label} from FWB Coach? This removes their saved programs from this workspace and can't be undone.\n\nType ${expected || "DELETE"} to confirm.`);
 
   if (typed === null) {
     return;
@@ -7754,8 +7721,8 @@ async function deleteClientProgram(program, button) {
   selectedProgramId = nextProgram.id || "";
   fillForm(nextProgram);
   renderClientList();
-  adminStatus("Client deleted from GRUNTR Coach.");
-  profileManagementStatus("Client deleted from GRUNTR Coach.");
+  adminStatus("Client deleted from FWB Coach.");
+  profileManagementStatus("Client deleted from FWB Coach.");
   if (button) {
     button.disabled = false;
   }
@@ -8042,8 +8009,8 @@ async function copyProgramToClient(program, button, targetEmail, options = {}) {
   }
 
   if (!coachSupabase) {
-    copyClientStatus("GRUNTR Coach is not connected yet.");
-    status("GRUNTR Coach is not connected yet.");
+    copyClientStatus("FWB Coach is not connected yet.");
+    status("FWB Coach is not connected yet.");
     return;
   }
 
@@ -8427,7 +8394,7 @@ async function handleSendInvite() {
     }
 
     if (!coachSupabase) {
-      inviteStatus("GRUNTR Coach is not connected yet.");
+      inviteStatus("FWB Coach is not connected yet.");
       return;
     }
 

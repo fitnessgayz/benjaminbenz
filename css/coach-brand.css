@@ -52,3 +52,12 @@
 .coach-install-dialog dd {
   margin: 0.25rem 0 0;
 }
+
+/* The FWB logo is white and gold, so it sits on a dark tile in both themes. */
+.coach-brand-logo.coach-fwb-logo {
+  box-sizing: border-box;
+  object-fit: contain;
+  padding: 5px 4px;
+  border-radius: 10px;
+  background: #15171b;
+}

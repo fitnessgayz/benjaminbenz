@@ -764,6 +764,24 @@
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
   }
 
+  // App-wide numbers that used to sit on the FWB coach Home.
+  async function loadSummary() {
+    const counts = [...root.querySelectorAll("[data-owner-summary-count]")];
+    const status = element("summary-status");
+    if (!client || !counts.length) return;
+    try {
+      const { data, error } = await client.rpc("gruntr_admin_spotter_summary");
+      const values = counts.map((count) => data?.[count.dataset.ownerSummaryCount]);
+      if (error || !values.every((value) => Number.isSafeInteger(value) && value >= 0)) throw error || new Error();
+      counts.forEach((count, index) => { count.textContent = values[index].toLocaleString(); });
+      status.hidden = true;
+    } catch {
+      counts.forEach((count) => { count.textContent = "—"; });
+      status.textContent = "Spotter summary is unavailable.";
+      status.hidden = false;
+    }
+  }
+
   async function verifyOwner() {
     if (!client) {
       showAccess("GRUNTR Admin couldn’t connect. Reload to try again.");
@@ -804,6 +822,7 @@
       element("access").hidden = true;
       element("workspace").hidden = false;
       changeTab(requestedTab());
+      void loadSummary();
     } catch {
       if (current === authVersion) showAccess("Owner access couldn’t be checked. Try again.", { retry: true });
     }
