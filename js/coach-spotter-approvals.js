@@ -1,6 +1,35 @@
 (() => {
   const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const photoBucket = "spotter-profile-photos";
+  // Spotter and Squad photos share this review queue. Squad rows use the photo path as their id.
+  const sources = {
+    spotter: {
+      bucket: "spotter-profile-photos",
+      listRpc: "spotter_list_pending_photo_reviews",
+      reviewRpc: "spotter_review_photo",
+      reviewParams: (row) => ({ p_upload_id: row.upload_id }),
+      normalize: (row) => row,
+      empty: "No Spotter photos awaiting review.",
+      labels: (row) => ({
+        member: row.display_name || "Spotter member",
+        photo: row.slot === 0 ? "Profile photo" : `Gallery photo ${row.slot}`,
+        scope: row.slot === 0 ? "After approval, this photo can show in Discover." :
+          "After approval, this photo is visible only to accepted connections."
+      })
+    },
+    squad: {
+      bucket: "community-avatars",
+      listRpc: "squad_list_pending_photo_reviews",
+      reviewRpc: "squad_review_photo",
+      reviewParams: (row) => ({ p_path: row.path }),
+      normalize: (row) => ({ ...row, upload_id: row.path }),
+      empty: "No Squad photos awaiting review.",
+      labels: (row) => ({
+        member: row.display_name || "Squad member",
+        photo: "Squad photo",
+        scope: "After approval, this photo shows next to their name in Squad, the feed and comments."
+      })
+    }
+  };
   const screeningLabels = {
     flagged: "Possible explicit content",
     uncertain: "Needs a closer look",
@@ -16,16 +45,10 @@
     return element;
   }
 
-  function photoLabels(row) {
-    return {
-      member: row.display_name || "Spotter member",
-      photo: row.slot === 0 ? "Profile photo" : `Gallery photo ${row.slot}`,
-      scope: row.slot === 0 ? "After approval, this photo can show in Discover." :
-        "After approval, this photo is visible only to accepted connections."
-    };
-  }
-
-  function create({ root, client, userId, onAccessLost }) {
+  function create({ root, client, userId, onAccessLost, source = "spotter" }) {
+    const config = sources[source] || sources.spotter;
+    const photoBucket = config.bucket;
+    const photoLabels = config.labels;
     const refreshButton = root.querySelector("[data-spotter-approvals-refresh]");
     const approveUnflaggedButton = root.querySelector("[data-spotter-approve-unflagged]");
     const screenButton = root.querySelector("[data-spotter-screen-photos]");
@@ -40,7 +63,7 @@
     const closeButton = dialog.querySelector("[data-spotter-approval-close]");
     const approveButton = dialog.querySelector("[data-spotter-approval-approve]");
     const rejectButton = dialog.querySelector("[data-spotter-approval-reject]");
-    const links = document.querySelectorAll("[data-spotter-approvals-access]");
+    const links = source === "spotter" ? document.querySelectorAll("[data-spotter-approvals-access]") : [];
     const cards = new Map();
     let authorized = false;
     let active = false;
@@ -87,7 +110,7 @@
       if (card.url) URL.revokeObjectURL(card.url);
       card.item.remove();
       if (moveFocus && hadFocus) {
-        const next = nextCard?.querySelector(".coach-approval-thumb:not(:disabled)") || root.querySelector("h2");
+        const next = nextCard?.querySelector(".coach-approval-thumb:not(:disabled)") || root.querySelector("h2, h3");
         next?.focus();
       }
     }
@@ -341,13 +364,14 @@
       updateToolbar();
       queueStatus.textContent = message || "Loading pending photos…";
       try {
-        const { data, error } = await client.rpc("spotter_list_pending_photo_reviews");
+        const { data: rows, error } = await client.rpc(config.listRpc);
         if (version !== queueVersion) return;
         if (error?.code === "42501") return revokeAccess();
-        if (error || !Array.isArray(data)) throw error || new Error();
+        if (error || !Array.isArray(rows)) throw error || new Error();
+        const data = rows.map(config.normalize);
         queueRows = data;
         renderQueue(queueRows);
-        const summary = !data.length ? "No Spotter photos awaiting review." :
+        const summary = !data.length ? config.empty :
           data.length === 30 ? "Showing the oldest 30 pending photos." :
           `${data.length} ${data.length === 1 ? "photo" : "photos"} awaiting review.`;
         queueStatus.textContent = [message, summary].filter(Boolean).join(" ");
@@ -376,10 +400,7 @@
     }
 
     async function saveDecision(card, approve) {
-      const { data, error } = await client.rpc("spotter_review_photo", {
-        p_upload_id: card.row.upload_id,
-        p_approve: approve
-      });
+      const { data, error } = await client.rpc(config.reviewRpc, { ...config.reviewParams(card.row), p_approve: approve });
       if (error || typeof data !== "boolean") throw error || new Error("Unexpected photo review response");
       return data;
     }
@@ -457,7 +478,7 @@
       if (!active || !authorized || queueVersion !== version) return;
       if (startedFromButton && (document.activeElement === document.body ||
           document.activeElement === approveUnflaggedButton)) {
-        const target = approveUnflaggedButton.hidden ? root.querySelector("h2") : approveUnflaggedButton;
+        const target = approveUnflaggedButton.hidden ? root.querySelector("h2, h3") : approveUnflaggedButton;
         target?.focus();
       }
     }

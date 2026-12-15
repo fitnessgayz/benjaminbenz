@@ -191,3 +191,13 @@
     flex-wrap: wrap;
   }
 }
+
+.coach-approvals-source {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(127, 127, 127, 0.22);
+}
+
+.coach-approvals-source h3 {
+  margin: 0;
+}

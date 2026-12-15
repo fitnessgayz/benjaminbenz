@@ -33,6 +33,18 @@
       && file?.endsWith('.jpg') && uuid.test(file.slice(0, -4));
   }
 
+  // Squad photos show only after coach approval. Until the approval check exists on the
+  // server, photos keep showing as before.
+  async function approvedPhotoPaths(requestClient, paths) {
+    const wanted = [...new Set(paths.filter(path => typeof path === 'string'))].slice(0, 101);
+    if (!wanted.length) return new Set();
+    try {
+      const { data, error } = await requestClient.rpc('community_approved_avatar_paths', { p_paths: wanted });
+      if (error) return ['PGRST202', '42883'].includes(error.code) ? new Set(wanted) : new Set();
+      return new Set(Array.isArray(data) ? data : []);
+    } catch (_) { return new Set(); }
+  }
+
   function eventOwner(id) {
     const [type, first, second, ...extra] = String(id || '').split(':');
     if (extra.length || !second) return null;
@@ -154,7 +166,10 @@
       try {
         const { data, error } = await requestClient.rpc('community_avatar_paths', { p_user_ids: ids });
         if (error || generation !== epoch || !Array.isArray(data)) return;
-        const paths = new Map(data.map(row => [row.user_id, row.avatar_photo_path]));
+        const approved = await approvedPhotoPaths(requestClient, data.map(row => row.avatar_photo_path));
+        if (generation !== epoch) return;
+        const paths = new Map(data.filter(row => approved.has(row.avatar_photo_path))
+          .map(row => [row.user_id, row.avatar_photo_path]));
         // Only fetch photographs whose images are currently in the DOM.
         await Promise.all(ids.map(async id => {
           const path = paths.get(id);
@@ -583,7 +598,7 @@
     };
   }
 
-  const api = { mount, avatarSymbol, avatarPath, customEmoji, ranked, eventOwner, workoutMetrics, bucket };
+  const api = { mount, avatarSymbol, avatarPath, approvedPhotoPaths, customEmoji, ranked, eventOwner, workoutMetrics, bucket };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.FWB_COMMUNITY_SOCIAL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
