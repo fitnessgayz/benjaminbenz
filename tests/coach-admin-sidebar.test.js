@@ -105,11 +105,11 @@ test("desktop navigation stays light and keeps client tools only in the selected
   const navEnd = adminHtml.indexOf("</nav>", navStart);
   const navMarkup = adminHtml.slice(navStart, navEnd);
   assert.doesNotMatch(navMarkup, /data-admin-tab="(?:profile|program|workouts|nutrition|progress|notes|logs|sessions)"/);
-  for (const destination of ["profile", "program", "workouts", "nutrition", "progress", "sessions", "logs", "notes"]) {
+  for (const destination of ["overview", "training", "training-history", "progress", "sessions", "nutrition", "notes", "profile"]) {
     assert.match(adminHtml, new RegExp(`data-client-mobile-destination="${destination}"`));
   }
   assert.match(styleSource, /\.coach-admin-page \.admin-workspace:not\(\[data-active-tab="clients"\]\) \.admin-client-list\s*\{[^}]*display:\s*none/s);
-  assert.match(adminSource, /button\.dataset\.clientMobileDestination === nextTab/);
+  assert.match(adminSource, /destination === menuTab/);
 });
 
 test("mobile dock exposes workout logging and sessions and moves owner tools into More", () => {
@@ -137,11 +137,21 @@ test("mobile Home keeps a compact Settings shortcut and moves the unread badge t
 });
 
 test("mobile Clients becomes the selector and selected-client tool hub", () => {
-  for (const destination of ["profile", "program", "workouts", "nutrition", "progress", "sessions", "logs", "notes"]) {
+  for (const destination of ["overview", "training", "training-history", "progress", "sessions", "nutrition", "notes", "profile"]) {
     assert.match(adminHtml, new RegExp(`data-client-mobile-destination="${destination}"`));
   }
-  assert.match(adminSource, /setAdminTab\(useMobileClientHub \? "clients" : "profile"\)/);
+  assert.match(adminSource, /setAdminTab\(useMobileClientHub \? "clients" : "overview"\)/);
   assert.match(adminSource, /workspace\.dataset\.activeTab = nextTab/);
   assert.match(styleSource, /\.admin-workspace:not\(\[data-active-tab="clients"\]\) \.admin-client-list\s*\{[^}]*display:\s*none/s);
   assert.match(styleSource, /\.selected-client-mobile-menu\s*\{[^}]*grid-area:\s*tools[^}]*display:\s*grid !important/s);
+});
+
+test("client tools group Program, Workouts and Logs under Training with an Overview first", () => {
+  const menu = adminHtml.slice(adminHtml.indexOf('class="selected-client-mobile-menu"'), adminHtml.indexOf("</nav>", adminHtml.indexOf('class="selected-client-mobile-menu"')));
+  const order = [...menu.matchAll(/data-client-mobile-destination="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(order, ["overview", "training", "progress", "sessions", "nutrition", "notes", "profile"]);
+  assert.match(adminHtml, /data-admin-panel="overview"/);
+  assert.match(adminHtml, /data-admin-panel="training-nav"[\s\S]*?data-client-mobile-destination="training">Plan[\s\S]*?data-client-mobile-destination="training-history">History/);
+  assert.match(adminSource, /training: \["training-nav", "program", "workouts"\]/);
+  assert.match(adminSource, /"training-history": \["training-nav", "logs"\]/);
 });
