@@ -47,6 +47,8 @@ let coachWorkoutPreviousHistoryRequest = 0;
 const coachWorkoutRestRowIds = new WeakMap();
 const coachWorkoutWeightCopies = new WeakMap();
 let coachWorkoutRestRowId = 0;
+const coachWorkoutElapsedStorageKey = "fwb_coach_logger_started_v1";
+let coachWorkoutElapsedTimer = null;
 
 function normalizeCoachWorkoutEmail(value) {
   return String(value || "").trim().toLowerCase();
@@ -1014,6 +1016,9 @@ function renderCoachWorkoutInlineRest(state = window.CoachRestTimer?.getState())
     const label = state.complete ? "Rest complete · Restart" : `Rest ${time} · ${state.running ? "Pause" : "Resume"}`;
     const message = state.complete ? "Rest complete. Ready for the next set." : state.running ? "Rest timer running." : "Rest timer paused.";
     if (toggle.textContent !== label) toggle.textContent = label;
+    const timeLabel = section.querySelector("[data-coach-rest-time]");
+    if (timeLabel) timeLabel.textContent = state.complete ? "Done" : time;
+    if (toggle.dataset) toggle.dataset.restState = state.complete ? "complete" : state.running ? "running" : "paused";
     toggle.setAttribute("aria-label", state.complete ? "Restart rest timer" : `${state.running ? "Pause" : "Resume"} rest timer, ${time} remaining`);
     if (status.textContent !== message) status.textContent = message;
     if (moveFocus) toggle.focus({ preventScroll: true });
@@ -1246,9 +1251,11 @@ function coachWorkoutGroupedSectionsMarkup(group, format = coachWorkoutGroupForm
         <div class="coach-workout-round-action">
           <button class="coach-workout-log-round" type="button" data-coach-grouped-log-round${compact ? ` data-coach-gcoach-log aria-label="Log set ${roundNumber}"` : ""}>${compact ? '<span aria-hidden="true">✓</span>' : "Log Round"}</button>
           <div class="coach-workout-inline-rest" data-coach-inline-rest role="group" aria-label="Rest timer" hidden>
-            <button type="button" data-coach-rest-adjust="-15" aria-label="Subtract 15 seconds from rest">−15</button>
+            <span class="coach-1439-rest-time" data-coach-rest-time aria-hidden="true">01:00</span>
             <button class="coach-workout-inline-rest-toggle" type="button" data-coach-rest-toggle>Rest 01:00 · Pause</button>
+            <button type="button" data-coach-rest-adjust="-15" aria-label="Subtract 15 seconds from rest">−15</button>
             <button type="button" data-coach-rest-adjust="15" aria-label="Add 15 seconds to rest">+15</button>
+            <button type="button" data-coach-rest-skip aria-label="Skip rest">Skip</button>
           </div>
           <span data-coach-rest-status role="status" aria-live="polite"></span>
         </div>
@@ -1256,8 +1263,53 @@ function coachWorkoutGroupedSectionsMarkup(group, format = coachWorkoutGroupForm
     `;
   }).join("");
 
-  const warmUp = compact && warmUpMarkup ? `<details class="coach-gcoach-warmup"><summary>Warm-up</summary>${warmUpMarkup}</details>` : warmUpMarkup;
-  return `${warmUp}${compact ? '<div class="coach-gcoach-columns" aria-hidden="true"><span>Set</span><span>PR</span><span>Weight</span><span>Reps</span><span>Log</span></div>' : ""}${roundsMarkup}`;
+  if (!compact) return `${warmUpMarkup}${roundsMarkup}`;
+  // 1439 layout: warm-up rows sit inline above the working sets once the coach adds or fills one.
+  const shownWarmUps = warmUps.filter((item) => (
+    group[item.position]?.exercise.dataset.coachWarmupShown === "true" ||
+    ["weight", "reps"].some((field) => item.row?.querySelector(`[data-coach-workout-${field}]`)?.value.trim())
+  ));
+  const cardio = coachWorkoutGroupIsCardio(group);
+  const columns = `<div class="coach-gcoach-columns" aria-hidden="true"><span>Set</span><span>${cardio ? "Min" : "Lb"}</span><span>${cardio ? "Mi" : "Reps"}</span><span>✓</span></div>`;
+  const inlineWarmUps = shownWarmUps.length ? `
+    <section class="coach-workout-grouped-section is-warm-up coach-1439-warmups" data-coach-grouped-section="warm-up" aria-label="Warm-up sets">
+      ${shownWarmUps.map((item, index) => coachWorkoutGroupedSetRowMarkup(
+        item.row, `W${index + 1}`, item.exerciseIndex, coachWorkoutWarmUpSetType, item.setIndex, `warm-up ${index + 1}, ${item.name}`, true
+      )).join("")}
+    </section>` : "";
+  return `${columns}${inlineWarmUps}${roundsMarkup}`;
+}
+
+function coachWorkoutGroupIsCardio(group) {
+  return group.length === 1 && String(group[0]?.exercise?.dataset.coachWorkoutCode || "").toUpperCase() === "CARDIO";
+}
+
+function coachWorkout1439LastTime(exercise) {
+  const name = exercise?.querySelector("[data-coach-workout-name]")?.value.trim();
+  const history = name && coachWorkoutPreviousHistory.get(normalizeCoachWorkoutHistoryName(name));
+  if (!history?.rows?.length) return "";
+  const sets = history.rows
+    .filter((row) => coachWorkoutSetType(row.set_type, row.set_number) !== coachWorkoutWarmUpSetType)
+    .map((row) => `${coachWorkoutHistoryValue(row.weight_used)} × ${coachWorkoutHistoryValue(row.reps)}`);
+  const date = new Date(`${history.entryDate}T12:00:00`);
+  const day = Number.isNaN(date.getTime()) ? coachWorkoutHistoryDateLabel(history.entryDate)
+    : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
+  return sets.length ? `Last time (${day}): ${sets.join(" · ")}` : "";
+}
+
+function refreshCoachWorkout1439Meta(card, group) {
+  const badge = card.querySelector("[data-coach-1439-pr]");
+  const last = card.querySelector("[data-coach-1439-last]");
+  const exercise = group[0]?.exercise;
+  if (badge) {
+    const best = !coachWorkoutGroupIsCardio(group) && coachWorkoutPersonalBestForExercise(exercise);
+    badge.textContent = best ? `PR ${Number(best.weight_used)} × ${Number(best.reps)}` : "";
+    badge.hidden = !best;
+  }
+  if (last) {
+    last.textContent = coachWorkout1439LastTime(exercise);
+    last.hidden = !last.textContent;
+  }
 }
 
 function coachWorkoutGroupedCardMarkup(format, group, groupIndex) {
@@ -1275,6 +1327,7 @@ function coachWorkoutGroupedCardMarkup(format, group, groupIndex) {
     <section class="coach-workout-group-shell" data-coach-workout-group-card data-coach-workout-grouped="true" data-coach-workout-format="${format}" data-coach-workout-group-index="${groupIndex}" data-coach-workout-group-indexes="${indexes}">
       <figure class="coach-gcoach-art" data-coach-gcoach-art hidden></figure>
       ${coachWorkoutGroupedNameEditorMarkup(group, groupIndex, format)}
+      ${format === "single" ? '<div class="coach-1439-meta"><span class="coach-1439-pr" data-coach-1439-pr hidden></span><p class="coach-1439-last" data-coach-1439-last hidden></p></div>' : ""}
       ${format === "circuit" || (format === "superset" && group.length < 2) ? `<button class="coach-workout-group-add-exercise" type="button" data-coach-grouped-add-exercise>${format === "circuit" ? "Add exercise to circuit" : "Add paired exercise"}</button>` : ""}
       <article class="coach-workout-grouped-card">
         <header class="coach-workout-grouped-card-heading">
@@ -1472,11 +1525,13 @@ function refreshCoachWorkoutPreviousHistoryCards() {
       input.placeholder = row?.querySelector(`[data-coach-workout-${input.dataset.coachGroupedField}]`)?.placeholder || "0";
     });
 
+    refreshCoachWorkout1439Meta(card, group);
     if (history && group.length > 0) {
       history.querySelector("div").innerHTML = `<header><strong>Previous workout</strong><span>Latest earlier session</span></header>${group.map(({ exercise }, position) => coachWorkoutPreviousExerciseMarkup(exercise, visibleGroupIndex, position)).join("")}`;
     }
     refreshCoachWorkoutCopyControls(card);
   });
+  renderCoachWorkout1439Page();
 }
 
 async function loadCoachWorkoutPreviousHistory(context = currentCoachWorkoutContext()) {
@@ -1594,6 +1649,187 @@ function renderCoachWorkoutCardLayout() {
     exercise.setAttribute("aria-label", `Exercise ${index + 1} of ${exercises.length}`);
     exercise.setAttribute("aria-roledescription", "exercise");
   });
+  renderCoachWorkout1439Page();
+}
+
+// ---- 1439 page layout: title, elapsed time, quick add, warm-up and cardio shortcuts ----
+
+function coachWorkoutElapsedKey(context = currentCoachWorkoutContext()) {
+  const normalized = normalizeCoachWorkoutContext(context);
+  return normalized.clientEmail && normalized.entryDate
+    ? `${coachWorkoutElapsedStorageKey}:${coachWorkoutDraftOwner}:${normalized.clientEmail}:${normalized.entryDate}` : "";
+}
+
+function coachWorkoutElapsedStart(create = false) {
+  const key = coachWorkoutElapsedKey();
+  if (!key) return null;
+  try {
+    const stored = Number(window.localStorage.getItem(key));
+    if (Number.isFinite(stored) && stored > 0) return stored;
+    if (!create) return null;
+    const now = Date.now();
+    window.localStorage.setItem(key, String(now));
+    return now;
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearCoachWorkoutElapsed(context = coachWorkoutActiveContext) {
+  const key = coachWorkoutElapsedKey(context);
+  try { if (key) window.localStorage.removeItem(key); } catch (_) { /* Private mode keeps the timer in memory only. */ }
+  renderCoachWorkoutElapsed();
+}
+
+function formatCoachWorkoutElapsed(milliseconds) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+function renderCoachWorkoutElapsed() {
+  const output = document.querySelector("[data-coach-workout-elapsed]");
+  if (!output) return;
+  const started = coachWorkoutElapsedStart(coachWorkoutExerciseElements().some((exercise) =>
+    exercise.querySelector("[data-coach-workout-name]")?.value.trim()));
+  output.textContent = formatCoachWorkoutElapsed(started ? Date.now() - started : 0);
+  if (!coachWorkoutElapsedTimer) coachWorkoutElapsedTimer = window.setInterval(renderCoachWorkoutElapsed, 1000);
+}
+
+function coachWorkoutDayTitle(entryDate = document.getElementById("coach-workout-date")?.value) {
+  const date = new Date(`${String(entryDate || "")}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "Today's Workout";
+  return `${new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(date)} Workout`;
+}
+
+function coachWorkoutRecentExercises(limit = 5) {
+  const added = new Set(coachWorkoutExerciseElements()
+    .map((exercise) => normalizeCoachWorkoutHistoryName(exercise.querySelector("[data-coach-workout-name]")?.value)));
+  return Array.from(coachWorkoutPreviousHistory.entries())
+    .filter(([key, history]) => key && !added.has(key) && history?.rows?.length)
+    .map(([, history]) => {
+      const working = history.rows.filter((row) => coachWorkoutSetType(row.set_type, row.set_number) !== coachWorkoutWarmUpSetType);
+      const last = working[working.length - 1] || history.rows[history.rows.length - 1];
+      const date = new Date(`${history.entryDate}T12:00:00`);
+      const day = Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
+      return {
+        name: String(history.rows[0]?.exercise_name || "").trim(),
+        entryDate: history.entryDate,
+        summary: `Last time ${coachWorkoutHistoryValue(last.weight_used)} × ${coachWorkoutHistoryValue(last.reps)}${day ? ` · ${day}` : ""}`
+      };
+    })
+    .filter((item) => item.name)
+    .sort((first, second) => String(second.entryDate).localeCompare(String(first.entryDate)) || first.name.localeCompare(second.name))
+    .slice(0, limit);
+}
+
+function renderCoachWorkout1439Page() {
+  const title = document.querySelector("[data-coach-workout-day-title]");
+  if (title) title.textContent = coachWorkoutDayTitle();
+  const recent = document.querySelector("[data-coach-recent]");
+  const list = recent?.querySelector("[data-coach-recent-list]");
+  const hasExercises = coachWorkoutExerciseElements().some((exercise) =>
+    exercise.querySelector("[data-coach-workout-name]")?.value.trim());
+  const items = hasExercises ? [] : coachWorkoutRecentExercises();
+  if (recent && list) {
+    recent.hidden = items.length === 0;
+    list.innerHTML = items.map((item) => `
+      <li>
+        <span><strong>${escapeCoachWorkoutHtml(item.name)}</strong><small>${escapeCoachWorkoutHtml(item.summary)}</small></span>
+        <button type="button" data-coach-recent-add="${escapeCoachWorkoutHtml(item.name)}" aria-label="Add ${escapeCoachWorkoutHtml(item.name)}">+</button>
+      </li>`).join("");
+  }
+  const cardio = document.querySelector("[data-coach-add-cardio]");
+  if (cardio) cardio.textContent = coachWorkoutCardioExercise() ? "View Cardio" : "Add Cardio";
+  renderCoachWorkoutElapsed();
+}
+
+function coachWorkoutCardioExercise() {
+  return coachWorkoutExerciseElements().find((exercise) =>
+    String(exercise.dataset.coachWorkoutCode || "").toUpperCase() === "CARDIO") || null;
+}
+
+function coachWorkoutCardForExercise(exercise) {
+  const index = coachWorkoutExerciseElements().indexOf(exercise);
+  return Array.from(document.querySelectorAll("[data-coach-workout-group-card]"))
+    .find((card) => coachWorkoutGroupedExerciseIndexes(card).includes(index)) || null;
+}
+
+function addCoachWorkoutCardio() {
+  const existing = coachWorkoutCardioExercise();
+  if (existing) {
+    coachWorkoutCardForExercise(existing)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    return;
+  }
+  const context = currentCoachWorkoutContext();
+  const codeContext = `${context.clientEmail}|${context.entryDate}`;
+  const carousel = document.getElementById("coach-workout-carousel");
+  if (carousel) carousel.dataset.coachWorkoutStarted = "true";
+  let target = coachWorkoutExerciseElements().find((exercise) => !exercise.querySelector("[data-coach-workout-name]")?.value.trim());
+  if (target) {
+    target.querySelector("[data-coach-workout-name]").value = "Cardio";
+    target.dataset.coachWorkoutCode = "CARDIO";
+    target.dataset.coachWorkoutCodeContext = codeContext;
+  } else {
+    target = addCoachWorkoutExercise({ name: "Cardio", code: "CARDIO", codeContext, sets: [{ setType: coachWorkoutWorkingSetType }] });
+  }
+  renderCoachWorkoutCardLayout();
+  scheduleCoachWorkoutAutosave();
+  setCoachWorkoutStatus("Added cardio. Log minutes and miles.");
+  coachWorkoutCardForExercise(target)?.querySelector('[data-coach-grouped-field="weight"]')?.focus();
+}
+
+function addCoachWorkoutWarmUp() {
+  const named = coachWorkoutExerciseElements().filter((exercise) =>
+    exercise.querySelector("[data-coach-workout-name]")?.value.trim() &&
+    String(exercise.dataset.coachWorkoutCode || "").toUpperCase() !== "CARDIO");
+  const exercise = named[named.length - 1];
+  if (!exercise) {
+    setCoachWorkoutStatus("Add an exercise first, then add its warm-up sets.");
+    showCoachWorkoutExercisePicker(true, document.querySelector("[data-coach-add-warmup]"));
+    return;
+  }
+  const rows = exercise.querySelector("[data-coach-workout-set-rows]");
+  const warmUps = coachWorkoutSetRowsByType(exercise, coachWorkoutWarmUpSetType);
+  const shown = exercise.dataset.coachWarmupShown === "true" ||
+    warmUps.some((row) => row.querySelector("[data-coach-workout-weight]")?.value.trim());
+  const reuse = !shown && warmUps.length > 0;
+  if (!reuse && rows) {
+    const markup = coachWorkoutSetMarkup({ setType: coachWorkoutWarmUpSetType }, 0);
+    const last = warmUps[warmUps.length - 1];
+    if (last) last.insertAdjacentHTML("afterend", markup);
+    else rows.insertAdjacentHTML("afterbegin", markup);
+    updateCoachWorkoutSetRows(exercise);
+  }
+  exercise.dataset.coachWarmupShown = "true";
+  renderCoachWorkoutCardLayout();
+  scheduleCoachWorkoutAutosave();
+  const fields = coachWorkoutCardForExercise(exercise)?.querySelectorAll(`[data-coach-grouped-set-type="${coachWorkoutWarmUpSetType}"][data-coach-grouped-field="weight"]`);
+  fields?.[fields.length - 1]?.focus();
+}
+
+function handleCoachWorkout1439Page() {
+  document.querySelector("[data-coach-workout-finish-top]")?.addEventListener("click", () => {
+    document.getElementById("coach-workout-finish")?.click();
+  });
+  document.querySelector("[data-coach-gym-change]")?.addEventListener("click", () => {
+    const gym = document.getElementById("coach-workout-gym");
+    gym?.focus();
+    gym?.select();
+  });
+  document.querySelector("[data-coach-add-warmup]")?.addEventListener("click", addCoachWorkoutWarmUp);
+  document.querySelector("[data-coach-add-cardio]")?.addEventListener("click", addCoachWorkoutCardio);
+  document.querySelector("[data-coach-recent-search]")?.addEventListener("click", (event) => {
+    showCoachWorkoutExercisePicker(true, event.currentTarget);
+  });
+  document.querySelector("[data-coach-recent]")?.addEventListener("click", (event) => {
+    const add = event.target.closest("[data-coach-recent-add]");
+    if (add) addCoachWorkoutLibraryExercise(add.dataset.coachRecentAdd);
+  });
+  document.getElementById("coach-workout-date")?.addEventListener("change", renderCoachWorkout1439Page);
+  renderCoachWorkout1439Page();
 }
 
 function renderCoachWorkoutCarousel() {
@@ -2663,6 +2899,7 @@ async function finishCoachWorkout() {
   const result = await saveCoachWorkout();
 
   if (result.saved && !result.stale) {
+    clearCoachWorkoutElapsed();
     resetCoachWorkoutForm();
     setCoachWorkoutStatus("Workout finished and saved. The logger is ready for the next session.");
   }
@@ -2762,7 +2999,10 @@ function handleCoachWorkoutForm() {
     showCoachWorkoutExercisePicker(true, event.currentTarget);
   });
   document.getElementById("coach-workout-reset")?.addEventListener("click", () => {
-    if (window.confirm("Clear this workout form?")) resetCoachWorkoutForm();
+    if (window.confirm("Discard this workout? Unsaved sets on this device will be cleared.")) {
+      clearCoachWorkoutElapsed();
+      resetCoachWorkoutForm();
+    }
   });
   document.getElementById("coach-workout-finish")?.addEventListener("click", finishCoachWorkout);
   form.addEventListener("submit", saveCoachWorkout);
@@ -2994,12 +3234,14 @@ function handleCoachWorkoutForm() {
     }
     const restToggle = event.target.closest("[data-coach-rest-toggle]");
     const restAdjust = event.target.closest("[data-coach-rest-adjust]");
+    const restSkip = event.target.closest("[data-coach-rest-skip]");
 
-    if (restToggle || restAdjust) {
+    if (restToggle || restAdjust || restSkip) {
       const section = event.target.closest("[data-coach-rest-owner]");
       const state = window.CoachRestTimer?.getState();
       if (state?.active && state.inline && state.owner === section?.dataset.coachRestOwner) {
-        if (restToggle) window.CoachRestTimer.toggle();
+        if (restSkip) window.CoachRestTimer.stop();
+        else if (restToggle) window.CoachRestTimer.toggle();
         else window.CoachRestTimer.adjust(Number(restAdjust.dataset.coachRestAdjust));
       }
       return;
@@ -3163,6 +3405,7 @@ async function bootCoachWorkoutPage() {
 
   handleCoachWorkoutForm();
   handleCoachWorkoutExercisePicker();
+  handleCoachWorkout1439Page();
   document.querySelector("[data-coach-workout-sign-out]")?.addEventListener("click", signOutCoachWorkout);
 
   if (!coachWorkoutSupabase) {
