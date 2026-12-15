@@ -200,7 +200,7 @@ test("custom straight sets, supersets, and circuits use compact warm-up and sets
   assert.match(groupedMarkup, /Array\.from\(\{ length: 10 \}/);
   assert.match(cardMarkup, /includeWarmUp: Boolean\(exercise.generated\) && cardFormat !== "single"/);
   assert.match(logFields, /data-omit-warmup="true"/);
-  assert.match(rowMarkup, /options\.includeWarmUp === false \? \[\]/);
+  assert.match(rowMarkup, /options\.includeWarmUp === false \? 0/);
   assert.match(interactions, /changeCustomWorkoutGroupedSetCount\(groupedSetCount\)/);
   assert.match(mobileStyles, /\.custom-workout-grouped-set-selectors \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[\s\S]*?gap: 6px;/);
   assert.match(mobileStyles, /\.custom-workout-grouped-count-field\.is-working select \{[\s\S]*?background: #ffd400 !important;/);
