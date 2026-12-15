@@ -35,20 +35,19 @@
 
     <h2>What we keep</h2>
     <ul>
-      <li><strong>Account basics:</strong> your email address, an account ID, and the display name and profile photo or emoji you choose. We need these to sign you in and to show your profile. Signing up only asks for your email. We do not ask for your birthday, address or payment card.</li>
-      <li><strong>Personal training clients:</strong> if you train with Fitness with Benjamin, we also keep your phone number so your coach can reach you.</li>
-      <li><strong>Workouts you log:</strong> exercises, sets, reps, weight, effort, rest timers, duration, any calories you type in yourself, workout notes, workout history, personal records, and the programs or plans you save or a coach assigns.</li>
-      <li><strong>Body stats you choose to enter:</strong> optional body weight, body-fat percentage and body measurements that you type in yourself to track progress, plus any private progress photos you add. They are visible only to you and a coach you train with.</li>
-      <li><strong>What you choose to share in Community and Spotter:</strong> described in the sections below.</li>
-      <li><strong>App settings:</strong> your preferences, your notification choices and an app-specific device token used to deliver notifications.</li>
-      <li><strong>Support and privacy requests:</strong> the messages you send us.</li>
+      <li><strong>Account basics:</strong> your email address and account ID. Signing up only asks for your email. You can add a display name, profile photo or emoji, a fitness goal, your lifting experience, preferred training days and time, and your gym's name. We do not ask for your birthday, address or payment card.</li>
+      <li><strong>Personal training clients:</strong> if you train with Fitness with Benjamin, we also keep your phone number, plus the programs, sessions, reminders and messages that are part of your coaching.</li>
+      <li><strong>Workouts you log:</strong> routines and plans, exercises, sets, reps, weight, effort, cardio, duration, any calories you type in yourself, workout notes and attachments, how hard a workout felt, optional before and after energy ratings, workout history, personal records, and workouts you import from a CSV file. Gym check-ins record the visit and the gym.</li>
+      <li><strong>Body stats you choose to enter:</strong> optional body weight, body fat, muscle mass, lean mass and tape measurements that you type in yourself. Only you and a coach you train with can see them.</li>
+      <li><strong>What you choose to share in Community, Squad, Spotter and Groups:</strong> described in the sections below.</li>
+      <li><strong>Notifications, support and app health:</strong> your notification choices and device or browser notification IDs, referral codes, messages and attachments you send us, account security records, and limited crash and performance diagnostics.</li>
     </ul>
 
     <h2>What we don't collect</h2>
     <ul>
-      <li><strong>Health data.</strong> GRUNTR does not read, import or store data from Apple Health, Google Health, Fitbit or Pixel Watch. Health connections are turned off.</li>
-      <li><strong>Watch sensor data.</strong> The Apple Watch app is a timer. Its timers run on the watch and do not record or sync heart rate, motion or other health readings.</li>
-      <li><strong>Medical information.</strong> We do not ask for medical history, injuries, pain, medications or body scans.</li>
+      <li><strong>Health app data.</strong> GRUNTR does not read, import or store new data from Apple Health, Google Health, Fitbit or Pixel Watch.</li>
+      <li><strong>Watch sensor data.</strong> The Apple Watch app is a rest and HIIT timer. Its timers run on the watch and do not record or sync heart rate, motion or other health readings.</li>
+      <li><strong>Medical information.</strong> We do not ask for medical history, injuries, pain, medications, readiness or recovery check-ins, progress photos or body scans.</li>
       <li><strong>Tracking data.</strong> We do not collect your location history, contacts, or advertising identifiers.</li>
     </ul>
 
@@ -59,7 +58,7 @@
     <p>GRUNTR uses OpenAI as an AI service provider for optional Atari workout recaps. If you allow Atari AI and request a recap, GRUNTR sends the OpenAI Responses API a summary with set and exercise counts, weights and units, current and past reps, rep ranges, and numbered recommendation options. GRUNTR omits account identifiers, exercise and gym names, dates, notes, and wearable data. You can withdraw permission for future recaps in Settings → Privacy.</p>
 
     <h2>Optional GRUNTR connection in ChatGPT</h2>
-    <p>If you connect GRUNTR in ChatGPT, GRUNTR shares the workout information you ask about with ChatGPT, such as your display name, masked email, workout history and drafts, exercise and set details, and saved routines. When you ask ChatGPT to log a set or a workout, GRUNTR saves it to your account like any other workout, with request IDs to prevent duplicate saves. OpenAI handles ChatGPT conversations under the terms and privacy settings of your ChatGPT account. Disconnecting stops future access.</p>
+    <p>If you connect GRUNTR in ChatGPT, GRUNTR shares the workout information you ask about with ChatGPT: a masked account identifier, your assigned programs, drafts, completed workouts and exercise history, and routines. Training suggestions are based on your workout records. When you ask ChatGPT to log a set or a workout, GRUNTR saves it to your account like any other workout, with request IDs to prevent duplicate saves. OpenAI handles ChatGPT conversations under the terms and privacy settings of your ChatGPT account. This connection is separate from Atari recaps. Disconnecting stops future access.</p>
 
     <h2>Service providers</h2>
     <p>We use a small number of providers to run GRUNTR. They may use your information only to provide their service to us.</p>
@@ -67,19 +66,19 @@
       <li><strong>Supabase</strong> stores accounts, workouts, Community and Spotter content, and private photos.</li>
       <li><strong>OpenAI</strong> writes Atari recaps when you ask for one, as described above.</li>
       <li><strong>Sentry</strong> helps us fix crashes and slow screens. It receives limited diagnostics, without screenshots, session replays or workout records.</li>
-      <li><strong>OpenStreetMap</strong> powers the optional nearby gym search. We send a rounded location only when you search, cache that rounded area for up to 24 hours, and don't save your exact location.</li>
+      <li><strong>Apple Maps and OpenStreetMap</strong> power the optional nearby gym and venue search, Apple Maps on iPhone and OpenStreetMap on the web. They process your search and an approximate location only when you search, and we don't save your exact location.</li>
     </ul>
     <p>Exercise demonstration links may open YouTube outside the app, where Google's terms and privacy practices apply. Workout files you import from Fitbod or Hevy are read on your device, and only the workouts you approve are saved.</p>
 
-    <h2>Community</h2>
-    <p>If you create a Community profile, other signed-in members can see your nickname, avatar and the activity you choose to share, such as workout summaries and weekly leaderboard totals. You can turn off leaderboard ranking and choose what your feed shares. Gym reviews and photos you post are shown with your nickname and avatar, never your email. Reports and blocks are private and are used only to moderate Community.</p>
+    <h2>Community and Squad</h2>
+    <p>If you create a Community profile, other signed-in members can see your nickname, avatar and the activity you choose to share, such as workout summaries and weekly leaderboard totals. You can turn off leaderboard ranking and choose what your feed shares. Invitations, connections, posts, media, messages, reactions and comments are stored with your account. Gym reviews and photos you post are shown with your nickname and avatar, never your email. Reports and blocks are private and are used only to moderate the community.</p>
 
-    <h2>Spotter</h2>
-    <p>Spotter is optional and for members 18 and older. If you turn it on, GRUNTR stores your Spotter profile choices, your age confirmation and waiver acceptance, and the connection requests and messages you send. Spotter asks for your city and training ZIP, which GRUNTR asks for only if you sign up for Spotter. Your ZIP stays private and is used only for approximate nearby matching. Other eligible members can see your display name, optional About text, training preferences, availability and any gyms you choose to show. GRUNTR reviews Spotter photos before anyone else can see them. Your approved primary photo is visible to eligible members, and your gallery photos only to accepted connections. You can pause your Spotter profile at any time, which hides it and pauses connections and chat.</p>
-    <p>If you join a local group, GRUNTR stores your membership and the waiver you accepted. Members of that group can see your posts and your Spotter display name, never your ZIP.</p>
+    <h2>Spotter and Groups</h2>
+    <p>Spotter is optional and for members 18 and older. If you turn it on, GRUNTR stores your Spotter profile choices, your age confirmation and waiver acceptance, and the connection requests and messages you send. GRUNTR asks for your training ZIP only when you set up Spotter. It stays private and is used for approximate nearby matching and to check whether partner matching is available where you live. Other eligible members can see your display name, optional About text, training preferences, optional profile details such as body type and supplements, availability and any gyms you choose to show. GRUNTR reviews Spotter photos before anyone else can see them. You can pause your Spotter profile at any time, which hides it and pauses connections and chat.</p>
+    <p>Groups are open worldwide. If you join a group, GRUNTR stores your membership and the waiver you accepted. Members of that group can see your posts and your display name, never your ZIP.</p>
 
     <h2>Data from features we've retired</h2>
-    <p>GRUNTR used to offer health connections, a fitness questionnaire, body measurements and DEXA reports, and a food log. We no longer collect any of this. Some accounts may still hold information saved while those features were available, such as previously uploaded DEXA reports kept in private storage, imported Apple Health or Google Health workouts, questionnaire answers, check-ins, body measurements, and food entries. When automatic DEXA extraction was available, reports submitted for it were sent to OpenAI so it could read proposed measurements, which you reviewed before saving the values. This older information stays private, and you can ask us to delete yours at any time.</p>
+    <p>GRUNTR used to offer Apple Health and Google Health connections, a fitness questionnaire, readiness and weekly check-ins, progress photos, Spotter height and weight, DEXA reports, and a food log. We no longer collect any of this. Some accounts may still hold information saved while those features were available, such as previously uploaded DEXA reports kept in private storage, imported Apple Health or Google Health records, questionnaire answers, check-ins, progress photos, and food entries. When automatic DEXA extraction was available, reports submitted for it were sent to OpenAI so it could read proposed measurements, which you reviewed before saving the values. This older information stays private, and you can ask us to delete yours at any time.</p>
 
     <h2>Keeping and deleting your data</h2>
     <p>We keep your account and workouts while your account is open. To delete your account and everything stored with it, open Settings in the app and choose Delete account, or email <a href="mailto:fwb@benjaminbenz.com">fwb@benjaminbenz.com</a>. You can also ask us for a copy of your data or to correct it. We may keep a small record only where the law requires it, such as for security or fraud prevention, and only for as long as required.</p>
