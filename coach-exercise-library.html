@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="/css/fwb-dark-theme.css?v=coach-blue-gold-1" />
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
-  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-catalog=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-catalog=1&amp;danger-zone=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=charcoal-glass-1" />
 </head>
 <body class="dashboard-page coach-exercise-library-page">
@@ -119,8 +119,12 @@
                 <p class="client-exercise-name-guidance" id="client-exercise-name-guidance">Select a client exercise name to see its source and usage.</p>
                 <div class="client-exercise-name-actions">
                   <button class="button button-dark" type="button" id="correct-client-exercise-name" disabled>Fix spelling</button>
-                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently</button>
                 </div>
+                <section class="coach-danger-zone" aria-labelledby="client-exercise-danger-title">
+                  <h3 id="client-exercise-danger-title">Danger zone</h3>
+                  <p>Deleting removes these weights and reps from the client's history. It can't be undone.</p>
+                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently…</button>
+                </section>
                 <p class="client-exercise-name-status" id="client-exercise-name-status" role="status" aria-live="polite">No changes made.</p>
               </div>
             </div>

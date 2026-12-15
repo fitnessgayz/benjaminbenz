@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
   <script defer src="/js/coach-install.js?v=1"></script>
-  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1&amp;danger-zone=1" />
   <link rel="stylesheet" href="css/coach-clients.css?v=alex-packs-2&amp;sections=1&amp;phone-roster=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=charcoal-glass-1" />
 </head>
@@ -172,7 +172,7 @@
             </strong>
           </a>
           <a href="/gruntr-admin.html?tab=trainers"><strong>Trainers</strong><span>Manage trainer access and client assignments</span></a>
-          <a href="/gruntr-admin.html"><strong>GRUNTR Admin</strong><span>Approvals, Spotter and Studio program links</span></a>
+          <a href="/gruntr-admin.html"><strong>GRUNTR Admin</strong><span>Photo approvals, Spotter and Studio program links</span></a>
           <button type="button" data-coach-install hidden><strong>Install GRUNTR Coach</strong><span>Add the coach app to your device</span></button>
           <a href="coach-community-wall.html"><strong>GRUNTR FEED</strong></a>
           <button type="button" aria-controls="coach-settings-panel" data-coach-mobile-settings><strong>Coach settings</strong><span>Appearance and browser alerts</span></button>
@@ -196,7 +196,6 @@
           <div class="coach-client-section-tabs" role="tablist" aria-label="Clients sections">
             <button type="button" role="tab" id="coach-clients-section-roster" data-coach-clients-section="roster" aria-controls="coach-clients-roster-panel" aria-selected="true">Client list</button>
             <button type="button" role="tab" id="coach-clients-section-sessions" data-coach-clients-section="sessions" aria-controls="coach-clients-sessions-panel" aria-selected="false" tabindex="-1">Low on sessions</button>
-            <button type="button" role="tab" id="coach-clients-section-approvals" data-coach-clients-section="approvals" aria-controls="coach-clients-approvals-panel" aria-selected="false" tabindex="-1">Approval requests</button>
           </div>
           <section class="coach-client-section" id="coach-clients-roster-panel" role="tabpanel" aria-labelledby="coach-clients-section-roster">
             <details class="coach-home-disclosure coach-workspace-disclosure">
@@ -266,20 +265,6 @@
               </div>
               <div class="coach-home-list" id="coach-home-session-alert-list">
                 <p class="empty-state">No session packages need attention.</p>
-              </div>
-            </section>
-          </section>
-          <section class="coach-client-section" id="coach-clients-approvals-panel" role="tabpanel" aria-labelledby="coach-clients-section-approvals" hidden>
-            <section class="coach-home-module coach-access-requests" aria-labelledby="coach-access-requests-title">
-              <div class="coach-home-module-heading">
-                <div>
-                  <h3 id="coach-access-requests-title" tabindex="-1">Sign-up requests</h3>
-                </div>
-                <button class="button button-ghost" type="button" id="refresh-access-requests">Refresh</button>
-              </div>
-              <p class="coach-home-module-copy">Review each request before sending an invitation.</p>
-              <div class="coach-home-list" id="coach-access-request-list" aria-live="polite">
-                <p class="empty-state">Loading requests…</p>
               </div>
             </section>
           </section>
@@ -366,11 +351,6 @@
               <button class="button button-ghost" type="button" id="new-client-button" data-open-invite-client>Add client</button>
             </nav>
           </header>
-
-          <button class="button button-ghost coach-home-approvals" type="button" data-coach-home-shortcut="approvals" hidden>
-            <span>Account requests to review</span>
-            <strong id="coach-home-pending-approvals-count"></strong>
-          </button>
           <a class="button button-ghost coach-home-approvals" href="/gruntr-admin.html?tab=approvals" data-coach-home-photo-approvals hidden>
             <span>Spotter photos to review</span>
             <strong data-spotter-count="pending_photos"></strong>
@@ -529,10 +509,6 @@
                 <span><strong>Progress is updated</strong><small>Receive an alert for a new progress entry.</small></span>
               </label>
               <label class="coach-notification-preference">
-                <input type="checkbox" data-web-notification-preference="client_dexa_uploads" checked />
-                <span><strong>A DEXA report is uploaded</strong><small>Review a newly uploaded scan when you are ready.</small></span>
-              </label>
-              <label class="coach-notification-preference">
                 <input type="checkbox" data-web-notification-preference="client_questionnaires" checked />
                 <span><strong>A questionnaire arrives</strong><small>See when a client fitness questionnaire is available.</small></span>
               </label>
@@ -543,10 +519,6 @@
               <label class="coach-notification-preference">
                 <input type="checkbox" data-web-notification-preference="client_session_balance" checked />
                 <span><strong>Sessions are running low</strong><small>Get a reminder when a package needs attention.</small></span>
-              </label>
-              <label class="coach-notification-preference">
-                <input type="checkbox" data-web-notification-preference="client_nutrition_activity" checked />
-                <span><strong>Nutrition activity needs review</strong><small>Receive a concise digest of client food-log activity.</small></span>
               </label>
               <label class="coach-notification-preference">
                 <input type="checkbox" data-web-notification-preference="client_inactivity" checked />
@@ -678,13 +650,24 @@
             <div class="profile-management-row">
               <div>
                 <strong>Client status</strong>
-                <p id="profile-management-status">Archive or delete the selected client from this profile.</p>
+                <p id="profile-management-status">Archive hides this client from your list. Everything is kept and can be restored.</p>
               </div>
               <div class="profile-management-actions">
-                <button class="button button-ghost danger-button" type="button" id="profile-archive-client-button">Archive client</button>
-                <button class="button button-ghost danger-button" type="button" id="profile-delete-client-button">Delete client</button>
+                <button class="button button-ghost" type="button" id="profile-archive-client-button">Archive client</button>
               </div>
             </div>
+            <section class="coach-danger-zone" aria-labelledby="profile-danger-zone-title">
+              <h3 id="profile-danger-zone-title">Danger zone</h3>
+              <div class="profile-management-row">
+                <div>
+                  <strong>Delete client</strong>
+                  <p>Permanently removes this client's saved programs from GRUNTR Coach. You'll type their name to confirm.</p>
+                </div>
+                <div class="profile-management-actions">
+                  <button class="button button-ghost danger-button" type="button" id="profile-delete-client-button">Delete client…</button>
+                </div>
+              </div>
+            </section>
           </details>
         </section>
 
@@ -792,7 +775,7 @@
                 <h2>Client scans</h2>
               </div>
             </div>
-            <p id="coach-dexa-report-status" role="status" aria-live="polite">Clients can upload DEXA reports from their profile. A private report link is created only when you open it.</p>
+            <p id="coach-dexa-report-status" role="status" aria-live="polite">New DEXA uploads are paused. Earlier reports stay private, and a report link is created only when you open it.</p>
             <div class="training-log-summary-list" id="coach-dexa-report-list">
               <p class="empty-state">Choose a client to view DEXA reports.</p>
             </div>
@@ -1062,8 +1045,12 @@
                 <p class="client-exercise-name-guidance" id="client-exercise-name-guidance">Select a client exercise name to see its source and usage.</p>
                 <div class="client-exercise-name-actions">
                   <button class="button button-dark" type="button" id="correct-client-exercise-name" disabled>Fix spelling</button>
-                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently</button>
                 </div>
+                <section class="coach-danger-zone" aria-labelledby="client-exercise-danger-title">
+                  <h3 id="client-exercise-danger-title">Danger zone</h3>
+                  <p>Deleting removes these weights and reps from the client's history. It can't be undone.</p>
+                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently…</button>
+                </section>
                 <p class="client-exercise-name-status" id="client-exercise-name-status" role="status" aria-live="polite">No changes made.</p>
               </div>
             </div>
@@ -1341,6 +1328,6 @@
   <script src="js/apple-health-sync.js?v=1"></script>
   <script src="js/workout-progression.js?v=1"></script>
   <script src="js/coach-workout-corrections.js?v=weight-corrections-1"></script>
-  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1"></script>
+  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1&amp;coach-cleanup=1"></script>
 </body>
 </html>

@@ -18,11 +18,9 @@ const coachPreferenceKeys = [
   "client_workout_comments",
   "client_form_checks",
   "client_progress_updates",
-  "client_dexa_uploads",
   "client_questionnaires",
   "client_coach_requests",
   "client_session_balance",
-  "client_nutrition_activity",
   "client_inactivity"
 ];
 
@@ -74,6 +72,16 @@ test("Activity and Coach settings have dedicated panels and feedback", () => {
   assert.ok(settings.indexOf("data-web-notification-test") < settings.indexOf('id="coach-notification-settings-title"'));
   assert.doesNotMatch(settings, /data-web-notification-list|data-web-notification-mark-all/);
   assert.match(adminHtml, /src="js\/web-notifications\.js\?v=coach-activity-likes-5(?:&amp;[^"]*)?"[\s\S]*src="js\/coach-admin\.js\?[^"\s]+"/);
+});
+
+// DEXA uploads are paused and Food Log is retired, so these alerts are no longer offered.
+const retiredCoachPreferenceKeys = ["client_dexa_uploads", "client_nutrition_activity"];
+
+test("retired coach alerts are not offered but stay accepted for saved settings", () => {
+  for (const key of retiredCoachPreferenceKeys) {
+    assert.doesNotMatch(adminHtml, new RegExp(`data-web-notification-preference="${key}"`));
+    assert.match(sharedSource, new RegExp(`"${key}"`), `${key} should still be accepted by the shared controller`);
+  }
 });
 
 test("all feasible coach notification categories start enabled", () => {
