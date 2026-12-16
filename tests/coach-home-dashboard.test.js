@@ -43,17 +43,14 @@ test("Home keeps the quick actions and summary while Clients and Sessions own th
   assert.doesNotMatch(home, /<summary>|coach-exercise-library\.html|coach-community-wall\.html|coach-home-destination/);
   assert.match(clients, /<summary>Client follow-ups<\/summary>/);
   const roster = clients.slice(clients.indexOf('id="coach-clients-roster-panel"'), clients.indexOf('id="coach-clients-sessions-panel"'));
-  const lowSessions = clients.slice(clients.indexOf('id="coach-clients-sessions-panel"'), clients.indexOf('id="coach-clients-approvals-panel"'));
-  const approvals = clients.slice(clients.indexOf('id="coach-clients-approvals-panel"'));
+  const lowSessions = clients.slice(clients.indexOf('id="coach-clients-sessions-panel"'));
   assert.match(roster, /id="coach-client-roster"/);
   assert.match(lowSessions, /id="coach-home-session-alert-list"/);
-  assert.match(approvals, /id="coach-access-request-list"/);
-  assert.doesNotMatch(roster, /id="coach-access-request-list"|id="coach-home-session-alert-list"/);
-  assert.doesNotMatch(approvals, /id="coach-client-roster"|id="coach-home-session-alert-list"/);
-  assert.match(home, /data-coach-home-shortcut="approvals" hidden/);
+  assert.doesNotMatch(roster, /id="coach-home-session-alert-list"/);
+  // Accounts no longer need approval: sign-up requests are gone from Home and Clients.
+  assert.doesNotMatch(adminHtml, /id="coach-access-request-list"|data-coach-home-shortcut="approvals"|coach-clients-approvals-panel/);
   assert.match(clients, /id="coach-home-session-alert-list"/);
   assert.match(clients, /id="coach-home-inactive-list"/);
-  assert.match(clients, /id="coach-access-request-list"/);
   assert.match(sessions, /<summary>Session sheets<\/summary>/);
   assert.match(sessions, /id="coach-home-sheet-list"/);
   assert.match(sessions, /Alex Fitness, B2 Master Session/);

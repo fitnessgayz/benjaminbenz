@@ -49,7 +49,6 @@ function requestedCoachAdminTab() {
 
 function requestedCoachClientsSection() {
   const section = new URLSearchParams(window.location.search).get("section");
-  if (section === "approvals" || window.location.hash === "#coach-access-requests-title") return "approvals";
   return section === "sessions" ? "sessions" : "roster";
 }
 
@@ -259,8 +258,6 @@ function sendToCoachLogin({ preserveDestination = false } = {}) {
     returnTo = "/coach-exercise-library.html";
   } else if (tab === "inbox") {
     returnTo = "/coach-admin.html?tab=inbox";
-  } else if (tab === "clients" && requestedCoachClientsSection() === "approvals") {
-    returnTo = "/coach-admin.html?tab=clients&section=approvals";
   }
   window.location.href = returnTo
     ? `${coachLoginUrl}${coachLoginUrl.includes("?") ? "&" : "?"}return_to=${encodeURIComponent(returnTo)}`
@@ -3183,7 +3180,7 @@ function renderCoachDexaReports() {
   if (!dexaReports.length) {
     list.innerHTML = '<p class="empty-state">No private DEXA reports yet.</p>';
     if (status) {
-      status.textContent = "Clients can upload DEXA reports from their profile. A private report link is created only when you open it.";
+      status.textContent = "New DEXA uploads are paused. Earlier reports stay private, and a report link is created only when you open it.";
     }
     return;
   }
@@ -7587,9 +7584,16 @@ async function deleteClientProgram(program, button) {
   }
 
   const label = program.client_name || program.client_email || "this client";
-  const confirmed = window.confirm(`Delete ${label} from GRUNTR Coach? This removes their saved programs from this workspace.`);
+  const expected = String(program.client_name || program.client_email || "").trim();
+  const typed = window.prompt(`Delete ${label} from GRUNTR Coach? This removes their saved programs from this workspace and can't be undone.\n\nType ${expected || "DELETE"} to confirm.`);
 
-  if (!confirmed) {
+  if (typed === null) {
+    return;
+  }
+
+  if (typed.trim().toLowerCase() !== (expected || "DELETE").toLowerCase()) {
+    adminStatus("Client not deleted: the name you typed didn't match.");
+    profileManagementStatus("Client not deleted: the name you typed didn't match.");
     return;
   }
 
