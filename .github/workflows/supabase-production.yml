@@ -6,6 +6,7 @@ on:
       - 'scripts/supabase/**'
       - 'supabase/migrations/**'
       - 'supabase/functions/gym-search/**'
+      - 'supabase/functions/spotter-nearby-places/**'
       - 'supabase/functions/request-client-access/**'
       - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
@@ -18,6 +19,7 @@ on:
       - 'scripts/supabase/**'
       - 'supabase/migrations/**'
       - 'supabase/functions/gym-search/**'
+      - 'supabase/functions/spotter-nearby-places/**'
       - 'supabase/functions/request-client-access/**'
       - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
@@ -90,5 +92,7 @@ jobs:
         run: node scripts/supabase/deploy-media.mjs verify
       - name: Deploy authenticated gym search function
         run: supabase functions deploy gym-search --use-api --project-ref "$SUPABASE_PROJECT_ID"
+      - name: Deploy authenticated Spotter nearby places function
+        run: supabase functions deploy spotter-nearby-places --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Deploy client access request function
         run: supabase functions deploy request-client-access --use-api --project-ref "$SUPABASE_PROJECT_ID"

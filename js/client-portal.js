@@ -4432,10 +4432,48 @@ function setRows(exercise, setCount = setCountFromPrescription(exercise.prescrip
     setRowMarkup(index + 1, repTargets[index] || repTargets[0] || "", workingSetType, "0", options)
   ));
 
+  const warmUpCount = options.includeWarmUp === false ? 0
+    : Number.isInteger(options.warmUpCount) ? Math.max(0, Math.min(options.warmUpCount, 3)) : 1;
   return [
-    ...(options.includeWarmUp === false ? [] : [setRowMarkup(warmUpSetNumberBase + 1, repTargets[0] || "", warmUpSetType, "0", options)]),
+    ...Array.from({ length: warmUpCount }, (_, index) => (
+      setRowMarkup(warmUpSetNumberBase + index + 1, repTargets[0] || "", warmUpSetType, "0", options)
+    )),
     ...workingRows
   ].join("");
+}
+
+// iOS 1439: a trainer workout warms up the first exercise for each primary
+// muscle, 3 sets before a major lift and 2 otherwise. Later exercises for a
+// muscle that is already warm, cardio, and mobility work get none.
+const trainerWarmUpMajorPatterns = new Set([
+  "squat", "hinge", "deadlift", "lunge", "hip_thrust", "leg_press",
+  "horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull"
+]);
+const trainerWarmUpMajorLift = /\b(squat|deadlift|rdl|leg press|hip thrust|lunge|bench press|chest press|shoulder press|overhead press|military press|row|pull[ -]?up|chin[ -]?up|lat[ -]?pull[ -]?down)\b/i;
+const trainerWarmUpSkipPatterns = /^(cardio|conditioning|hybrid_run|mobility|stretch|stretching|flexibility|recovery|warm_?up|cool_?down|breathing)$/i;
+
+function trainerWarmUpCounts(exercises = []) {
+  const seen = new Set();
+  const counts = new Map();
+  (Array.isArray(exercises) ? exercises : []).forEach((exercise, index) => {
+    const name = String(exercise?.name || "").trim();
+    const code = String(exercise?.code || "").trim().toUpperCase();
+    const key = code || String(index);
+    counts.set(key, 0);
+    if (!name || [cardioExerciseCode, warmupExerciseCode, "COOLDOWN"].includes(code)) return;
+    const approved = approvedExerciseForName(name);
+    const pattern = String(approved?.movement_pattern || exercise?.movement_pattern || "").trim().toLowerCase();
+    if (trainerWarmUpSkipPatterns.test(pattern) || /\b(treadmill|elliptical|bike|cycling|rowing machine|run|jog|walk|stairmaster|stair climber|jump rope|stretch)\b/i.test(name)) return;
+    const primary = /\b(deadlift|leg curl|hamstring curl)\b/i.test(name) ? "hamstrings"
+      : normalizeMuscle(approved?.primary_muscle) || normalizeMuscle(exercise?.primary_muscle) || inferExerciseMuscles({ name })[0];
+    if (!primary || primary === "full_body") return;
+    const muscle = primary === "lats" ? "back" : primary;
+    if (seen.has(muscle)) return;
+    seen.add(muscle);
+    const major = trainerWarmUpMajorPatterns.has(pattern) || trainerWarmUpMajorLift.test(name);
+    counts.set(key, major ? 3 : 2);
+  });
+  return counts;
 }
 
 function prefillNextWorkingSet(logElement, completedRow) {
@@ -4696,7 +4734,7 @@ function exerciseLogFields(exercise, workoutTitle, options = {}) {
         <span>Log</span>
       </div>
         <div data-set-rows>
-          ${setRows(exercise, setCount, { showComplete: options.showSetComplete !== false, includeWarmUp: options.includeWarmUp !== false })}
+          ${setRows(exercise, setCount, { showComplete: options.showSetComplete !== false, includeWarmUp: options.includeWarmUp !== false, warmUpCount: options.warmUpCount })}
         </div>
         <div class="set-table-actions${addsSupersetExercise ? " has-add-superset-action" : ""}">
           <button class="add-set-button" type="button" data-add-set>+ Add Set</button>
@@ -4951,7 +4989,11 @@ function exerciseCard(exercise, workoutTitle, isOpen = false, workoutFocus = "",
           setCount,
           userManagedSets: clientAdded,
           groupActionSlot: format !== "single",
-          showSetComplete: true
+          showSetComplete: true,
+          ...(Number.isInteger(exercise.trainerWarmUpCount) ? {
+            warmUpCount: exercise.trainerWarmUpCount,
+            includeWarmUp: exercise.trainerWarmUpCount > 0
+          } : {})
         })}
       </div>
     </article>
@@ -9480,10 +9522,15 @@ function assignedWorkoutExercises(workout, workoutTitle) {
 
 function workoutExerciseMarkup(workout, workoutTitle) {
   const format = inferWorkoutFormat(workout);
+  const assignedExercises = assignedWorkoutExercises(workout, workoutTitle);
+  const warmUpCounts = trainerWarmUpCounts(assignedExercises);
   const displayWorkout = {
     ...workout,
     format,
-    exercises: assignedWorkoutExercises(workout, workoutTitle)
+    exercises: assignedExercises.map((exercise, index) => ({
+      ...exercise,
+      trainerWarmUpCount: warmUpCounts.get(String(exercise.code || "").trim().toUpperCase() || String(index)) || 0
+    }))
   };
 
   if (displayWorkout.exercises.length === 0) {
@@ -10628,6 +10675,8 @@ function customWorkoutGroupedSectionsMarkup(carousel) {
     const menuMarkup = `<details class="ios-log-exercise-menu">
       <summary aria-label="Options for ${escapeHtml(exerciseName)}">•••</summary>
       <div class="ios-log-exercise-menu-list" role="group" aria-label="Exercise options">
+        ${String(logElement.dataset.exerciseCode || "").toUpperCase() === "CARDIO" || !currentExerciseLabel(logElement) ? ""
+          : '<button type="button" data-ios-log-action="warmup">Add warm-up</button>'}
         <button type="button" data-ios-log-action="reorder">Reorder exercises</button>
         <button type="button" data-ios-log-action="change">Replace exercise</button>
         ${isCustom ? alternateFormats.map(([value, label]) =>
@@ -15557,7 +15606,7 @@ function renderPreviousExerciseWeights(logElement, logs = logsForExerciseDisplay
   `;
 }
 
-function savedStrengthSetSpecs(selectedLogs, workingMinimum = 1) {
+function savedStrengthSetSpecs(selectedLogs, workingMinimum = 1, defaultWarmUpCount = 1) {
   const warmUps = selectedLogs
     .filter((log) => normalizedSetType(log.set_type, log.set_number) === warmUpSetType)
     .sort((a, b) => Number(a.set_number || 0) - Number(b.set_number || 0));
@@ -15573,7 +15622,9 @@ function savedStrengthSetSpecs(selectedLogs, workingMinimum = 1) {
         : warmUpSetNumberBase + index + 1,
       setType: warmUpSetType
     }))
-    : [{ setNumber: warmUpSetNumberBase + 1, setType: warmUpSetType }];
+    : Array.from({ length: Math.max(0, Math.min(Number(defaultWarmUpCount) || 0, 3)) }, (_, index) => ({
+      setNumber: warmUpSetNumberBase + index + 1, setType: warmUpSetType
+    }));
 
   return [
     ...warmUpSpecs,
@@ -15596,7 +15647,12 @@ function restoreStrengthSetRows(logElement, selectedLogs) {
     Number(logElement.dataset.prescribedSets || (logElement.dataset.setTargetMode === "visible" ? 0 : 1)),
     0
   );
-  const specs = savedStrengthSetSpecs(selectedLogs, workingMinimum);
+  // Keep the warm-up rows this card was built with (trainer workouts seed 0–3)
+  // until saved warm-ups say otherwise.
+  const renderedWarmUps = Array.from(rows.querySelectorAll("[data-set-row]"))
+    .filter((row) => setTypeForRow(row) === warmUpSetType).length;
+  const defaultWarmUpCount = renderedWarmUps || (logElement.dataset.omitWarmup === "true" ? 0 : 1);
+  const specs = savedStrengthSetSpecs(selectedLogs, workingMinimum, defaultWarmUpCount);
   const repTargets = repTargetsFromPrescription(logElement.dataset.exercisePrescription);
 
   // Rebuilding canonical rows removes pending suggestion markers and values.
@@ -20579,6 +20635,15 @@ function handleIosLogExerciseAction(button) {
   menu?.querySelector("summary")?.focus({ preventScroll: true });
   const panel = carousel.closest(".client-workout-panel-custom, .client-workout-panel-assigned");
   if (action === "reorder" && panel) return openIosLogExerciseReorder(panel, logElement);
+  if (action === "warmup") {
+    // iOS 1439 adds a warm-up row to this exercise and expands it.
+    if (block.classList.contains("is-exercise-collapsed")) {
+      logElement.dataset.exerciseManuallyExpanded = "true";
+      logElement.dataset.exerciseManuallyCollapsed = "false";
+    }
+    if (changeIosLogExerciseCount(button, warmUpSetType, 1)) delete logElement.dataset.omitWarmup;
+    return;
+  }
   if (action === "collapse") {
     const expanding = block.classList.contains("is-exercise-collapsed");
     logElement.dataset.exerciseManuallyExpanded = expanding ? "true" : "false";
