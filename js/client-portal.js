@@ -22406,7 +22406,7 @@ async function handleCoachPortalLogin() {
 
       if (!isCoachPortalEmail(loginData.user?.email)) {
         await supabaseClient.auth.signOut();
-        if (status) status.textContent = "This login is not authorized for GRUNTR Coach.";
+        if (status) status.textContent = "This login is not authorized for FWB Coach.";
         return;
       }
 

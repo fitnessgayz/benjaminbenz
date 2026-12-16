@@ -257,7 +257,7 @@
     const supabaseClient = options.supabaseClient;
     const user = options.user;
     const role = options.role === "coach" ? "coach" : "client";
-    const appName = role === "coach" ? "GRUNTR Coach" : "GRUNTR";
+    const appName = role === "coach" ? "FWB Coach" : "GRUNTR";
     const root = options.root || global.document?.querySelector("[data-web-notifications]");
     const openWeeklyCheckIn = role === "client" ? options.openWeeklyCheckIn : null;
     const externalUnreadBadges = Array.from(options.unreadBadges || (options.unreadBadge ? [options.unreadBadge] : []));

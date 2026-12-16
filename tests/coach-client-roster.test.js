@@ -13,13 +13,16 @@ vm.runInNewContext([
   source("coachSessionToday"), source("moveCoachSessionMonth"), source("formatCoachAlexStartTime")
 ].join("\n"), context);
 
-test("Clients opens on Personal training, followed by App only and All clients", () => {
+test("Clients opens on Personal training, then Online training, with non-clients kept apart", () => {
   const tabs = [...html.matchAll(/<button[^>]*data-coach-clients-view="([^"]+)"[^>]*aria-selected="([^"]+)"/g)];
   assert.deepEqual(tabs.map((tab) => [tab[1], tab[2]]), [
     ["personal_training", "true"],
-    ["app_access_only", "false"],
-    ["all", "false"]
+    ["online_training", "false"],
+    ["app_access_only", "false"]
   ]);
+  assert.match(html, /data-coach-clients-view="app_access_only"[^>]*>Not clients <small>App only<\/small>/);
+  assert.match(script, /function coachHomeInactiveClients[^{]*\{\s*return coachTrainingClients\(\)/);
+  assert.match(script, /setText\("coach-home-active-clients", coachTrainingClients\(\)\.length\)/);
   assert.match(script, /let coachClientsView = "personal_training";/);
   assert.match(source("openCoachHomeShortcut"), /coachClientsView = "personal_training";/);
 });

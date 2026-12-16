@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=7">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=9">
   <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=5">
 </head>
 <body class="gruntr-owner">
@@ -18,7 +18,7 @@
       <img src="/images/gruntr/wave-barbell-light/icon-192.png?v=wave-barbell-1" width="40" height="40" alt="">
       <span>GRUNTR Admin</span>
     </a>
-    <a class="button button-dark owner-workspace-link" href="/coach-admin.html?tab=home">Coach workspace</a>
+    <a class="button button-dark owner-workspace-link" href="/coach-admin.html?tab=home">FWB Coach admin</a>
   </header>
   <main id="owner-main" class="owner-main">
     <section class="owner-card owner-access" data-owner-access aria-labelledby="owner-access-title">
@@ -29,6 +29,14 @@
       <button class="button button-ghost" type="button" data-owner-sign-out hidden>Sign out</button>
     </section>
     <div class="owner-workspace" data-owner-workspace hidden>
+      <section class="owner-summary" data-owner-summary aria-label="GRUNTR at a glance">
+        <dl>
+          <div><dt>Active Spotter profiles</dt><dd data-owner-summary-count="active_profiles">—</dd></div>
+          <div><dt>Open group reports</dt><dd data-owner-summary-count="open_group_reports">—</dd></div>
+          <div><dt>Spotter photos to review</dt><dd data-owner-summary-count="pending_photos">—</dd></div>
+        </dl>
+        <p class="owner-status" role="status" data-owner-summary-status hidden></p>
+      </section>
       <nav class="owner-nav" aria-label="Admin sections">
         <a href="/gruntr-admin.html?tab=trainers" data-owner-tab="trainers">Trainers</a>
         <a href="/gruntr-admin.html?tab=studio" data-owner-tab="studio">Studio program links</a>
@@ -233,6 +241,6 @@
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
   <script src="/js/coach-spotter-approvals.js?v=4"></script>
-  <script src="/js/gruntr-owner-admin.js?v=7"></script>
+  <script src="/js/gruntr-owner-admin.js?v=8"></script>
 </body>
 </html>

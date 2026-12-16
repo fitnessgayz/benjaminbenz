@@ -42,7 +42,7 @@ test("client and coach manifests use approved installed identities", () => {
   assert.equal(client.background_color, "#19191b");
   assert.equal(client.theme_color, "#19191b");
   assert.equal(coach.id, "/coach-app");
-  assert.equal(coach.name, "GRUNTR Coach");
+  assert.equal(coach.name, "FWB Coach");
   assert.equal(coach.background_color, "#f4f8ff");
   assert.equal(coach.theme_color, "#f4f8ff");
   assert.ok(client.icons.every((icon) => icon.src.startsWith("/images/gruntr/wave-barbell-dark/")));
@@ -83,8 +83,8 @@ test("installed entry pages expose the same product names and deep-ink browser c
 
   for (const file of ["coach-login.html", "coach-admin.html", "coach-workout-log.html"]) {
     const html = read(file);
-    assert.match(html, /apple-mobile-web-app-title" content="GRUNTR Coach"/);
-    assert.match(html, /application-name" content="GRUNTR Coach"/);
+    assert.match(html, /apple-mobile-web-app-title" content="FWB Coach"/);
+    assert.match(html, /application-name" content="FWB Coach"/);
     assert.match(html, /theme-color" content="#f4f8ff"/);
   }
 

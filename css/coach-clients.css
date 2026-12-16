@@ -344,3 +344,4 @@
   padding: .35rem .55rem;
 }
 #coach-client-device-count { color: var(--muted); font-size: .8rem; }
+.coach-client-views button small { display: block; font-size: .7rem; font-weight: 500; opacity: .7; }

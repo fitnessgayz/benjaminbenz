@@ -63,7 +63,7 @@ test("mobile coach tabs use client-style icons, labels, and selected state", () 
   const ownerToolsMarkup = navMarkup.match(/<a[^>]+admin-tab-owner-tools[\s\S]*?<\/a>/)?.[0];
   assert.match(ownerToolsMarkup || "", /href="\/gruntr-admin\.html"[^>]*aria-label="GRUNTR Admin"/);
   assert.match(ownerToolsMarkup, /src="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
-  assert.match(navMarkup, /Coaching<\/p>[\s\S]*?data-admin-tab="home"[\s\S]*?Updates<\/p>[\s\S]*?data-admin-tab="notifications"[\s\S]*?Owner tools<\/p>[\s\S]*?href="\/gruntr-admin\.html\?tab=trainers"[\s\S]*?admin-tab-owner-tools/);
+  assert.match(navMarkup, /Coaching<\/p>[\s\S]*?data-admin-tab="home"[\s\S]*?Updates<\/p>[\s\S]*?data-admin-tab="notifications"[\s\S]*?GRUNTR app<\/p>[\s\S]*?admin-tab-owner-tools/);
   assert.equal((navMarkup.replace(ownerToolsMarkup, "").match(/<svg class="admin-nav-icon/g) || []).length, 9);
   assert.match(navMarkup, /data-admin-tab="inbox"[^>]*aria-label="Inbox"/);
   assert.doesNotMatch(navMarkup, /<span class="admin-nav-icon"[^>]*>(?:SL|CL|PR|PG|WO|EX|AL|FD|PS|NT|LG|SE)<\/span>/);
@@ -119,7 +119,8 @@ test("mobile dock exposes workout logging and sessions and moves owner tools int
   assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-owner-tools,\s*[^{}]*\.admin-tabs \.admin-tab-trainers,\s*[^{}]*\.admin-tabs \.admin-tab-exercise-library,\s*[^{}]*\.admin-tabs \.admin-tab\[data-admin-tab="inbox"\]\s*\{[^}]*display: none !important/);
   assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-mobile-more\s*\{[^}]*display: flex !important/);
   const tools = adminHtml.slice(adminHtml.indexOf('data-coach-mobile-more-dialog'), adminHtml.indexOf("</dialog>"));
-  for (const file of ["/gruntr-admin.html?tab=trainers", "/gruntr-admin.html", "coach-community-wall.html"]) {
+  assert.doesNotMatch(dock + tools, /gruntr-admin\.html\?tab=trainers/);
+  for (const file of ["/gruntr-admin.html", "coach-community-wall.html"]) {
     assert.ok(tools.includes(`href="${file}"`));
   }
   assert.match(tools, /href="coach-exercise-library\.html\?v=coach-workspace-2"[\s\S]*?Exercise Library/);
