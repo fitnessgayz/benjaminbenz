@@ -8,19 +8,10 @@ const { approvedPhotoPaths } = require('../js/client-community-social.js');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const migration = read('supabase/migrations/20261215193000_squad_photo_approvals.sql');
 
-test('Squad photos show only once approved, and keep showing until the server check exists', async () => {
-  const rpc = (result) => ({ rpc: async (name, args) => {
-    assert.equal(name, 'community_approved_avatar_paths');
-    assert.ok(args.p_paths.length <= 101);
-    return result(args);
-  } });
-  const approved = await approvedPhotoPaths(rpc(() => ({ data: ['a/1.jpg'], error: null })), ['a/1.jpg', 'b/2.jpg', null]);
-  assert.deepEqual([...approved], ['a/1.jpg']);
-  const missing = await approvedPhotoPaths(rpc(() => ({ data: null, error: { code: 'PGRST202' } })), ['a/1.jpg']);
-  assert.deepEqual([...missing], ['a/1.jpg']);
-  const failed = await approvedPhotoPaths(rpc(() => ({ data: null, error: { code: '500' } })), ['a/1.jpg']);
-  assert.equal(failed.size, 0);
-  assert.equal((await approvedPhotoPaths(rpc(() => { throw new Error('none'); }), [])).size, 0);
+test('Squad photos come from community_avatar_paths, which already holds back unapproved ones', async () => {
+  const noRpc = { rpc: async () => { throw new Error('no extra approval call expected'); } };
+  const approved = await approvedPhotoPaths(noRpc, ['a/1.jpg', 'b/2.jpg', null]);
+  assert.deepEqual([...approved], ['a/1.jpg', 'b/2.jpg']);
 });
 
 test('migration is additive, keeps existing photos approved and limits review to the coach', () => {
@@ -55,7 +46,7 @@ test('Photo approvals page has a Squad queue and a Spotter queue', () => {
   return queue.checkAccess().then(async () => {
     queue.setActive(true);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(calls.map(([name]) => name), ['spotter_can_review_photos', 'squad_list_pending_photo_reviews']);
+    assert.deepEqual(calls.map(([name]) => name), ['spotter_can_review_photos', 'gruntr_admin_list_squad_photo_reviews']);
     queue.destroy();
   });
 });

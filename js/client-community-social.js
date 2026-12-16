@@ -33,16 +33,10 @@
       && file?.endsWith('.jpg') && uuid.test(file.slice(0, -4));
   }
 
-  // Squad photos show only after coach approval. Until the approval check exists on the
-  // server, photos keep showing as before.
-  async function approvedPhotoPaths(requestClient, paths) {
-    const wanted = [...new Set(paths.filter(path => typeof path === 'string'))].slice(0, 101);
-    if (!wanted.length) return new Set();
-    try {
-      const { data, error } = await requestClient.rpc('community_approved_avatar_paths', { p_paths: wanted });
-      if (error) return ['PGRST202', '42883'].includes(error.code) ? new Set(wanted) : new Set();
-      return new Set(Array.isArray(data) ? data : []);
-    } catch (_) { return new Set(); }
+  // community_avatar_paths already returns only approved Squad photos (the same review
+  // queue gruntr.app and the iOS app use), so every path it gives back can show.
+  async function approvedPhotoPaths(_requestClient, paths) {
+    return new Set(paths.filter(path => typeof path === 'string'));
   }
 
   function eventOwner(id) {

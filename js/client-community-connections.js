@@ -106,13 +106,9 @@
       photoMode = 'emoji'; updatePhotoOptions();
     });
 
-    async function photoReviewStatus(requestClient, path) {
-      try {
-        const { data, error } = await requestClient.rpc('community_my_avatar_photo_status');
-        if (error || !Array.isArray(data)) return null;
-        const row = data.find(item => item.path === path);
-        return row ? row.status : null;
-      } catch (_) { return null; }
+    async function photoReviewStatus() {
+      // The review queue doesn't report a member's own status to the web app.
+      return null;
     }
 
     async function loadPhoto(requestClient, owner, version) {
@@ -157,12 +153,7 @@
         }
         return result;
       }
-      if (candidate && userId === owner && client === api) {
-        try {
-          const submitted = await api.rpc('community_submit_avatar_photo', { p_path: candidate, p_display_name: displayName });
-          photoReview = submitted.error ? null : submitted.data;
-        } catch (_) { photoReview = null; }
-      }
+      photoReview = null;
       if (userId === owner && client === api) {
         photoPath = path;
         photoMode = 'keep';
