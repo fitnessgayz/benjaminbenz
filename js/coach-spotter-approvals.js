@@ -18,10 +18,11 @@
     },
     squad: {
       bucket: "community-avatars",
-      listRpc: "squad_list_pending_photo_reviews",
-      reviewRpc: "squad_review_photo",
-      reviewParams: (row) => ({ p_path: row.path }),
-      normalize: (row) => ({ ...row, upload_id: row.path }),
+      // The Squad review queue that gruntr.app and the iOS app already use.
+      listRpc: "gruntr_admin_list_squad_photo_reviews",
+      reviewRpc: "gruntr_admin_review_squad_photo",
+      reviewParams: (row) => ({ p_member_id: row.user_id, p_photo_path: row.path }),
+      normalize: (row) => ({ ...row, path: row.photo_path, user_id: row.member_id, upload_id: row.photo_path }),
       empty: "No Squad photos awaiting review.",
       labels: (row) => ({
         member: row.display_name || "Squad member",
