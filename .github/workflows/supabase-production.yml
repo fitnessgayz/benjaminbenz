@@ -88,11 +88,12 @@ jobs:
         run: supabase functions deploy fwb-web-push --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Deploy Studio program transfer
         run: supabase functions deploy studio-program-transfer --use-api --project-ref "$SUPABASE_PROJECT_ID"
-      - name: Verify uploaded bytes and exercise mappings
-        run: node scripts/supabase/deploy-media.mjs verify
       - name: Deploy authenticated gym search function
         run: supabase functions deploy gym-search --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Deploy authenticated Spotter nearby places function
         run: supabase functions deploy spotter-nearby-places --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Deploy client access request function
         run: supabase functions deploy request-client-access --use-api --project-ref "$SUPABASE_PROJECT_ID"
+      # Runs last so an exercise-library mismatch does not block the function deploys above.
+      - name: Verify uploaded bytes and exercise mappings
+        run: node scripts/supabase/deploy-media.mjs verify
