@@ -63,7 +63,7 @@ test("mobile coach tabs use client-style icons, labels, and selected state", () 
   const ownerToolsMarkup = navMarkup.match(/<a[^>]+admin-tab-owner-tools[\s\S]*?<\/a>/)?.[0];
   assert.match(ownerToolsMarkup || "", /href="\/gruntr-admin\.html"[^>]*aria-label="GRUNTR Admin"/);
   assert.match(ownerToolsMarkup, /src="\/images\/gruntr\/wave-barbell-light\/icon-32\.png\?v=wave-barbell-1"/);
-  assert.match(navMarkup, /Coaching<\/p>[\s\S]*?data-admin-tab="home"[\s\S]*?Updates<\/p>[\s\S]*?data-admin-tab="notifications"[\s\S]*?Owner tools<\/p>[\s\S]*?href="\/gruntr-admin\.html\?tab=trainers"[\s\S]*?admin-tab-owner-tools/);
+  assert.match(navMarkup, /Coaching<\/p>[\s\S]*?data-admin-tab="home"[\s\S]*?Updates<\/p>[\s\S]*?data-admin-tab="notifications"[\s\S]*?GRUNTR app<\/p>[\s\S]*?admin-tab-owner-tools/);
   assert.equal((navMarkup.replace(ownerToolsMarkup, "").match(/<svg class="admin-nav-icon/g) || []).length, 9);
   assert.match(navMarkup, /data-admin-tab="inbox"[^>]*aria-label="Inbox"/);
   assert.doesNotMatch(navMarkup, /<span class="admin-nav-icon"[^>]*>(?:SL|CL|PR|PG|WO|EX|AL|FD|PS|NT|LG|SE)<\/span>/);
@@ -105,11 +105,11 @@ test("desktop navigation stays light and keeps client tools only in the selected
   const navEnd = adminHtml.indexOf("</nav>", navStart);
   const navMarkup = adminHtml.slice(navStart, navEnd);
   assert.doesNotMatch(navMarkup, /data-admin-tab="(?:profile|program|workouts|nutrition|progress|notes|logs|sessions)"/);
-  for (const destination of ["profile", "program", "workouts", "nutrition", "progress", "sessions", "logs", "notes"]) {
+  for (const destination of ["overview", "training", "training-history", "progress", "sessions", "nutrition", "notes", "profile"]) {
     assert.match(adminHtml, new RegExp(`data-client-mobile-destination="${destination}"`));
   }
   assert.match(styleSource, /\.coach-admin-page \.admin-workspace:not\(\[data-active-tab="clients"\]\) \.admin-client-list\s*\{[^}]*display:\s*none/s);
-  assert.match(adminSource, /button\.dataset\.clientMobileDestination === nextTab/);
+  assert.match(adminSource, /destination === menuTab/);
 });
 
 test("mobile dock exposes workout logging and sessions and moves owner tools into More", () => {
@@ -119,7 +119,8 @@ test("mobile dock exposes workout logging and sessions and moves owner tools int
   assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-owner-tools,\s*[^{}]*\.admin-tabs \.admin-tab-trainers,\s*[^{}]*\.admin-tabs \.admin-tab-exercise-library,\s*[^{}]*\.admin-tabs \.admin-tab\[data-admin-tab="inbox"\]\s*\{[^}]*display: none !important/);
   assert.match(workspaceStyles, /@media \(max-width: 900px\)[\s\S]*?\.admin-tabs \.admin-tab-mobile-more\s*\{[^}]*display: flex !important/);
   const tools = adminHtml.slice(adminHtml.indexOf('data-coach-mobile-more-dialog'), adminHtml.indexOf("</dialog>"));
-  for (const file of ["/gruntr-admin.html?tab=trainers", "/gruntr-admin.html", "coach-community-wall.html"]) {
+  assert.doesNotMatch(dock + tools, /gruntr-admin\.html\?tab=trainers/);
+  for (const file of ["/gruntr-admin.html", "coach-community-wall.html"]) {
     assert.ok(tools.includes(`href="${file}"`));
   }
   assert.match(tools, /href="coach-exercise-library\.html\?v=coach-workspace-2"[\s\S]*?Exercise Library/);
@@ -137,11 +138,21 @@ test("mobile Home keeps a compact Settings shortcut and moves the unread badge t
 });
 
 test("mobile Clients becomes the selector and selected-client tool hub", () => {
-  for (const destination of ["profile", "program", "workouts", "nutrition", "progress", "sessions", "logs", "notes"]) {
+  for (const destination of ["overview", "training", "training-history", "progress", "sessions", "nutrition", "notes", "profile"]) {
     assert.match(adminHtml, new RegExp(`data-client-mobile-destination="${destination}"`));
   }
-  assert.match(adminSource, /setAdminTab\(useMobileClientHub \? "clients" : "profile"\)/);
+  assert.match(adminSource, /setAdminTab\(useMobileClientHub \? "clients" : "overview"\)/);
   assert.match(adminSource, /workspace\.dataset\.activeTab = nextTab/);
   assert.match(styleSource, /\.admin-workspace:not\(\[data-active-tab="clients"\]\) \.admin-client-list\s*\{[^}]*display:\s*none/s);
   assert.match(styleSource, /\.selected-client-mobile-menu\s*\{[^}]*grid-area:\s*tools[^}]*display:\s*grid !important/s);
+});
+
+test("client tools group Program, Workouts and Logs under Training with an Overview first", () => {
+  const menu = adminHtml.slice(adminHtml.indexOf('class="selected-client-mobile-menu"'), adminHtml.indexOf("</nav>", adminHtml.indexOf('class="selected-client-mobile-menu"')));
+  const order = [...menu.matchAll(/data-client-mobile-destination="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(order, ["overview", "training", "progress", "sessions", "nutrition", "notes", "profile"]);
+  assert.match(adminHtml, /data-admin-panel="overview"/);
+  assert.match(adminHtml, /data-admin-panel="training-nav"[\s\S]*?data-client-mobile-destination="training">Plan[\s\S]*?data-client-mobile-destination="training-history">History/);
+  assert.match(adminSource, /training: \["training-nav", "program", "workouts"\]/);
+  assert.match(adminSource, /"training-history": \["training-nav", "logs"\]/);
 });

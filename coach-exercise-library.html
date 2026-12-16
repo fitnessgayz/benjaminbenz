@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#f4f3ee" />
   <script src="/js/coach-theme.js?v=charcoal-glass-1"></script>
-  <title>Exercise Library | GRUNTR Coach</title>
+  <title>Exercise Library | FWB Coach</title>
   <meta name="description" content="Manage the shared GRUNTR exercise catalog, videos, and client-added exercises." />
   <meta name="robots" content="noindex, nofollow, noarchive" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/coach-charcoal/icon-32.png?v=1" />
-  <link rel="icon" type="image/png" sizes="16x16" href="/images/gruntr/coach-charcoal/icon-16.png?v=1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/coach-charcoal/icon-180.png?v=1" />
-  <link rel="manifest" href="/coach.webmanifest?v=charcoal-glass-1" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/fwb-home-icon-192.png?v=fwb-charcoal-1" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/fwb-home-icon-192.png?v=fwb-charcoal-1" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/fwb-home-icon-180.png?v=fwb-charcoal-1" />
+  <link rel="manifest" href="/coach.webmanifest?v=fwb-coach-1" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="GCoach" />
-  <meta name="application-name" content="GCoach" />
+  <meta name="apple-mobile-web-app-title" content="FWB Coach" />
+  <meta name="application-name" content="FWB Coach" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -22,15 +22,15 @@
   <link rel="stylesheet" href="/css/fwb-design-system.css?v=web-app-brand-1&amp;theme=deep-forest-2&amp;electric-gold=2" />
   <link rel="stylesheet" href="/css/fwb-dark-theme.css?v=coach-blue-gold-1" />
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
-  <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
-  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-catalog=1" />
+  <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1&amp;fwb-logo=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=4&amp;compact-catalog=1&amp;danger-zone=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=charcoal-glass-1" />
 </head>
 <body class="dashboard-page coach-exercise-library-page">
   <header class="site-header dashboard-header">
-    <a class="brand coach-brand-lockup" href="coach-admin.html?tab=home&amp;v=coach-workspace-2" aria-label="GRUNTR Coach home">
-      <img class="coach-brand-logo" src="/images/gruntr/coach-charcoal/mark-light.png?v=1" alt="" width="42" height="42" data-light-icon="/images/gruntr/coach-charcoal/mark-light.png?v=1" data-dark-icon="/images/gruntr/coach-charcoal/mark-dark.png?v=1" />
-      <strong>GRUNTR Coach</strong>
+    <a class="brand coach-brand-lockup" href="coach-admin.html?tab=home&amp;v=coach-workspace-2" aria-label="FWB Coach home">
+      <img class="coach-brand-logo coach-fwb-logo" src="/images/home/fwb-logo-transparent.svg?v=1" alt="" width="42" height="42" data-light-icon="/images/home/fwb-logo-transparent.svg?v=1" data-dark-icon="/images/home/fwb-logo-transparent.svg?v=1" />
+      <strong>FWB Coach</strong>
     </a>
     <div class="header-actions">
       <a class="login-link" href="coach-admin.html?tab=home&amp;v=coach-workspace-2">Coach Home</a>
@@ -43,7 +43,7 @@
       <div>
         <h1 id="exercise-library-page-title">Exercise library</h1>
       </div>
-      <a class="button button-ghost" href="coach-admin.html?tab=home&amp;v=coach-workspace-2">Back to GRUNTR Coach</a>
+      <a class="button button-ghost" href="coach-admin.html?tab=home&amp;v=coach-workspace-2">Back to FWB Coach</a>
     </section>
 
     <section class="admin-card coach-exercise-library-access-status" id="coach-exercise-library-access-status" role="status">
@@ -119,8 +119,12 @@
                 <p class="client-exercise-name-guidance" id="client-exercise-name-guidance">Select a client exercise name to see its source and usage.</p>
                 <div class="client-exercise-name-actions">
                   <button class="button button-dark" type="button" id="correct-client-exercise-name" disabled>Fix spelling</button>
-                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently</button>
                 </div>
+                <section class="coach-danger-zone" aria-labelledby="client-exercise-danger-title">
+                  <h3 id="client-exercise-danger-title">Danger zone</h3>
+                  <p>Deleting removes these weights and reps from the client's history. It can't be undone.</p>
+                  <button class="button button-ghost danger-button" type="button" id="delete-client-exercise-name" disabled>Delete saved sets permanently…</button>
+                </section>
                 <p class="client-exercise-name-status" id="client-exercise-name-status" role="status" aria-live="polite">No changes made.</p>
               </div>
             </div>

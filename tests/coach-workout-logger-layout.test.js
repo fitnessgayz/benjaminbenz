@@ -267,14 +267,15 @@ test("repeats Set Weight Reps and RIR labels in warm-up and round sections", () 
   );
 });
 
-test("places client search above workout details and starts with a first-exercise action", () => {
-  const search = loggerHtml.indexOf('id="coach-workout-client-name"');
-  const details = loggerHtml.indexOf('class="coach-gcoach-tools"');
-  const firstExercise = loggerHtml.indexOf('id="coach-workout-first-exercise"');
-  const groupedCards = loggerHtml.indexOf('id="coach-workout-group-stack"');
-
-  assert.ok(search > 0 && search < details);
-  assert.ok(firstExercise > details && firstExercise < groupedCards);
+test("follows the iOS 1439 logger order: title, client, gym, format, Add Exercise, shortcuts, recent, cards", () => {
+  const order = [
+    'data-coach-workout-day-title', 'id="coach-workout-client-name"', 'id="coach-workout-gym"', 'name="coach_workout_format"',
+    'id="coach-workout-add-exercise"', 'data-coach-add-warmup', 'data-coach-add-cardio', 'data-coach-recent',
+    'id="coach-workout-first-exercise"', 'id="coach-workout-group-stack"'
+  ].map((marker) => loggerHtml.indexOf(marker));
+  assert.ok(order.every((index) => index > 0), "every 1439 section exists");
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(loggerHtml, /data-coach-workout-elapsed[\s\S]*?data-coach-workout-finish-top>Finish</);
   assert.match(sourceForFunction("renderCoachWorkoutCardLayout"), /awaitingFirstExercise/);
   assert.match(sourceForFunction("handleCoachWorkoutForm"), /coach-workout-first-exercise/);
 });
@@ -325,7 +326,7 @@ test("keeps the coach autosave save and finish controls with the new card layout
 
   assert.match(loggerHtml, /id="coach-workout-save" aria-label="Save workout without closing"/);
   assert.match(loggerHtml, /id="coach-workout-finish"[^>]*>Finish Workout<\/button>/);
-  assert.match(loggerHtml, /id="coach-workout-reset"[^>]*aria-label="Clear form"[^>]*><svg/);
+  assert.match(loggerHtml, /id="coach-workout-reset">Discard workout<\/button>/);
   assert.match(loggerScript, /function scheduleCoachWorkoutAutosave/);
   assert.match(save, /client_workout_logs/);
   assert.match(save, /coachWorkoutExerciseValues/);
@@ -377,7 +378,9 @@ test("GCoach straight-set cards keep approved illustrations, inline PRs, and a c
   assert.equal(approved("data:image/png;base64,AAAA"), "");
   assert.match(sourceForFunction("coachWorkoutGroupedCardMarkup"), /data-coach-gcoach-art[\s\S]*?data-coach-gcoach-guide/);
   assert.match(sourceForFunction("coachWorkoutGroupedSetRowMarkup"), /data-coach-gcoach-pr/);
-  assert.match(sourceForFunction("coachWorkoutGroupedSectionsMarkup"), /data-coach-gcoach-log[\s\S]*?<span>Set<\/span><span>PR<\/span><span>Weight<\/span><span>Reps<\/span><span>Log<\/span>/);
+  assert.match(sourceForFunction("coachWorkoutGroupedSectionsMarkup"), /<span>Set<\/span><span>\$\{cardio \? "Min" : "Lb"\}<\/span><span>\$\{cardio \? "Mi" : "Reps"\}<\/span><span>✓<\/span>/);
+  assert.match(sourceForFunction("coachWorkoutGroupedSectionsMarkup"), /data-coach-gcoach-log/);
+  assert.match(sourceForFunction("coachWorkoutGroupedCardMarkup"), /data-coach-1439-pr[\s\S]*?data-coach-1439-last/);
 });
 
 test("formats primary and secondary exercise muscles without duplicates", () => {

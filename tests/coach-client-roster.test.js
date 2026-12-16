@@ -13,13 +13,16 @@ vm.runInNewContext([
   source("coachSessionToday"), source("moveCoachSessionMonth"), source("formatCoachAlexStartTime")
 ].join("\n"), context);
 
-test("Clients opens on Personal training, followed by App only and All clients", () => {
+test("Clients opens on Personal training, then Online training, with non-clients kept apart", () => {
   const tabs = [...html.matchAll(/<button[^>]*data-coach-clients-view="([^"]+)"[^>]*aria-selected="([^"]+)"/g)];
   assert.deepEqual(tabs.map((tab) => [tab[1], tab[2]]), [
     ["personal_training", "true"],
-    ["app_access_only", "false"],
-    ["all", "false"]
+    ["online_training", "false"],
+    ["app_access_only", "false"]
   ]);
+  assert.match(html, /data-coach-clients-view="app_access_only"[^>]*>Not clients <small>App only<\/small>/);
+  assert.match(script, /function coachHomeInactiveClients[^{]*\{\s*return coachTrainingClients\(\)/);
+  assert.match(script, /setText\("coach-home-active-clients", coachTrainingClients\(\)\.length\)/);
   assert.match(script, /let coachClientsView = "personal_training";/);
   assert.match(source("openCoachHomeShortcut"), /coachClientsView = "personal_training";/);
 });
@@ -223,8 +226,11 @@ test("Alex Fitness shows the recorded Pacific wall-clock time or an explicit mis
 });
 
 test("phone controls are independent of membership and available to keyboard navigation", () => {
-  assert.match(html, /<label for="coach-client-device-filter">Phone<\/label>/);
-  assert.match(html, /<select id="coach-client-device-filter"[^>]*>[\s\S]*?<option value="all">All phones[\s\S]*?<option value="iphone">iPhone[\s\S]*?<option value="android">Android[\s\S]*?<option value="unknown">Not confirmed/);
+  const platformTabs = html.slice(html.indexOf('id="coach-client-device-filter"'), html.indexOf("</div>", html.indexOf('id="coach-client-device-filter"')));
+  assert.match(platformTabs, /role="group" aria-label="Filter clients by phone"/);
+  for (const [value, label] of [["all", "All"], ["iphone", "iOS"], ["android", "Android"], ["unknown", "Not confirmed"]]) {
+    assert.match(platformTabs, new RegExp(`<button type="button" data-coach-client-device="${value}" aria-pressed="(?:true|false)"[^>]*>${label} <span data-coach-client-device-count="${value}">`));
+  }
   assert.match(source("matchingClientSuggestions"), /coachVisibleRoster\(\)/);
   assert.match(source("handleCoachClientWorkspace"), /coachVisibleRoster\(\).find/);
   assert.match(source("renderCoachSessionCounts"), /coachClientRosterPrograms\("personal_training"/);

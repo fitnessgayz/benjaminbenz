@@ -39,8 +39,23 @@ const coachAdminTabNames = new Set([
   "progress",
   "notes",
   "logs",
-  "sessions"
+  "sessions",
+  "overview",
+  "training",
+  "training-history"
 ]);
+
+// Client views that show several existing panels together.
+const coachClientPanelGroups = Object.freeze({
+  training: ["training-nav", "program", "workouts"],
+  program: ["training-nav", "program", "workouts"],
+  workouts: ["training-nav", "program", "workouts"],
+  "training-history": ["training-nav", "logs"],
+  logs: ["training-nav", "logs"]
+});
+const coachClientMenuAliases = Object.freeze({
+  program: "training", workouts: "training", logs: "training", "training-history": "training"
+});
 
 function requestedCoachAdminTab() {
   const requestedTab = new URLSearchParams(window.location.search).get("tab") || "home";
@@ -49,7 +64,6 @@ function requestedCoachAdminTab() {
 
 function requestedCoachClientsSection() {
   const section = new URLSearchParams(window.location.search).get("section");
-  if (section === "approvals" || window.location.hash === "#coach-access-requests-title") return "approvals";
   return section === "sessions" ? "sessions" : "roster";
 }
 
@@ -259,8 +273,6 @@ function sendToCoachLogin({ preserveDestination = false } = {}) {
     returnTo = "/coach-exercise-library.html";
   } else if (tab === "inbox") {
     returnTo = "/coach-admin.html?tab=inbox";
-  } else if (tab === "clients" && requestedCoachClientsSection() === "approvals") {
-    returnTo = "/coach-admin.html?tab=clients&section=approvals";
   }
   window.location.href = returnTo
     ? `${coachLoginUrl}${coachLoginUrl.includes("?") ? "&" : "?"}return_to=${encodeURIComponent(returnTo)}`
@@ -295,7 +307,7 @@ async function restoreCoachAdminUser() {
   try {
     const { data, error } = await withRequestTimeout(
       coachSupabase.auth.getSession(),
-      "GRUNTR Coach access check timed out."
+      "FWB Coach access check timed out."
     );
     if (error) throw error;
 
@@ -998,7 +1010,9 @@ function updateClientViewLink(program = selectedProgram()) {
 function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   const nextTab = coachAdminTabNames.has(tabName) ? tabName : "home";
   const workspace = document.getElementById("coach-admin-workspace");
-  const isClientTool = ["profile", "program", "workouts", "nutrition", "progress", "logs", "notes"].includes(nextTab);
+  const isClientTool = ["overview", "training", "training-history", "profile", "program", "workouts", "nutrition", "progress", "logs", "notes"].includes(nextTab);
+  const visiblePanels = coachClientPanelGroups[nextTab] || [nextTab];
+  const menuTab = coachClientMenuAliases[nextTab] || nextTab;
 
   activeAdminTab = nextTab;
   if (workspace) workspace.dataset.activeTab = nextTab;
@@ -1016,7 +1030,11 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   });
 
   document.querySelectorAll("[data-client-mobile-destination]").forEach((button) => {
-    const isActive = button.dataset.clientMobileDestination === nextTab;
+    const destination = button.dataset.clientMobileDestination;
+    const isActive = button.closest(".coach-training-subtabs")
+      ? destination === nextTab || (destination === "training" && ["program", "workouts"].includes(nextTab)) ||
+        (destination === "training-history" && nextTab === "logs")
+      : !button.closest(".coach-client-overview") && destination === menuTab;
 
     button.classList.toggle("is-active", isActive);
     if (isActive) {
@@ -1027,8 +1045,9 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   });
 
   document.querySelectorAll("[data-admin-panel]").forEach((panel) => {
-    panel.hidden = panel.dataset.adminPanel !== nextTab;
+    panel.hidden = !visiblePanels.includes(panel.dataset.adminPanel);
   });
+  if (nextTab === "overview") renderClientOverview();
 
   document.querySelectorAll("[data-admin-client-context]").forEach((panel) => {
     panel.hidden = ["notifications", "settings", "home", "inbox", "session-counts"].includes(nextTab);
@@ -1040,7 +1059,6 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   if (nextTab === "home") {
     renderCoachHome();
     void refreshCoachAlexHistory();
-    void loadCoachSpotterSummary();
     if (workspace && !workspace.hidden) void loadClientAccessRequests();
   }
 
@@ -3183,7 +3201,7 @@ function renderCoachDexaReports() {
   if (!dexaReports.length) {
     list.innerHTML = '<p class="empty-state">No private DEXA reports yet.</p>';
     if (status) {
-      status.textContent = "Clients can upload DEXA reports from their profile. A private report link is created only when you open it.";
+      status.textContent = "New DEXA uploads are paused. Earlier reports stay private, and a report link is created only when you open it.";
     }
     return;
   }
@@ -4022,8 +4040,13 @@ function latestWorkoutByClient(logs = recentTrainingLogs) {
   return latestByEmail;
 }
 
+// Home is about paying training clients. App-only accounts aren't clients.
+function coachTrainingClients() {
+  return activeClientPrograms().filter((program) => coachClientMembership(program) !== "app_access_only");
+}
+
 function coachHomeSessionAlerts() {
-  return activeClientPrograms()
+  return coachTrainingClients()
     .map((program) => {
       const used = normalizeSessionCount(program.session_count_used);
       const total = normalizeSessionCount(program.session_count_total);
@@ -4040,7 +4063,7 @@ function coachHomeSessionAlerts() {
 }
 
 function coachHomeInactiveClients(latestByEmail = latestWorkoutByClient()) {
-  return activeClientPrograms()
+  return coachTrainingClients()
     .map((program) => {
       const workout = latestByEmail.get(normalizeEmail(program.client_email));
       const daysSince = workout ? daysSinceIsoDate(workout.entry_date) : null;
@@ -4053,41 +4076,6 @@ function coachHomeInactiveClients(latestByEmail = latestWorkoutByClient()) {
       if (a.workout && !b.workout) return 1;
       return Number(b.daysSince || 0) - Number(a.daysSince || 0);
     });
-}
-
-async function loadCoachSpotterSummary() {
-  const workspace = document.getElementById("coach-admin-workspace");
-  const summary = workspace?.querySelector("[data-coach-spotter-summary]");
-  if (!coachSupabase || workspace?.hidden || !summary || summary.hidden || summary.getAttribute("aria-busy") === "true") return;
-
-  const photoShortcut = workspace.querySelector("[data-coach-home-photo-approvals]");
-  const photoCount = photoShortcut?.querySelector("[data-spotter-count]");
-  const metrics = [...summary.querySelectorAll("[data-spotter-count]"), ...(photoCount ? [photoCount] : [])];
-  const status = summary.querySelector("[data-spotter-summary-status]");
-  summary.setAttribute("aria-busy", "true");
-  status.hidden = true;
-
-  try {
-    const { data, error } = await coachSupabase.rpc("gruntr_admin_spotter_summary");
-    if (error?.code === "42501") {
-      summary.hidden = true;
-      if (photoShortcut) photoShortcut.hidden = true;
-      return;
-    }
-    const values = metrics.map((metric) => data?.[metric.dataset.spotterCount]);
-    if (error || !values.every((value) => Number.isSafeInteger(value) && value >= 0)) {
-      throw new Error("Spotter summary unavailable");
-    }
-    metrics.forEach((metric, index) => { metric.textContent = values[index].toLocaleString(); });
-    if (photoShortcut) photoShortcut.hidden = data.pending_photos === 0;
-  } catch {
-    if (photoShortcut) photoShortcut.hidden = true;
-    for (const metric of metrics) metric.textContent = "—";
-    status.textContent = "Spotter summary is unavailable.";
-    status.hidden = false;
-  } finally {
-    summary.removeAttribute("aria-busy");
-  }
 }
 
 function renderCoachHome() {
@@ -4115,10 +4103,12 @@ function renderCoachHome() {
     if (node) node.textContent = String(value);
   };
 
-  setText("coach-home-active-clients", activeClients.length);
+  setText("coach-home-active-clients", coachTrainingClients().length);
   setText("coach-home-recent-workouts", recentSevenDayCount);
   renderCoachAlexSummary();
   setText("coach-home-needs-attention", attentionEmails.size);
+
+  renderCoachHomeDoNext({ sessionAlerts, inactiveClients, pendingMembershipRequests });
 
   const membershipList = document.getElementById("coach-home-membership-requests");
   if (membershipList) {
@@ -4199,6 +4189,67 @@ function renderCoachHome() {
   }
 }
 
+// One prioritized list of what the coach should act on next.
+function coachHomeDoNextItems({ sessionAlerts = [], inactiveClients = [], pendingMembershipRequests = [] } = {}) {
+  const items = [];
+  const seen = new Set();
+  const add = (program, item) => {
+    const email = normalizeEmail(program?.client_email);
+    const key = `${item.kind}:${email}`;
+    if (!email || seen.has(key)) return;
+    seen.add(key);
+    items.push({ ...item, email, name: program.client_name || program.client_email || "Client" });
+  };
+
+  sessionAlerts
+    .filter((entry) => entry.remaining === 0)
+    .forEach(({ program, total }) => add(program, {
+      kind: "sessions", priority: 0, badge: "Out", tone: "is-out",
+      detail: `All ${total} sessions used`, action: "Renew package", attr: "data-coach-home-open-sessions"
+    }));
+  sessionAlerts
+    .filter((entry) => entry.remaining > 0)
+    .forEach(({ program, remaining, total }) => add(program, {
+      kind: "sessions", priority: 1, badge: `${remaining} left`, tone: "is-low",
+      detail: `${remaining} of ${total} sessions left`, action: "Sessions", attr: "data-coach-home-open-sessions"
+    }));
+  pendingMembershipRequests.forEach((program) => add(program, {
+    kind: "membership", priority: 2, badge: "Membership", tone: "is-low",
+    detail: `Picked ${program.membership_requested_type === "personal_training" ? "Personal training" : "Online training"}`,
+    action: "Confirm", attr: "data-coach-home-open-membership"
+  }));
+  inactiveClients.forEach(({ program, workout, daysSince }) => add(program, {
+    kind: "inactive", priority: 3, badge: workout ? `${daysSince} days` : "No logs", tone: "is-inactive",
+    detail: workout ? `No workout since ${formatAdminDate(workout.entry_date)}` : "No saved workout yet",
+    action: "Training logs", attr: "data-coach-home-open-logs"
+  }));
+
+  return items.sort((a, b) => a.priority - b.priority);
+}
+
+function renderCoachHomeDoNext(sources) {
+  const list = document.getElementById("coach-home-do-next-list");
+  if (!list) return;
+  const items = coachHomeDoNextItems(sources);
+  const count = document.getElementById("coach-home-do-next-count");
+  if (count) count.textContent = items.length ? `${items.length} item${items.length === 1 ? "" : "s"}` : "";
+
+  list.innerHTML = items.length
+    ? items.slice(0, 8).map((item) => `
+        <article class="coach-home-list-row">
+          <span class="coach-home-status-badge ${item.tone}">${escapeHtml(item.badge)}</span>
+          <div class="coach-home-row-copy">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span>${escapeHtml(item.detail)}</span>
+          </div>
+          <button class="coach-home-row-action" type="button" ${item.attr}="${escapeHtml(item.email)}">${escapeHtml(item.action)}</button>
+        </article>
+      `).join("") + (items.length > 8
+        ? `<button class="coach-home-row-action coach-home-do-next-more" type="button" data-coach-home-shortcut="attention">See all ${items.length}</button>`
+        : "")
+    : '<p class="empty-state">You’re all caught up. No sessions, memberships or inactive clients need you right now.</p>';
+}
+
 function renderTrainingLogSummaryList(targetId, logs = [], options = {}) {
   const history = document.getElementById(targetId);
 
@@ -4230,7 +4281,45 @@ function renderTrainingLogSummaryList(targetId, logs = [], options = {}) {
   `).join("");
 }
 
+function renderClientOverview() {
+  const panel = document.getElementById("coach-client-overview");
+  if (!panel) return;
+  const program = selectedProgram();
+  const email = normalizeEmail(program?.client_email);
+  const set = (key, value) => {
+    const node = panel.querySelector(`[data-client-overview="${key}"]`);
+    if (node) node.textContent = value;
+  };
+
+  const sessions = sessionSummaryFromProgram(program || {});
+  set("sessions-left", sessions.total > 0 ? String(Math.max(sessions.total - sessions.used, 0)) : "—");
+  set("sessions-detail", sessions.total > 0 ? `${sessions.used} of ${sessions.total} used` : "No package set");
+
+  const workouts = email ? summarizeTrainingLogs(trainingLogs) : [];
+  const recentCount = workouts.filter((workout) => {
+    const daysSince = daysSinceIsoDate(workout.entry_date);
+    return daysSince !== null && daysSince >= 0 && daysSince < 30;
+  }).length;
+  set("workouts-30", email ? String(recentCount) : "—");
+  set("last-workout", workouts[0] ? `Last: ${formatAdminDate(workouts[0].entry_date)}` : "No saved workouts yet");
+  set("starting-weight", program?.starting_weight ? String(program.starting_weight) : "—");
+
+  set("block-title", program?.program_title || "No program yet");
+  set("block-meta", [program?.fitness_goal && `Goal: ${program.fitness_goal}`, program?.focus_target && `Focus: ${program.focus_target}`]
+    .filter(Boolean).join(" · "));
+  set("note-title", program?.coach_note_title || "");
+  set("note-body", program?.coach_note_body || "No coach notes yet.");
+
+  const recentKeys = new Set(workouts.slice(0, 3).map((workout) => workout.history_key));
+  renderTrainingLogSummaryList("coach-client-overview-workouts",
+    email ? trainingLogs.filter((log) => recentKeys.has(coachWorkoutHistorySessionKey(log))) : [], {
+      showClient: false,
+      emptyMessage: email ? "No saved workouts for this client yet." : "Choose a client to see recent workouts."
+    });
+}
+
 function renderSelectedClientTrainingLogs() {
+  renderClientOverview();
   const program = selectedProgram();
   const email = normalizeEmail(program?.client_email);
 
@@ -4726,8 +4815,18 @@ function renderCoachClientWorkspace() {
   const filter = document.getElementById("coach-client-device-filter");
   const count = document.getElementById("coach-client-device-count");
   if (filter) {
-    filter.disabled = coachClientDeviceState !== "ready";
-    filter.value = coachClientDeviceFilter;
+    const unfiltered = coachClientRosterPrograms(coachClientsView, programsForCurrentClientView(), showingArchivedClients);
+    for (const option of filter.querySelectorAll("[data-coach-client-device]")) {
+      const value = option.dataset.coachClientDevice;
+      option.disabled = coachClientDeviceState !== "ready";
+      option.setAttribute("aria-pressed", String(value === coachClientDeviceFilter));
+      const optionCount = option.querySelector("[data-coach-client-device-count]");
+      if (optionCount) {
+        optionCount.textContent = coachClientDeviceState === "ready"
+          ? String(unfiltered.filter((program) => coachClientPhoneSelection(value, coachClientPhoneRecord(program)?.device)).length)
+          : "";
+      }
+    }
   }
   if (count) {
     const total = `${clients.length} ${clients.length === 1 ? "person" : "people"}`;
@@ -4772,18 +4871,16 @@ function setCoachClientsSection(section) {
   document.querySelectorAll("[data-admin-client-context], #clients .client-list-actions").forEach((panel) => {
     panel.hidden = section !== "roster";
   });
-  if (section === "approvals" && !document.getElementById("coach-admin-workspace")?.hidden) {
-    void loadClientAccessRequests();
-  }
 }
 
 function handleCoachClientWorkspace() {
   const panel = document.getElementById("clients");
   if (!panel) return;
   document.getElementById("coach-client-device-save")?.addEventListener("click", saveCoachClientDevice);
-  document.getElementById("coach-client-device-filter")?.addEventListener("change", (event) => {
-    if (coachClientDeviceState !== "ready") return;
-    coachClientDeviceFilter = event.target.value;
+  document.getElementById("coach-client-device-filter")?.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-coach-client-device]");
+    if (!option || coachClientDeviceState !== "ready") return;
+    coachClientDeviceFilter = option.dataset.coachClientDevice;
     activeClientSuggestion = -1;
     renderCoachClientWorkspace();
     renderClientSuggestions();
@@ -4902,7 +4999,6 @@ function handleCoachClientWorkspace() {
     if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
     if (activeAdminTab === "home") {
       void loadClientAccessRequests();
-      void loadCoachSpotterSummary();
     }
   });
   renderCoachClientWorkspace();
@@ -4965,7 +5061,7 @@ function selectCoachRosterProgram(program) {
   closeClientSuggestions();
   if (selectedProgramId !== program.id) fillForm(program);
   renderClientList();
-  setAdminTab(useMobileClientHub ? "clients" : "profile");
+  setAdminTab(useMobileClientHub ? "clients" : "overview");
   adminStatus("Ready.");
   if (useMobileClientHub) {
     window.requestAnimationFrame(() => {
@@ -4992,7 +5088,7 @@ async function loadPrograms() {
   const { data, error } = programResult;
 
   if (error) {
-    adminStatus("Could not load clients. Check the GRUNTR Coach Supabase policy.");
+    adminStatus("Could not load clients. Check the FWB Coach Supabase policy.");
     return;
   }
 
@@ -6638,7 +6734,6 @@ async function showAdminWorkspace(user) {
   initializeCoachMessages(user);
   if (activeAdminTab === "home") {
     void refreshCoachAlexHistory();
-    void loadCoachSpotterSummary();
   }
   if (activeAdminTab === "session-counts") refreshSelectedCoachSessions();
 
@@ -6946,8 +7041,9 @@ function handleCoachMobileNavigation() {
       }
       const destination = button.dataset.clientMobileDestination;
       setAdminTab(destination);
+      const firstPanel = (coachClientPanelGroups[destination] || [destination]).find((name) => name !== "training-nav");
       window.requestAnimationFrame(() => {
-        document.querySelector(`[data-admin-panel="${destination}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.querySelector(`[data-admin-panel="${firstPanel}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     });
   });
@@ -7587,9 +7683,16 @@ async function deleteClientProgram(program, button) {
   }
 
   const label = program.client_name || program.client_email || "this client";
-  const confirmed = window.confirm(`Delete ${label} from GRUNTR Coach? This removes their saved programs from this workspace.`);
+  const expected = String(program.client_name || program.client_email || "").trim();
+  const typed = window.prompt(`Delete ${label} from FWB Coach? This removes their saved programs from this workspace and can't be undone.\n\nType ${expected || "DELETE"} to confirm.`);
 
-  if (!confirmed) {
+  if (typed === null) {
+    return;
+  }
+
+  if (typed.trim().toLowerCase() !== (expected || "DELETE").toLowerCase()) {
+    adminStatus("Client not deleted: the name you typed didn't match.");
+    profileManagementStatus("Client not deleted: the name you typed didn't match.");
     return;
   }
 
@@ -7618,8 +7721,8 @@ async function deleteClientProgram(program, button) {
   selectedProgramId = nextProgram.id || "";
   fillForm(nextProgram);
   renderClientList();
-  adminStatus("Client deleted from GRUNTR Coach.");
-  profileManagementStatus("Client deleted from GRUNTR Coach.");
+  adminStatus("Client deleted from FWB Coach.");
+  profileManagementStatus("Client deleted from FWB Coach.");
   if (button) {
     button.disabled = false;
   }
@@ -7906,8 +8009,8 @@ async function copyProgramToClient(program, button, targetEmail, options = {}) {
   }
 
   if (!coachSupabase) {
-    copyClientStatus("GRUNTR Coach is not connected yet.");
-    status("GRUNTR Coach is not connected yet.");
+    copyClientStatus("FWB Coach is not connected yet.");
+    status("FWB Coach is not connected yet.");
     return;
   }
 
@@ -8291,7 +8394,7 @@ async function handleSendInvite() {
     }
 
     if (!coachSupabase) {
-      inviteStatus("GRUNTR Coach is not connected yet.");
+      inviteStatus("FWB Coach is not connected yet.");
       return;
     }
 

@@ -262,3 +262,9 @@
   .owner-report-controls { gap: 6px; }
   .gruntr-owner .coach-approval-card-actions .button { font-size: .82rem; }
 }
+
+.owner-summary { margin-bottom: 18px; }
+.owner-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0; }
+.owner-summary dl > div { padding: 12px 14px; border: 1px solid rgba(127, 127, 127, 0.22); border-radius: 12px; }
+.owner-summary dt { font-size: .8rem; opacity: .75; }
+.owner-summary dd { margin: 4px 0 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }

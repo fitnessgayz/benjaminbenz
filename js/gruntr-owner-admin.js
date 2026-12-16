@@ -33,6 +33,7 @@
   let authVersion = 0;
   let activeTab = null;
   let approvals = null;
+  let squadApprovals = null;
   let selectedCity = null;
   let selectedClub = null;
   let cityOptionsRequest = 0;
@@ -95,9 +96,10 @@
     cityRequest++;
     ownerId = null;
     activeTab = null;
-    const previous = approvals;
+    const previous = [approvals, squadApprovals];
     approvals = null;
-    previous?.destroy();
+    squadApprovals = null;
+    previous.forEach((queue) => queue?.destroy());
     selectedCity = null;
     groupRows = [];
     pendingAction = false;
@@ -751,6 +753,7 @@
     }
     for (const panel of panels) panel.hidden = panel.dataset.ownerPanel !== tab;
     approvals?.setActive(tab === "approvals");
+    squadApprovals?.setActive(tab === "approvals");
     if (tab === "groups") {
       loadCityOptions();
       selectCity(null);
@@ -762,6 +765,24 @@
       withTrainerControls(loadTrainers);
     }
     if (updateHistory) panels.find((panel) => panel.dataset.ownerPanel === tab)?.querySelector("h1, h2")?.focus();
+  }
+
+  // App-wide numbers that used to sit on the FWB coach Home.
+  async function loadSummary() {
+    const counts = [...root.querySelectorAll("[data-owner-summary-count]")];
+    const status = element("summary-status");
+    if (!client || !counts.length) return;
+    try {
+      const { data, error } = await client.rpc("gruntr_admin_spotter_summary");
+      const values = counts.map((count) => data?.[count.dataset.ownerSummaryCount]);
+      if (error || !values.every((value) => Number.isSafeInteger(value) && value >= 0)) throw error || new Error();
+      counts.forEach((count, index) => { count.textContent = values[index].toLocaleString(); });
+      status.hidden = true;
+    } catch {
+      counts.forEach((count) => { count.textContent = "—"; });
+      status.textContent = "Spotter summary is unavailable.";
+      status.hidden = false;
+    }
   }
 
   async function verifyOwner() {
@@ -792,18 +813,23 @@
       ownerId = data.user.id;
       if (window.FWBSpotterApprovals) {
         const verifiedOwner = ownerId;
+        const onAccessLost = () => {
+          if (ownerId === verifiedOwner) showAccess("Your owner access has ended.", { login: true });
+        };
         approvals = window.FWBSpotterApprovals.create({
-          root: root.querySelector(".coach-approvals-panel"), client, userId: verifiedOwner,
-          onAccessLost() {
-            if (ownerId === verifiedOwner) showAccess("Your owner access has ended.", { login: true });
-          }
+          root: root.querySelector('[data-photo-source="spotter"]'), client, userId: verifiedOwner, onAccessLost
         });
-        await approvals.checkAccess();
+        squadApprovals = window.FWBSpotterApprovals.create({
+          root: root.querySelector('[data-photo-source="squad"]'), client, userId: verifiedOwner, onAccessLost,
+          source: "squad"
+        });
+        await Promise.all([approvals.checkAccess(), squadApprovals.checkAccess()]);
       }
       if (current !== authVersion) return;
       element("access").hidden = true;
       element("workspace").hidden = false;
       changeTab(requestedTab());
+      void loadSummary();
     } catch {
       if (current === authVersion) showAccess("Owner access couldn’t be checked. Try again.", { retry: true });
     }

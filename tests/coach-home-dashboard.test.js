@@ -43,17 +43,14 @@ test("Home keeps the quick actions and summary while Clients and Sessions own th
   assert.doesNotMatch(home, /<summary>|coach-exercise-library\.html|coach-community-wall\.html|coach-home-destination/);
   assert.match(clients, /<summary>Client follow-ups<\/summary>/);
   const roster = clients.slice(clients.indexOf('id="coach-clients-roster-panel"'), clients.indexOf('id="coach-clients-sessions-panel"'));
-  const lowSessions = clients.slice(clients.indexOf('id="coach-clients-sessions-panel"'), clients.indexOf('id="coach-clients-approvals-panel"'));
-  const approvals = clients.slice(clients.indexOf('id="coach-clients-approvals-panel"'));
+  const lowSessions = clients.slice(clients.indexOf('id="coach-clients-sessions-panel"'));
   assert.match(roster, /id="coach-client-roster"/);
   assert.match(lowSessions, /id="coach-home-session-alert-list"/);
-  assert.match(approvals, /id="coach-access-request-list"/);
-  assert.doesNotMatch(roster, /id="coach-access-request-list"|id="coach-home-session-alert-list"/);
-  assert.doesNotMatch(approvals, /id="coach-client-roster"|id="coach-home-session-alert-list"/);
-  assert.match(home, /data-coach-home-shortcut="approvals" hidden/);
+  assert.doesNotMatch(roster, /id="coach-home-session-alert-list"/);
+  // Accounts no longer need approval: sign-up requests are gone from Home and Clients.
+  assert.doesNotMatch(adminHtml, /id="coach-access-request-list"|data-coach-home-shortcut="approvals"|coach-clients-approvals-panel/);
   assert.match(clients, /id="coach-home-session-alert-list"/);
   assert.match(clients, /id="coach-home-inactive-list"/);
-  assert.match(clients, /id="coach-access-request-list"/);
   assert.match(sessions, /<summary>Session sheets<\/summary>/);
   assert.match(sessions, /id="coach-home-sheet-list"/);
   assert.match(sessions, /Alex Fitness, B2 Master Session/);
@@ -218,42 +215,39 @@ test("summary shortcuts select active clients or open and focus the matching sec
   assert.equal(calls.length, 0);
 });
 
-test("Coach Home exposes the exact photo review count only when the coach can open the queue", async () => {
+test("FWB coach Home leaves GRUNTR app numbers to GRUNTR Admin", () => {
+  assert.doesNotMatch(adminHtml, /data-coach-home-photo-approvals|data-coach-spotter-summary/);
+  assert.doesNotMatch(adminSource, /loadCoachSpotterSummary|gruntr_admin_spotter_summary/);
+  const ownerHtml = fs.readFileSync(path.join(__dirname, "..", "gruntr-admin.html"), "utf8");
+  const ownerSource = fs.readFileSync(path.join(__dirname, "..", "js", "gruntr-owner-admin.js"), "utf8");
+  assert.match(ownerHtml, /data-owner-summary[\s\S]*data-owner-summary-count="pending_photos"/);
+  assert.match(ownerHtml, /href="\/coach-admin\.html\?tab=home">FWB Coach admin</);
+  assert.match(ownerSource, /rpc\("gruntr_admin_spotter_summary"\)/);
+});
+
+test("Home leads with a Do next queue ordered by urgency", () => {
   const vm = require("node:vm");
-  assert.match(adminHtml, /href="\/gruntr-admin\.html\?tab=approvals" data-coach-home-photo-approvals hidden/);
-  const photoCount = { dataset: { spotterCount: "pending_photos" }, textContent: "" };
-  const shortcut = { hidden: true, querySelector: () => photoCount };
-  const status = { hidden: true };
-  const summaryMetrics = ["active_profiles", "open_group_reports"].map(spotterCount => ({ dataset: { spotterCount } }));
-  const attributes = new Map();
-  const summary = {
-    hidden: false,
-    querySelector: () => status,
-    querySelectorAll: () => summaryMetrics,
-    getAttribute: name => attributes.get(name),
-    setAttribute: (name, value) => attributes.set(name, value),
-    removeAttribute: name => attributes.delete(name)
+  const home = adminHtml.slice(adminHtml.indexOf('data-admin-panel="home"'), adminHtml.indexOf('data-admin-panel="inbox"'));
+  assert.match(home, /<h3 id="coach-home-do-next-title" tabindex="-1">Do next<\/h3>/);
+  assert.match(home, /id="coach-home-do-next-list"/);
+
+  const context = {
+    normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
+    formatAdminDate: (value) => `on ${value}`
   };
-  const workspace = {
-    hidden: false,
-    querySelector: selector => selector === "[data-coach-spotter-summary]" ? summary : shortcut
-  };
-  let response = { data: { active_profiles: 10, open_group_reports: 0, pending_photos: 4 } };
-  const load = vm.runInNewContext(javascriptFunction("loadCoachSpotterSummary") + "\nloadCoachSpotterSummary", {
-    document: { getElementById: () => workspace },
-    coachSupabase: { rpc: async () => response }
+  vm.runInNewContext(javascriptFunction("coachHomeDoNextItems"), context);
+  const client = (name) => ({ client_name: name, client_email: `${name.toLowerCase()}@example.invalid` });
+  const items = context.coachHomeDoNextItems({
+    inactiveClients: [{ program: client("Ivy"), workout: { entry_date: "2026-11-01" }, daysSince: 20 }],
+    pendingMembershipRequests: [{ ...client("Mo"), membership_requested_type: "online_training" }],
+    sessionAlerts: [
+      { program: client("Lo"), remaining: 2, total: 20 },
+      { program: client("Ox"), remaining: 0, total: 10 }
+    ]
   });
-  await load();
-  assert.equal(shortcut.hidden, false);
-  assert.equal(photoCount.textContent, "4");
 
-  response.data.pending_photos = 0;
-  await load();
-  assert.equal(shortcut.hidden, true);
-
-  response = { error: { code: "42501" } };
-  shortcut.hidden = false;
-  await load();
-  assert.equal(shortcut.hidden, true);
-  assert.equal(summary.hidden, true);
+  assert.deepEqual([...items].map((item) => item.name), ["Ox", "Lo", "Mo", "Ivy"]);
+  assert.equal(items[0].attr, "data-coach-home-open-sessions");
+  assert.equal(items[2].attr, "data-coach-home-open-membership");
+  assert.equal(items[3].attr, "data-coach-home-open-logs");
 });
