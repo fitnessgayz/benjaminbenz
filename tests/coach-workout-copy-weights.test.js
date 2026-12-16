@@ -397,7 +397,8 @@ test("rendered straight-set, superset and circuit sections expose both actions w
     Object.assign(h.context, {
       coachWorkoutRestOwner: () => "fixture-rest-owner",
       coachWorkoutGroupedColumnLabelsMarkup: () => "",
-      coachWorkoutGroupedSetRowMarkup: () => ""
+      coachWorkoutGroupedSetRowMarkup: () => "",
+      coachWorkoutGroupIsCardio: () => false
     });
     vm.runInContext(["coachWorkoutGroupedRoundCode", "coachWorkoutGroupedSectionsMarkup"].map(functionSource).join("\n"), h.context);
     const html = h.context.coachWorkoutGroupedSectionsMarkup([{ exercise: h.rows[0].exercise, exerciseIndex: 0 }], format);

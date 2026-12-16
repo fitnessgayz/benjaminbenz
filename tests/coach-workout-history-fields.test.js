@@ -53,6 +53,7 @@ function fixture() {
     normalizeCoachWorkoutGroupedRows: () => 2,
     refreshCoachWorkoutCopyControls: () => {},
     refreshCoachWorkoutMedia: () => {},
+    refreshCoachWorkout1439Meta: () => {}, renderCoachWorkout1439Page: () => {},
     coachWorkoutGroupedNameEditorMarkup: () => "", coachWorkoutGroupedHistoryMarkup: () => "",
     coachWorkoutGroupedExerciseCode: () => "A1"
   };

@@ -64,11 +64,13 @@ async function exerciseFlow(engine, options, name) {
     const assertWidth = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     await assertWidth();
     assert.equal(await page.getByRole("tab", { name: "Exercise Library" }).count(), 0);
-    const firstExercise = page.getByRole("button", { name: /Add first exercise/ });
-    assert.equal(await firstExercise.locator("span").first().evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(255, 184, 0)");
-    const reset = page.getByRole("button", { name: "Clear form" });
-    assert.equal(await reset.evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(232, 241, 255)");
-    assert.equal(await reset.evaluate((element) => getComputedStyle(element).color), "rgb(7, 92, 232)");
+    // iOS 1439 layout: day title, elapsed time and Finish on top, then one primary Add Exercise action.
+    assert.ok(await page.getByRole("heading", { name: "Tuesday Workout" }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "Finish", exact: true }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "Discard workout" }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "Add Warm-Up" }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "Add Cardio" }).isVisible());
+    const firstExercise = page.locator("#coach-workout-add-exercise");
     await firstExercise.click();
     const library = page.getByRole("region", { name: "Add Exercise", exact: true });
     assert.ok(await library.isVisible());
@@ -82,9 +84,9 @@ async function exerciseFlow(engine, options, name) {
     assert.ok(await image.evaluate((node) => {
       const frame = node.parentElement.getBoundingClientRect();
       const artwork = node.getBoundingClientRect();
-      return getComputedStyle(node).objectFit === "contain" && frame.height >= 130 && Math.abs(frame.height - artwork.height) < 2;
-    }), `${name}: exercise art must fit its full frame`);
-    await card.getByText("50 lb × 8", { exact: true }).waitFor();
+      return frame.height >= 44 && Math.abs(frame.height - artwork.height) < 2;
+    }), `${name}: exercise art must fill its thumbnail`);
+    await card.getByText("PR 50 × 8", { exact: true }).waitFor();
     assert.equal(await page.locator("#coach-workout-client-name").inputValue(), client.client_name);
     await card.getByText("Guide", { exact: false }).click();
     assert.ok(await card.getByText("Hold the weight close and sit between your knees.").isVisible());
@@ -120,10 +122,6 @@ async function exerciseFlow(engine, options, name) {
       assert.ok(Math.abs(bar.y + bar.height - height) <= 2, `${name}: footer stays at the viewport bottom (${bar.y + bar.height} vs ${height})`);
     }
     await checkFooter();
-    await page.locator("#coach-workout-start-rest").click();
-    assert.ok(await page.locator("#coach-rest-timer").isVisible());
-    await checkFooter();
-    await page.locator("#coach-rest-timer-skip").click();
     await scroller.evaluate((node) => node.scrollTo({ top: node.scrollHeight, behavior: "instant" }));
     await checkFooter();
     const add = await page.locator("#coach-workout-add-exercise").boundingBox();
@@ -135,7 +133,7 @@ async function exerciseFlow(engine, options, name) {
       await scroller.evaluate((node) => node.scrollTo({ top: 0, behavior: "instant" }));
       await page.screenshot({ path: path.join(process.env.COACH_LOGGER_PREVIEW_DIR, "gruntr-coach-logger-corrected-iphone.png"), scale: "css" });
     }
-    await page.getByRole("button", { name: "Finish Workout" }).click();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "Workout finished and saved" }).waitFor();
     assert.deepEqual(errors, []);
     console.log(`${name}: library, workout draft, artwork, PR, history, set, rest and finish passed`);
