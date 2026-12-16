@@ -223,8 +223,11 @@ test("Alex Fitness shows the recorded Pacific wall-clock time or an explicit mis
 });
 
 test("phone controls are independent of membership and available to keyboard navigation", () => {
-  assert.match(html, /<label for="coach-client-device-filter">Phone<\/label>/);
-  assert.match(html, /<select id="coach-client-device-filter"[^>]*>[\s\S]*?<option value="all">All phones[\s\S]*?<option value="iphone">iPhone[\s\S]*?<option value="android">Android[\s\S]*?<option value="unknown">Not confirmed/);
+  const platformTabs = html.slice(html.indexOf('id="coach-client-device-filter"'), html.indexOf("</div>", html.indexOf('id="coach-client-device-filter"')));
+  assert.match(platformTabs, /role="group" aria-label="Filter clients by phone"/);
+  for (const [value, label] of [["all", "All"], ["iphone", "iOS"], ["android", "Android"], ["unknown", "Not confirmed"]]) {
+    assert.match(platformTabs, new RegExp(`<button type="button" data-coach-client-device="${value}" aria-pressed="(?:true|false)"[^>]*>${label} <span data-coach-client-device-count="${value}">`));
+  }
   assert.match(source("matchingClientSuggestions"), /coachVisibleRoster\(\)/);
   assert.match(source("handleCoachClientWorkspace"), /coachVisibleRoster\(\).find/);
   assert.match(source("renderCoachSessionCounts"), /coachClientRosterPrograms\("personal_training"/);
