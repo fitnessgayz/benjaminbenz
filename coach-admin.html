@@ -38,7 +38,7 @@
   <link rel="stylesheet" href="css/site-close-buttons.css?v=1" />
   <link rel="stylesheet" href="/css/coach-brand.css?v=theme-1" />
   <script defer src="/js/coach-install.js?v=1"></script>
-  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1&amp;danger-zone=1&amp;today-queue=1" />
+  <link rel="stylesheet" href="css/coach-workspace.css?v=5&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;profile-feed=3&amp;approval-notices=1&amp;props-pill=1&amp;activity-comment=3&amp;sessions-dock=1&amp;library-dock=2&amp;owner-admin=2&amp;spotter-summary=1&amp;danger-zone=1&amp;today-queue=1&amp;client-overview=1" />
   <link rel="stylesheet" href="css/coach-clients.css?v=alex-packs-2&amp;sections=1&amp;phone-roster=1" />
   <link rel="stylesheet" href="/css/coach-theme.css?v=charcoal-glass-1" />
 </head>
@@ -410,14 +410,13 @@
             </div>
           </div>
           <nav class="selected-client-mobile-menu" aria-label="Selected client tools">
-            <button type="button" data-client-mobile-destination="profile" aria-label="Profile"><strong>Profile</strong></button>
-            <button type="button" data-client-mobile-destination="program" aria-label="Program"><strong>Program</strong></button>
-            <button type="button" data-client-mobile-destination="workouts" aria-label="Workouts"><strong>Workouts</strong></button>
-            <button type="button" data-client-mobile-destination="nutrition" aria-label="Food"><strong>Food</strong></button>
+            <button type="button" data-client-mobile-destination="overview" aria-label="Overview"><strong>Overview</strong></button>
+            <button type="button" data-client-mobile-destination="training" aria-label="Training"><strong>Training</strong></button>
             <button type="button" data-client-mobile-destination="progress" aria-label="Progress"><strong>Progress</strong></button>
             <button type="button" data-client-mobile-destination="sessions" aria-label="Sessions"><strong>Sessions</strong></button>
-            <button type="button" data-client-mobile-destination="logs" aria-label="Logs"><strong>Logs</strong></button>
+            <button type="button" data-client-mobile-destination="nutrition" aria-label="Nutrition"><strong>Nutrition</strong></button>
             <button type="button" data-client-mobile-destination="notes" aria-label="Notes"><strong>Notes</strong></button>
+            <button type="button" data-client-mobile-destination="profile" aria-label="Profile"><strong>Profile</strong></button>
           </nav>
           <div class="selected-client-actions">
             <button class="button button-ghost" type="button" id="selected-client-message-button" hidden>Message</button>
@@ -540,6 +539,59 @@
             <a href="fwb-coach-privacy.html"><strong>Privacy</strong><span>How GRUNTR Coach handles coaching information</span></a>
           </nav>
         </section>
+
+        <section class="admin-card coach-client-overview" id="coach-client-overview" data-admin-panel="overview" aria-labelledby="coach-client-overview-title" hidden>
+          <h2 class="visually-hidden" id="coach-client-overview-title" tabindex="-1">Client overview</h2>
+          <div class="coach-client-overview-stats">
+            <button type="button" class="coach-client-overview-stat" data-client-mobile-destination="sessions">
+              <span>Sessions left</span>
+              <strong data-client-overview="sessions-left">—</strong>
+              <small data-client-overview="sessions-detail"></small>
+            </button>
+            <button type="button" class="coach-client-overview-stat" data-client-mobile-destination="training-history">
+              <span>Workouts in 30 days</span>
+              <strong data-client-overview="workouts-30">—</strong>
+              <small data-client-overview="last-workout"></small>
+            </button>
+            <button type="button" class="coach-client-overview-stat" data-client-mobile-destination="progress">
+              <span>Starting weight</span>
+              <strong data-client-overview="starting-weight">—</strong>
+              <small>Open Progress for check-ins</small>
+            </button>
+          </div>
+          <div class="coach-client-overview-grid">
+            <section class="coach-client-overview-card" aria-labelledby="coach-client-overview-block-title">
+              <div class="coach-client-overview-card-heading">
+                <h3 id="coach-client-overview-block-title">Current block</h3>
+                <button class="button button-ghost" type="button" data-client-mobile-destination="training">Edit plan</button>
+              </div>
+              <p class="coach-client-overview-strong" data-client-overview="block-title">No program yet</p>
+              <p data-client-overview="block-meta"></p>
+            </section>
+            <section class="coach-client-overview-card" aria-labelledby="coach-client-overview-workouts-title">
+              <div class="coach-client-overview-card-heading">
+                <h3 id="coach-client-overview-workouts-title">Recent workouts</h3>
+                <button class="button button-ghost" type="button" data-client-mobile-destination="training-history">History</button>
+              </div>
+              <div class="training-log-summary-list" id="coach-client-overview-workouts">
+                <p class="empty-state">Choose a client to see recent workouts.</p>
+              </div>
+            </section>
+            <section class="coach-client-overview-card" aria-labelledby="coach-client-overview-note-title">
+              <div class="coach-client-overview-card-heading">
+                <h3 id="coach-client-overview-note-title">Latest note</h3>
+                <button class="button button-ghost" type="button" data-client-mobile-destination="notes">Notes</button>
+              </div>
+              <p class="coach-client-overview-strong" data-client-overview="note-title"></p>
+              <p data-client-overview="note-body">No coach notes yet.</p>
+            </section>
+          </div>
+        </section>
+
+        <nav class="coach-training-subtabs" data-admin-panel="training-nav" aria-label="Training views" hidden>
+          <button type="button" data-client-mobile-destination="training">Plan</button>
+          <button type="button" data-client-mobile-destination="training-history">History</button>
+        </nav>
 
         <section class="admin-card programming-heading-card" data-admin-panel="profile" hidden>
           <div class="admin-section-heading compact-heading">
@@ -1336,6 +1388,6 @@
   <script src="js/apple-health-sync.js?v=1"></script>
   <script src="js/workout-progression.js?v=1"></script>
   <script src="js/coach-workout-corrections.js?v=weight-corrections-1"></script>
-  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1&amp;coach-cleanup=1&amp;today-queue=1"></script>
+  <script src="js/coach-admin.js?v=client-view-shortcut-1&amp;remember-login=1&amp;home-shortcuts=1&amp;approval-notices=1&amp;compact-home=2&amp;unified-activity=1&amp;activity-desk=1&amp;mobile-client-hub=2&amp;home-settings=1&amp;apple-workout=1&amp;viewport-dock=2&amp;apple-health=1&amp;recovery-catalog=1&amp;messages=2&amp;progression=1&amp;invitations=2&amp;exercise-images=1&amp;exercise-cards=1&amp;videos-tab=3&amp;client-added=1&amp;client-name-list=2&amp;weight-corrections=1&amp;password-reset=1&amp;invite-dialog=1&amp;workout-schedule=1&amp;membership-intake=1&amp;client-touch-pick=1&amp;likeness-motion=1&amp;anatomy-images=1&amp;coach-brand=1&amp;activity-comment=3&amp;client-roster=4&amp;fwb-monthly-sessions=2&amp;alex-fitness-history=1&amp;personal-training-sessions=1&amp;workspace-navigation=1&amp;alex-fitness-packs=3&amp;owner-admin=2&amp;spotter-summary=1&amp;signup-queue-link=2&amp;home-default=1&amp;coach-cleanup=1&amp;today-queue=1&amp;client-overview=1"></script>
 </body>
 </html>

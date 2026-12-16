@@ -39,8 +39,23 @@ const coachAdminTabNames = new Set([
   "progress",
   "notes",
   "logs",
-  "sessions"
+  "sessions",
+  "overview",
+  "training",
+  "training-history"
 ]);
+
+// Client views that show several existing panels together.
+const coachClientPanelGroups = Object.freeze({
+  training: ["training-nav", "program", "workouts"],
+  program: ["training-nav", "program", "workouts"],
+  workouts: ["training-nav", "program", "workouts"],
+  "training-history": ["training-nav", "logs"],
+  logs: ["training-nav", "logs"]
+});
+const coachClientMenuAliases = Object.freeze({
+  program: "training", workouts: "training", logs: "training", "training-history": "training"
+});
 
 function requestedCoachAdminTab() {
   const requestedTab = new URLSearchParams(window.location.search).get("tab") || "home";
@@ -995,7 +1010,9 @@ function updateClientViewLink(program = selectedProgram()) {
 function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   const nextTab = coachAdminTabNames.has(tabName) ? tabName : "home";
   const workspace = document.getElementById("coach-admin-workspace");
-  const isClientTool = ["profile", "program", "workouts", "nutrition", "progress", "logs", "notes"].includes(nextTab);
+  const isClientTool = ["overview", "training", "training-history", "profile", "program", "workouts", "nutrition", "progress", "logs", "notes"].includes(nextTab);
+  const visiblePanels = coachClientPanelGroups[nextTab] || [nextTab];
+  const menuTab = coachClientMenuAliases[nextTab] || nextTab;
 
   activeAdminTab = nextTab;
   if (workspace) workspace.dataset.activeTab = nextTab;
@@ -1013,7 +1030,11 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   });
 
   document.querySelectorAll("[data-client-mobile-destination]").forEach((button) => {
-    const isActive = button.dataset.clientMobileDestination === nextTab;
+    const destination = button.dataset.clientMobileDestination;
+    const isActive = button.closest(".coach-training-subtabs")
+      ? destination === nextTab || (destination === "training" && ["program", "workouts"].includes(nextTab)) ||
+        (destination === "training-history" && nextTab === "logs")
+      : !button.closest(".coach-client-overview") && destination === menuTab;
 
     button.classList.toggle("is-active", isActive);
     if (isActive) {
@@ -1024,8 +1045,9 @@ function setAdminTab(tabName, { clientSection = "roster" } = {}) {
   });
 
   document.querySelectorAll("[data-admin-panel]").forEach((panel) => {
-    panel.hidden = panel.dataset.adminPanel !== nextTab;
+    panel.hidden = !visiblePanels.includes(panel.dataset.adminPanel);
   });
+  if (nextTab === "overview") renderClientOverview();
 
   document.querySelectorAll("[data-admin-client-context]").forEach((panel) => {
     panel.hidden = ["notifications", "settings", "home", "inbox", "session-counts"].includes(nextTab);
@@ -4290,7 +4312,45 @@ function renderTrainingLogSummaryList(targetId, logs = [], options = {}) {
   `).join("");
 }
 
+function renderClientOverview() {
+  const panel = document.getElementById("coach-client-overview");
+  if (!panel) return;
+  const program = selectedProgram();
+  const email = normalizeEmail(program?.client_email);
+  const set = (key, value) => {
+    const node = panel.querySelector(`[data-client-overview="${key}"]`);
+    if (node) node.textContent = value;
+  };
+
+  const sessions = sessionSummaryFromProgram(program || {});
+  set("sessions-left", sessions.total > 0 ? String(Math.max(sessions.total - sessions.used, 0)) : "—");
+  set("sessions-detail", sessions.total > 0 ? `${sessions.used} of ${sessions.total} used` : "No package set");
+
+  const workouts = email ? summarizeTrainingLogs(trainingLogs) : [];
+  const recentCount = workouts.filter((workout) => {
+    const daysSince = daysSinceIsoDate(workout.entry_date);
+    return daysSince !== null && daysSince >= 0 && daysSince < 30;
+  }).length;
+  set("workouts-30", email ? String(recentCount) : "—");
+  set("last-workout", workouts[0] ? `Last: ${formatAdminDate(workouts[0].entry_date)}` : "No saved workouts yet");
+  set("starting-weight", program?.starting_weight ? String(program.starting_weight) : "—");
+
+  set("block-title", program?.program_title || "No program yet");
+  set("block-meta", [program?.fitness_goal && `Goal: ${program.fitness_goal}`, program?.focus_target && `Focus: ${program.focus_target}`]
+    .filter(Boolean).join(" · "));
+  set("note-title", program?.coach_note_title || "");
+  set("note-body", program?.coach_note_body || "No coach notes yet.");
+
+  const recentKeys = new Set(workouts.slice(0, 3).map((workout) => workout.history_key));
+  renderTrainingLogSummaryList("coach-client-overview-workouts",
+    email ? trainingLogs.filter((log) => recentKeys.has(coachWorkoutHistorySessionKey(log))) : [], {
+      showClient: false,
+      emptyMessage: email ? "No saved workouts for this client yet." : "Choose a client to see recent workouts."
+    });
+}
+
 function renderSelectedClientTrainingLogs() {
+  renderClientOverview();
   const program = selectedProgram();
   const email = normalizeEmail(program?.client_email);
 
@@ -5033,7 +5093,7 @@ function selectCoachRosterProgram(program) {
   closeClientSuggestions();
   if (selectedProgramId !== program.id) fillForm(program);
   renderClientList();
-  setAdminTab(useMobileClientHub ? "clients" : "profile");
+  setAdminTab(useMobileClientHub ? "clients" : "overview");
   adminStatus("Ready.");
   if (useMobileClientHub) {
     window.requestAnimationFrame(() => {
@@ -7014,8 +7074,9 @@ function handleCoachMobileNavigation() {
       }
       const destination = button.dataset.clientMobileDestination;
       setAdminTab(destination);
+      const firstPanel = (coachClientPanelGroups[destination] || [destination]).find((name) => name !== "training-nav");
       window.requestAnimationFrame(() => {
-        document.querySelector(`[data-admin-panel="${destination}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.querySelector(`[data-admin-panel="${firstPanel}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     });
   });

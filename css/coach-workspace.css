@@ -733,3 +733,29 @@
 :root body .coach-client-platform-tabs button:disabled { opacity: .6; cursor: default; }
 :root body .coach-client-platform-tabs span:empty { display: none; }
 :root body .coach-client-platform-tabs span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+
+/* Client overview and Training sub-tabs */
+:root body .coach-client-overview .visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+:root body .coach-client-overview { display: grid; gap: 16px; }
+:root body .coach-client-overview-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+:root body .coach-client-overview-stat {
+  display: grid; gap: 4px; text-align: left; padding: 14px 16px; min-height: 44px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer;
+}
+:root body .coach-client-overview-stat span, :root body .coach-client-overview-stat small { color: var(--muted); }
+:root body .coach-client-overview-stat strong { font-size: 1.75rem; line-height: 1.1; }
+:root body .coach-client-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+:root body .coach-client-overview-card { display: grid; align-content: start; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; }
+:root body .coach-client-overview-card p { margin: 0; }
+:root body .coach-client-overview-card-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+:root body .coach-client-overview-card-heading h3 { margin: 0; font-size: 1rem; }
+:root body .coach-client-overview-strong { font-weight: 700; }
+:root body .coach-training-subtabs { display: flex; gap: 8px; margin: 0 0 12px; }
+:root body .coach-training-subtabs[hidden] { display: none; }
+:root body .coach-training-subtabs button {
+  min-height: 40px; padding: 6px 16px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+:root body .coach-training-subtabs button[aria-current="page"] { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--brand-primary-ink); }
