@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#f2f4f6">
   <title>GRUNTR Admin</title>
   <link rel="icon" type="image/png" href="/images/gruntr/wave-barbell-light/icon-32.png?v=wave-barbell-1">
-  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=8">
-  <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=4">
+  <link rel="stylesheet" href="/css/gruntr-owner-admin.css?v=9">
+  <link rel="stylesheet" href="/css/coach-spotter-approvals.css?v=5">
 </head>
 <body class="gruntr-owner">
   <a class="owner-skip" href="#owner-main">Skip to workspace</a>
@@ -166,33 +166,73 @@
           <div class="admin-section-heading">
             <div>
               <h2 id="coach-approvals-title" tabindex="-1">Photo approvals</h2>
-              <p>Review Spotter photos before they’re shared.</p>
-            </div>
-            <div class="coach-approval-toolbar">
-              <button class="button button-ghost" type="button" data-spotter-approvals-refresh>Refresh</button>
-              <button class="button button-dark" type="button" data-spotter-screen-photos disabled>Screen photos</button>
-              <button class="button button-dark" type="button" data-spotter-approve-unflagged hidden disabled>Approve all unflagged</button>
+              <p>Review Squad and Spotter photos before they’re shared. Accounts don’t need approval.</p>
             </div>
           </div>
-          <p class="coach-approval-screening-note">AI screening runs in your browser. Batch approval includes photos with no explicit signal.</p>
-          <p class="coach-approvals-status" data-spotter-screening-status role="status" aria-live="polite"></p>
-          <p class="coach-approvals-status" data-spotter-approvals-status role="status" aria-live="polite"></p>
-          <ul class="coach-approvals-queue" data-spotter-approvals-list aria-label="Pending Spotter photos"></ul>
-          <dialog class="coach-approval-dialog" data-spotter-approval-dialog aria-labelledby="coach-approval-title">
-            <div class="coach-approval-dialog-heading">
+          <section class="coach-approvals-source" data-photo-source="squad" aria-labelledby="coach-approvals-squad-title">
+            <div class="admin-section-heading">
               <div>
-                <h3 id="coach-approval-title" data-spotter-approval-title>Review Spotter photo</h3>
-                <p data-spotter-approval-scope></p>
+                <h3 id="coach-approvals-squad-title" tabindex="-1">Squad photos</h3>
+                <p>Profile photos members share in Squad. Others see their emoji until you approve.</p>
               </div>
-              <button class="button button-ghost" type="button" data-spotter-approval-close>Close</button>
+              <div class="coach-approval-toolbar">
+                <button class="button button-ghost" type="button" data-spotter-approvals-refresh>Refresh</button>
+                <button class="button button-dark" type="button" data-spotter-screen-photos disabled>Screen photos</button>
+                <button class="button button-dark" type="button" data-spotter-approve-unflagged hidden disabled>Approve all unflagged</button>
+              </div>
             </div>
-            <p class="coach-approvals-status" data-spotter-approval-status role="status" aria-live="polite"></p>
-            <img class="coach-approval-image" data-spotter-approval-image alt="Spotter photo submitted for review" hidden />
-            <div class="coach-approval-actions">
-              <button class="button button-ghost" type="button" data-spotter-approval-reject disabled>Reject photo</button>
-              <button class="button button-dark" type="button" data-spotter-approval-approve disabled>Approve photo</button>
+            <p class="coach-approval-screening-note">AI screening runs in your browser. Batch approval includes photos with no explicit signal.</p>
+            <p class="coach-approvals-status" data-spotter-screening-status role="status" aria-live="polite"></p>
+            <p class="coach-approvals-status" data-spotter-approvals-status role="status" aria-live="polite"></p>
+            <ul class="coach-approvals-queue" data-spotter-approvals-list aria-label="Pending Squad photos"></ul>
+            <dialog class="coach-approval-dialog" data-spotter-approval-dialog aria-labelledby="coach-approval-squad-dialog-title">
+              <div class="coach-approval-dialog-heading">
+                <div>
+                  <h4 id="coach-approval-squad-dialog-title" data-spotter-approval-title>Review Squad photo</h4>
+                  <p data-spotter-approval-scope></p>
+                </div>
+                <button class="button button-ghost" type="button" data-spotter-approval-close>Close</button>
+              </div>
+              <p class="coach-approvals-status" data-spotter-approval-status role="status" aria-live="polite"></p>
+              <img class="coach-approval-image" data-spotter-approval-image alt="Squad photo submitted for review" hidden />
+              <div class="coach-approval-actions">
+                <button class="button button-ghost" type="button" data-spotter-approval-reject disabled>Reject photo</button>
+                <button class="button button-dark" type="button" data-spotter-approval-approve disabled>Approve photo</button>
+              </div>
+            </dialog>
+          </section>
+          <section class="coach-approvals-source" data-photo-source="spotter" aria-labelledby="coach-approvals-spotter-title">
+            <div class="admin-section-heading">
+              <div>
+                <h3 id="coach-approvals-spotter-title" tabindex="-1">Spotter photos</h3>
+                <p>Profile and gallery photos for Spotter.</p>
+              </div>
+              <div class="coach-approval-toolbar">
+                <button class="button button-ghost" type="button" data-spotter-approvals-refresh>Refresh</button>
+                <button class="button button-dark" type="button" data-spotter-screen-photos disabled>Screen photos</button>
+                <button class="button button-dark" type="button" data-spotter-approve-unflagged hidden disabled>Approve all unflagged</button>
+              </div>
             </div>
-          </dialog>
+            <p class="coach-approval-screening-note">AI screening runs in your browser. Batch approval includes photos with no explicit signal.</p>
+            <p class="coach-approvals-status" data-spotter-screening-status role="status" aria-live="polite"></p>
+            <p class="coach-approvals-status" data-spotter-approvals-status role="status" aria-live="polite"></p>
+            <ul class="coach-approvals-queue" data-spotter-approvals-list aria-label="Pending Spotter photos"></ul>
+            <dialog class="coach-approval-dialog" data-spotter-approval-dialog aria-labelledby="coach-approval-title">
+              <div class="coach-approval-dialog-heading">
+                <div>
+                  <h4 id="coach-approval-title" data-spotter-approval-title>Review Spotter photo</h4>
+                  <p data-spotter-approval-scope></p>
+                </div>
+                <button class="button button-ghost" type="button" data-spotter-approval-close>Close</button>
+              </div>
+              <p class="coach-approvals-status" data-spotter-approval-status role="status" aria-live="polite"></p>
+              <img class="coach-approval-image" data-spotter-approval-image alt="Spotter photo submitted for review" hidden />
+              <div class="coach-approval-actions">
+                <button class="button button-ghost" type="button" data-spotter-approval-reject disabled>Reject photo</button>
+                <button class="button button-dark" type="button" data-spotter-approval-approve disabled>Approve photo</button>
+              </div>
+            </dialog>
+          </section>
         </section>
     </div>
   </main>
@@ -200,7 +240,7 @@
   <script src="/js/supabase-config.js?v=client-session-link-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/coach-spotter-screening.js?v=1"></script>
-  <script src="/js/coach-spotter-approvals.js?v=3"></script>
-  <script src="/js/gruntr-owner-admin.js?v=7"></script>
+  <script src="/js/coach-spotter-approvals.js?v=4"></script>
+  <script src="/js/gruntr-owner-admin.js?v=8"></script>
 </body>
 </html>

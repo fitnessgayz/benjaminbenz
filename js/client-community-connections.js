@@ -41,7 +41,7 @@
     let profile = null, preferences = null, snapshot = null, published = '', busy = false, wallBusy = false;
     let selectedAvatar = 'strength';
     let canCancel = false, squadEpoch = 0, squadReady = false;
-    let acceptedCount = 0, connected = [], photoPath = null, photoMode = 'keep', photoSupported = false;
+    let acceptedCount = 0, connected = [], photoPath = null, photoMode = 'keep', photoSupported = false, photoReview = null;
 
     const socialAPI = root.FWB_COMMUNITY_SOCIAL;
     const socialPanel = document.querySelector('[data-client-dashboard-panel="community"]');
@@ -92,8 +92,11 @@
     function updatePhotoOptions() {
       if (!photoOptions || !photoCurrent) return;
       photoOptions.hidden = !photoSupported;
-      photoCurrent.textContent = photoMode === 'account' ? 'Account photo selected for your next save'
-        : photoMode === 'emoji' || !photoPath ? 'Using an emoji' : 'Using your shared photo';
+      photoCurrent.textContent = photoMode === 'account' ? 'Account photo selected for your next save. Your coach approves it before others see it.'
+        : photoMode === 'emoji' || !photoPath ? 'Using an emoji'
+          : photoReview === 'pending' ? 'Your photo is waiting for coach approval. Others see your emoji until then.'
+            : photoReview === 'rejected' ? 'Your coach didn’t approve this photo. Others see your emoji. Try a different photo.'
+              : 'Using your shared photo';
     }
 
     panel.querySelector('[data-community-use-photo]')?.addEventListener('click', () => {
@@ -103,6 +106,15 @@
       photoMode = 'emoji'; updatePhotoOptions();
     });
 
+    async function photoReviewStatus(requestClient, path) {
+      try {
+        const { data, error } = await requestClient.rpc('community_my_avatar_photo_status');
+        if (error || !Array.isArray(data)) return null;
+        const row = data.find(item => item.path === path);
+        return row ? row.status : null;
+      } catch (_) { return null; }
+    }
+
     async function loadPhoto(requestClient, owner, version) {
       if (!photoOptions || !requestClient.storage || !root.FWB_PROFILE_PHOTO_STORE) return;
       try {
@@ -111,6 +123,8 @@
         photoSupported = !result.error && Array.isArray(result.data);
         const path = photoSupported ? result.data.find(row => row.user_id === owner)?.avatar_photo_path : null;
         photoPath = socialAPI.avatarPath(path, owner) ? path : null;
+        photoReview = photoPath ? await photoReviewStatus(requestClient, photoPath) : null;
+        if (!current(owner, version)) return;
         updatePhotoOptions();
       } catch (_) { if (current(owner, version)) { photoSupported = false; updatePhotoOptions(); } }
     }
@@ -142,6 +156,12 @@
           }
         }
         return result;
+      }
+      if (candidate && userId === owner && client === api) {
+        try {
+          const submitted = await api.rpc('community_submit_avatar_photo', { p_path: candidate, p_display_name: displayName });
+          photoReview = submitted.error ? null : submitted.data;
+        } catch (_) { photoReview = null; }
       }
       if (userId === owner && client === api) {
         photoPath = path;
@@ -557,7 +577,7 @@
         generation++; squadEpoch++; busy = false; squadReady = false; canCancel = false;
         client = nextClient; userId = String(nextUserId || ''); preview = Boolean(isPreview);
         profile = null; preferences = null; snapshot = null; published = ''; wallBusy = false;
-        connected = []; photoPath = null; photoMode = 'keep'; photoSupported = false;
+        connected = []; photoPath = null; photoMode = 'keep'; photoSupported = false; photoReview = null;
         updatePhotoOptions(); updateAcceptedCount([], true);
         social?.configure(client, userId, preview);
         profileEditor.hidden = true; join.hidden = true; member.hidden = true; list.replaceChildren();
