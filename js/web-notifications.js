@@ -135,7 +135,10 @@
   function coachWorkoutDetails(workout) {
     if (!workout) return null;
     return {
-      title: workout.workout_title,
+      // Format only the visible label. The raw title is still used to match activity.
+      title: typeof workout.workout_title === "string"
+        ? workout.workout_title.replace(/^\s*Custom workout\s*·\s*(.+?)\s*·\s*[0-9]{13}-[a-z0-9]{8}\s*$/i, "$1")
+        : workout.workout_title,
       clientName: workout.client_name,
       exerciseCount: workout.exercise_count,
       setCount: workout.set_count

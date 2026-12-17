@@ -40,8 +40,9 @@ test("quick and custom workout logs retain their source after display title form
   assert.equal(isCustom("Lower Body"), false);
 });
 
-test("only a full trailing UUID is stripped; meaningful names and non-UUID suffixes remain", () => {
+test("only recognized internal suffixes are stripped; meaningful names and other suffixes remain", () => {
   const { workoutDisplayTitle: title } = evaluate([]);
+  assert.equal(title("Custom workout · Lower Body A · 1797457946088-abcd1234"), "Lower Body A");
   assert.equal(title("Custom workout · Phase 2 · 12345678"), "Phase 2 · 12345678");
   assert.equal(title("Custom workout · Tempo · 10:11:12.345"), "Tempo · 10:11:12.345");
   assert.equal(title("Custom workout challenge · Week 3"), "Custom Workout Challenge · Week 3");

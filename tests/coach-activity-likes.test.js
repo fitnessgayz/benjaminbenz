@@ -195,6 +195,31 @@ test("coach inbox presents an accessible like control and persists the toggle", 
   assert.match(harness.status.textContent, /Client notified/);
 });
 
+test("coach Feed shows clean web-generated names without merging sessions or changing saved titles", async () => {
+  const { controller, list } = coachHarness({
+    noticeOverrides: { metadata: { session_id: "first-session" } },
+    controllerOptions: { coachWorkoutLogsUrl: () => "/coach-admin.html?tab=logs" }
+  });
+  assert.equal(await controller.init(), true);
+  const first = Object.freeze({
+    workout_title: "Custom workout · Lower Body A · 1797457946088-abcd1234",
+    client_email: "client@example.com", client_name: "Sample Athlete", session_id: "first-session",
+    exercise_count: 7, set_count: 25, completed_at: "2026-10-03T11:00:00Z"
+  });
+  controller.setCoachWorkouts([
+    first,
+    { ...first, session_id: "second-session", workout_title: "Custom workout · Lower Body A · 1797457946090-efgh5678" },
+    { ...first, session_id: "third-session", workout_title: "Phase 2 · Leg Day - 8" }
+  ]);
+  const links = list.children.map((item) => item.children[0]);
+  const names = links.map((link) => link.children.find((child) =>
+    child.className === "coach-activity-workout-heading").children[0].textContent);
+  assert.deepEqual(names, ["Lower Body A", "Lower Body A", "Phase 2 · Leg Day - 8"]);
+  const metrics = links[0].children.find((child) => child.className === "coach-activity-workout-metrics");
+  assert.deepEqual(metrics.children.map((metric) => metric.children[1].textContent), ["7", "25"]);
+  assert.equal(first.workout_title, "Custom workout · Lower Body A · 1797457946088-abcd1234");
+});
+
 test("browser-alert guidance stays in Settings, leaving Activity clear", async () => {
   const { controller, status, settingsStatus } = coachHarness();
   assert.equal(await controller.init(), true);

@@ -324,7 +324,10 @@ function workoutDisplayTitle(value) {
   const isCustom = parts.length > 1 && parts[0].toLowerCase() === "custom workout";
   if (isCustom) parts.shift();
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-  if ((parts.length > 1 || isCustom) && uuid.test(parts.at(-1))) parts.pop();
+  // Web-generated drafts store a timestamp and random suffix rather than a UUID.
+  const generatedWebId = /^[0-9]{13}-[a-z0-9]{8}$/;
+  if (((parts.length > 1 || isCustom) && uuid.test(parts.at(-1))) ||
+      (isCustom && parts.length > 1 && generatedWebId.test(parts.at(-1)))) parts.pop();
   const title = parts.filter(Boolean).join(" · ") || (isCustom ? "Custom Workout" : "Workout");
   return title.split(/(\s+)/).map((word) => {
     if (!word || /[A-Z]/.test(word.slice(1))) return word;
