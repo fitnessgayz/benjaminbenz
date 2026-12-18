@@ -8,13 +8,6 @@
   <script src="/js/client-theme.js?v=system-default-2"></script>
   <title>Set Up Your Account | GRUNTR</title>
   <meta name="description" content="Request a secure GRUNTR account setup link." />
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3FPJMJ4PK"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-P3FPJMJ4PK');
-  </script>
   <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1" />
   <link rel="manifest" href="/client.webmanifest?v=charcoal-2" />
@@ -25,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css?v=client-account-setup-1&amp;electric-gold=2" />
-  <link rel="stylesheet" href="css/login-layout-fix.css?v=mobile-fit-audit-2" />
+  <link rel="stylesheet" href="css/login-layout-fix.css?v=mobile-fit-audit-2&amp;legal=1" />
   <link rel="stylesheet" href="/css/fwb-design-system.css?v=web-app-brand-1&amp;theme=deep-forest-2&amp;electric-gold=2&amp;canvas=2" />
   <link rel="stylesheet" href="/css/fwb-dark-theme.css?v=deep-forest-9" />
   <link rel="stylesheet" href="/css/client-light-theme.css?v=system-default-1" />
@@ -66,7 +59,8 @@
           <input type="email" name="email" placeholder="client@example.com" autocomplete="email" required aria-label="Email" />
         </label>
         <button class="button button-dark" type="submit">Send account setup link</button>
-        <p class="login-status" id="account-setup-status" role="status">We’ll email you a one-time link to create your password and complete your questionnaire.</p>
+        <p class="login-status" id="account-setup-status" role="status">We’ll email you a one-time link to create your password.</p>
+        <p class="login-legal">By continuing, you agree to the <a href="https://gruntr.app/gruntr-terms">Terms of Use</a> and <a href="https://gruntr.app/fwb-training-privacy">Privacy Policy</a>.</p>
       </form>
       <a class="account-setup-back" href="client-login.html">Back to client login</a>
     </section>

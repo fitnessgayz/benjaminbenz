@@ -9,22 +9,6 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#19191b" />
   <script src="js/client-theme.js?v=home-toggle-1"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    // OAuth callback codes must never be included in an analytics page view.
-    const analyticsParams = new URLSearchParams(window.location.search);
-    const healthCallback = (analyticsParams.get('state') || '').startsWith('fwbgh_') &&
-      (analyticsParams.has('code') || analyticsParams.has('error'));
-    if (!healthCallback) {
-      const analyticsScript = document.createElement('script');
-      analyticsScript.async = true;
-      analyticsScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-P3FPJMJ4PK';
-      document.head.appendChild(analyticsScript);
-      gtag('js', new Date());
-      gtag('config', 'G-P3FPJMJ4PK');
-    }
-  </script>
   <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1" />
   <link rel="manifest" href="/client.webmanifest?v=charcoal-2" />
@@ -737,7 +721,7 @@
                 <h4 id="client-dexa-history-title">Uploaded reports</h4>
                 <div class="dexa-report-list" id="client-dexa-report-list"><p class="empty-state">No DEXA reports uploaded yet.</p></div>
               </div>
-              <p class="dexa-privacy-note">Your report is stored privately and processed to extract these fields. Read the <a href="fwb-training-privacy.html" target="_blank" rel="noopener noreferrer">training privacy notice</a>.</p>
+              <p class="dexa-privacy-note">Your report is stored privately and processed to extract these fields. Read the <a href="https://gruntr.app/fwb-training-privacy" target="_blank" rel="noopener noreferrer">training privacy notice</a>.</p>
             </div>
           </section>
 
@@ -1202,12 +1186,12 @@
               <span class="client-settings-shortcut-copy"><strong>Invite a friend</strong></span>
               <span class="client-settings-shortcut-arrow" aria-hidden="true">›</span>
             </button>
-            <a class="client-settings-shortcut" href="fwb-training-privacy.html">
+            <a class="client-settings-shortcut" href="https://gruntr.app/fwb-training-privacy">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
               <span class="client-settings-shortcut-copy"><strong>Privacy policy</strong><small>How GRUNTR protects and uses your data</small></span>
               <span class="client-settings-shortcut-arrow" aria-hidden="true">↗</span>
             </a>
-            <a class="client-settings-shortcut" href="fwb-training-support.html">
+            <a class="client-settings-shortcut" href="https://gruntr.app/fwb-training-support">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 1 1 5.8 1c0 2-3 2-3 4M12 18h.01"/></svg>
               <span class="client-settings-shortcut-copy"><strong>Help &amp; support</strong><small>Contact GRUNTR support</small></span>
               <span class="client-settings-shortcut-arrow" aria-hidden="true">↗</span>
@@ -1483,7 +1467,7 @@
             <p class="google-health-message" data-google-health-message role="status" aria-live="polite" aria-atomic="true"></p>
             <a class="google-health-revoke" data-google-health-revoke href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" hidden>Open Google Account connections</a>
             <button type="button" data-google-health-refresh>Refresh status</button>
-            <p class="google-health-privacy">Disconnecting stops future imports. Previously imported workouts stay in Saved logs. <a href="fwb-training-privacy.html">Read the privacy policy</a>.</p>
+            <p class="google-health-privacy">Disconnecting stops future imports. Previously imported workouts stay in Saved logs. <a href="https://gruntr.app/fwb-training-privacy">Read the privacy policy</a>.</p>
           </article>
           </section>
         </section>
@@ -1503,8 +1487,8 @@
   </main>
 
   <footer class="mobile-site-footer">
-    <span>&copy; <span id="year"></span> Fitness with Benjamin</span>
-    <span>San Francisco &middot; fwb@benjaminbenz.com</span>
+    <span>&copy; <span id="year"></span> Benjamin Benz Ventures LLC</span>
+    <span>San Francisco &middot; support@gruntr.app</span>
   </footer>
 
   <script src="js/script.js?v=physical-card-decks-1&amp;remember-login=1"></script>
