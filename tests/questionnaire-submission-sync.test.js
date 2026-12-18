@@ -23,7 +23,7 @@ function sourceBetween(source, startMarker, endMarker) {
 }
 
 test("loads the authenticated questionnaire dependencies before the site script", () => {
-  const supabaseIndex = questionnaireHtml.indexOf("@supabase/supabase-js@2");
+  const supabaseIndex = questionnaireHtml.indexOf("/js/vendor/supabase-js-2.120.1.min.js");
   const configIndex = questionnaireHtml.indexOf("js/supabase-config.js");
   const scriptIndex = questionnaireHtml.indexOf("js/script.js?v=questionnaire-client-sync-1");
 

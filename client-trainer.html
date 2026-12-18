@@ -2,6 +2,7 @@
 <html lang="en" class="client-app-canvas">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#19191b">
@@ -55,7 +56,7 @@
       </form>
     </dialog>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.80.0"></script>
+  <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
   <script src="/js/client-trainer.js?v=1"></script>
