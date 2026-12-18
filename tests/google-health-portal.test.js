@@ -36,20 +36,9 @@ test("only a Google Health callback opts out of Supabase URL-code detection", ()
 });
 
 test("Google callback URLs never load analytics or send an authorization code in a page view", () => {
-  const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(script);
   assert.match(html, /<meta name="referrer" content="no-referrer"/);
-  for (const search of ["?state=fwbgh_test&code=private-code", "?state=fwbgh_test&error=access_denied", "?tab=notifications"]) {
-    const scripts = [], dataLayer = [];
-    const window = { location: { search }, dataLayer };
-    vm.runInNewContext(script, {
-      window, dataLayer, URLSearchParams,
-      document: { createElement: () => ({}), head: { appendChild: value => scripts.push(value) } }
-    });
-    const callback = search.includes("fwbgh_");
-    assert.equal(scripts.length, callback ? 0 : 1);
-    assert.equal(dataLayer.length, callback ? 0 : 2);
-  }
+  // Google Analytics was removed from the client dashboard (data minimization), so no page view can carry a callback code.
+  assert.doesNotMatch(html, /googletagmanager|gtag\(/);
 });
 
 test("configuring for another client destroys the old controller and opens Settings after consent", async () => {

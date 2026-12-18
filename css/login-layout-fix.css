@@ -89,3 +89,7 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Terms and Privacy agreement under sign-up forms */
+.login-form .login-legal { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: inherit; opacity: .85; }
+.login-form .login-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
