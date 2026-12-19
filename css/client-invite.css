@@ -81,6 +81,7 @@
   width: 42%;
   min-height: 64px;
   padding: 12px 20px 24px;
+  overflow: hidden;
   color: var(--ink);
   background: var(--surface-soft);
   border: 1px solid var(--line);
@@ -99,8 +100,15 @@
 
 .invite-deck-peek-right {
   right: 7%;
-  justify-content: flex-end;
+  justify-content: center;
   transform: rotate(2.5deg);
+}
+
+.invite-deck-peek span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .invite-deck-peek strong {
