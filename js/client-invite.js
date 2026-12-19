@@ -15,6 +15,7 @@ const inviteStepLabels = ["Account", "About your training", "Optional nutrition"
 let passwordFlow = "invite";
 let activeInviteStep = 0;
 let invitePasswordSaved = false;
+let inviteNeedsProfileName = false;
 let inviteSubmitting = false;
 let inviteTouchStartX = null;
 let inviteDraftStorageKey = "";
@@ -368,25 +369,56 @@ async function notifyPasswordCreated() {
   }
 }
 
+function cleanInviteProfileName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name && [...name].length <= 160 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name) &&
+    name.toLowerCase() !== "gruntr member" ? name : "";
+}
+
 async function saveInvitePassword() {
-  if (invitePasswordSaved) return true;
-  if (!validateInvitePassword() || !inviteSupabase) return false;
+  if (invitePasswordSaved && !inviteNeedsProfileName) return true;
+  if (!inviteSupabase || inviteSubmitting) return false;
 
-  setInviteStatus("Saving password...");
-  const { error } = await inviteSupabase.auth.updateUser({ password: inviteField("password").value });
-  if (error) {
-    setInviteStatus(error.message);
+  const updates = {};
+  if (inviteNeedsProfileName) {
+    const field = inviteField("profile_name");
+    const name = cleanInviteProfileName(field?.value);
+    if (!name) {
+      setInviteStatus("Enter your name.");
+      field?.focus();
+      return false;
+    }
+    updates.data = { profile_display_name: name };
+  }
+  const savesPassword = !invitePasswordSaved;
+  if (savesPassword) {
+    if (!validateInvitePassword()) return false;
+    updates.password = inviteField("password").value;
+  }
+
+  inviteSubmitting = true;
+  setInviteStatus(inviteNeedsProfileName ? "Saving your account..." : "Saving password...");
+  try {
+    const { error } = await inviteSupabase.auth.updateUser(updates);
+    if (error) throw error;
+
+    invitePasswordSaved = true;
+    inviteNeedsProfileName = false;
+    const profileName = inviteForm()?.querySelector("[data-invite-profile-name]");
+    if (profileName) profileName.hidden = true;
+    saveInviteDraft();
+    if (savesPassword) await notifyPasswordCreated();
+    if (passwordFlow === "recovery") {
+      setInviteStatus("Password saved. Returning to login...");
+      window.location.href = "client-login.html";
+    }
+    return true;
+  } catch (error) {
+    setInviteStatus(error?.message || "Could not save your account. Try again.");
     return false;
+  } finally {
+    inviteSubmitting = false;
   }
-
-  invitePasswordSaved = true;
-  saveInviteDraft();
-  await notifyPasswordCreated();
-  if (passwordFlow === "recovery") {
-    setInviteStatus("Password saved. Returning to login...");
-    window.location.href = "client-login.html";
-  }
-  return true;
 }
 
 function syncInviteMacroDefaults() {
@@ -574,16 +606,22 @@ async function prepareInviteSession() {
     return;
   }
 
+  const metadata = data.session.user.user_metadata || {};
+  inviteNeedsProfileName = metadata.client_name === "GRUNTR Member" && !cleanInviteProfileName(metadata.profile_display_name);
+  const profileName = form.querySelector("[data-invite-profile-name]");
+  if (profileName) profileName.hidden = !inviteNeedsProfileName;
   form.hidden = false;
   inviteDraftStorageKey = `fwb-client-onboarding-draft:${data.session.user.id}`;
   window.history.replaceState({}, document.title, window.location.pathname);
   if (passwordFlow === "recovery") setInviteRecoveryMode();
   if (passwordFlow === "account-setup") setInviteAccountSetupMode();
-  const restoredStep = restoreInviteDraft();
+  const savedStep = restoreInviteDraft();
+  const restoredStep = inviteNeedsProfileName ? 0 : savedStep;
   renderInviteStep(restoredStep);
   renderInviteMacroTarget();
   setInviteStatus(restoredStep > 0
     ? "Your saved answers were restored from this device."
+    : inviteNeedsProfileName && invitePasswordSaved ? "Enter your name to finish setting up your profile."
     : "Choose a password with at least 8 characters.");
 }
 
@@ -600,7 +638,8 @@ function handleInviteOnboarding() {
   document.getElementById("invite-step-next")?.addEventListener("click", advanceInviteStep);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    saveInviteOnboarding();
+    if (activeInviteStep === inviteSteps.length - 1) saveInviteOnboarding();
+    else advanceInviteStep();
   });
   form.addEventListener("input", (event) => {
     if (event.target.closest('[data-invite-step="macros"], [data-invite-step="fitness"]')) renderInviteMacroTarget();
