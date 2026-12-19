@@ -255,23 +255,19 @@ function updateInviteDeckPeeks() {
   const leftLabel = document.getElementById("invite-deck-left-label");
   const leftState = document.getElementById("invite-deck-left-state");
   const rightLabel = document.getElementById("invite-deck-right-label");
-  const rightState = document.getElementById("invite-deck-right-state");
 
   if (activeInviteStep === 0) {
-    if (leftLabel) leftLabel.textContent = "About your training";
+    if (leftLabel) leftLabel.textContent = "Training";
     if (leftState) leftState.textContent = "Next";
-    if (rightLabel) rightLabel.textContent = "Optional nutrition";
-    if (rightState) rightState.textContent = "Optional";
+    if (rightLabel) rightLabel.textContent = "Nutrition";
   } else if (activeInviteStep === 1) {
     if (leftLabel) leftLabel.textContent = "Account";
     if (leftState) leftState.textContent = "Saved";
     if (rightLabel) rightLabel.textContent = "Macros";
-    if (rightState) rightState.textContent = "Optional";
   } else {
     if (leftLabel) leftLabel.textContent = "Account";
     if (leftState) leftState.textContent = "Saved";
-    if (rightLabel) rightLabel.textContent = "About your training";
-    if (rightState) rightState.textContent = "Saved";
+    if (rightLabel) rightLabel.textContent = "Training";
   }
 }
 
