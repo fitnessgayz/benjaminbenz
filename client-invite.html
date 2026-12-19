@@ -23,10 +23,9 @@
   <meta name="application-name" content="GRUNTR" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=mobile-fit-audit-2&amp;electric-gold=2" />
+    <link rel="stylesheet" href="css/style.css?v=mobile-fit-audit-2&amp;electric-gold=2" />
   <link rel="stylesheet" href="/css/fwb-design-system.css?v=web-app-brand-1&amp;theme=deep-forest-2&amp;electric-gold=2&amp;canvas=2" />
-  <link rel="stylesheet" href="css/client-invite.css?v=gruntr-brand-1" />
+  <link rel="stylesheet" href="css/client-invite.css?v=gruntr-current-look-1" />
 </head>
 <body class="login-page password-access-page">
   <header class="site-header">
@@ -79,17 +78,17 @@
               <div class="invite-fields">
                 <div data-invite-profile-name hidden>
                   <label>
-                    Full name
+                    Full Name
                     <input type="text" name="profile_name" autocomplete="name" maxlength="160" />
                   </label>
                 </div>
                 <label>
-                  New password
-                  <input type="password" name="password" placeholder="New password" autocomplete="new-password" minlength="8" />
+                  New Password
+                  <input type="password" name="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" />
                 </label>
                 <label>
-                  Confirm password
-                  <input type="password" name="confirm_password" placeholder="Confirm password" autocomplete="new-password" minlength="8" />
+                  Confirm Password
+                  <input type="password" name="confirm_password" placeholder="Type it again" autocomplete="new-password" minlength="8" />
                 </label>
               </div>
               <div class="invite-step-actions invite-step-actions-single">
@@ -99,32 +98,32 @@
             </section>
 
             <section class="invite-step" data-invite-step="fitness" aria-labelledby="invite-fitness-title" hidden>
-              <h1 id="invite-fitness-title">About your training</h1>
+              <h1 id="invite-fitness-title">About Your Training</h1>
               <div class="invite-field-grid">
                 <label>
                   Height
                   <input type="text" name="height" placeholder="5 ft 10 in" autocomplete="off" />
                 </label>
                 <label>
-                  Current weight
+                  Current Weight
                   <span class="invite-input-unit"><input type="number" name="current_weight" placeholder="175" inputmode="decimal" min="60" max="700" /><em>lb</em></span>
                 </label>
               </div>
               <label>
-                Body fat (optional)
+                Body Fat (Optional)
                 <span class="invite-input-unit"><input type="number" name="body_fat" placeholder="18" inputmode="decimal" min="2" max="70" step="0.1" /><em>%</em></span>
               </label>
               <fieldset class="invite-choice-group">
-                <legend>What is your primary goal?</legend>
+                <legend>What Is Your Primary Goal?</legend>
                 <div class="invite-choice-grid invite-goal-grid">
-                  <label><input type="radio" name="fitness_goal" value="Lose fat" /><span>Lose fat</span></label>
-                  <label><input type="radio" name="fitness_goal" value="Build muscle" /><span>Build muscle</span></label>
-                  <label><input type="radio" name="fitness_goal" value="Get stronger" /><span>Get stronger</span></label>
-                  <label><input type="radio" name="fitness_goal" value="Move better" /><span>Move better</span></label>
+                  <label><input type="radio" name="fitness_goal" value="Lose fat" /><span>Lose Fat</span></label>
+                  <label><input type="radio" name="fitness_goal" value="Build muscle" /><span>Build Muscle</span></label>
+                  <label><input type="radio" name="fitness_goal" value="Get stronger" /><span>Get Stronger</span></label>
+                  <label><input type="radio" name="fitness_goal" value="Move better" /><span>Move Better</span></label>
                 </div>
               </fieldset>
               <fieldset class="invite-choice-group">
-                <legend>Training days per week</legend>
+                <legend>Training Days per Week</legend>
                 <div class="invite-choice-grid invite-days-grid">
                   <label><input type="radio" name="training_days" value="1" /><span>1</span></label>
                   <label><input type="radio" name="training_days" value="2" /><span>2</span></label>
@@ -137,7 +136,7 @@
               </fieldset>
               <div class="invite-fields invite-compact-fields">
                 <label>
-                  Training experience
+                  Training Experience
                   <select name="training_experience">
                     <option value="">Select an option</option>
                     <option value="Beginner">Beginner</option>
@@ -146,7 +145,7 @@
                   </select>
                 </label>
                 <label>
-                  Available equipment
+                  Available Equipment
                   <select name="available_equipment">
                     <option value="">Select an option</option>
                     <option value="Full gym">Full gym</option>
@@ -156,7 +155,7 @@
                   </select>
                 </label>
                 <label>
-                  Injuries or limitations
+                  Injuries or Limitations
                   <textarea name="limitations" placeholder="Anything your coach should know?" rows="2"></textarea>
                 </label>
               </div>
@@ -167,18 +166,18 @@
             </section>
 
             <section class="invite-step" data-invite-step="macros" aria-labelledby="invite-macros-title" hidden>
-              <h1 id="invite-macros-title">Optional nutrition</h1>
+              <h1 id="invite-macros-title">Optional Nutrition</h1>
               <fieldset class="invite-macro-choice">
-                <legend><span>Would you like an estimated calorie</span><span>and macro target?</span></legend>
+                <legend><span>Want an estimated calorie </span><span>and macro target?</span></legend>
                 <div class="invite-segmented-control">
                   <label><input type="radio" name="wants_macros" value="yes" checked /><span>Yes</span></label>
-                  <label><input type="radio" name="wants_macros" value="no" /><span>Not now</span></label>
+                  <label><input type="radio" name="wants_macros" value="no" /><span>Not Now</span></label>
                 </div>
               </fieldset>
               <div id="invite-macro-fields">
                 <div class="invite-field-grid">
                   <label>
-                    Nutrition goal
+                    Nutrition Goal
                     <select name="nutrition_goal">
                       <option value="fat_loss">Fat loss</option>
                       <option value="muscle_gain">Build muscle</option>
@@ -191,7 +190,7 @@
                     <input type="number" name="nutrition_age" placeholder="35" inputmode="numeric" min="13" max="100" />
                   </label>
                   <label>
-                    Sex for calculation
+                    Sex for Calculation
                     <select name="nutrition_sex">
                       <option value="">Select</option>
                       <option value="male">Male</option>
@@ -199,14 +198,14 @@
                     </select>
                   </label>
                   <label>
-                    Workouts per week
+                    Workouts per Week
                     <select name="nutrition_workouts">
                       <option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
                       <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7+</option>
                     </select>
                   </label>
                   <label>
-                    Daily movement
+                    Daily Movement
                     <select name="nutrition_movement">
                       <option value="mostly_sitting">Mostly sitting</option>
                       <option value="mixed" selected>Mixed</option>
@@ -214,7 +213,7 @@
                     </select>
                   </label>
                   <label>
-                    Training intensity
+                    Training Intensity
                     <select name="nutrition_intensity">
                       <option value="light">Light</option>
                       <option value="moderate" selected>Moderate</option>
@@ -223,7 +222,7 @@
                   </label>
                 </div>
                 <div class="invite-macro-target" id="invite-macro-target" aria-live="polite">
-                  <strong>Your starting target</strong>
+                  <strong>Your Starting Target</strong>
                   <div>
                     <span><b id="invite-calories">—</b><small>Calories</small></span>
                     <span><b id="invite-protein">—</b><small>Protein</small></span>
@@ -234,7 +233,7 @@
               </div>
               <div class="invite-step-actions">
                 <button class="button invite-secondary-button" type="button" data-invite-back>Back</button>
-                <button class="button invite-primary-button" type="submit">Finish setup</button>
+                <button class="button invite-primary-button" type="submit">Finish Setup</button>
               </div>
               <small>You can update these later in Nutrition.</small>
             </section>
@@ -251,6 +250,6 @@
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="js/supabase-config.js"></script>
   <script src="js/auth-session.js?v=remember-login-2"></script>
-  <script src="js/client-invite.js?v=signup-name-1"></script>
+  <script src="js/client-invite.js?v=gruntr-current-look-1"></script>
 </body>
 </html>

@@ -602,3 +602,290 @@
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------
+   GRUNTR current app look (Dec 2026): flat, San Francisco, 3 colors
+   (dark greys, GRUNTR blue, coral for accents only), rounded but
+   minimal. No tilted cards, outlines, shadows or uppercase labels.
+   ------------------------------------------------------------------ */
+:root.client-app-canvas.gruntr-setup-canvas {
+  --surface: #1d2026;
+  --surface-soft: #262a31;
+  --border: #3a3f47;
+  --control-border: #3a3f47;
+  --text-muted: #a3a9b2;
+  --muted: var(--text-muted);
+  --line: var(--border);
+  --paper: transparent;
+  --gruntr-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+:root.client-app-canvas.gruntr-setup-canvas[data-client-theme="light"] {
+  --surface: #ffffff;
+  --surface-soft: #eceef1;
+  --border: #d4d8de;
+  --control-border: #c3c8cf;
+}
+
+.gruntr-setup-canvas body.password-access-page,
+.gruntr-setup-canvas body.password-access-page :is(h1, h2, p, label, legend, input, select, textarea, button, small, strong, span, a) {
+  font-family: var(--gruntr-font);
+}
+
+.gruntr-setup-canvas .password-access-page .site-header {
+  min-height: 60px;
+  padding-block: 10px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.gruntr-setup-canvas .password-access-page .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.gruntr-setup-canvas .password-access-page .brand img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  background: transparent;
+  border-radius: 0;
+}
+
+.gruntr-setup-canvas .password-access-page .brand strong {
+  display: inline;
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.gruntr-setup-canvas .password-access-page .login-link {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.gruntr-setup-canvas .invite-access {
+  width: min(440px, calc(100% - 40px));
+  padding: 28px 0 calc(40px + env(safe-area-inset-bottom));
+}
+
+.gruntr-setup-canvas .invite-deck-peek,
+.gruntr-setup-canvas .invite-pagination,
+.gruntr-setup-canvas .invite-deck-brand {
+  display: none;
+}
+
+.gruntr-setup-canvas .invite-deck-shell {
+  padding-top: 0;
+}
+
+.gruntr-setup-canvas .invite-deck {
+  gap: 18px;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none !important;
+}
+
+.gruntr-setup-canvas .invite-deck .kicker.invite-step-count {
+  order: 0;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+}
+
+.gruntr-setup-canvas .invite-progress {
+  gap: 6px;
+  margin-top: -10px;
+}
+
+.gruntr-setup-canvas .invite-progress span {
+  height: 4px;
+  background: var(--surface-soft);
+}
+
+.gruntr-setup-canvas .invite-progress span.is-complete,
+.gruntr-setup-canvas .invite-progress span.is-active {
+  background: var(--brand-primary);
+}
+
+.gruntr-setup-canvas .invite-deck-navigation {
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  margin: -6px -8px -4px;
+}
+
+.gruntr-setup-canvas .invite-deck-navigation strong {
+  color: var(--ink);
+  font-size: .95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.gruntr-setup-canvas .invite-step-arrow {
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+  font-size: 1.7rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.gruntr-setup-canvas .invite-step {
+  gap: 16px;
+}
+
+.gruntr-setup-canvas .invite-step h1 {
+  margin-top: 6px;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -.02em;
+  text-transform: none;
+}
+
+.gruntr-setup-canvas .invite-step-copy {
+  margin: -6px 0 4px;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.gruntr-setup-canvas .invite-step label,
+.gruntr-setup-canvas .invite-choice-group legend,
+.gruntr-setup-canvas .invite-macro-choice legend {
+  gap: 7px;
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.gruntr-setup-canvas .invite-macro-choice legend span {
+  display: inline;
+}
+
+:root.gruntr-setup-canvas .invite-step :is(input:not([type="radio"]), select, textarea) {
+  min-height: 50px;
+  padding: 12px 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+:root.gruntr-setup-canvas .invite-step :is(input, textarea)::placeholder {
+  color: var(--muted);
+  font-weight: 400;
+  opacity: .8;
+}
+
+:root.gruntr-setup-canvas .invite-step :is(input:not([type="radio"]), select, textarea):focus {
+  border-color: var(--brand-primary);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--brand-primary);
+}
+
+.gruntr-setup-canvas .invite-choice-grid span,
+.gruntr-setup-canvas .invite-segmented-control span {
+  min-height: 46px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 8px;
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.gruntr-setup-canvas .invite-days-grid span {
+  font-size: .95rem;
+}
+
+.gruntr-setup-canvas .invite-segmented-control {
+  padding: 4px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 10px;
+}
+
+.gruntr-setup-canvas .invite-segmented-control span {
+  min-height: 40px;
+  background: transparent;
+}
+
+.gruntr-setup-canvas .invite-macro-target {
+  padding: 16px;
+  background: var(--surface);
+  border-radius: 10px;
+}
+
+.gruntr-setup-canvas .invite-macro-target > strong {
+  color: var(--ink);
+  font-size: .95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.gruntr-setup-canvas .invite-macro-target b {
+  font-weight: 700;
+}
+
+.gruntr-setup-canvas .invite-macro-target small {
+  font-size: .75rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.gruntr-setup-canvas .invite-step-actions .button {
+  min-height: 52px;
+  border-radius: 10px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: none;
+}
+
+.gruntr-setup-canvas .invite-secondary-button {
+  background: var(--surface);
+  border-color: var(--surface);
+}
+
+.gruntr-setup-canvas .invite-step > small {
+  font-size: .8rem;
+  font-weight: 400;
+}
+
+@media (max-width: 620px) {
+  .gruntr-setup-canvas .invite-access {
+    width: calc(100% - 32px);
+    padding-top: 22px;
+  }
+
+  .gruntr-setup-canvas .invite-deck {
+    gap: 16px;
+    padding: 0;
+  }
+
+  .gruntr-setup-canvas .invite-step h1 {
+    font-size: 1.9rem;
+  }
+}
+
+.gruntr-setup-canvas .invite-choice-group legend,
+.gruntr-setup-canvas .invite-macro-choice legend {
+  display: block;
+  padding: 0;
+  margin-bottom: 8px;
+}
