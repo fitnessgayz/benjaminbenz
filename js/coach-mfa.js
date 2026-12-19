@@ -20,8 +20,8 @@
   const style = document.createElement("style");
   style.textContent = `
     html.coach-mfa-locked body > :not(#coach-mfa-gate) { visibility: hidden !important; }
-    #coach-mfa-gate { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
-      padding: 24px; background: #121212; color: #f4f4f4; font: 16px/1.45 system-ui, -apple-system, sans-serif; }
+    #coach-mfa-gate { position: fixed; inset: 0; z-index: 2147483000; display: grid; justify-items: center; align-items: safe center;
+      padding: 24px; overflow-y: auto; background: #121212; color: #f4f4f4; font: 16px/1.45 system-ui, -apple-system, sans-serif; }
     #coach-mfa-gate .mfa-card { width: min(420px, 100%); background: #1d1d1d; border: 1px solid #333;
       border-radius: 16px; padding: 28px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
     #coach-mfa-gate h1 { font-size: 22px; margin: 0 0 8px; }
@@ -36,6 +36,8 @@
       font-size: 16px; font-weight: 600; cursor: pointer; }
     #coach-mfa-gate .mfa-primary { background: #d8f34a; color: #111; }
     #coach-mfa-gate .mfa-secondary { background: transparent; color: #c9c9c9; border: 1px solid #444; }
+    #coach-mfa-gate .mfa-link { display: block; text-align: center; padding: 12px; border-radius: 10px; margin: 4px 0 10px;
+      background: #d8f34a; color: #111; font-weight: 600; text-decoration: none; }
     #coach-mfa-gate .mfa-status { min-height: 1.4em; margin-top: 10px; color: #ffb4a8; }
   `;
   document.head.append(style);
@@ -56,7 +58,7 @@
     document.getElementById("coach-mfa-gate")?.remove();
   }
 
-  function showGate({ title, intro, qr, secret, onVerify }) {
+  function showGate({ title, intro, qr, secret, uri, onVerify }) {
     document.getElementById("coach-mfa-gate")?.remove();
     const status = element("p", { className: "mfa-status", role: "status" });
     const input = element("input", {
@@ -70,12 +72,23 @@
       element("h1", { textContent: title }),
       element("p", { textContent: intro })
     ]);
+    if (uri && /^otpauth:\/\//.test(uri)) {
+      card.append(element("a", { href: uri, className: "mfa-link", textContent: "Set up on this phone" }),
+        element("p", { textContent: "On a phone, tap the button to add FWB Coach to Apple Passwords or your authenticator app, then come back and enter the code. On a computer, scan the QR code with your phone." }));
+    }
     if (qr) card.append(element("img", { src: qr, alt: "QR code for your authenticator app" }));
-    if (secret) card.append(element("p", { textContent: "Or enter this key by hand:" }), element("code", { textContent: secret }));
+    if (secret) {
+      const copy = element("button", { type: "button", className: "mfa-secondary", textContent: "Copy setup key" });
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(secret); copy.textContent = "Copied"; }
+        catch (_error) { copy.textContent = "Press and hold the key above to copy it"; }
+      });
+      card.append(element("p", { textContent: "Or add this setup key by hand:" }), element("code", { textContent: secret }), copy);
+    }
     card.append(form, status, signOut);
     const gate = element("div", { id: "coach-mfa-gate", role: "dialog", ariaModal: "true" }, [card]);
     document.body.append(gate);
-    input.focus();
+    if (!qr) input.focus();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -149,9 +162,10 @@
     }
     showGate({
       title: "Turn on two-step sign-in",
-      intro: "Admin pages now need a code from an authenticator app (Apple Passwords, Google Authenticator, 1Password or similar). Scan this code, then enter the 6 digits it shows.",
+      intro: "Admin pages now need a code from an authenticator app (Apple Passwords, Google Authenticator, 1Password or similar). Set it up once, then enter the 6 digits it shows.",
       qr: enrolled.totp.qr_code,
       secret: enrolled.totp.secret,
+      uri: enrolled.totp.uri,
       onVerify: (code) => verify(enrolled.id, code)
     });
   }
