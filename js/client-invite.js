@@ -11,7 +11,7 @@ const inviteSupabase = inviteConfigured && window.supabase
     })
   : null;
 const inviteSteps = ["account", "fitness", "macros"];
-const inviteStepLabels = ["Account", "About your training", "Optional nutrition"];
+const inviteStepLabels = ["Account", "About You", "Nutrition"];
 let passwordFlow = "invite";
 let activeInviteStep = 0;
 let invitePasswordSaved = false;
@@ -546,15 +546,15 @@ function setInviteRecoveryMode() {
   const heading = document.getElementById("invite-title");
   const copy = form?.querySelector('[data-invite-step="account"] .invite-step-copy');
   const button = form?.querySelector("[data-invite-continue]");
-  if (heading) heading.textContent = "Reset password";
+  if (heading) heading.textContent = "Reset Password";
   if (copy) copy.textContent = "Choose a new password for your account.";
-  if (button) button.textContent = "Save password";
+  if (button) button.textContent = "Save Password";
 }
 
 function setInviteAccountSetupMode() {
   const heading = document.getElementById("invite-title");
   const copy = inviteForm()?.querySelector('[data-invite-step="account"] .invite-step-copy');
-  if (heading) heading.textContent = "Create your account";
+  if (heading) heading.textContent = "Create Your Account";
   if (copy) copy.textContent = "Choose a password, then tell your coach about your goals.";
 }
 
