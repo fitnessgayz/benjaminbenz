@@ -1,0 +1,18 @@
+:root.client-app-canvas.gruntr-auth {
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.gruntr-auth-help {
+  margin: 0;
+  color: var(--ink);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.gruntr-auth-help a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .17em;
+}
