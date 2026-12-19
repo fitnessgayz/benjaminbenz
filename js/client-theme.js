@@ -7,9 +7,9 @@
   function savedChoice() {
     try {
       const value = window.localStorage.getItem(key);
-      return choices.has(value) ? value : "system";
+      return choices.has(value) ? value : "dark";
     } catch (_) {
-      return "system";
+      return "dark";
     }
   }
 
