@@ -132,7 +132,9 @@ serve(async (request) => {
   if (value(body.website, 100)) return Object.hasOwn(body, "inviteToken")
     ? reply(request, { inviteAccepted: true }) : accepted();
 
-  const name = value(body.name, 120);
+  // Published mobile builds send only an email for public sign-up.
+  const emailOnlySignup = Object.keys(body).length === 1 && Object.hasOwn(body, "email");
+  const name = emailOnlySignup ? "GRUNTR Member" : value(body.name, 120);
   const email = value(body.email, 180).toLowerCase();
   const phone = value(body.phone, 60);
   const goals = value(body.goals, 2000);
