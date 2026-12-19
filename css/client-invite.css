@@ -897,3 +897,19 @@
   padding: 0;
   margin-bottom: 8px;
 }
+
+/* Review fixes: field outlines at 3:1+ against the page, and the shared
+   design-system !important radius/font rules pointed at GRUNTR values. */
+:root.client-app-canvas.gruntr-setup-canvas {
+  --control-border: #6b7380;
+  --ui-radius: 8px;
+  --font-ui: var(--gruntr-font);
+}
+
+:root.client-app-canvas.gruntr-setup-canvas[data-client-theme="light"] {
+  --control-border: #7d8590;
+}
+
+:root.gruntr-setup-canvas body .invite-step-actions .button {
+  border-radius: 10px !important;
+}
