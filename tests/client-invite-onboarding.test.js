@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "client-invite.html"), "utf8");
@@ -39,6 +40,79 @@ test("keeps password recovery on the account card and skips onboarding", () => {
   assert.match(script, /if \(passwordFlow === "recovery"\) \{[\s\S]*?window\.location\.href = "client-login\.html"/);
   assert.match(script, /form\?\.classList\.add\("is-recovery"\)/);
   assert.match(styles, /\.invite-onboarding\.is-recovery \.invite-deck-peek/);
+});
+
+async function inviteAccount({ metadata, draft, search = "", updateError } = {}) {
+  const nameControl = { value: "", focus() { this.focused = true; } };
+  const nameField = { hidden: true };
+  const password = { value: "sample-password" };
+  const fields = { profile_name: nameControl, password, confirm_password: password };
+  const status = {};
+  const updates = [];
+  const form = {
+    classList: { add() {} },
+    elements: { namedItem: (name) => fields[name] },
+    querySelector: (selector) => selector === "[data-invite-profile-name]" ? nameField : null,
+    querySelectorAll: () => [],
+    addEventListener() {}
+  };
+  const session = { access_token: "fixture", user: { id: "example", user_metadata: metadata } };
+  const context = vm.createContext({
+    URLSearchParams,
+    fetch: async () => {},
+    document: { getElementById: (id) => ({ "client-invite-form": form, "client-invite-status": status }[id]) },
+    window: {
+      FWB_SUPABASE_CONFIG: { url: "https://example.invalid", anonKey: "test" },
+      FWB_AUTH_SESSION: { storage: {} },
+      location: { search, hash: "", pathname: "/client-invite.html" },
+      history: { replaceState() {} },
+      localStorage: { getItem: () => JSON.stringify(draft || null), setItem() {} },
+      supabase: { createClient: () => ({ auth: {
+        getSession: async () => ({ data: { session } }),
+        updateUser: async (attributes) => {
+          updates.push(JSON.parse(JSON.stringify(attributes)));
+          return { error: updates.length === 1 ? updateError : null };
+        }
+      } }) }
+    }
+  });
+  await vm.runInContext(script.replace(/prepareInviteSession\(\);\s*handleInviteOnboarding\(\);/, "prepareInviteSession();"), context);
+  return { context, nameControl, nameField, status, updates,
+    save: () => vm.runInContext("saveInvitePassword()", context) };
+}
+
+test("email-only signup collects and saves a name as part of the password setup", async () => {
+  assert.match(html, /data-invite-profile-name hidden[\s\S]*?name="profile_name" autocomplete="name"/);
+  const { nameControl, nameField, status, updates, save } = await inviteAccount({ metadata: { client_name: "GRUNTR Member" } });
+  assert.equal(nameField.hidden, false);
+  assert.equal(await save(), false);
+  assert.equal(status.textContent, "Enter your name.");
+  assert.equal(nameControl.focused, true);
+  assert.deepEqual(updates, []);
+  nameControl.value = "  José Smith  ";
+  assert.equal(await save(), true);
+  assert.deepEqual(updates, [{ data: { profile_display_name: "José Smith" }, password: "sample-password" }]);
+});
+
+test("a saved draft still requires the missing name and retries without resetting the password", async () => {
+  const { context, nameControl, updates, save } = await inviteAccount({
+    metadata: { client_name: "GRUNTR Member" },
+    draft: { version: 1, accountComplete: true, activeStep: 2, fields: {} },
+    updateError: { message: "Try again" }
+  });
+  assert.equal(vm.runInContext("activeInviteStep", context), 0);
+  nameControl.value = "Member Name";
+  assert.equal(await save(), false);
+  assert.equal(await save(), true);
+  assert.deepEqual(updates, Array(2).fill({ data: { profile_display_name: "Member Name" } }));
+});
+
+test("accounts that already have a name keep the standard password recovery form", async () => {
+  const { context, nameField, updates, save } = await inviteAccount({ metadata: { client_name: "Kai" }, search: "?type=recovery" });
+  assert.equal(nameField.hidden, true);
+  assert.equal(await save(), true);
+  assert.deepEqual(updates, [{ password: "sample-password" }]);
+  assert.equal(vm.runInContext("window.location.href", context), "client-login.html");
 });
 
 test("saves fitness answers and only writes calculated macros when requested", () => {
