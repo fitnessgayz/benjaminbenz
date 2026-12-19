@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" class="client-app-canvas">
+<html lang="en" class="client-app-canvas gruntr-setup-canvas">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-8ZPzZi3vODQFK6LZqDJPs9Nw2CvCS0YopYrQffoyJiE=' https://www.googletagmanager.com; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#19191b" />
+  <meta name="theme-color" content="#15171b" data-light-theme-color="#f4f3ee" />
   <script src="/js/client-theme.js?v=system-default-2"></script>
   <title>Accept Your Invitation | GRUNTR</title>
   <meta name="description" content="Set up or recover your GRUNTR access." />
@@ -15,8 +15,8 @@
     gtag('js', new Date());
     gtag('config', 'G-P3FPJMJ4PK');
   </script>
-  <link rel="icon" type="image/png" sizes="32x32" href="/images/gruntr/wave-barbell-dark/icon-32.png?v=wave-barbell-1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/images/gruntr/wave-barbell-dark/icon-180.png?v=wave-barbell-1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/images/gruntr/coach-charcoal/mark-dark.png?v=1" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/images/gruntr/coach-charcoal/mark-dark.png?v=1" />
   <link rel="manifest" href="/client.webmanifest?v=charcoal-2" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="GRUNTR" />
@@ -25,15 +25,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css?v=mobile-fit-audit-2&amp;electric-gold=2" />
-  <link rel="stylesheet" href="css/client-invite.css?v=account-setup-flow-1" />
   <link rel="stylesheet" href="/css/fwb-design-system.css?v=web-app-brand-1&amp;theme=deep-forest-2&amp;electric-gold=2&amp;canvas=2" />
-  <link rel="stylesheet" href="/css/fwb-dark-theme.css?v=deep-forest-9" />
-  <link rel="stylesheet" href="/css/client-light-theme.css?v=system-default-1" />
+  <link rel="stylesheet" href="css/client-invite.css?v=gruntr-brand-1" />
 </head>
 <body class="login-page password-access-page">
   <header class="site-header">
     <a class="brand" href="index.html#top" aria-label="GRUNTR">
-      <img src="/images/gruntr/wave-barbell-dark/icon-192.png?v=wave-barbell-1" alt="" width="42" height="42" data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png?v=wave-barbell-1" data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png?v=wave-barbell-1" /> <strong>GRUNTR</strong>
+      <img src="/images/gruntr/coach-charcoal/logo-transparent.png?v=1" alt="" width="42" height="42" data-light-icon="/images/gruntr/coach-charcoal/logo-transparent-light.png?v=1" data-dark-icon="/images/gruntr/coach-charcoal/logo-transparent.png?v=1" /> <strong>GRUNTR</strong>
     </a>
     <nav class="nav-links" aria-label="Primary navigation">
       <a href="index.html#training">Training</a>
@@ -62,7 +60,7 @@
           </div>
 
           <div class="invite-deck" id="invite-deck">
-            <div class="invite-deck-brand" aria-hidden="true">GRUNTR</div>
+            <img class="invite-deck-brand" src="/images/gruntr/coach-charcoal/logo-transparent.png?v=1" alt="" width="54" height="54" data-light-icon="/images/gruntr/coach-charcoal/logo-transparent-light.png?v=1" data-dark-icon="/images/gruntr/coach-charcoal/logo-transparent.png?v=1" />
             <p class="kicker invite-step-count" id="invite-step-count">Step 1 of 3</p>
             <div class="invite-progress" aria-hidden="true">
               <span data-invite-progress="0"></span>

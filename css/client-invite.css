@@ -1,3 +1,48 @@
+:root.client-app-canvas.gruntr-setup-canvas {
+  --canvas: #15171b;
+  --surface: #1e2229;
+  --surface-soft: #2c313a;
+  --ink: #f4f3ee;
+  --text-muted: #b7bfca;
+  --border: #414853;
+  --control-border: #737d8d;
+  --brand-primary: #37a6ff;
+  --brand-primary-ink: #101820;
+  --secondary-accent: var(--brand-primary);
+  --focus: var(--brand-primary);
+  background: var(--canvas);
+}
+
+:root.client-app-canvas.gruntr-setup-canvas[data-client-theme="light"] {
+  color-scheme: light;
+  --canvas: #f4f3ee;
+  --surface: #fff;
+  --surface-soft: #edf0f3;
+  --ink: #15171b;
+  --text-muted: #475364;
+  --border: #ccd3dc;
+  --control-border: #68788a;
+  --brand-primary: #145989;
+  --brand-primary-ink: #fff;
+  --danger: #a34434;
+  --shadow-soft: 0 8px 28px rgb(21 23 27 / 10%);
+}
+
+.gruntr-setup-canvas body.password-access-page {
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+.password-access-page .site-header {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.password-access-page .login-link,
+.password-access-page .login-link.is-current {
+  color: var(--brand-primary);
+}
+
 .invite-access {
   width: min(680px, calc(100% - 40px));
   min-height: calc(100svh - 72px);
@@ -17,6 +62,10 @@
   gap: 18px;
 }
 
+.invite-onboarding[hidden] {
+  display: none;
+}
+
 .invite-deck-shell {
   position: relative;
   padding-top: 42px;
@@ -32,8 +81,8 @@
   width: 42%;
   min-height: 64px;
   padding: 12px 20px 24px;
-  color: #34383f;
-  background: #fbfbf8;
+  color: var(--ink);
+  background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 18px 18px 0 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .05);
@@ -74,7 +123,7 @@
   padding: clamp(20px, 4vw, 30px);
   overflow: hidden;
   background: var(--paper);
-  border: 1px solid rgba(0, 0, 0, .1);
+  border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .12);
   touch-action: pan-y;
@@ -99,16 +148,11 @@
 }
 
 .invite-deck-brand {
-  display: grid;
+  display: block;
   width: 54px;
   height: 54px;
-  place-items: center;
   margin: 0 auto;
-  color: var(--black);
-  background: var(--lime);
-  border-radius: 50%;
-  font-size: .92rem;
-  font-weight: 900;
+  object-fit: contain;
 }
 
 .invite-step-count {
@@ -124,16 +168,16 @@
 
 .invite-progress span {
   height: 9px;
-  background: #e2e3df;
+  background: var(--line);
   border-radius: 999px;
 }
 
 .invite-progress span.is-complete {
-  background: #2d3137;
+  background: color-mix(in srgb, var(--brand-primary) 60%, var(--surface));
 }
 
 .invite-progress span.is-active {
-  background: var(--lime);
+  background: var(--brand-primary);
 }
 
 .invite-deck-navigation {
@@ -144,7 +188,7 @@
 }
 
 .invite-deck-navigation strong {
-  color: #4d535b;
+  color: var(--muted);
   font-size: .88rem;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -155,7 +199,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  color: #30343a;
+  color: var(--ink);
   background: transparent;
   font: inherit;
   font-size: 2rem;
@@ -180,7 +224,7 @@
 .invite-step h1 {
   max-width: none;
   margin: 0;
-  color: var(--black);
+  color: var(--ink);
   font-size: clamp(2.35rem, 8vw, 4.5rem);
   line-height: .88;
   overflow-wrap: normal;
@@ -206,7 +250,7 @@
   display: grid;
   gap: 7px;
   margin: 0;
-  color: var(--black);
+  color: var(--ink);
   font-size: .86rem;
   font-weight: 900;
 }
@@ -223,16 +267,15 @@
   overflow-wrap: anywhere;
 }
 
-.invite-step input,
-.invite-step select,
-.invite-step textarea {
+:root.gruntr-setup-canvas .invite-step :is(input:not([type="radio"]), select, textarea) {
   min-height: 48px;
   padding: 11px 13px;
+  border-color: var(--control-border);
   border-radius: 10px;
-  background: #fbfbf8;
+  background: var(--surface-soft);
 }
 
-.invite-step textarea {
+:root.gruntr-setup-canvas .invite-step textarea {
   min-height: 74px;
 }
 
@@ -306,8 +349,8 @@
   min-height: 44px;
   place-items: center;
   padding: 8px 5px;
-  color: #373b40;
-  background: #fbfbf8;
+  color: var(--ink);
+  background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 9px;
   font-size: .7rem;
@@ -318,14 +361,14 @@
 
 .invite-choice-grid input:checked + span,
 .invite-segmented-control input:checked + span {
-  color: var(--black);
-  background: var(--lime);
-  border-color: var(--lime);
+  color: var(--brand-primary-ink);
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
 }
 
 .invite-choice-grid input:focus-visible + span,
 .invite-segmented-control input:focus-visible + span {
-  outline: 3px solid rgba(40, 120, 255, .3);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -333,7 +376,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 5px;
-  background: #f4f4ef;
+  background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -355,13 +398,13 @@
   display: grid;
   gap: 14px;
   padding: 18px;
-  color: var(--paper);
-  background: #1d201d;
+  color: var(--ink);
+  background: var(--surface-soft);
   border-radius: 12px;
 }
 
 .invite-macro-target > strong {
-  color: var(--lime);
+  color: var(--brand-primary);
   font-size: .72rem;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -377,7 +420,7 @@
   gap: 4px;
   min-width: 0;
   padding: 0 8px;
-  border-right: 1px solid rgba(255, 255, 255, .18);
+  border-right: 1px solid var(--line);
   text-align: center;
 }
 
@@ -396,7 +439,7 @@
 }
 
 .invite-macro-target small {
-  color: rgba(255, 255, 255, .68);
+  color: var(--muted);
   font-size: .56rem;
   font-weight: 900;
   letter-spacing: .04em;
@@ -420,15 +463,15 @@
 }
 
 .invite-primary-button {
-  color: var(--black);
-  background: var(--lime);
-  border: 1px solid var(--lime);
+  color: var(--brand-primary-ink);
+  background: var(--brand-primary);
+  border: 1px solid var(--brand-primary);
 }
 
 .invite-secondary-button {
-  color: var(--black);
-  background: var(--paper);
-  border: 1px solid var(--black);
+  color: var(--ink);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
 }
 
 .invite-step > small {
@@ -450,12 +493,12 @@
 .invite-pagination span {
   width: 9px;
   height: 9px;
-  background: #bfc0bc;
+  background: var(--line);
   border-radius: 50%;
 }
 
 .invite-pagination span.is-active {
-  background: var(--lime);
+  background: var(--brand-primary);
 }
 
 .invite-panel > .login-status {
@@ -507,7 +550,6 @@
   .invite-deck-brand {
     width: 46px;
     height: 46px;
-    font-size: .8rem;
   }
 
   .invite-step h1 {
