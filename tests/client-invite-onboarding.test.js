@@ -32,7 +32,7 @@ test("presents account, fitness, and optional macro cards as one onboarding deck
   assert.match(script, /addEventListener\("touchstart"/);
   assert.match(script, /if \(distance < -55\) advanceInviteStep\(\)/);
   assert.match(html, /Welcome to GRUNTR/);
-  assert.match(script, /"About your training", "Optional nutrition"/);
+  assert.match(script, /"Account", "About You", "Nutrition"/);
   assert.match(html, /name="wants_macros" value="yes" checked/);
 });
 
