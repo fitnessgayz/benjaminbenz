@@ -154,7 +154,8 @@
     "20261130191748_gruntr_trainer_parq_requests.sql",
     "20261130193655_gruntr_client_profile_coach.sql",
     "20261201205953_gruntr_member_invites.sql",
-    "20261205053000_coach_client_devices.sql"
+    "20261205053000_coach_client_devices.sql",
+    "20261226073000_restore_exercises_turned_off_dec_11.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,
@@ -14018,6 +14019,7 @@
     },
     {
       "name": "Neutral-Grip Machine Row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/neutral-grip-machine-row.webp"
     },
     {
@@ -14120,6 +14122,7 @@
     },
     {
       "name": "Shoulder Press",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/shoulder-press.webp"
     },
     {
@@ -14144,6 +14147,7 @@
     },
     {
       "name": "Glute Builder Hip Thrust",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/glute-builder-hip-thrust.webp"
     },
     {
@@ -14334,6 +14338,7 @@
     },
     {
       "name": "Ankle knee-to-wall rocks",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/ankle-knee-to-wall-rocks.webp"
     },
     {
@@ -14441,6 +14446,7 @@
     },
     {
       "name": "Heavy seated calf / soleus raise",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/heavy-seated-calf-soleus-raise.webp"
     },
     {
@@ -14725,6 +14731,7 @@
     },
     {
       "name": "Glute Bridge with Pause",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/glute-bridge-with-pause.webp"
     },
     {
@@ -14737,6 +14744,7 @@
     },
     {
       "name": "Hip Adduction",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/hip-adduction.webp"
     },
     {
@@ -14847,6 +14855,7 @@
     },
     {
       "name": "Kickback -  leg extension machine",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/kickback-leg-extension-machine.webp"
     },
     {
@@ -14878,6 +14887,7 @@
     },
     {
       "name": "Deadlift glute builder",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/deadlift-glute-builder.webp"
     },
     {
@@ -15056,6 +15066,7 @@
     },
     {
       "name": "Chest Supported Row Machine",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-21/chest-supported-row-machine.webp"
     },
     {
@@ -15253,6 +15264,7 @@
     },
     {
       "name": "Single arm row",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/single-arm-row.webp"
     },
     {
@@ -15290,6 +15302,7 @@
     },
     {
       "name": "Push-Up (stop 2 reps before failure)",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/push-up-stop-2-reps-before-failure.webp"
     },
     {
@@ -15362,10 +15375,12 @@
     },
     {
       "name": "overhead tricept",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/overhead-tricept.webp"
     },
     {
       "name": "Tricep ext",
+      "active": false,
       "imageUrl": "https://qukdfjeupjhpthfbaonv.supabase.co/storage/v1/object/public/exercise-images/anatomy/2026-11-23/tricep-ext.webp"
     },
     {
