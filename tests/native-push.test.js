@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 import test from "node:test";
 
@@ -39,9 +40,9 @@ test("native jobs are scoped to the notification owner and active FWB iOS device
   assert.match(migration, /device\.user_id = notification\.user_id/);
 });
 
-test("native push payloads use generic copy and never load message bodies", () => {
+test("native push payloads start from generic copy and never load message bodies", () => {
   assert.doesNotMatch(worker, /notification_body|message_body|\.body\b/);
-  assert.match(worker, /alert: safeAlert\(job\.notification_kind, job\.notification_title, job\.bundle_identifier\)/);
+  assert.match(worker, /let alert = safeAlert\(job\.notification_kind, job\.notification_title, job\.bundle_identifier\)/);
   assert.match(worker, /notification_id: job\.notification_id/);
 });
 
@@ -79,4 +80,85 @@ test("invalid APNs device tokens are deactivated", () => {
   assert.match(worker, /DeviceTokenNotForTopic/);
   assert.match(worker, /Unregistered/);
   assert.match(worker, /update\(\{ is_active: false \}\)/);
+});
+
+// Runs the whole worker with a made-up database and a made-up Apple server.
+async function deliver(overrides = {}, { key = null, lookupFails = false, settings = null } = {}) {
+  const { privateKey } = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pem = Buffer.from(await webcrypto.subtle.exportKey("pkcs8", privateKey)).toString("base64");
+  const job = {
+    queue_id: 1, notification_id: "notice-1", device_id: "device-1", user_id: "member-1", device_token: "token-1",
+    environment: "production", bundle_identifier: "com.benjaminbenz.fwb", notification_kind: "general",
+    notification_title: "Alex Wants to Join Your Squad", notification_created_at: new Date().toISOString(),
+    notification_read_at: null, attempts: 1, ...overrides
+  };
+  const lookups = [];
+  const sent = [];
+  const createClient = () => ({
+    rpc: async (name) => ({ data: name === "fwb_push_config" ? { fwb_push_worker_token: "worker" } : [job], error: null }),
+    from: (table) => ({
+      update: () => ({ eq: async () => ({ error: null }) }),
+      select: (columns) => ({
+        eq: (column, value) => ({
+          maybeSingle: async () => {
+            if (table === "fwb_notification_settings") return { data: settings, error: null };
+            lookups.push({ table, columns, column, value });
+            return lookupFails ? { data: null, error: { message: "down" } } : { data: { web_dedupe_key: key }, error: null };
+          }
+        })
+      })
+    })
+  });
+  const env = { APNS_TEAM_ID: "team", APNS_KEY_ID: "key", APNS_PRIVATE_KEY: pem };
+  let handler;
+  vm.runInNewContext(stripTypeScriptTypes(worker.replace(/^import .*$/m, "")), {
+    createClient, Response, TextEncoder, Uint8Array, crypto: webcrypto, btoa, atob,
+    Deno: { env: { get: (name) => env[name] }, serve: (callback) => { handler = callback; } },
+    fetch: async (url, options) => { sent.push(JSON.parse(options.body)); return new Response(null, { status: 200 }); }
+  });
+  const response = await handler(new Request("https://worker.test", { method: "POST", headers: { Authorization: "Bearer worker" } }));
+  assert.equal(response.status, 200);
+  return { sent, lookups };
+}
+
+const generic = { title: "GRUNTR notification", body: "Open GRUNTR to view your update." };
+
+test("Squad requests and partner invites show the sender's name", async () => {
+  const request = await deliver({}, { key: "squad-request:1" });
+  assert.deepEqual(request.sent[0].aps.alert, { title: "Alex Wants to Join Your Squad", body: "Open GRUNTR to accept or decline." });
+  assert.deepEqual(request.lookups, [{ table: "client_notifications", columns: "web_dedupe_key", column: "id", value: "notice-1" }]);
+  const invite = await deliver({ notification_title: "Alex Invited You to Train Together" }, { key: "partnered_workout:1" });
+  assert.deepEqual(invite.sent[0].aps.alert, { title: "Alex Invited You to Train Together", body: "Open GRUNTR to see the program." });
+});
+
+test("every other notification keeps its generic alert", async () => {
+  for (const [overrides, options] of [
+    [{}, { key: "weekly-coaching:1" }],
+    [{}, { key: null }],
+    [{}, { key: "partnered_workout:1" }],
+    [{}, { lookupFails: true }],
+    [{ notification_title: "PRIVATE title" }, { key: "squad-request:1" }],
+    [{ notification_title: "New Squad request" }, { key: "squad-request:1" }],
+    [{ notification_title: "Partnered Workout invitation" }, { key: "partnered_workout:1" }]
+  ]) {
+    assert.deepEqual((await deliver(overrides, options)).sent[0].aps.alert, generic);
+  }
+  const coachApp = await deliver({ bundle_identifier: "com.benjaminbenz.fwbcoach" }, { key: "squad-request:1" });
+  assert.equal(coachApp.sent[0].aps.alert.title, "FWB Training notification");
+  const message = await deliver({ notification_kind: "client_message" }, { key: "squad-request:1" });
+  assert.equal(message.sent[0].aps.alert.title, "New client message");
+  assert.equal(message.lookups.length, 0);
+});
+
+test("named alerts still respect push settings and read notices", async () => {
+  assert.equal((await deliver({}, { key: "squad-request:1", settings: { push_enabled: false } })).sent.length, 0);
+  assert.equal((await deliver({}, { key: "squad-request:1", settings: { categories: { general: false } } })).sent.length, 0);
+  assert.equal((await deliver({ notification_read_at: new Date().toISOString() }, { key: "squad-request:1" })).sent.length, 0);
+});
+
+test("a 60-character name fits and the phone's hidden-preview setting is left alone", async () => {
+  const title = `${"A".repeat(60)} Invited You to Train Together`;
+  const { sent } = await deliver({ notification_title: title }, { key: "partnered_workout:1" });
+  assert.equal(sent[0].aps.alert.title, title);
+  assert.deepEqual(Object.keys(sent[0].aps).sort(), ["alert", "badge", "sound"]);
 });
