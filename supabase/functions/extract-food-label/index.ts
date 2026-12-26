@@ -510,6 +510,11 @@ async function publishFoodLabel(
   return jsonResponse(request, { food: foodLibraryResult(saved as JsonRecord) });
 }
 
+function positiveLimit(name: string, fallback: number) {
+  const parsed = Number(Deno.env.get(name) || fallback);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
 serve(async (request) => {
   if (!requestOriginIsAllowed(request)) {
     return jsonResponse(request, { error: "Origin is not allowed." }, 403);
@@ -544,6 +549,23 @@ serve(async (request) => {
 
   const contentType = request.headers.get("Content-Type") || "";
   if (contentType.toLowerCase().startsWith("multipart/form-data")) {
+    // Each photo read calls OpenAI, so every account gets a daily allowance
+    // (smaller for accounts younger than 7 days) to stop bot accounts draining it.
+    if (!serviceRoleKey) {
+      return jsonResponse(request, { error: "Food-label reading is not available right now." }, 503);
+    }
+    const usageClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+    const { data: allowed, error: usageError } = await usageClient.rpc("consume_food_label_extraction", {
+      p_user_id: user.id,
+      p_daily_limit: positiveLimit("FOOD_LABEL_DAILY_LIMIT", 20),
+      p_new_account_daily_limit: positiveLimit("FOOD_LABEL_NEW_ACCOUNT_DAILY_LIMIT", 5)
+    });
+    if (usageError) {
+      return jsonResponse(request, { error: "Food-label reading is not available right now." }, 503);
+    }
+    if (allowed !== true) {
+      return jsonResponse(request, { error: "You've reached today's food-label limit. Try again tomorrow." }, 429);
+    }
     return extractFoodLabel(request);
   }
 
