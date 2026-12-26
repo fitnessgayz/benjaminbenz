@@ -134,7 +134,8 @@ serve(async (request) => {
   if (value(body.website, 100)) return Object.hasOwn(body, "inviteToken")
     ? reply(request, { inviteAccepted: true }) : accepted();
 
-  // Older app builds send only an email. Current apps add a birthday, and the
+  // Older app builds send only an email. Released apps add a birthday, newer
+  // ones send ageConfirmed: true from the "I'm 18 or older" checkbox, and the
   // gruntr.app form also adds a security-check token. None of them send a name.
   const namelessFields = ["email", "ageConfirmed", "dateOfBirth", "turnstileToken", "website", "referralCode"];
   const emailOnlySignup = Object.hasOwn(body, "email") && Object.keys(body).every((key) => namelessFields.includes(key));
@@ -143,6 +144,10 @@ serve(async (request) => {
   const hasBirthday = Object.hasOwn(body, "dateOfBirth") && body.dateOfBirth !== null;
   if (hasBirthday && !adultBirthday(body.dateOfBirth)) {
     return reply(request, { error: "GRUNTR is for adults 18 and older." }, 403);
+  }
+  const confirmsAdult = Object.hasOwn(body, "ageConfirmed");
+  if (confirmsAdult && body.ageConfirmed !== true) {
+    return reply(request, { error: "Confirm that you’re 18 or older." }, 403);
   }
   const phone = value(body.phone, 60);
   const goals = value(body.goals, 2000);
@@ -181,7 +186,7 @@ serve(async (request) => {
     data: { client_name: name, client_email: email, gruntr_public_signup_claim: claim }
   });
   if (inviteError?.code === "email_exists") return accepted();
-  if (!inviteError && hasBirthday && invited?.user) {
+  if (!inviteError && (hasBirthday || confirmsAdult) && invited?.user) {
     await admin.auth.admin.updateUserById(invited.user.id, {
       app_metadata: { ...invited.user.app_metadata, gruntr_adult_verified_at: new Date().toISOString() }
     });

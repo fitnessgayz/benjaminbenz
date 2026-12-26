@@ -140,3 +140,21 @@ test("under-18 and invalid birthdays never create an account", async () => {
     assert.equal(rpcCalls.length + emails.length, 0);
   }
 });
+
+test("the 18+ checkbox can sign up and marks the account as an adult", async () => {
+  const { send, emails, updates } = edge();
+  assert.equal((await send({ email, ageConfirmed: true }, null)).status, 200);
+  assert.equal(emails.length, 1);
+  assert.ok(updates[0].change.app_metadata.gruntr_adult_verified_at);
+  assert.equal(updates[0].change.app_metadata.provider, "email");
+});
+
+test("an unticked checkbox or an under-18 birthday beside it never creates an account", async () => {
+  const birthday = `${new Date().getUTCFullYear() - 17}-01-01`;
+  for (const extra of [{ ageConfirmed: false }, { ageConfirmed: "true" }, { ageConfirmed: null },
+    { ageConfirmed: true, dateOfBirth: birthday }]) {
+    const { send, rpcCalls, emails } = edge();
+    assert.equal((await send({ email, ...extra }, null)).status, 403);
+    assert.equal(rpcCalls.length + emails.length, 0);
+  }
+});
