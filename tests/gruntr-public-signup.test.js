@@ -8,9 +8,18 @@ const vm = require("node:vm");
 const source = readFileSync(path.join(__dirname, "../supabase/functions/request-client-access/index.ts"), "utf8");
 const handlerSource = stripTypeScriptTypes(source.replace(/^import[^\n]+\n/gm, ""));
 
-function edge({ reservation = "reserved", inviteError = null } = {}) {
+const functionFile = (name) => path.join(__dirname, "../supabase/functions/request-client-access", name);
+let verifySignupTurnstile;
+let adultBirthday;
+test.before(async () => {
+  ({ verifySignupTurnstile } = await import(functionFile("turnstile.mjs")));
+  ({ adultBirthday } = await import(functionFile("signup-age-policy.mjs")));
+});
+
+function edge({ reservation = "reserved", inviteError = null, env = () => "test", challenge = null } = {}) {
   const rpcCalls = [];
   const emails = [];
+  const updates = [];
   let handle;
   const admin = {
     rpc: async (name, args) => {
@@ -20,13 +29,16 @@ function edge({ reservation = "reserved", inviteError = null } = {}) {
     },
     auth: { admin: { inviteUserByEmail: async (email, options) => {
       emails.push({ email, options });
-      return { error: inviteError };
-    } } }
+      return inviteError ? { data: { user: null }, error: inviteError }
+        : { data: { user: { id: "user-1", app_metadata: { provider: "email" } } }, error: null };
+    }, updateUserById: async (id, change) => { updates.push({ id, change }); return { error: null }; } } }
   };
   vm.runInNewContext(handlerSource, {
     serve: (listener) => { handle = listener; },
     createClient: () => admin,
-    Deno: { env: { get: () => "test" } },
+    Deno: { env: { get: env } },
+    verifySignupTurnstile, adultBirthday,
+    fetch: async () => ({ ok: true, json: async () => challenge }),
     crypto, TextEncoder, Response
   });
   const signup = (extra = {}) => handle(new Request("https://example.invalid/signup", {
@@ -34,7 +46,10 @@ function edge({ reservation = "reserved", inviteError = null } = {}) {
     headers: { Origin: "https://gruntr.app" },
     body: JSON.stringify({ name: "Sample Member", email: "MEMBER@example.invalid", ...extra })
   }));
-  return { signup, rpcCalls, emails };
+  const send = (body, origin = "https://gruntr.app") => handle(new Request("https://example.invalid/signup", {
+    method: "POST", headers: origin ? { Origin: origin } : {}, body: JSON.stringify(body)
+  }));
+  return { signup, send, rpcCalls, emails, updates };
 }
 
 test("public signup sends an email setup invitation using a bound claim", async () => {
@@ -80,4 +95,48 @@ test("one-use member links still use the existing invite reservation", async () 
   assert.equal((await result.json()).inviteAccepted, true);
   assert.equal(rpcCalls[0].name, "reserve_gruntr_member_invite");
   assert.equal(emails.length, 0);
+});
+
+// These are the exact request shapes the released apps and gruntr.app send. None includes a name.
+const email = "member@example.invalid";
+
+test("older app builds can sign up with only an email", async () => {
+  const { send, emails, updates } = edge();
+  assert.equal((await send({ email }, null)).status, 200);
+  assert.equal(emails.length, 1);
+  assert.equal(updates.length, 0);
+});
+
+test("the current App Store build can sign up with an email and birthday", async () => {
+  const { send, emails, updates } = edge();
+  assert.equal((await send({ email, dateOfBirth: "1965-04-12" }, null)).status, 200);
+  assert.equal(emails.length, 1);
+  assert.equal(updates[0].id, "user-1");
+  assert.ok(updates[0].change.app_metadata.gruntr_adult_verified_at);
+  assert.equal(updates[0].change.app_metadata.provider, "email");
+});
+
+test("the gruntr.app form can sign up with a birthday and a passed security check", async () => {
+  const body = { email, dateOfBirth: "1990-01-01", turnstileToken: "token", website: "" };
+  const passed = edge({ challenge: { success: true, action: "signup", hostname: "gruntr.app" } });
+  assert.equal((await passed.send(body)).status, 200);
+  assert.equal(passed.emails.length, 1);
+  const failed = edge({ challenge: { success: false } });
+  assert.equal((await failed.send(body)).status, 403);
+  assert.equal(failed.emails.length, 0);
+});
+
+test("the web security check can be required without affecting the apps", async () => {
+  const env = (key) => key === "GRUNTR_TURNSTILE_ENFORCE_WEB" ? "true" : "test";
+  assert.equal((await edge({ env }).send({ email })).status, 403);
+  assert.equal((await edge({ env }).send({ email }, null)).status, 200);
+});
+
+test("under-18 and invalid birthdays never create an account", async () => {
+  const year = new Date().getUTCFullYear();
+  for (const dateOfBirth of [`${year - 17}-01-01`, "1990-02-31", "1899-12-31", "", 5]) {
+    const { send, rpcCalls, emails } = edge();
+    assert.equal((await send({ email, dateOfBirth }, null)).status, 403);
+    assert.equal(rpcCalls.length + emails.length, 0);
+  }
 });

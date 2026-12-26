@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
+import { verifySignupTurnstile } from "./turnstile.mjs";
+import { adultBirthday } from "./signup-age-policy.mjs";
 
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
@@ -132,10 +134,16 @@ serve(async (request) => {
   if (value(body.website, 100)) return Object.hasOwn(body, "inviteToken")
     ? reply(request, { inviteAccepted: true }) : accepted();
 
-  // Published mobile builds send only an email for public sign-up.
-  const emailOnlySignup = Object.keys(body).length === 1 && Object.hasOwn(body, "email");
+  // Older app builds send only an email. Current apps add a birthday, and the
+  // gruntr.app form also adds a security-check token. None of them send a name.
+  const namelessFields = ["email", "ageConfirmed", "dateOfBirth", "turnstileToken", "website", "referralCode"];
+  const emailOnlySignup = Object.hasOwn(body, "email") && Object.keys(body).every((key) => namelessFields.includes(key));
   const name = emailOnlySignup ? "GRUNTR Member" : value(body.name, 120);
   const email = value(body.email, 180).toLowerCase();
+  const hasBirthday = Object.hasOwn(body, "dateOfBirth") && body.dateOfBirth !== null;
+  if (hasBirthday && !adultBirthday(body.dateOfBirth)) {
+    return reply(request, { error: "GRUNTR is for adults 18 and older." }, 403);
+  }
   const phone = value(body.phone, 60);
   const goals = value(body.goals, 2000);
   if (name.length < 2 || name.length > 120 || email.length > 180 ||
@@ -145,6 +153,12 @@ serve(async (request) => {
 
   if (Object.hasOwn(body, "inviteToken")) {
     return await redeemMemberInvite(request, admin, value(body.inviteToken, 64), email, name);
+  }
+  const webOrigin = origin === "https://gruntr.app" || origin === "https://www.gruntr.app";
+  const requireWebChallenge = webOrigin && Deno.env.get("GRUNTR_TURNSTILE_ENFORCE_WEB") === "true";
+  if ((requireWebChallenge || Object.hasOwn(body, "turnstileToken")) &&
+      !await verifySignupTurnstile(fetch, Deno.env.get("GRUNTR_TURNSTILE_SECRET"), value(body.turnstileToken, 2048))) {
+    return reply(request, { error: "Complete the security check and try again." }, 403);
   }
   const referral = Object.hasOwn(body, "referralCode") ? value(body.referralCode, 32) : null;
   const invalidReferral = () => reply(request, { error: "Invite link is invalid.", code: "invalid_referral_code" }, 400);
@@ -162,10 +176,15 @@ serve(async (request) => {
   if (state === "check_email") return accepted();
   if (state !== "reserved") return unavailable();
 
-  const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo: "https://benjaminbenz.com/client-invite.html",
     data: { client_name: name, client_email: email, gruntr_public_signup_claim: claim }
   });
   if (inviteError?.code === "email_exists") return accepted();
+  if (!inviteError && hasBirthday && invited?.user) {
+    await admin.auth.admin.updateUserById(invited.user.id, {
+      app_metadata: { ...invited.user.app_metadata, gruntr_adult_verified_at: new Date().toISOString() }
+    });
+  }
   return inviteError ? unavailable() : accepted();
 });
