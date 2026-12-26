@@ -91,6 +91,19 @@ function safeAlert(kind: string, storedTitle: string, bundleIdentifier: string) 
   return { title, body };
 }
 
+// Only these two notices may show a member's name on the Lock Screen. Both keys
+// are written by database triggers, and the title must match their wording.
+function squadAlert(dedupeKey: string, storedTitle: string) {
+  const title = (storedTitle || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (dedupeKey.startsWith("squad-request:") && title.endsWith(" Wants to Join Your Squad")) {
+    return { title, body: "Open GRUNTR to accept or decline." };
+  }
+  if (dedupeKey.startsWith("partnered_workout:") && title.endsWith(" Invited You to Train Together")) {
+    return { title, body: "Open GRUNTR to see the program." };
+  }
+  return null;
+}
+
 function retryDelay(attempts: number) {
   return Math.min(60, Math.max(2, 2 ** Math.max(attempts, 1))) * 60_000;
 }
@@ -153,6 +166,16 @@ Deno.serve(async (request) => {
       continue;
     }
 
+    let alert = safeAlert(job.notification_kind, job.notification_title, job.bundle_identifier);
+    if (job.notification_kind === "general" && job.bundle_identifier === "com.benjaminbenz.fwb") {
+      // If this lookup fails, the generic alert still goes out.
+      const { data: notice } = await admin.from("client_notifications")
+        .select("web_dedupe_key")
+        .eq("id", job.notification_id)
+        .maybeSingle();
+      alert = squadAlert(String(notice?.web_dedupe_key || ""), job.notification_title) || alert;
+    }
+
     const host = job.environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
     let response: Response;
     try {
@@ -168,7 +191,7 @@ Deno.serve(async (request) => {
         },
         body: JSON.stringify({
           aps: {
-            alert: safeAlert(job.notification_kind, job.notification_title, job.bundle_identifier),
+            alert,
             sound: "default",
             badge: 1
           },
