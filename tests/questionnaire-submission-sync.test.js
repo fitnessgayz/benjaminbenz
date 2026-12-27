@@ -22,14 +22,12 @@ function sourceBetween(source, startMarker, endMarker) {
   return source.slice(start, end);
 }
 
-test("loads the authenticated questionnaire dependencies before the site script", () => {
-  const supabaseIndex = questionnaireHtml.indexOf("/js/vendor/supabase-js-2.120.1.min.js");
-  const configIndex = questionnaireHtml.indexOf("js/supabase-config.js");
-  const scriptIndex = questionnaireHtml.indexOf("js/script.js?v=questionnaire-client-sync-1");
-
-  assert.ok(supabaseIndex >= 0);
-  assert.ok(configIndex > supabaseIndex);
-  assert.ok(scriptIndex > configIndex);
+test("the public questionnaire is retired and collects nothing", () => {
+  assert.doesNotMatch(questionnaireHtml, /<(?:form|input|textarea|select)\b/);
+  assert.doesNotMatch(questionnaireHtml, /script\.google\.com|js\/script\.js/);
+  assert.match(questionnaireHtml, /This questionnaire is no longer available/);
+  assert.match(questionnaireHtml, /name="robots" content="noindex"/);
+  assert.match(questionnaireHtml, /href="mailto:fwb@benjaminbenz\.com/);
 });
 
 test("sends one browser-generated submission ID to Google and the private client copy", () => {

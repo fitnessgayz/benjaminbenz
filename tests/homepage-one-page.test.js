@@ -16,7 +16,7 @@ test("puts the personal training page at the root and points app visitors to GRU
   assert.doesNotMatch(homepage, /id="home-login-form"|supabase-config\.js/);
   assert.match(homepage, /href="https:\/\/gruntr\.app\/">GRUNTR/);
   assert.match(homepage, /href="fwb-training-privacy\.html"/);
-  assert.match(homepage, /href="questionnaire\.html">Fitness questionnaire/);
+  assert.match(homepage, /href="mailto:fwb@benjaminbenz\.com[^"]*">Email Benjamin/);
   for (const name of ["Personal Training", "Online Coaching", "Hybrid Coaching"]) {
     assert.ok(homepage.includes(name));
   }
