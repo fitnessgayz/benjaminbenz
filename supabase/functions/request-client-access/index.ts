@@ -160,8 +160,14 @@ serve(async (request) => {
     return await redeemMemberInvite(request, admin, value(body.inviteToken, 64), email, name);
   }
   const webOrigin = origin === "https://gruntr.app" || origin === "https://www.gruntr.app";
+  // The apps run the same invisible check in a hidden web view. Builds without
+  // it send no token, so the app switch stays off until few people use them.
+  const appRequest = !origin;
+  const sentChallenge = Object.hasOwn(body, "turnstileToken");
+  console.log(JSON.stringify({ event: "signup_challenge", source: webOrigin ? "web" : appRequest ? "app" : "other", token: sentChallenge }));
   const requireWebChallenge = webOrigin && Deno.env.get("GRUNTR_TURNSTILE_ENFORCE_WEB") === "true";
-  if ((requireWebChallenge || Object.hasOwn(body, "turnstileToken")) &&
+  const requireAppChallenge = appRequest && Deno.env.get("GRUNTR_TURNSTILE_ENFORCE_APPS") === "true";
+  if ((requireWebChallenge || requireAppChallenge || sentChallenge) &&
       !await verifySignupTurnstile(fetch, Deno.env.get("GRUNTR_TURNSTILE_SECRET"), value(body.turnstileToken, 2048))) {
     return reply(request, { error: "Complete the security check and try again." }, 403);
   }

@@ -158,3 +158,30 @@ test("an unticked checkbox or an under-18 birthday beside it never creates an ac
     assert.equal(rpcCalls.length + emails.length, 0);
   }
 });
+
+test("apps can send the security check token and pass", async () => {
+  const challenge = { success: true, action: "signup", hostname: "gruntr.app" };
+  const { send, emails } = edge({ challenge });
+  const result = await send({ email: "member@example.invalid", ageConfirmed: true, turnstileToken: "app-token" }, null);
+  assert.equal(result.status, 200);
+  assert.equal(emails.length, 1);
+});
+
+test("a failed app security check never creates an account", async () => {
+  const challenge = { success: false };
+  const { send, emails } = edge({ challenge });
+  const result = await send({ email: "member@example.invalid", ageConfirmed: true, turnstileToken: "bad" }, null);
+  assert.equal(result.status, 403);
+  assert.equal(emails.length, 0);
+});
+
+test("app builds without the check keep signing up until the app switch is on", async () => {
+  const off = edge();
+  assert.equal((await off.send({ email: "member@example.invalid", ageConfirmed: true }, null)).status, 200);
+  const on = edge({ env: (key) => key === "GRUNTR_TURNSTILE_ENFORCE_APPS" ? "true" : "test" });
+  const blocked = await on.send({ email: "member@example.invalid", ageConfirmed: true }, null);
+  assert.equal(blocked.status, 403);
+  assert.equal(on.emails.length, 0);
+  const web = await on.send({ email: "member@example.invalid", ageConfirmed: true });
+  assert.equal(web.status, 200);
+});
