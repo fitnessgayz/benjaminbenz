@@ -938,6 +938,21 @@ async function extractReport(
     return jsonResponse(request, { error: "Unsupported DEXA report file format. Upload a PDF, JPEG, or PNG." }, 415);
   }
 
+  // Each read calls OpenAI, so every account gets a small daily allowance.
+  // A real person rarely uploads more than one DEXA scan a month.
+  const dailyLimit = Math.max(1, Math.floor(Number(Deno.env.get("DEXA_DAILY_LIMIT") || 5)) || 5);
+  const { data: allowed, error: allowanceError } = await adminClient.rpc("consume_daily_allowance", {
+    p_feature: "dexa_extract",
+    p_subject: userId,
+    p_daily_limit: dailyLimit
+  });
+  if (allowanceError) {
+    return jsonResponse(request, { error: "DEXA report reading is not available right now." }, 503);
+  }
+  if (allowed !== true) {
+    return jsonResponse(request, { error: "You've reached today's DEXA report limit. Try again tomorrow." }, 429);
+  }
+
   const originalFilename = sanitizedFilename(body.original_filename, mimeType);
   const prepared = await prepareReport(
     adminClient,
