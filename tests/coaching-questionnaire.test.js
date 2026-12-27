@@ -13,7 +13,8 @@ test("the coaching questionnaire is unlisted, untracked, and hidden until its li
   assert.match(page, /<meta name="robots" content="noindex, nofollow, noarchive"/);
   assert.match(page, /<meta name="referrer" content="no-referrer"/);
   assert.doesNotMatch(page, /googletagmanager|gtag\(/);
-  assert.match(page, /<form id="coaching-form"[^>]*\shidden>/);
+  assert.match(page, /id="cq-status" role="status">Checking your link…/);
+  assert.match(source, /if \(data !== "open"\) \{[\s\S]*?return;\s*\}[\s\S]*?showStart\(\);/);
   for (const file of ["index.html", "app-preview.html", "questionnaire.html"]) {
     assert.doesNotMatch(read(file), /coaching-questionnaire\.html/);
   }
@@ -23,7 +24,7 @@ test("health answers go only to the database and never into browser storage", ()
   assert.match(source, /persistSession: false/);
   assert.match(source, /rpc\("coaching_questionnaire_submit"/);
   assert.doesNotMatch(source, /localStorage|sessionStorage|script\.google|fetch\(/);
-  assert.match(page, /name="consent" required/);
+  assert.match(source, /if \(!consent\.checked\) \{[\s\S]*?return;/);
 });
 
 test("only the coach with two-step sign-in can make links or read answers", () => {

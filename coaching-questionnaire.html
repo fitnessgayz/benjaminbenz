@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="fwb-public-charcoal">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
@@ -17,53 +17,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=mobile-fit-audit-2&amp;electric-gold=2" />
-  <link rel="stylesheet" href="/css/fwb-design-system.css?v=reference-overhaul-1&amp;theme=deep-forest-2&amp;electric-gold=2" />
-  <link rel="stylesheet" href="/css/public-brand.css?v=public-nav-3&amp;theme=deep-forest-2" />
   <meta name="theme-color" content="#15171b" />
   <meta name="color-scheme" content="dark" />
-  <link rel="stylesheet" href="/css/fwb-dark-theme.css?v=deep-forest-9" />
-  <link rel="stylesheet" href="/css/fwb-public-charcoal.css?v=1" />
-  <link rel="stylesheet" href="/css/coaching-questionnaire.css?v=1" />
+  <link rel="stylesheet" href="/css/coaching-questionnaire.css?v=2" />
 </head>
-<body class="questionnaire-page public-page public-conversion-page">
-  <header class="site-header">
-    <a class="brand" href="index.html#top" aria-label="Fitness with Benjamin home"><img src="/fwb-home-icon-192.png?v=fwb-charcoal-1" alt="" width="32" height="32" /><b>Fitness with Benjamin</b></a>
-    <nav class="nav-links" aria-label="Primary navigation">
-      <a href="/#training">Training</a>
-      <a href="/#coaching-options">Coaching options</a>
-      <a href="/#start">Start</a>
-    </nav>
-    <div class="header-actions">
-      <a class="login-link" href="https://gruntr.app/">GRUNTR</a>
+<body>
+  <header class="cq-header"><img src="/fwb-home-icon-192.png?v=fwb-charcoal-1" alt="" width="32" height="32" /><strong>Fitness with Benjamin</strong></header>
+  <main class="cq-main">
+    <div class="cq-progress" id="cq-progress" hidden><i></i></div>
+    <div class="cq-step" id="cq-step">
+      <h1 tabindex="-1">Health questionnaire</h1>
+      <p id="cq-status" role="status">Checking your link…</p>
+      <noscript><p>Turn on JavaScript to open your questionnaire.</p></noscript>
     </div>
-  </header>
-
-  <main class="questionnaire-shell coaching-form-shell">
-    <p class="kicker">Coaching with Benjamin</p>
-    <h1 id="coaching-form-title" tabindex="-1">Health questionnaire</h1>
-    <p id="coaching-form-status" role="status" aria-live="polite">Checking your link…</p>
-    <noscript><p>Turn on JavaScript to open your questionnaire.</p></noscript>
-    <form id="coaching-form" autocomplete="off" hidden>
-      <p>Benjamin uses your answers to plan training that’s safe for you. The first five questions are required. Everything else is optional.</p>
-      <div id="coaching-form-questions"></div>
-      <p id="coaching-form-doctor" class="coaching-form-note" role="status" hidden>You answered “Yes” or “Maybe” to a health question. Talk with your doctor before you start or change your training.</p>
-      <label class="coaching-form-consent"><input type="checkbox" name="consent" required /> <span>I agree to share these health answers with Benjamin Benz Ventures LLC (Fitness with Benjamin) for my coaching. I can ask to have them deleted at any time.</span></label>
-      <p><a href="fwb-training-privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
-      <button class="button button-dark" type="submit">Send my answers</button>
-      <p id="coaching-form-feedback" role="alert"></p>
-      <p class="coaching-form-emergency">If you have chest pain or trouble breathing right now, call 911.</p>
-    </form>
   </main>
-
-  <footer class="public-footer">
-    <span><strong>Fitness with Benjamin</strong> · Train with intention. Feel your progress.</span>
-    <nav aria-label="Footer"><a href="index.html">Home</a> · <a href="fwb-training-support.html">Support</a> · <a href="fwb-training-privacy.html">Privacy</a></nav>
-  </footer>
-
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=client-session-link-1"></script>
   <script src="/js/gruntr-parq-fields.js?v=1"></script>
-  <script src="/js/coaching-questionnaire.js?v=1"></script>
+  <script src="/js/coaching-questionnaire.js?v=2"></script>
 </body>
 </html>
