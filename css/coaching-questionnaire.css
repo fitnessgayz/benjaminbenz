@@ -1,0 +1,25 @@
+.coaching-form-shell { max-width: 680px; margin-inline: auto; padding: 32px 20px 56px; }
+.coaching-form-shell [hidden] { display: none !important; }
+.coaching-form-shell h1 { font-size: clamp(2rem, 7vw, 2.8rem); line-height: 1.1; margin: 8px 0 14px; }
+.coaching-form-shell h1:focus { outline: none; }
+.coaching-form-shell p { line-height: 1.55; }
+.coaching-form-shell a:not(.button) { color: inherit; text-decoration: underline; }
+#coaching-form-status { font-size: 1.1rem; }
+#coaching-form-status:empty, #coaching-form-feedback:empty { display: none; }
+#coaching-form { display: block; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.coaching-form-group { margin: 16px 0; padding: 18px; border: 1px solid #454950; border-radius: 14px; background: #202329; }
+.coaching-form-group h2 { margin: 0 0 4px; font-size: 1.25rem; line-height: 1.25; }
+.coaching-form-group summary { min-height: 28px; font-size: 1.1rem; font-weight: 700; cursor: pointer; }
+.coaching-form-field { display: block; min-inline-size: 0; margin: 18px 0 0; padding: 0; border: 0; color: inherit; font-size: 1rem; font-weight: 600; line-height: 1.45; }
+.coaching-form-field legend { padding: 0; font-weight: 600; }
+.coaching-form-field textarea { box-sizing: border-box; display: block; width: 100%; min-height: 84px; margin-top: 8px; padding: 12px; border: 1px solid #83878f; border-radius: 10px; color: #fcf9f5; background: #15171b; font: inherit; font-weight: 400; resize: vertical; }
+.coaching-form-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.coaching-form-choices label { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 72px; min-height: 44px; box-sizing: border-box; margin: 0; padding: 8px 14px; border: 1px solid #83878f; border-radius: 10px; font-weight: 600; cursor: pointer; }
+.coaching-form-choices label:has(:checked) { border-color: #ffd800; background: #35331f; }
+.coaching-form-shell :is(input[type="radio"], input[type="checkbox"]) { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: #ffd800; }
+.coaching-form-note { padding: 14px 16px; border-left: 4px solid #ffd800; background: #35331f; }
+.coaching-form-consent { display: flex; align-items: flex-start; gap: 12px; margin-top: 20px; color: inherit; font-size: 1rem; font-weight: 400; line-height: 1.5; cursor: pointer; }
+#coaching-form > p { margin: 16px 0; }
+#coaching-form button[type="submit"] { width: 100%; min-height: 52px; border-color: #ffd800; color: #18191d; background: #ffd800; }
+.coaching-form-emergency { color: #ccc9c5; }
+.coaching-form-shell :focus-visible { outline: 3px solid #80ccff; outline-offset: 3px; }
