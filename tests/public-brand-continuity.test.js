@@ -23,9 +23,10 @@ test("leads with personal training and links GRUNTR from the public navigation",
   assert.match(questionnaire, /href="https:\/\/gruntr\.app\/">GRUNTR/);
 });
 
-test("keeps the training options and questionnaire on the homepage", () => {
+test("keeps the training options on the homepage without the retired questionnaire", () => {
   for (const service of ["Personal Training", "Online Coaching", "Hybrid Coaching"]) assert.match(homepage, new RegExp(service));
-  assert.match(homepage, /href="questionnaire\.html">Fitness questionnaire/);
+  assert.doesNotMatch(homepage, /questionnaire\.html/);
+  assert.match(homepage, /href="mailto:fwb@benjaminbenz\.com[^"]*">Email Benjamin/);
   assert.doesNotMatch(homepage, /id="home-login-form"|Keep me signed in|href="coach-login\.html"/);
   assert.match(homepage, /SAN FRANCISCO \+ ONLINE COACHING/);
   assert.match(services, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
@@ -42,23 +43,6 @@ test("removes DTF language from public conversion pages", () => {
   for (const page of publicConversionPages) {
     assert.doesNotMatch(page, /\bDTF\b|Dedicated To Fitness/i);
   }
-});
-
-test("keeps the questionnaire field contract while using clear commitment language", () => {
-  assert.match(questionnaire, /how ready are you to make consistent changes to your training\?/i);
-  assert.match(questionnaire, /name="commitment_level" min="1" max="5"/);
-});
-
-test("sets expectations and privacy context before the public questionnaire", () => {
-  const formIndex = questionnaire.indexOf('<form class="questionnaire-form"');
-  const expectationsIndex = questionnaire.indexOf('class="public-form-intro"');
-  const privacyIndex = questionnaire.indexOf('id="questionnaire-privacy-note"');
-
-  assert.ok(expectationsIndex >= 0 && expectationsIndex < formIndex);
-  assert.ok(privacyIndex >= 0 && privacyIndex < formIndex);
-  assert.match(questionnaire, /Your information is reviewed privately—not scored by an automated system/);
-  assert.match(questionnaire, /aria-describedby="questionnaire-privacy-note"/);
-  assert.match(questionnaire, /Send questionnaire to Benjamin/);
 });
 
 test("uses the appropriate site brand on public client pages", () => {

@@ -8,9 +8,9 @@ const homepage = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const services = fs.readFileSync(path.join(root, "personal-training.html"), "utf8");
 const script = fs.readFileSync(path.join(root, "js/script.js"), "utf8");
 
-test("directs visitors to the questionnaire without an inquiry form", () => {
+test("directs visitors to email without an inquiry form", () => {
   assert.doesNotMatch(homepage, /id="contact-message-form"|Send inquiry/);
-  assert.match(homepage, /href="questionnaire\.html">Fitness questionnaire/);
+  assert.match(homepage, /href="mailto:fwb@benjaminbenz\.com[^"]*">Email Benjamin/);
   assert.match(services, /rel="canonical" href="https:\/\/benjaminbenz\.com\/"/);
   assert.doesNotMatch(homepage, /id="home-login-form"/);
 });
