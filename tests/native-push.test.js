@@ -129,6 +129,10 @@ test("Squad requests and partner invites show the sender's name", async () => {
   assert.deepEqual(request.lookups, [{ table: "client_notifications", columns: "web_dedupe_key", column: "id", value: "notice-1" }]);
   const invite = await deliver({ notification_title: "Alex Invited You to Train Together" }, { key: "partnered_workout:1" });
   assert.deepEqual(invite.sent[0].aps.alert, { title: "Alex Invited You to Train Together", body: "Open GRUNTR to see the program." });
+  const poke = await deliver({ notification_title: "Alex Poked You" }, { key: "squad-poke:v1:sender:2026-12-27" });
+  assert.deepEqual(poke.sent[0].aps.alert, { title: "Alex Poked You", body: "Time to work out?" });
+  const other = await deliver({ notification_title: "Alex Poked You" }, { key: "something-else:1" });
+  assert.equal(other.sent[0].aps.alert.title, "GRUNTR notification");
 });
 
 test("every other notification keeps its generic alert", async () => {
