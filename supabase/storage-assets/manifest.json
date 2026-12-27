@@ -1,6 +1,7 @@
 {
   "version": 1,
   "migrations": [
+    "20261227053000_real_names_in_clubs_and_squad.sql",
     "20261227003000_coaching_questionnaire_links.sql",
     "20261202143236_gcoach_program_editor.sql",
     "20261202054448_gruntr_client_fitness_goals.sql",
