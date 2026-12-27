@@ -10,6 +10,11 @@ on:
       - 'supabase/functions/request-client-access/**'
       - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
+      - 'supabase/functions/invite-client/**'
+      - 'supabase/functions/update-client-profile/**'
+      - 'supabase/functions/save-client-program/**'
+      - 'supabase/functions/manage-client-program/**'
+      - 'supabase/functions/coach-calendar-events/**'
       - 'supabase/config.toml'
       - 'supabase/storage-assets/**'
       - '.github/workflows/supabase-production.yml'
@@ -23,6 +28,11 @@ on:
       - 'supabase/functions/request-client-access/**'
       - 'supabase/functions/studio-program-transfer/**'
       - 'supabase/functions/fwb-web-push/**'
+      - 'supabase/functions/invite-client/**'
+      - 'supabase/functions/update-client-profile/**'
+      - 'supabase/functions/save-client-program/**'
+      - 'supabase/functions/manage-client-program/**'
+      - 'supabase/functions/coach-calendar-events/**'
       - 'supabase/config.toml'
       - 'supabase/storage-assets/**'
       - '.github/workflows/supabase-production.yml'
@@ -94,6 +104,12 @@ jobs:
         run: supabase functions deploy spotter-nearby-places --use-api --project-ref "$SUPABASE_PROJECT_ID"
       - name: Deploy client access request function
         run: supabase functions deploy request-client-access --use-api --project-ref "$SUPABASE_PROJECT_ID"
+      # Coach-admin functions: the repo copy is the live copy (checked Dec 27 2026).
+      - name: Deploy coach-admin functions
+        run: |
+          for fn in invite-client update-client-profile save-client-program manage-client-program coach-calendar-events; do
+            supabase functions deploy "$fn" --use-api --project-ref "$SUPABASE_PROJECT_ID"
+          done
       # Runs last so an exercise-library mismatch does not block the function deploys above.
       - name: Verify uploaded bytes and exercise mappings
         run: node scripts/supabase/deploy-media.mjs verify

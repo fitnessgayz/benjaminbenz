@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const consentScript = readFileSync(new URL("../js/oauth-consent.js", import.meta.url), "utf8");
 
-async function renderConsent(clientName, { isGruntr = false, resourceError = null } = {}) {
+async function renderConsent(clientName, { isGruntr = false, resourceError = null, trust = null } = {}) {
   const elements = Object.fromEntries([
     "status", "approve", "deny", "client-name", "consent-title",
     "requested-actions", "consent-disclaimer", "requested-scopes",
@@ -25,9 +25,10 @@ async function renderConsent(clientName, { isGruntr = false, resourceError = nul
 
   const client = {
     rpc: async (name, args) => {
-      assert.equal(name, "is_gruntr_oauth_authorization");
+      assert.equal(name, "oauth_authorization_trust");
       assert.equal(args.p_authorization_id, "test");
-      return { data: isGruntr, error: resourceError };
+      const data = resourceError ? null : (trust || { trusted: true, app: isGruntr ? "gruntr" : "coach", redirect_host: "chatgpt.com" });
+      return { data, error: resourceError };
     },
     auth: {
       getUser: async () => ({ data: { user: { id: "test-client" } } }),
@@ -75,4 +76,19 @@ test("consent fails closed when the requested resource cannot be checked", async
   assert.equal(elements.status.textContent, "Could not verify which connection is requesting access. Try reconnecting.");
   assert.equal(elements.approve.disabled, true);
   assert.equal(elements.deny.disabled, true);
+});
+
+test("an app that doesn't return to ChatGPT or Claude is blocked whatever name it picked", async () => {
+  const { elements } = await renderConsent("ChatGPT", { trust: { trusted: false, app: "coach", redirect_host: "evil.example" } });
+  assert.equal(elements["consent-title"].textContent, "Unknown app blocked");
+  assert.match(elements["client-name"].textContent, /evil\.example/);
+  assert.equal(elements.approve.hidden, true);
+  assert.equal(elements.approve.disabled, true);
+  assert.equal(elements.deny.disabled, false);
+  assert.equal(elements["requested-actions"].children.length, 0);
+});
+
+test("the page names the app by where it returns, not by its self-chosen name", async () => {
+  const { elements } = await renderConsent("Totally Legit", { trust: { trusted: true, app: "coach", redirect_host: "claude.ai" } });
+  assert.equal(elements["client-name"].textContent, "Claude (claude.ai) is requesting access to your coaching account.");
 });
