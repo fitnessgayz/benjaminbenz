@@ -1,0 +1,21 @@
+.questionnaire-new label { display: block; margin-bottom: 6px; font-weight: 700; }
+.questionnaire-new div { display: flex; gap: 8px; }
+.questionnaire-new input, .questionnaire-link { box-sizing: border-box; min-width: 0; width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--ink); background: var(--surface); font: inherit; }
+.questionnaire-new button { flex: none; }
+.questionnaire-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.questionnaire-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow-wrap: anywhere; }
+.questionnaire-card h2 { margin: 0; font-size: 1.15rem; }
+.questionnaire-card p { margin: 4px 0 12px; color: var(--muted); }
+.questionnaire-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.questionnaire-actions span { flex-basis: 100%; }
+.questionnaire-actions button, .questionnaire-new button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--ink); background: transparent; font-weight: 700; }
+button.questionnaire-primary.questionnaire-primary.questionnaire-primary { border-color: var(--brand-primary); color: var(--brand-primary-ink); background: var(--brand-primary); }
+button.questionnaire-danger.questionnaire-danger { border-color: var(--danger); color: var(--danger); }
+.questionnaire-link { margin-top: 12px; }
+.questionnaire-answers { margin-top: 16px; border-top: 1px solid var(--line); }
+.questionnaire-answers h3 { margin: 16px 0 8px; font-size: 1rem; }
+.questionnaire-answers dl { margin: 0; }
+.questionnaire-answers dt { color: var(--muted); font-size: .92rem; line-height: 1.4; }
+.questionnaire-answers dd { margin: 2px 0 12px; font-weight: 600; white-space: pre-wrap; }
+.questionnaire-answers .questionnaire-flag { padding-left: 10px; border-left: 4px solid var(--warning); }
+#questionnaire-status:empty { display: none; }
