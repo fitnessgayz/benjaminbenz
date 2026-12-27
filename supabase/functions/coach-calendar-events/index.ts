@@ -3,6 +3,7 @@ import ICAL from "npm:ical.js@2.2.1";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
+  "https://gruntr.app",
   "https://www.benjaminbenz.com"
 ]);
 const defaultCoachEmail = "benjaminbenz.fit@gmail.com";
