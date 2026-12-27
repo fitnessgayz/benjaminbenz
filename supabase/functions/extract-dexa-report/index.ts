@@ -1186,6 +1186,12 @@ serve(async (request) => {
   }
 
   if (action === "extract") {
+    // DEXA upload was removed from the apps (Dec 27 2026), so reading new
+    // reports is off unless DEXA_EXTRACT_ENABLED is set to "true". Saved
+    // reports can still be viewed, confirmed, archived and deleted.
+    if (Deno.env.get("DEXA_EXTRACT_ENABLED") !== "true") {
+      return jsonResponse(request, { error: "DEXA report reading is turned off." }, 410);
+    }
     return await extractReport(request, body, userClient, adminClient, user.id, clientEmail);
   }
 
