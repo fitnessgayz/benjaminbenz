@@ -3,6 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const productionOrigins = new Set([
   "https://benjaminbenz.com",
+  "https://gruntr.app",
   "https://www.benjaminbenz.com"
 ]);
 
@@ -163,6 +164,24 @@ function cleanProgramPayload(value: unknown) {
   };
 }
 
+
+// Tokens that Supabase's OAuth server issues to connected apps (ChatGPT and
+// any other registered client) carry a client_id claim. Coach-admin actions
+// are only for the coach's own sign-in, so those tokens are refused here.
+// getUser() has already verified the token's signature before this runs.
+function isConnectedAppToken(authHeader: string): boolean {
+  const token = authHeader.replace(/^Bearer\s+/i, "");
+  const payload = token.split(".")[1];
+  if (!payload) return true;
+  try {
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(payload.length / 4) * 4, "="));
+    const claims = JSON.parse(json) as Record<string, unknown>;
+    return claims.client_id != null && claims.client_id !== "";
+  } catch {
+    return true;
+  }
+}
+
 serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders(request) });
@@ -198,6 +217,10 @@ serve(async (request) => {
 
   if (!coachEmails().includes(callerEmail)) {
     return jsonResponse(request, { error: "This login is not set up as a coach admin." }, 403);
+  }
+
+  if (isConnectedAppToken(authHeader)) {
+    return jsonResponse(request, { error: "Connected apps can't use coach admin actions. Sign in to FWB Coach directly." }, 403);
   }
 
   const body = await request.json().catch(() => ({}));

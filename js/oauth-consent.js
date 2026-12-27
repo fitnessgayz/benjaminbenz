@@ -49,19 +49,36 @@ async function initialize() {
     return;
   }
 
-  const { data: isGruntr, error: resourceError } = await supabaseClient.rpc("is_gruntr_oauth_authorization", {
+  const { data: trust, error: trustError } = await supabaseClient.rpc("oauth_authorization_trust", {
     p_authorization_id: data.authorization_id,
   });
-  if (resourceError) {
+  if (trustError || !trust) {
     showStatus("Could not verify which connection is requesting access. Try reconnecting.");
     disableActions();
     return;
   }
 
+  // The app's display name is chosen by whoever registered it, so the page
+  // names the app by where it sends you back to, never by that name.
+  const trustedAppName = { "chatgpt.com": "ChatGPT", "claude.ai": "Claude" }[trust.redirect_host] || null;
+  if (!trust.trusted || !trustedAppName) {
+    consentTitleElement.textContent = "Unknown app blocked";
+    clientNameElement.textContent = trust.redirect_host
+      ? `An app that sends you to ${trust.redirect_host} asked for access. FWB only connects to ChatGPT and Claude, so this request was blocked.`
+      : "An unknown app asked for access. FWB only connects to ChatGPT and Claude, so this request was blocked.";
+    requestedActionsElement.replaceChildren();
+    consentDisclaimerElement.textContent = "If you didn't start this, you can close this page. Nothing was shared.";
+    approveButton.hidden = true;
+    approveButton.disabled = true;
+    denyButton.disabled = false;
+    return;
+  }
+  const isGruntr = trust.app === "gruntr";
+
   if (isGruntr) {
-    document.title = "Connect GRUNTR to ChatGPT";
-    consentTitleElement.textContent = "Connect GRUNTR to ChatGPT?";
-    clientNameElement.textContent = `${data.client?.name || "The app"} is requesting access to your GRUNTR workout account.`;
+    document.title = `Connect GRUNTR to ${trustedAppName}`;
+    consentTitleElement.textContent = `Connect GRUNTR to ${trustedAppName}?`;
+    clientNameElement.textContent = `${trustedAppName} (${trust.redirect_host}) is requesting access to your GRUNTR workout account.`;
     requestedActionsElement.replaceChildren();
     for (const action of [
       "Confirm your connected GRUNTR account and read your workout history, training program, and recent training check-ins.",
@@ -72,9 +89,9 @@ async function initialize() {
       item.textContent = action;
       requestedActionsElement.append(item);
     }
-    consentDisclaimerElement.textContent = "ChatGPT provides exercise guidance. Contact your coach for coaching or emergency services for urgent help.";
-  } else if (data.client?.name) {
-    clientNameElement.textContent = `${data.client.name} is requesting access to your coaching account.`;
+    consentDisclaimerElement.textContent = `${trustedAppName} provides exercise guidance. Contact your coach for coaching or emergency services for urgent help.`;
+  } else {
+    clientNameElement.textContent = `${trustedAppName} (${trust.redirect_host}) is requesting access to your coaching account.`;
   }
   if (data.scope?.trim()) {
     scopesElement.hidden = false;
@@ -84,6 +101,7 @@ async function initialize() {
 
 async function decide(approved) {
   if (!supabaseClient || !authorizationId) return;
+  if (approved && approveButton.hidden) return;
   disableActions();
   showStatus(approved ? "Connecting…" : "Cancelling…");
 

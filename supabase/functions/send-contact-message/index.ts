@@ -1,3 +1,4 @@
+import { createClient } from "jsr:@supabase/supabase-js@2";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const allowedOrigins = new Set([
@@ -47,6 +48,47 @@ function emailList(value: string) {
 
 function validEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+
+async function sha256Hex(value: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function callerAddress(request: Request) {
+  return (request.headers.get("cf-connecting-ip") ||
+    request.headers.get("x-forwarded-for")?.split(",")[0] ||
+    request.headers.get("x-real-ip") ||
+    "unknown").trim().toLowerCase();
+}
+
+function limitFromEnv(name: string, fallback: number) {
+  const parsed = Math.floor(Number(Deno.env.get(name) || fallback));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+// Only hashes are stored, never the visitor's IP address or email.
+async function contactAllowance(request: Request, email: string): Promise<"ok" | "limited" | "unavailable"> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) return "unavailable";
+  const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+  const checks: Array<[string, number]> = [
+    [`ip:${await sha256Hex(callerAddress(request))}`, limitFromEnv("CONTACT_DAILY_LIMIT_PER_VISITOR", 5)],
+    [`email:${await sha256Hex(email)}`, limitFromEnv("CONTACT_DAILY_LIMIT_PER_EMAIL", 3)],
+    ["site", limitFromEnv("CONTACT_DAILY_LIMIT_SITE", 100)]
+  ];
+  for (const [subject, limit] of checks) {
+    const { data, error } = await admin.rpc("consume_daily_allowance", {
+      p_feature: "contact_form",
+      p_subject: subject,
+      p_daily_limit: limit
+    });
+    if (error) return "unavailable";
+    if (data !== true) return "limited";
+  }
+  return "ok";
 }
 
 serve(async (request) => {
@@ -100,6 +142,16 @@ serve(async (request) => {
     return jsonResponse(request, { error: "Message is too long." }, 400);
   }
 
+  // Limit how often one visitor, one reply-to address, and the whole site can
+  // send, so the form can't be used to flood the inbox or burn the email quota.
+  const allowance = await contactAllowance(request, email);
+  if (allowance === "unavailable") {
+    return jsonResponse(request, { error: "Contact form is not available right now. Email support@gruntr.app instead." }, 503);
+  }
+  if (allowance === "limited") {
+    return jsonResponse(request, { error: "Too many messages today. Please try again tomorrow or email support@gruntr.app." }, 429);
+  }
+
   const submittedAt = new Date().toISOString();
   const emailText = [
     "New coaching inquiry from benjaminbenz.com.",
@@ -130,12 +182,10 @@ serve(async (request) => {
   });
 
   if (!resendResponse.ok) {
-    const detail = await resendResponse.text().catch(() => "");
+    // Keep the provider's error text in the function logs, not in the reply.
+    console.error("send-contact-message: Resend rejected the email", resendResponse.status);
 
-    return jsonResponse(request, {
-      error: "Could not send inquiry.",
-      detail: detail || undefined
-    }, 502);
+    return jsonResponse(request, { error: "Could not send inquiry." }, 502);
   }
 
   return jsonResponse(request, { message: "Inquiry sent." });

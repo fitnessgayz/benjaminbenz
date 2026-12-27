@@ -7,6 +7,7 @@ const { stripTypeScriptTypes } = require("node:module");
 
 const source = fs.readFileSync(path.join(__dirname, "../supabase/functions/invite-client/index.ts"), "utf8");
 const executable = stripTypeScriptTypes(source.replace(/^import .+;\n/gm, ""));
+const testCoachToken = ["e30", Buffer.from(JSON.stringify({ sub: "coach", role: "authenticated" })).toString("base64url"), "sig"].join(".");
 const inviteUrl = "https://test.supabase.co/auth/v1/verify?token=test-invite-token&type=invite";
 
 function fixture(options = {}) {
@@ -19,7 +20,7 @@ function fixture(options = {}) {
   };
   let handler;
   const context = vm.createContext({
-    Request, Response, URL,
+    Request, Response, URL, atob,
     Deno: { env: { get: (name) => env[name] } },
     serve: (requestHandler) => { handler = requestHandler; },
     createClient: (_url, key) => key === env.SUPABASE_ANON_KEY ? {
@@ -47,7 +48,7 @@ function fixture(options = {}) {
   async function invoke(body = {}, headers = {}) {
     const response = await handler(new Request("https://test.supabase.co/functions/v1/invite-client", {
       method: "POST",
-      headers: { Authorization: "Bearer test-coach-token", "Content-Type": "application/json", ...headers },
+      headers: { Authorization: `Bearer ${testCoachToken}`, "Content-Type": "application/json", ...headers },
       body: JSON.stringify({ email: "client@example.com", ...body })
     }));
     return { status: response.status, body: await response.json(), headers: response.headers };
@@ -165,4 +166,13 @@ test("failed email delivery still returns its existing manual link fallback", as
   assert.deepEqual(result.body, { error: "Email delivery unavailable", manualInviteUrl: inviteUrl });
   assert.equal(h.calls.invite.length, 1);
   assert.equal(h.calls.link.length, 1);
+});
+
+test("tokens issued to connected OAuth apps can't use coach invitations", async () => {
+  const appToken = ["e30", Buffer.from(JSON.stringify({ sub: "coach", client_id: "some-app" })).toString("base64url"), "sig"].join(".");
+  const harness = fixture();
+  const response = await harness.invoke({ delivery: "link" }, { Authorization: `Bearer ${appToken}` });
+  assert.equal(response.status, 403);
+  assert.equal(harness.calls.link.length, 0);
+  assert.equal(harness.calls.invite.length, 0);
 });
