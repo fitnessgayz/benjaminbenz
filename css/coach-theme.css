@@ -248,3 +248,6 @@
 }
 
 :root[data-coach-theme] > body.coach-admin-page .admin-tabs .is-active .admin-nav-label { color: var(--secondary-accent); }
+
+/* The Videos tab sits on a bar that stays dark in light mode, so its words stay light. */
+:root[data-coach-theme="light"] body [data-exercise-library-view][aria-selected="false"] { color: #f7f7f8 !important; }

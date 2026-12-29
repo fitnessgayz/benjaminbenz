@@ -12,6 +12,9 @@
   --l1439-pr: #e8c400;
 }
 
+/* Light mode: the bright blue is too pale for words on white, so use the dark blue there. */
+:root[data-coach-theme="light"] > body.coach-workout-log-page { --l1439-accent: #145989; --l1439-accent-ink: #fff; }
+
 /* Top bar: back, elapsed time, Finish */
 :root body.coach-workout-log-page.coach-workout-log-page .coach-1439-topbar {
   display: grid !important;
@@ -94,13 +97,13 @@
   background: transparent !important; padding: 4px !important; text-align: center;
 }
 :root body.coach-workout-log-page.coach-workout-log-page .coach-1439-format label strong { font-size: .95rem; font-weight: 700; color: inherit; }
-:root body.coach-workout-log-page.coach-workout-log-page .coach-1439-format input:checked + span { background: var(--l1439-accent) !important; color: var(--brand-primary-ink, #071726) !important; }
+:root body.coach-workout-log-page.coach-workout-log-page .coach-1439-format input:checked + span { background: var(--l1439-accent) !important; color: var(--l1439-accent-ink, #071726) !important; }
 :root body.coach-workout-log-page.coach-workout-log-page .coach-1439-format input:focus-visible + span { outline: 2px solid var(--focus, #80ccff); outline-offset: 2px; }
 
 /* Add Exercise, Warm-Up, Cardio */
 :root body.coach-workout-log-page.coach-workout-log-page .coach-1439-add-exercise {
   width: 100%; min-height: 58px !important; margin: 0 0 12px !important; border-radius: 14px !important; border: 0 !important;
-  background: var(--l1439-accent) !important; color: var(--brand-primary-ink, #071726) !important;
+  background: var(--l1439-accent) !important; color: var(--l1439-accent-ink, #071726) !important;
   font-size: 1.2rem !important; font-weight: 800 !important; display: flex !important; justify-content: center; align-items: center; gap: 10px;
 }
 :root body.coach-workout-log-page.coach-workout-log-page .coach-1439-add-exercise span { font-size: 1.6rem; font-weight: 500; line-height: 1; }
