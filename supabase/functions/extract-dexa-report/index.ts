@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const DEXA_BUCKET = "dexa-reports";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -1017,7 +1018,7 @@ async function extractReport(
       },
       signal: AbortSignal.timeout(60_000),
       body: JSON.stringify({
-        model: Deno.env.get("DEXA_EXTRACTION_MODEL") || "gpt-4.1-mini-2025-04-14",
+        ...openAIModel(Deno.env.get("DEXA_EXTRACTION_MODEL")),
         store: false,
         input: [
           {

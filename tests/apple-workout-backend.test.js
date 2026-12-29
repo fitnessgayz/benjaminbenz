@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { stripTypeScriptTypes } = require("node:module");
+const { openAIModel } = require("../supabase/functions/_shared/openai-model.mjs");
 
 const source = fs.readFileSync(path.join(__dirname, "../supabase/functions/extract-apple-workout/index.ts"), "utf8");
 const executable = stripTypeScriptTypes(source.replace(/^import .+;\n/gm, "").replace(/\nserve\(handleRequest\);/, ""));
@@ -17,7 +18,7 @@ function fixture(options = {}) {
   const calls = { auth: 0, quota: [], provider: [] };
   const env = { SUPABASE_URL: "https://test.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", OPENAI_API_KEY: "provider", ...options.env };
   const context = vm.createContext({
-    Request, Response, FormData, File, Uint8Array, Date, Set, AbortSignal,
+    Request, Response, FormData, File, Uint8Array, Date, Set, AbortSignal, openAIModel,
     Deno: { env: { get: (key) => env[key] } },
     encodeBase64: (bytes) => Buffer.from(bytes).toString("base64"),
     createClient: (_url, key) => key === "anon" ? {
@@ -62,7 +63,8 @@ test("extracts separate printed workout metrics without changing their meaning",
   assert.equal(h.calls.quota[0].name, "consume_apple_workout_extraction");
   assert.equal(h.calls.quota[0].args.request_user_id, "user-id");
   assert.equal(h.calls.provider[0].store, false);
-  assert.equal(h.calls.provider[0].model, "gpt-4.1-mini-2025-04-14");
+  assert.equal(h.calls.provider[0].model, "gpt-6-luna");
+  assert.equal(h.calls.provider[0].reasoning.effort, "none");
   assert.equal(h.calls.provider[0].text.format.strict, true);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
