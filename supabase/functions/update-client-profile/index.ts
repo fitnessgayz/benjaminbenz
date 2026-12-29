@@ -81,7 +81,34 @@ function sessionPackageDatesValue(value: unknown) {
   ));
 }
 
-function sessionPackageHistoryValue(value: unknown) {
+// An old package can also carry details the coach page doesn't edit: a note, and
+// the dates of late cancellations that were charged (charged_only_dates).
+function packageDetails(source: Record<string, unknown>) {
+  const { label: _label, used: _used, total: _total, dates: _dates, archived_at: _archivedAt, ...details } = source;
+  return details;
+}
+
+function packageKey(item: Record<string, unknown>) {
+  return JSON.stringify([
+    stringValue(item.label), numberValue(item.used), numberValue(item.total),
+    stringValue(item.archived_at), sessionPackageDatesValue(item.dates).sort()
+  ]);
+}
+
+// Pages that are already open, or that only send the fields they show, must not
+// erase those details, so they are put back from the saved copy of the same package.
+export function keepPackageDetails(history: Record<string, unknown>[], stored: unknown[]) {
+  const saved = new Map<string, Record<string, unknown>>();
+  for (const value of stored) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const item = value as Record<string, unknown>;
+    const key = packageKey(item);
+    saved.set(key, { ...packageDetails(item), ...saved.get(key) });
+  }
+  return history.map((item) => ({ ...saved.get(packageKey(item)), ...item }));
+}
+
+export function sessionPackageHistoryValue(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -96,6 +123,7 @@ function sessionPackageHistoryValue(value: unknown) {
       const label = stringValue(source.label) || `Package ${index + 1}`;
 
       return {
+        ...packageDetails(source),
         label,
         used,
         total,
@@ -157,7 +185,7 @@ async function findAuthUserByEmail(adminClient: ReturnType<typeof createClient>,
 async function rowsForEmail(adminClient: ReturnType<typeof createClient>, tableName: string, email: string) {
   const { data, error } = await adminClient
     .from(tableName)
-    .select(tableName === "client_programs" ? "id, client_email, membership_type, membership_requested_type, membership_confirmed_at, account_type" : "id, client_email")
+    .select(tableName === "client_programs" ? "id, client_email, membership_type, membership_requested_type, membership_confirmed_at, account_type, session_package_history" : "id, client_email")
     .ilike("client_email", email);
 
   if (error) {
@@ -366,6 +394,10 @@ serve(async (request) => {
     }
   }
 
+  // The selected program comes first, so its details win over an older copy's.
+  const storedPackages = [...(programs || [])]
+    .sort((a, b) => Number(b.id === programId) - Number(a.id === programId))
+    .flatMap((program) => Array.isArray(program.session_package_history) ? program.session_package_history : []);
   const profilePayload = {
     client_email: nextEmail,
     client_name: clientName || nextEmail.split("@")[0],
@@ -377,7 +409,7 @@ serve(async (request) => {
     session_count_used: sessionCountUsed,
     session_count_total: sessionCountTotal,
     session_dates: sessionDates,
-    session_package_history: sessionPackageHistory,
+    session_package_history: keepPackageDetails(sessionPackageHistory, storedPackages),
     sheet_url: sheetUrl || null,
     nutrition_plan: nutritionPlan
   };
