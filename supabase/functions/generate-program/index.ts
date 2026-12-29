@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
@@ -215,7 +216,6 @@ serve(async (request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const openAiKey = Deno.env.get("OPENAI_API_KEY");
-  const openAiModel = Deno.env.get("OPENAI_MODEL") || "gpt-4.1-mini";
   const authHeader = request.headers.get("Authorization") || "";
 
   if (!supabaseUrl || !anonKey) {
@@ -255,7 +255,7 @@ serve(async (request) => {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: openAiModel,
+      ...openAIModel(Deno.env.get("OPENAI_MODEL")),
       input: [
         {
           role: "system",

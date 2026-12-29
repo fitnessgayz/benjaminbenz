@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
@@ -239,7 +240,7 @@ async function handleRequest(request: Request) {
       headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(60_000),
       body: JSON.stringify({
-        model: Deno.env.get("APPLE_WORKOUT_EXTRACTION_MODEL") || "gpt-4.1-mini-2025-04-14",
+        ...openAIModel(Deno.env.get("APPLE_WORKOUT_EXTRACTION_MODEL")),
         store: false,
         input: [
           { role: "system", content: [{ type: "input_text", text: extractionPrompt() }] },

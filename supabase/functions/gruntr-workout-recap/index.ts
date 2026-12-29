@@ -1,5 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2.120.0";
 import { buildRecapEvidence, modelInput, renderRecap } from "./recap.mjs";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const allowedOrigins = new Set(["https://gruntr.app", "https://www.gruntr.app"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -89,7 +90,7 @@ Deno.serve(async (request) => {
       method: "POST", signal: AbortSignal.timeout(12000),
       headers: { Authorization: `Bearer ${openAIKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: Deno.env.get("GRUNTR_RECAP_OPENAI_MODEL") || "gpt-4o-mini",
+        ...openAIModel(Deno.env.get("GRUNTR_RECAP_OPENAI_MODEL")),
         store: false, max_output_tokens: 180,
         input: [
           { role: "system", content: "You are Atari, a concise workout recap assistant. Select up to two fact IDs highlighting training and up to three allowed option IDs using the supplied history evidence. Prefer supported progression or rep increases where relevant, otherwise holding a steady load or a controlled light warm-up tempo. Select at most one option per exercise. Never add exercise names, free text, or any other instruction. Return empty option_ids if no suggestions apply." },

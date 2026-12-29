@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2.120.0";
 import { exactKeys, programInput, programRequest, routineImportRequest, swapInput, swapRequest } from "./inputs.mjs";
 import { cleanPortrait, classifyPhoto, generateProgram, improveRoutineImportWithOpenAI, rankSwap } from "./providers.mjs";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const flags = {
   program_builder: "GRUNTR_ENABLE_AI_PROGRAM_BUILDER",
@@ -95,7 +96,7 @@ Deno.serve(async (request) => {
   } else if (feature === "routine_import") {
     const input = routineImportRequest(decoded);
     if (!input) return reply({ error: "Invalid workout text." }, 400);
-    const model = Deno.env.get("GRUNTR_IMPORT_OPENAI_MODEL") ?? "gpt-4.1-mini";
+    const model = openAIModel(Deno.env.get("GRUNTR_IMPORT_OPENAI_MODEL"));
     requestFingerprint = await hash(JSON.stringify(["v1", feature, model, input]));
     run = () => improveRoutineImportWithOpenAI(fetch, apiKey, model, input, stillAllowed);
   } else {

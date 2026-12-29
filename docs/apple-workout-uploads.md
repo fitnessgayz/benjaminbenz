@@ -12,7 +12,7 @@ The `add_apple_workout_attachments` migration creates the private `apple-workout
 
 Automatic reading is enabled in `configureClientAppleWorkouts`. After explicit authorization to send Apple Workout screenshots and health metrics to OpenAI, `extract-apple-workout` was deployed to production on September 21, 2026 as active version 1 with JWT verification enabled. The form explicitly names OpenAI before file selection. Selecting a screenshot invokes extraction immediately; values the client edits while extraction runs are preserved, and unreadable values stay empty.
 
-The function uses the project's existing `OPENAI_API_KEY` and defaults to `gpt-4.1-mini-2025-04-14` (`APPLE_WORKOUT_EXTRACTION_MODEL` overrides it). Extraction does not save metrics; the user must still review and confirm. Unreadable images, provider errors, and quota limits fall back to manual entry.
+The function uses the project's existing `OPENAI_API_KEY` and defaults to `gpt-6-luna` (`APPLE_WORKOUT_EXTRACTION_MODEL` overrides it). Extraction does not save metrics; the user must still review and confirm. Unreadable images, provider errors, and quota limits fall back to manual entry.
 
 ## Verification
 

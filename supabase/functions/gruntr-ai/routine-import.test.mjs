@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { routineImportRequest, validateRoutineImport } from "./inputs.mjs";
+import { openAIModel } from "../_shared/openai-model.mjs";
 import { improveRoutineImportWithOpenAI, openAIRoutineImportBody } from "./providers.mjs";
 
 const input = { mode: "program", text: "LEG DAY\nfront squat 5x5\nbox squat 12x4" };
@@ -25,7 +26,9 @@ test("routine import validates structured output", () => {
 });
 
 test("routine import sends reviewed text to OpenAI with no response storage", async () => {
-  const body = openAIRoutineImportBody("gpt-4.1-mini", input);
+  const body = openAIRoutineImportBody(openAIModel(), input);
+  assert.equal(body.model, "gpt-6-luna");
+  assert.deepEqual(body.reasoning, { effort: "none" });
   assert.equal(body.store, false);
   assert.equal(body.text.format.type, "json_schema");
   assert.equal(body.text.format.strict, true);
@@ -39,7 +42,7 @@ test("routine import rejects refusal and incomplete OpenAI responses", async () 
     { status: "completed", output: [{ content: [{ type: "refusal", refusal: "No" }] }] },
   ]) {
     const fetcher = async () => ({ ok: true, json: async () => response });
-    await assert.rejects(improveRoutineImportWithOpenAI(fetcher, "key", "model", input, async () => true));
+    await assert.rejects(improveRoutineImportWithOpenAI(fetcher, "key", { model: "model" }, input, async () => true));
   }
 });
 
@@ -53,7 +56,7 @@ test("routine import accepts only a validated OpenAI result", async () => {
     }) };
   };
   assert.deepEqual(await improveRoutineImportWithOpenAI(fetcher, "private-key",
-    "gpt-4.1-mini", input, async () => true), result);
+    openAIModel(), input, async () => true), result);
   assert.equal(sent.url, "https://api.openai.com/v1/responses");
   assert.equal(sent.options.headers.Authorization, "Bearer private-key");
   assert.equal(JSON.parse(sent.options.body).store, false);
@@ -61,7 +64,7 @@ test("routine import accepts only a validated OpenAI result", async () => {
 
 test("routine import does not call OpenAI after consent is revoked", async () => {
   let called = false;
-  const output = await improveRoutineImportWithOpenAI(() => { called = true; }, "key", "model", input, async () => false);
+  const output = await improveRoutineImportWithOpenAI(() => { called = true; }, "key", { model: "model" }, input, async () => false);
   assert.equal(output, null);
   assert.equal(called, false);
 });
