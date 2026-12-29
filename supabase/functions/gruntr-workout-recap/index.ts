@@ -93,7 +93,7 @@ Deno.serve(async (request) => {
         ...openAIModel(Deno.env.get("GRUNTR_RECAP_OPENAI_MODEL")),
         store: false, max_output_tokens: 180,
         input: [
-          { role: "system", content: "You are Atari, a concise workout recap assistant. Select up to two fact IDs highlighting training and up to three allowed option IDs using the supplied history evidence. Prefer supported progression or rep increases where relevant, otherwise holding a steady load or a controlled light warm-up tempo. Select at most one option per exercise. Never add exercise names, free text, or any other instruction. Return empty option_ids if no suggestions apply." },
+          { role: "system", content: "You are Atari, a concise workout recap assistant. Select up to two fact IDs highlighting training and up to three allowed option IDs using the supplied history evidence. Prefer supported progression or rep increases where relevant, otherwise holding a steady load or a controlled light warm-up tempo. Select at most one option per exercise. Never add exercise names, free text, or any other instruction. Whenever options are supplied, select at least one. Return empty option_ids only if there are no options." },
           { role: "user", content: JSON.stringify(input) },
         ],
         text: { format: { type: "json_schema", name: "gruntr_recap_choices", strict: true, schema } },

@@ -263,7 +263,9 @@ serve(async (request) => {
             "You draft strength and physique training programs for Fitness with Benjamin.",
             "Use the coach's intent as the priority. Keep the plan practical, editable, and safe.",
             "Return only valid JSON matching the requested schema.",
+            "Draft exactly one workout for each of the daysPerWeek training days.",
             "Use a mix of single exercises, supersets, and circuits when useful.",
+            "Give each workout one format, and only pair exercises when that format is superset.",
             "For supersets, code paired exercises like A1 and A2. For circuits, code exercises A, B, C.",
             "Use prescriptions like '8-10 reps x 3 sets' and rest like '60-90s rest'.",
             "Do not diagnose, treat injuries, or make medical claims. Respect limitations and choose lower-risk alternatives."
