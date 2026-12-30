@@ -1,10 +1,8 @@
 -- Sign-up bot protection that works for every app version (no app update needed).
 --
--- 1. A "Before User Created" auth hook that rejects throwaway email domains.
+-- A "Before User Created" auth hook that rejects throwaway email domains.
 --    Supabase only calls it after it is switched on under
 --    Authentication > Hooks > Before User Created (pick public.hook_before_user_created).
--- 2. A per-user daily limit for the food-label photo reader, which calls OpenAI
---    and had no per-user limit.
 
 create schema if not exists signup_private;
 revoke all on schema signup_private from public, anon, authenticated;
@@ -79,52 +77,3 @@ on signup_private.blocked_email_domains
 for select
 to supabase_auth_admin
 using (true);
-
--- Food-label photo reader: daily per-user allowance, smaller for brand-new accounts.
-create table if not exists signup_private.food_label_extractions (
-  user_id uuid not null,
-  day date not null,
-  attempts integer not null default 0,
-  primary key (user_id, day)
-);
-alter table signup_private.food_label_extractions enable row level security;
-revoke all on signup_private.food_label_extractions from public, anon, authenticated;
-
-create or replace function public.consume_food_label_extraction(
-  p_user_id uuid,
-  p_daily_limit integer default 20,
-  p_new_account_daily_limit integer default 5
-)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_created timestamptz;
-  v_limit integer;
-  v_attempts integer;
-begin
-  select created_at into v_created from auth.users where id = p_user_id;
-  if v_created is null then
-    return false;
-  end if;
-  v_limit := case when v_created > now() - interval '7 days'
-    then greatest(coalesce(p_new_account_daily_limit, 5), 1)
-    else greatest(coalesce(p_daily_limit, 20), 1) end;
-
-  insert into signup_private.food_label_extractions as usage (user_id, day, attempts)
-  values (p_user_id, (now() at time zone 'utc')::date, 1)
-  on conflict (user_id, day) do update
-    set attempts = usage.attempts + 1
-    where usage.attempts < v_limit
-  returning attempts into v_attempts;
-
-  return v_attempts is not null;
-end;
-$$;
-
-revoke all on function public.consume_food_label_extraction(uuid, integer, integer) from public, anon, authenticated;
-grant usage on schema signup_private to service_role;
-grant select, insert, update on signup_private.food_label_extractions to service_role;
-grant execute on function public.consume_food_label_extraction(uuid, integer, integer) to service_role;
