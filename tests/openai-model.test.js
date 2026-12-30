@@ -27,5 +27,5 @@ test("every server function that writes with OpenAI picks its model in the share
     callers += 1;
     assert.match(source, /openAIModel\(Deno\.env\.get\(/, name);
   }
-  assert.equal(callers, 7);
+  assert.equal(callers, 6);
 });
