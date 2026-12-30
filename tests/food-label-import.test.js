@@ -4,7 +4,6 @@ const path = require("node:path");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
-const foodSearchFunction = fs.readFileSync(path.join(root, "supabase/functions/food-search/index.ts"), "utf8");
 const supabaseConfig = fs.readFileSync(path.join(root, "supabase/config.toml"), "utf8");
 const privacy = fs.readFileSync(path.join(root, "fwb-training-privacy.html"), "utf8");
 const migrationsDirectory = path.join(root, "supabase/migrations");
@@ -14,9 +13,10 @@ const migrationName = fs.readdirSync(migrationsDirectory)
 assert.ok(migrationName, "Expected the shared food-label library migration");
 const migration = fs.readFileSync(path.join(migrationsDirectory, migrationName), "utf8");
 
-test("the retired food-label scanner is gone from the server code", () => {
+test("the retired food-label scanner and food search are gone from the server code", () => {
   assert.equal(fs.existsSync(path.join(root, "supabase/functions/extract-food-label")), false);
-  assert.doesNotMatch(supabaseConfig, /extract-food-label/);
+  assert.equal(fs.existsSync(path.join(root, "supabase/functions/food-search")), false);
+  assert.doesNotMatch(supabaseConfig, /extract-food-label|food-search/);
 });
 
 test("shares reviewed food details read-only with authenticated clients", () => {
@@ -28,11 +28,6 @@ test("shares reviewed food details read-only with authenticated clients", () => 
   assert.match(migration, /for select\s+to authenticated\s+using \(true\)/i);
   assert.doesNotMatch(migration, /grant\s+(?:insert|update|delete|all)[^;]*shared_food_library[^;]*authenticated/i);
   assert.match(migration, /Source photos are processed transiently and are not stored/i);
-});
-
-test("preserves shared label lookup in the backend", () => {
-  assert.match(foodSearchFunction, /\.from\("shared_food_library"\)/);
-  assert.match(foodSearchFunction, /source:\s*"Shared food label"/);
 });
 
 test("discloses transient label processing and the shared reviewed-food library", () => {
