@@ -25,6 +25,8 @@ function fixture(options = {}) {
   let handler;
   const context = vm.createContext({
     ...recapModule, openAIModel, Response, URL, Set, Date, Uint8Array, TextEncoder, AbortSignal, crypto,
+    AI_TOTAL_MESSAGE: "GRUNTR's AI features have reached today's limit. Try again tomorrow.",
+    takeAIDailyTotal: async () => options.aiTotal !== false,
     Deno: { env: { get: (key) => env[key] }, serve: (fn) => { handler = fn; } },
     createClient: (_url, key) => key === "anon" ? {
       auth: { getUser: () => answer({ user: { id: "secret-user", email: "secret@example.com", email_confirmed_at: "2026-01-01" } }) },
@@ -97,4 +99,13 @@ test("a cut-off or refused answer gives a retry message and saves nothing", asyn
     assert.equal((await h.send()).status, 503);
     assert.ok(h.calls.updates.every((values) => !values.recap));
   }
+});
+
+test("the all-members AI total stops the recap before OpenAI and frees the reservation", async () => {
+  const h = fixture({ aiTotal: false });
+  const response = await h.send();
+  assert.equal(response.status, 429);
+  assert.match((await response.json()).error, /Try again tomorrow/);
+  assert.equal(h.calls.provider.length, 0);
+  assert.equal(h.calls.updates.length, 1);
 });

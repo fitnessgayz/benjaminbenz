@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2.120.0";
 import { buildRecapEvidence, modelInput, renderRecap } from "./recap.mjs";
 import { openAIModel } from "../_shared/openai-model.mjs";
+import { AI_TOTAL_MESSAGE, takeAIDailyTotal } from "../_shared/ai-daily-total.mjs";
 
 const allowedOrigins = new Set(["https://gruntr.app", "https://www.gruntr.app"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +85,10 @@ Deno.serve(async (request) => {
     if (latestConsent.data !== true) {
       await updateReservation({ lease_until: new Date().toISOString() });
       return reply({ error: "Allow Atari AI in Privacy to get a recap." }, 403);
+    }
+    if (!await takeAIDailyTotal(service, Deno.env)) {
+      await updateReservation({ lease_until: new Date().toISOString() });
+      return reply({ error: AI_TOTAL_MESSAGE }, 429);
     }
     // Only numbered, pseudonymous exercise facts and allowed choices go to OpenAI.
     const response = await fetch("https://api.openai.com/v1/responses", {
