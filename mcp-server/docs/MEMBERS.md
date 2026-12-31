@@ -17,6 +17,6 @@ A Supabase OAuth token can do whatever the member's own login can, because Supab
 5. In Supabase, register two confidential OAuth clients named `Claude` and `ChatGPT`, both with redirect `https://mcp.gruntr.app/oauth/callback` and `client_secret_basic` (the default).
 6. Add both ids to `fwb_workout_private.member_connected_apps`.
 7. Set the `MEMBER_*` values from `.env.example`. Changing `MEMBER_TOKEN_KEY` later signs every connected member out.
-8. Connect a made-up account from Claude and from ChatGPT, then submit to both stores.
+8. Connect a made-up account from Claude and from ChatGPT, then submit to both stores. The ChatGPT listing and its checklist are in `../member-plugin`.
 
 To switch it off, remove the `MEMBER_*` values.

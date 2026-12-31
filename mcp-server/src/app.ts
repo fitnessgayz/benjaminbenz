@@ -44,8 +44,11 @@ export function createApp(config: AppConfig): Express {
     response.json({ status: "ok", service: "fwb-coach", version: "0.3.0" });
   });
 
-  app.get("/.well-known/openai-apps-challenge", (_request, response) => {
-    response.type("text/plain").send(config.OPENAI_APPS_CHALLENGE_TOKEN);
+  app.get("/.well-known/openai-apps-challenge", (request, response) => {
+    // Each ChatGPT listing gets its own token, so answer per address.
+    const member = config.member && request.hostname === new URL(config.member.baseUrl).hostname;
+    if (member && !config.MEMBER_OPENAI_CHALLENGE_TOKEN) return void response.status(404).end();
+    response.type("text/plain").send(member ? config.MEMBER_OPENAI_CHALLENGE_TOKEN : config.OPENAI_APPS_CHALLENGE_TOKEN);
   });
 
   for (const [metadataPath, resourcePath, docsPath] of [
@@ -116,7 +119,7 @@ export function createApp(config: AppConfig): Express {
         if (error instanceof AuthenticationError) {
           response.setHeader(
             "WWW-Authenticate",
-            `Bearer resource_metadata="${metadataUrl}", scope="openid email profile"`,
+            `Bearer resource_metadata="${metadataUrl}", scope="${metadataUrl.endsWith("/gruntr") ? "email" : "openid email profile"}"`,
           );
           jsonRpcError(response, 401, error.message);
           return;

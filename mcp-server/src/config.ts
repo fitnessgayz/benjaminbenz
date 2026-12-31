@@ -34,6 +34,7 @@ const environmentSchema = z.object({
   OPENAI_APPS_CHALLENGE_TOKEN: z
     .string()
     .default("8RLIA207YSfsa7f_yYYTI5zb0vGhB-2YNBvI9d7Pz4U"),
+  MEMBER_OPENAI_CHALLENGE_TOKEN: z.string().default(""),
   ADDITIONAL_ALLOWED_HOSTS: z
     .string()
     .default("")

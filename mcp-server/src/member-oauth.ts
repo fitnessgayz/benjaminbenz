@@ -82,6 +82,7 @@ export function registerMemberOAuth(app: Express, config: MemberConfig, authServ
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
+      authorization_response_iss_parameter_supported: true,
       scopes_supported: scope.split(" "),
     });
   });
@@ -118,6 +119,7 @@ export function registerMemberOAuth(app: Express, config: MemberConfig, authServ
     if (problem || !challenge) {
       const back = new URL(redirect);
       back.searchParams.set("error", problem ?? "invalid_request");
+      back.searchParams.set("iss", baseUrl);
       if (state) back.searchParams.set("state", state);
       return response.redirect(302, back.href);
     }
@@ -150,6 +152,7 @@ export function registerMemberOAuth(app: Express, config: MemberConfig, authServ
       back.searchParams.set("error", "access_denied");
     }
     if (flow.state) back.searchParams.set("state", flow.state);
+    back.searchParams.set("iss", baseUrl);
     response.redirect(302, back.href);
   });
 

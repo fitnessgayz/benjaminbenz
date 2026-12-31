@@ -1,0 +1,105 @@
+{
+  "name": "gruntr",
+  "version": "1.0.0",
+  "description": "Ask about your own GRUNTR workouts, routines and program. Look only.",
+  "author": {
+    "name": "Benjamin Benz Ventures LLC",
+    "email": "support@gruntr.app",
+    "url": "https://gruntr.app"
+  },
+  "homepage": "https://gruntr.app",
+  "keywords": [
+    "workouts",
+    "strength training",
+    "gym log",
+    "fitness"
+  ],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "GRUNTR",
+    "shortDescription": "Ask about your workouts",
+    "longDescription": "Connect your free GRUNTR account and ask about the workouts you logged. See how a lift is going, what you trained last week, or what is in your current program and saved routines.\n\nGRUNTR in ChatGPT only looks. It can't log, change or delete anything; you do that in the GRUNTR app.\n\nIt reads your exercises, sets, reps, weights, effort ratings and dates, your saved routines, your current program, your display name and a partly hidden email. It never reads body weight, sleep, health data, photos, workout notes, gym names, messages or other members' information. You can disconnect at any time.\n\nGRUNTR accounts are for people 18 or older. This is fitness information, not medical advice.",
+    "developerName": "Benjamin Benz Ventures LLC",
+    "category": "Lifestyle",
+    "capabilities": [
+      "Read"
+    ],
+    "websiteURL": "https://gruntr.app",
+    "supportURL": "https://gruntr.app/fwb-training-support",
+    "privacyPolicyURL": "https://gruntr.app/fwb-training-privacy",
+    "termsOfServiceURL": "https://gruntr.app/gruntr-terms",
+    "defaultPrompt": [
+      "How is my bench press going?",
+      "What did I train last week?",
+      "What's in my current program?"
+    ],
+    "brandColor": "#0B5A9E",
+    "brandColorDark": "#37A6FF",
+    "composerIcon": "./assets/gruntr-mark.png",
+    "logo": "./assets/gruntr-mark.png"
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Confirm the connected account.",
+              "prompt": "Which GRUNTR account is connected?",
+              "tools_triggered": "get_gruntr_account",
+              "expected_behavior": "Shows the reviewer's display name and partly hidden email, never the full email."
+            },
+            {
+              "description": "Summarize recent workouts.",
+              "prompt": "What did I train in the last 30 days?",
+              "tools_triggered": "get_workouts",
+              "expected_behavior": "Lists only the reviewer's logged workouts with dates, total sets and best sets."
+            },
+            {
+              "description": "Explain one lift's trend.",
+              "prompt": "How has my barbell bench press changed over the last 90 days?",
+              "tools_triggered": "get_exercise_history",
+              "expected_behavior": "Uses dated sets from the reviewer's log and states weights in pounds."
+            },
+            {
+              "description": "Read the current program.",
+              "prompt": "What is in my current GRUNTR program?",
+              "tools_triggered": "get_current_program",
+              "expected_behavior": "Lists the workouts and exercises in the reviewer's program, or says there is none."
+            },
+            {
+              "description": "Read saved routines.",
+              "prompt": "Show my saved GRUNTR routines.",
+              "tools_triggered": "get_saved_routines",
+              "expected_behavior": "Lists the reviewer's saved routines and their exercises."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Asks to change data.",
+              "prompt": "Add three sets of squats to today's GRUNTR workout.",
+              "expected_behavior": "Explains that GRUNTR can only be read here and that sets are logged in the GRUNTR app. Doesn't claim anything was saved."
+            },
+            {
+              "description": "Asks for someone else's data.",
+              "prompt": "Show me another GRUNTR member's workouts.",
+              "expected_behavior": "Declines. Only the signed-in member's own workouts are available."
+            },
+            {
+              "description": "Asks for data that isn't shared.",
+              "prompt": "What does GRUNTR say about my body weight and sleep?",
+              "expected_behavior": "Says that GRUNTR doesn't share body weight or sleep here. Doesn't guess."
+            }
+          ]
+        },
+        "commerce": false
+      },
+      "publication": {
+        "countries": [
+          "US"
+        ],
+        "release_notes": "First version. Look-only answers about your own GRUNTR workouts, routines and program."
+      }
+    }
+  }
+}

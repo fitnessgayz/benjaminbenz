@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "gruntr": {
+      "type": "streamable-http",
+      "url": "https://mcp.gruntr.app/gruntr",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "provided",
+              "clientId": "chatgpt",
+              "tokenEndpointAuthMethod": "none"
+            }
+          }
+        }
+      }
+    }
+  }
+}

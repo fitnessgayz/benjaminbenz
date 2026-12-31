@@ -117,6 +117,7 @@ describe("member connection to Claude and ChatGPT", () => {
     expect(to.origin + to.pathname).toBe(`${upstreamBase}/auth/v1/oauth/authorize`);
     expect(to.searchParams.get("client_id")).toBe(env.MEMBER_CLAUDE_CLIENT_ID);
     expect(landed.origin + landed.pathname).toBe(claude);
+    expect(landed.searchParams.get("iss")).toBe(env.MEMBER_BASE_URL);
     expect(landed.searchParams.get("state")).toBe("app-state");
     expect(JSON.stringify(tokens)).not.toContain("supabase-alice");
     const post = (path: string, bearer: string) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -126,6 +127,8 @@ describe("member connection to Claude and ChatGPT", () => {
     expect((await post("/gruntr", tokens.refresh_token)).status).toBe(401);
     const raw = await post("/gruntr", "supabase-alice");
     expect(raw.status).toBe(401);
+    expect(raw.headers.get("www-authenticate")).toContain('scope="email"');
+    expect((await post("/client/mcp", "x")).headers.get("www-authenticate")).toContain('scope="openid email profile"');
     expect(raw.headers.get("www-authenticate")).toContain("https://mcp.gruntr.app/.well-known/oauth-protected-resource/gruntr");
   });
 
@@ -136,7 +139,7 @@ describe("member connection to Claude and ChatGPT", () => {
       const client = await connect((await signIn(name)).tokens.access_token);
       const { tools } = await client.listTools();
       expect(tools).toHaveLength(5);
-      expect(tools.every((tool) => tool.title && tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint === false)).toBe(true);
+      expect(tools.every((tool) => tool.title && tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint === false && tool._meta?.securitySchemes)).toBe(true);
       const results = [];
       for (const tool of tools) {
         const result = await client.callTool({ name: tool.name, arguments: tool.name === "get_exercise_history" ? { exercise: "Barbell Bench Press" } : {} });
@@ -177,6 +180,8 @@ describe("member connection to Claude and ChatGPT", () => {
     expect((await register([claude, "https://evil.example/cb"])).status).toBe(400);
     expect((await register(["https://chatgpt.com.evil.example/connector/oauth/x"])).status).toBe(400);
     expect(await (await register(["https://chatgpt.com/connector/oauth/abc_123"])).json()).toMatchObject({ client_id: "chatgpt" });
+    const asChatGpt = await authorize({ client_id: "chatgpt", redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect" });
+    expect(new URL(asChatGpt.headers.get("location")!).searchParams.get("client_id")).toBe(env.MEMBER_CHATGPT_CLIENT_ID);
     const evil = await authorize({ redirect_uri: "https://evil.example/cb" });
     expect(evil.status).toBe(400); expect(evil.headers.get("location")).toBeNull();
     for (const change of [{ resource: "https://evil.example/mcp" }, { code_challenge_method: "plain" }] as Record<string, string>[]) {
