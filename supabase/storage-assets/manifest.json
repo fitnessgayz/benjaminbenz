@@ -158,7 +158,8 @@
     "20261201205953_gruntr_member_invites.sql",
     "20261205053000_coach_client_devices.sql",
     "20261226073000_restore_exercises_turned_off_dec_11.sql",
-    "20261227073000_security_audit_fixes.sql"
+    "20261227073000_security_audit_fixes.sql",
+    "20261231183000_member_connected_apps.sql"
   ],
   "nasmExerciseCatalogMigration": "20261001032427_add_complete_nasm_exercise_library.sql",
   "nasmExerciseCatalogCount": 75,

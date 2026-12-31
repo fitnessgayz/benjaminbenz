@@ -1,5 +1,25 @@
 import { z } from "zod/v4";
 
+// The members' look-only connection. It stays off unless every value is set.
+const memberSchema = z.object({
+  MEMBER_BASE_URL: z.url({ protocol: /^https$/ }).transform((value) => new URL(value).origin),
+  MEMBER_TOKEN_KEY: z.string().regex(/^[A-Za-z0-9+/]{43}=$/).transform((value) => Buffer.from(value, "base64")),
+  MEMBER_CLAUDE_CLIENT_ID: z.uuid(),
+  MEMBER_CLAUDE_CLIENT_SECRET: z.string().min(20),
+  MEMBER_CHATGPT_CLIENT_ID: z.uuid(),
+  MEMBER_CHATGPT_CLIENT_SECRET: z.string().min(20),
+}).transform((value) => ({
+  baseUrl: value.MEMBER_BASE_URL,
+  resource: `${value.MEMBER_BASE_URL}/gruntr`,
+  tokenKey: value.MEMBER_TOKEN_KEY,
+  clients: {
+    claude: { id: value.MEMBER_CLAUDE_CLIENT_ID, secret: value.MEMBER_CLAUDE_CLIENT_SECRET },
+    chatgpt: { id: value.MEMBER_CHATGPT_CLIENT_ID, secret: value.MEMBER_CHATGPT_CLIENT_SECRET },
+  },
+}));
+
+export type MemberConfig = z.infer<typeof memberSchema>;
+
 const environmentSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   PUBLIC_BASE_URL: z.url().transform((value) => value.replace(/\/$/, "")),
@@ -29,7 +49,7 @@ const environmentSchema = z.object({
     ),
 });
 
-export type AppConfig = z.infer<typeof environmentSchema>;
+export type AppConfig = z.infer<typeof environmentSchema> & { member: MemberConfig | null };
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppConfig {
   const result = environmentSchema.safeParse(environment);
@@ -37,5 +57,12 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     const fields = result.error.issues.map((issue) => issue.path.join(".")).join(", ");
     throw new Error(`Invalid server configuration. Check: ${fields}`);
   }
-  return result.data;
+  const memberValues = Object.keys(memberSchema.in.shape).filter((name) => environment[name]);
+  if (!memberValues.length) return { ...result.data, member: null };
+  const member = memberSchema.safeParse(environment);
+  if (!member.success) {
+    const fields = member.error.issues.map((issue) => issue.path.join(".")).join(", ");
+    throw new Error(`Invalid member connection configuration. Check: ${fields}`);
+  }
+  return { ...result.data, member: member.data };
 }
