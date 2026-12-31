@@ -11,7 +11,7 @@ A Supabase OAuth token can do whatever the member's own login can, because Supab
 ## Launch order (each live step needs Benz's yes)
 
 1. Publish the approved privacy policy wording on both sites.
-2. Publish the gruntr.app pages (`/connect-app`, `/connected-apps`).
+2. Publish the gruntr.app pages (`/connect-app`, `/connected-apps`) from `../gruntr-app-pages`.
 3. Make `benjaminbenz.com/oauth-consent.html` forward to `https://gruntr.app/connect-app` with the same `authorization_id`. Doing this before step 2 would break new coaching connections.
 4. Attach `mcp.gruntr.app` to this app on Deno Deploy.
 5. In Supabase, register two confidential OAuth clients named `Claude` and `ChatGPT`, both with redirect `https://mcp.gruntr.app/oauth/callback` and `client_secret_basic` (the default).
