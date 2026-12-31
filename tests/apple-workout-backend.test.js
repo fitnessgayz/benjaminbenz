@@ -19,6 +19,8 @@ function fixture(options = {}) {
   const env = { SUPABASE_URL: "https://test.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", OPENAI_API_KEY: "provider", ...options.env };
   const context = vm.createContext({
     Request, Response, FormData, File, Uint8Array, Date, Set, AbortSignal, openAIModel,
+    AI_TOTAL_MESSAGE: "GRUNTR's AI features have reached today's limit. Try again tomorrow.",
+    takeAIDailyTotal: async () => options.aiTotal !== false,
     Deno: { env: { get: (key) => env[key] } },
     encodeBase64: (bytes) => Buffer.from(bytes).toString("base64"),
     createClient: (_url, key) => key === "anon" ? {
@@ -163,4 +165,12 @@ test("extraction treats screenshot text as untrusted and does not invent graph d
   assert.match(source, /Read date_year only if the year is printed/);
   assert.doesNotMatch(source, /console\.(?:log|info|warn|error|debug)/);
   assert.doesNotMatch(source, /\.from\("client_apple_workouts"\)|storage\.from|\.upload\(/);
+});
+
+test("the all-members AI total stops screenshot reading before OpenAI", async () => {
+  const h = fixture({ aiTotal: false });
+  const response = await h.context.handleRequest(photoRequest());
+  assert.equal(response.status, 429);
+  assert.match((await response.json()).error, /Try again tomorrow\. You can enter the values manually\./);
+  assert.equal(h.calls.provider.length, 0);
 });

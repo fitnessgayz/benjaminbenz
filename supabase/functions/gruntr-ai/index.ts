@@ -2,6 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2.120.0";
 import { exactKeys, programInput, programRequest, routineImportRequest, swapInput, swapRequest } from "./inputs.mjs";
 import { cleanPortrait, classifyPhoto, generateProgram, improveRoutineImportWithOpenAI, rankSwap } from "./providers.mjs";
 import { openAIModel } from "../_shared/openai-model.mjs";
+import { AI_TOTAL_MESSAGE, takeAIDailyTotal } from "../_shared/ai-daily-total.mjs";
 
 const flags = {
   program_builder: "GRUNTR_ENABLE_AI_PROGRAM_BUILDER",
@@ -137,6 +138,11 @@ Deno.serve(async (request) => {
   if (claim?.status === "limited") return reply({ error: "Daily limit reached." }, 429);
   if (claim?.status === "pending") return reply({ error: "Request already in progress." }, 409);
   if (claim?.status !== "reserved" || !claim.lease_id) return reply({ error: "Feature unavailable." }, 503);
+  // Photo checks stay outside the all-members total so uploads are never blocked.
+  if (feature !== "photo_moderation" && !await takeAIDailyTotal(service, Deno.env)) {
+    await service.rpc("gruntr_ai_finish_request", { ...ids, p_lease_id: claim.lease_id, p_result: null });
+    return reply({ error: AI_TOTAL_MESSAGE }, 429);
+  }
 
   const finish = (result: object | null) => service.rpc("gruntr_ai_finish_request", {
     ...ids, p_lease_id: claim.lease_id, p_result: result,
