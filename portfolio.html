@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Benjamin Benz portfolio</title>
+<meta name="claude:search" content="A one-page portfolio styled as a magazine cover. Two anatomy figures stand on a bright blue cover; tapping a muscle or a preset writes a workout and lights the muscles it trains. Links to the code on GitHub and the app on the App Store, then three more projects and a contact address.">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Benjamin Benz builds GRUNTR, a workout app on the App Store. Try its workout builder and read the code.">
+<meta name="theme-color" content="#1e8bf2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/portfolio.css">
+</head>
+<body>
+<main>
+  <section class="cover" aria-label="Cover">
+    <p class="strip">
+      <span>San Francisco</span>
+      <a href="https://apps.apple.com/us/app/gruntr-training-app/id6818409888">GRUNTR on the App Store</a>
+      <a class="github" href="https://github.com/fitnessgayz/benjaminbenz">
+        <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        See the code on GitHub</a>
+    </p>
+    <h1>Benjamin Benz</h1>
+
+    <div class="model" id="model">
+      <img src="images/portfolio/body.webp" width="1236" height="1010" alt="Front and back of a muscular figure. The muscles in the current workout are lit in coral.">
+      <svg id="map" viewBox="0 0 1236 1010" aria-hidden="true"></svg>
+    </div>
+
+    <div class="demo">
+      <p class="deck">GRUNTR is the workout app I took from idea to the App Store, and this cover runs its real web workout builder: tap a muscle.</p>
+      <div class="controls">
+        <div class="row" id="focus" role="group" aria-label="What to train"></div>
+        <div class="row" id="setup" role="group" aria-label="Time and equipment"></div>
+      </div>
+      <div class="issue">
+        <h2 id="title" aria-live="polite">Full body workout</h2>
+        <p id="meta"></p>
+      </div>
+      <ol id="lines"></ol>
+      <p class="foot"><button type="button" id="again">Build another</button><span id="tip">Tap an exercise to swap it.</span></p>
+    </div>
+
+    <a class="barcode" href="https://github.com/fitnessgayz/benjaminbenz/blob/main/js/workout-generator.js">
+      <svg id="bars" viewBox="0 0 103 30" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <span>Read the code behind this demo</span>
+    </a>
+  </section>
+
+  <section class="inside" aria-labelledby="inside-title">
+    <img src="images/portfolio/benjamin.webp" width="1000" height="1047" loading="lazy" alt="Benjamin loading a barbell in a squat rack">
+    <div>
+      <h2 id="inside-title">I’m a trainer who builds the software I coach with.</h2>
+      <ul>
+        <li><a href="https://github.com/fitnessgayz/benjaminbenz/tree/main/FWB-iOS-App"><b>FWB Coach</b></a><span>A coach’s workspace on iPhone and the web: clients, programs, workout logs and messages.</span></li>
+        <li><a href="https://github.com/fitnessgayz/benjaminbenz/tree/main/mcp-server"><b>FWB Training Assistant</b></a><span>A server that lets coaching clients ask ChatGPT about their program and log a workout.</span></li>
+        <li><a href="https://benjaminbenz.com/"><b>Fitness with Benjamin</b></a><span>The San Francisco coaching practice these tools were built for.</span></li>
+      </ul>
+      <p class="contact">Hiring? <a href="mailto:fwb@benjaminbenz.com">fwb@benjaminbenz.com</a></p>
+    </div>
+  </section>
+</main>
+<script src="js/workout-generator.js"></script>
+<script src="js/portfolio-data.js"></script>
+<script src="js/portfolio.js"></script>
+</body>
+</html>
