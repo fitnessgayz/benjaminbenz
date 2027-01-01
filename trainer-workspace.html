@@ -7,13 +7,13 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#f4f3ee">
-  <meta name="application-name" content="GCoach">
-  <meta name="apple-mobile-web-app-title" content="GCoach">
-  <title>GCoach | GRUNTR Coach</title>
+  <meta name="application-name" content="GRUNTR Coach">
+  <meta name="apple-mobile-web-app-title" content="GRUNTR Coach">
+  <title>GRUNTR Coach</title>
   <link rel="icon" sizes="32x32" href="/images/gruntr/coach-charcoal/icon-32.png?v=1">
   <link rel="apple-touch-icon" href="/images/gruntr/coach-charcoal/icon-180.png?v=1">
   <script src="/js/coach-theme.js?v=charcoal-glass-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=charcoal-glass-1">
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=sharing-1">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
@@ -53,7 +53,7 @@
 
     <div id="trainer-workspace" hidden>
       <nav class="trainer-navigation" aria-label="Coach workspace">
-        <button type="button" data-view="home" aria-current="page">Home</button>
+        <button type="button" data-view="home" aria-current="page">Today</button>
         <button type="button" data-view="clients">Clients</button>
         <button type="button" data-view="log">Log workout</button>
       </nav>
@@ -61,15 +61,15 @@
       <section data-panel="home" aria-labelledby="trainer-home-title">
         <div class="trainer-hero">
           <div>
-            <h1 id="trainer-home-title" tabindex="-1">Coach Home</h1>
+            <h1 id="trainer-home-title" tabindex="-1">Today</h1>
           </div>
-          <button id="trainer-invite-start" class="trainer-primary" type="button">Invite a new client</button>
+          <button id="trainer-invite-start" class="trainer-primary" type="button">Invite a client</button>
         </div>
         <section id="trainer-invite-card" class="trainer-card" aria-labelledby="trainer-invite-title" hidden>
           <h2 id="trainer-invite-title">Invite a client</h2>
           <form id="trainer-invite-form">
             <label>Client email<input name="email" type="email" autocomplete="off" maxlength="254" required></label>
-            <p class="trainer-muted">Share the link privately. Your client will sign in and confirm the connection.</p>
+            <p class="trainer-muted">Send the link privately. Your client signs in, chooses what you can see, and accepts.</p>
             <button type="submit" class="trainer-primary">Create invite link</button>
           </form>
           <div id="trainer-invite-result" class="trainer-invite-result" hidden>
@@ -81,7 +81,7 @@
           </div>
         </section>
         <div class="trainer-metrics" aria-label="Coach summary">
-          <button type="button" data-open-view="clients"><strong id="trainer-client-count">0</strong><span>Assigned clients</span></button>
+          <button type="button" data-open-view="clients"><strong id="trainer-client-count">0</strong><span>Clients</span></button>
           <button type="button" data-home-section="trainer-invites-title"><strong id="trainer-invite-count">0</strong><span>Pending invites</span></button>
           <button type="button" data-home-section="trainer-inbox-title"><strong id="trainer-unread-count">0</strong><span>Unread messages</span></button>
         </div>
@@ -115,9 +115,8 @@
               <button type="button" data-client-view="profile">Profile</button>
               <button type="button" data-client-view="program">Workout program</button>
               <button type="button" data-client-view="history">Workout history</button>
-              <button type="button" data-client-view="progress">Progress</button>
+              <button type="button" data-client-view="progress">Body stats</button>
               <button type="button" data-client-view="checkins">Check-ins</button>
-              <button type="button" data-client-view="parq">PAR-Q</button>
               <button type="button" data-client-view="messages">Messages</button>
               <button type="button" data-client-view="notes">Private notes</button>
             </nav>
@@ -159,11 +158,6 @@
             <input type="checkbox" role="switch" data-coach-theme-toggle>
           </label>
         </section>
-        <section class="trainer-card trainer-content-stack" aria-labelledby="trainer-ai-title">
-          <h2 id="trainer-ai-title">AI assistance</h2>
-          <p>Trainer account connections aren’t available yet. Clients can connect their own GRUNTR workout account from their Settings.</p>
-          <div><a href="/client-ai-connections.html">View client setup guide</a></div>
-        </section>
       </section>
     </div>
     <datalist id="trainer-exercise-library"></datalist>
@@ -171,7 +165,6 @@
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/gruntr-parq-fields.js?v=1"></script>
-  <script src="/js/trainer-workspace.js?v=ai-settings-1"></script>
+  <script src="/js/trainer-workspace.js?v=sharing-1"></script>
 </body>
 </html>

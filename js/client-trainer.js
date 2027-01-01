@@ -27,6 +27,9 @@
     element.toggleAttribute("data-trainer-error", isError);
   }
 
+  const shares = [...document.querySelectorAll("[data-trainer-share]")];
+  const shareValues = () => Object.fromEntries(shares.map((input) => [`p_${input.dataset.trainerShare}`, input.checked]));
+
   function showTrainer(assignment) {
     select("name").textContent = assignment.trainer_name;
     select("studio").textContent = assignment.studio_name || "";
@@ -216,7 +219,7 @@
       switchAccount.disabled = true;
       showMessage(status, "Connecting to your trainer…");
       try {
-        await rpc("accept_invite", { p_token: token });
+        await rpc("accept_invite", { p_token: token, ...shareValues() });
         rememberToken(null);
         review.hidden = true;
         switchAccount.hidden = true;
@@ -225,7 +228,7 @@
         openConnection.focus();
       } catch (error) {
         const explanations = {
-          "23505": "You’re already connected to a trainer. Disconnect in Your trainer before accepting a new invitation.",
+          "23505": "You already train with a coach on GRUNTR, so this invitation can’t be added.",
           "22023": "This connection is unavailable. Ask your GRUNTR admin to review your trainer assignment."
         };
         showMessage(status, explanations[error?.code] || "We couldn’t accept this invitation. Check with your trainer or try again.", true);
@@ -250,6 +253,8 @@
     const older = select("load-older");
     const disconnect = select("disconnect");
     const dialog = select("disconnect-dialog");
+    const sharing = select("sharing");
+    const shareStatus = select("share-status");
     let assignmentId = null;
     let oldestId = null;
     let pending = null;
@@ -281,6 +286,7 @@
     function clearConnection() {
       assignmentId = null;
       select("assignment").hidden = true;
+      sharing.hidden = true;
       conversation.hidden = true;
       clearMessages();
     }
@@ -323,6 +329,34 @@
       }
     }
 
+    async function saveSharing(changes = {}) {
+      const savedFor = assignmentId;
+      const { data, error } = await supabase.rpc("gruntr_client_trainer_sharing", { p_assignment_id: savedFor, ...changes });
+      if (error) throw error;
+      if (assignmentId !== savedFor) return;
+      for (const input of shares) input.checked = data[input.dataset.trainerShare];
+      sharing.hidden = false;
+    }
+
+    for (const input of shares) {
+      input.addEventListener("change", async () => {
+        const wanted = input.checked;
+        for (const item of shares) item.disabled = true;
+        showMessage(shareStatus, "Saving…");
+        try {
+          await saveSharing({ [`p_${input.dataset.trainerShare}`]: wanted });
+          showMessage(shareStatus, wanted ? "Shared with your trainer." : "Hidden from your trainer.");
+        } catch (error) {
+          input.checked = !wanted;
+          if (error?.code === "42501") connectionUnavailable();
+          else showMessage(shareStatus, "We couldn’t save that. Your choice didn’t change.", true);
+        } finally {
+          for (const item of shares) item.disabled = false;
+          input.focus();
+        }
+      });
+    }
+
     async function loadConnection() {
       clearConnection();
       showMessage(status, "Loading your trainer…");
@@ -342,7 +376,7 @@
         select("none").hidden = true;
         conversation.hidden = false;
         showMessage(status, "");
-        await loadMessages();
+        await Promise.all([saveSharing(), loadMessages()]);
       } catch (_) {
         showMessage(status, "We couldn’t load your trainer. Refresh and try again.", true);
       }

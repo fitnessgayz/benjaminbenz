@@ -9,15 +9,15 @@
   <meta name="theme-color" content="#19191b">
   <script src="/js/client-theme.js?v=system-default-2"></script>
   <title>Trainer invitation | GRUNTR</title>
-  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
-  <link rel="stylesheet" href="/css/client-trainer.css?v=1&amp;canvas=2">
+  <link rel="icon" href="/images/gruntr/coach-charcoal/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=2">
 </head>
 <body class="trainer-connection-page" data-trainer-page="invite">
   <header class="trainer-connection-header">
     <a href="/client-dashboard.html" aria-label="GRUNTR dashboard"><img
-      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
-      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
-      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+      src="/images/gruntr/coach-charcoal/logo-transparent.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/coach-charcoal/logo-transparent-light.png"
+      data-dark-icon="/images/gruntr/coach-charcoal/logo-transparent.png"><strong>GRUNTR</strong></a>
   </header>
   <main class="trainer-connection-main">
     <h1>Trainer invitation</h1>
@@ -45,6 +45,7 @@
         <button type="button" data-trainer-auth-toggle>New to GRUNTR? Create an account</button>
         <a href="/client-login.html">Forgot your password?</a>
       </div>
+      <p>Do you use Google to sign in? <a href="/client-login.html">Sign in here first</a>, then open your invitation link again.</p>
       <p data-trainer-access-fallback hidden><a href="/client-access-request.html" target="_blank" rel="noopener">Request access to GRUNTR</a>. After your account is approved, reopen the trainer invitation.</p>
     </section>
     <section class="trainer-connection-card" data-trainer-review hidden aria-labelledby="trainer-review-title">
@@ -53,8 +54,13 @@
         <strong data-trainer-name></strong>
         <span data-trainer-studio hidden></span>
       </div>
-      <p>After you connect, this trainer can view your profile, workout history, progress and coaching check-ins. They can manage your workout program, log workouts for you and send you messages.</p>
-      <p>You can disconnect any time in <strong>Your trainer</strong>.</p>
+      <p>Your trainer can see your name, email, goal and workout program. They can change your program, log workouts for you and message you.</p>
+      <div class="trainer-share" role="group" aria-label="What your trainer can see">
+        <label><span><strong>Workout history</strong><small>Exercises, sets, reps and weight</small></span><input type="checkbox" role="switch" data-trainer-share="workouts" checked></label>
+        <label><span><strong>Body stats</strong><small>Body weight and body fat, if you log them</small></span><input type="checkbox" role="switch" data-trainer-share="body_stats"></label>
+        <label><span><strong>Check-ins</strong><small>Energy, sleep and soreness, if you log them</small></span><input type="checkbox" role="switch" data-trainer-share="check_ins"></label>
+      </div>
+      <p>Squad, Spotter and your other messages are never shared. You can change this or disconnect any time in <strong>Your trainer</strong>.</p>
       <button type="button" class="trainer-primary" data-trainer-accept>Accept trainer invitation</button>
     </section>
     <div class="trainer-connection-actions">
@@ -65,6 +71,6 @@
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/client-trainer.js?v=1"></script>
+  <script src="/js/client-trainer.js?v=2"></script>
 </body>
 </html>

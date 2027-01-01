@@ -8,22 +8,19 @@
   <meta name="theme-color" content="#19191b">
   <script src="/js/client-theme.js?v=system-default-2"></script>
   <title>Your trainer | GRUNTR</title>
-  <link rel="icon" href="/images/gruntr/wave-barbell-dark/icon-32.png">
-  <link rel="stylesheet" href="/css/client-trainer.css?v=1&amp;canvas=2">
+  <link rel="icon" href="/images/gruntr/coach-charcoal/icon-32.png">
+  <link rel="stylesheet" href="/css/client-trainer.css?v=2">
 </head>
 <body class="trainer-connection-page" data-trainer-page="connection">
   <header class="trainer-connection-header">
     <a href="/client-dashboard.html" aria-label="Back to GRUNTR dashboard"><img
-      src="/images/gruntr/wave-barbell-dark/icon-192.png" width="36" height="36" alt=""
-      data-light-icon="/images/gruntr/wave-barbell-light/icon-192.png"
-      data-dark-icon="/images/gruntr/wave-barbell-dark/icon-192.png"><strong>GRUNTR</strong></a>
+      src="/images/gruntr/coach-charcoal/logo-transparent.png" width="36" height="36" alt=""
+      data-light-icon="/images/gruntr/coach-charcoal/logo-transparent-light.png"
+      data-dark-icon="/images/gruntr/coach-charcoal/logo-transparent.png"><strong>GRUNTR</strong></a>
   </header>
   <main class="trainer-connection-main">
     <h1>Your trainer</h1>
     <p data-trainer-status role="status" aria-live="polite">Loading your trainer…</p>
-    <nav class="trainer-connection-actions" aria-label="Trainer forms">
-      <a href="/client-parq.html">Requests</a>
-    </nav>
     <p data-trainer-none hidden><a href="/trainer-invite.html">Enter a trainer invitation</a></p>
     <section class="trainer-connection-card" data-trainer-assignment aria-labelledby="trainer-assignment-title" hidden>
       <h2 id="trainer-assignment-title" data-trainer-name>Trainer</h2>
@@ -32,6 +29,16 @@
         <a href="/client-dashboard.html?tab=workouts">Go to workouts</a>
         <button type="button" class="trainer-danger" data-trainer-disconnect>Disconnect trainer</button>
       </div>
+    </section>
+    <section class="trainer-connection-card" data-trainer-sharing aria-labelledby="trainer-sharing-title" hidden>
+      <h2 id="trainer-sharing-title">What your trainer can see</h2>
+      <p>Your name, email, goal and workout program are always shared with your trainer.</p>
+      <div class="trainer-share" role="group" aria-label="What your trainer can see">
+        <label><span><strong>Workout history</strong><small>Exercises, sets, reps and weight</small></span><input type="checkbox" role="switch" data-trainer-share="workouts"></label>
+        <label><span><strong>Body stats</strong><small>Body weight and body fat, if you log them</small></span><input type="checkbox" role="switch" data-trainer-share="body_stats"></label>
+        <label><span><strong>Check-ins</strong><small>Energy, sleep and soreness, if you log them</small></span><input type="checkbox" role="switch" data-trainer-share="check_ins"></label>
+      </div>
+      <p data-trainer-share-status role="status" aria-live="polite"></p>
     </section>
     <section class="trainer-connection-card" data-trainer-conversation aria-labelledby="trainer-messages-title" hidden>
       <div class="trainer-conversation-heading">
@@ -59,6 +66,6 @@
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/client-trainer.js?v=1"></script>
+  <script src="/js/client-trainer.js?v=2"></script>
 </body>
 </html>
