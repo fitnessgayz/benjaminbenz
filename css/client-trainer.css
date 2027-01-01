@@ -1,7 +1,7 @@
 .trainer-connection-page {
   --surface: #fff;
-  --canvas: #f4f5ef;
-  --ink: #20221e;
+  --canvas: #f4f3ee;
+  --ink: #202327;
   --muted: #525751;
   --line: #d6dbd2;
   --link: #145b9b;
@@ -13,8 +13,8 @@
   font: 1rem/1.55 system-ui, sans-serif;
 }
 :root[data-client-theme="dark"] .trainer-connection-page {
-  --surface: #24252a;
-  --canvas: #19191b;
+  --surface: #22252b;
+  --canvas: #15171b;
   --ink: #f6f7f3;
   --muted: #bdc0c5;
   --line: #4c4e54;
@@ -83,7 +83,7 @@ dialog.trainer-connection-card::backdrop { background: rgba(0, 0, 0, .6); }
   cursor: pointer;
 }
 .trainer-connection-page button:disabled { opacity: .6; cursor: wait; }
-.trainer-connection-page .trainer-primary { background: #ffd800; border-color: #ffd800; color: #18191d; margin-top: .4rem; }
+.trainer-connection-page .trainer-primary { background: #37a6ff; border-color: #37a6ff; color: #071726; margin-top: .4rem; }
 .trainer-connection-page .trainer-danger { color: var(--danger); }
 .trainer-connection-page :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
 .trainer-connection-actions, .trainer-conversation-heading {
@@ -94,7 +94,7 @@ dialog.trainer-connection-card::backdrop { background: rgba(0, 0, 0, .6); }
 }
 .trainer-conversation-heading { justify-content: space-between; }
 .trainer-connection-identity {
-  border-inline-start: 3px solid #ffd800;
+  border-inline-start: 3px solid #37a6ff;
   display: grid;
   padding-inline-start: .7rem;
 }
@@ -139,3 +139,39 @@ dialog.trainer-connection-card::backdrop { background: rgba(0, 0, 0, .6); }
   padding: 0;
   accent-color: var(--link);
 }
+.trainer-share { display: grid; }
+.trainer-share label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 60px;
+  padding-block: .6rem;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.trainer-share small { display: block; color: var(--muted); font-size: .875rem; }
+.trainer-share input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 32px;
+  margin: 0;
+  border: 2px solid var(--muted);
+  border-radius: 99px;
+  background: var(--canvas);
+  cursor: pointer;
+}
+.trainer-share input::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto auto 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.trainer-share input:checked { background: #0b78cf; border-color: #0b78cf; }
+.trainer-share input:checked::before { inset-inline-start: 26px; background: #fff; }
+@media (forced-colors: active) { .trainer-share input { appearance: auto; } }

@@ -10,7 +10,7 @@
     : null;
   const state = { identity: null, home: null, activity: null, inbox: null, client: null, details: null,
     tab: "home", section: "profile", open: 0, logOpen: 0, generation: 0 };
-  const independentClientSections = new Set(["messages", "notes", "parq"]);
+  const independentClientSections = new Set(["messages", "notes"]);
   let logSessionId;
   let libraryLoaded = false;
   let selectionRefresh;
@@ -283,12 +283,16 @@
     body.classList.add("trainer-content-stack");
     if (state.section === "messages") { loadConversation(); return; }
     if (state.section === "notes") { loadNote(); return; }
-    if (state.section === "parq") { loadParqRequests(); return; }
     if (!state.details) {
       body.append(element("p", "Loading client…", "trainer-muted"));
       return;
     }
     const detail = state.details;
+    const sharedBy = { history: "workouts", progress: "body_stats", checkins: "check_ins" }[state.section];
+    if (sharedBy && detail.sharing?.[sharedBy] === false) {
+      body.append(element("p", (state.client.display_name || "Your client") + " keeps this private. They can share it from Your trainer in GRUNTR.", "trainer-muted"));
+      return;
+    }
     switch (state.section) {
       case "profile":
         body.append(element("p", "Assigned coach · " + state.home.trainer.display_name));
@@ -308,7 +312,7 @@
         });
         break;
       case "progress":
-        renderRecords(detail.progress, "No progress entries yet.", (row) => record(date(row.date), [
+        renderRecords(detail.progress, "No body stats yet.", (row) => record(date(row.date), [
           row.bodyweight != null ? "Body weight: " + row.bodyweight + " lb" : "",
           row.bodyfat != null ? "Body fat: " + row.bodyfat + "%" : ""
         ]));
@@ -517,147 +521,11 @@
     }
   }
 
-  async function loadParqRequests() {
-    const client = state.client;
-    const sectionTitle = element("h3", "PAR-Q fitness questionnaire");
-    const list = element("ul", null, "trainer-list");
-    const status = element("p", "", "trainer-status");
-    status.setAttribute("role", "status");
-    const current = () => list.isConnected && state.client?.assignment_id === client.assignment_id && state.section === "parq";
-    const actions = element("div", null, "trainer-actions");
-    const send = button("Send PAR-Q questionnaire", () => changeRequest(async () => {
-      await rpc("gruntr_trainer_request_parq", { p_client_id: client.id });
-      return "Questionnaire sent to " + (client.display_name || "your client") + " in GRUNTR.";
-    }), "trainer-primary");
-    const refresh = button("Refresh", () => load());
-    actions.append(send, refresh);
-    body.append(sectionTitle, actions, status, list);
-
-    let requests = null;
-    let busy = false;
-    function updateControls() {
-      send.disabled = busy || !requests || requests.some((request) => request.state === "pending");
-      refresh.disabled = busy;
-    }
-
-    function renderRequest(request) {
-      const statusLabel = { pending: "Awaiting response", completed: "Completed", cancelled: "Cancelled" }[request.state];
-      const row = record(statusLabel || "Questionnaire", [
-        "Client: " + request.client_name,
-        "Coach: " + request.trainer_name,
-        "Sent " + date(request.sent_at, true),
-        request.completed_at ? "Completed " + date(request.completed_at, true) : ""
-      ]);
-      if (request.state === "pending") {
-        const pendingActions = element("div", null, "trainer-actions");
-        const url = new URL("/client-parq.html", window.location.origin);
-        url.searchParams.set("request", request.id);
-        const copy = button("Copy client link", async () => {
-          try {
-            await navigator.clipboard.writeText(url.href);
-            if (current()) status.textContent = "Client link copied.";
-          } catch {
-            if (!current()) return;
-            const [label, input] = field("Private client link", "text", { readonly: "" }, url.href);
-            copy.replaceWith(label);
-            input.focus();
-            input.select();
-          }
-        });
-        pendingActions.append(copy, button("Cancel request", () => changeRequest(async () => {
-          const cancelled = await rpc("gruntr_trainer_cancel_parq", { p_request_id: request.id });
-          return cancelled ? "Questionnaire request cancelled." : "This request was already updated.";
-        })));
-        row.append(pendingActions);
-      } else if (request.state === "completed") {
-        const details = element("div");
-        const review = button("View answers", async () => {
-          if (details.hasChildNodes()) {
-            details.replaceChildren();
-            review.textContent = "View answers";
-            return;
-          }
-          review.disabled = true;
-          try {
-            const submission = await rpc("gruntr_trainer_parq_request", { p_request_id: request.id });
-            if (!current() || !details.isConnected) return;
-            details.append(parqAnswers(submission.answers));
-            review.textContent = "Hide answers";
-          } catch (error) {
-            if (current() && error.name !== "AbortError") status.textContent = message(error, "Couldn’t open the completed form.");
-          } finally {
-            review.disabled = false;
-          }
-        });
-        row.append(review, details);
-      }
-      return row;
-    }
-
-    async function load(success = "") {
-      status.textContent = "Loading questionnaires…";
-      requests = null;
-      updateControls();
-      refresh.disabled = true;
-      try {
-        const result = await rpc("gruntr_trainer_parq_requests", { p_client_id: client.id });
-        if (!current()) return;
-        requests = result;
-        renderList(list, requests, "No questionnaires sent yet.", renderRequest);
-        status.textContent = success;
-      } catch (error) {
-        if (current() && error.name !== "AbortError") {
-          status.textContent = message(error, "Couldn’t load questionnaires. Try again.");
-        }
-      } finally {
-        updateControls();
-      }
-    }
-
-    async function changeRequest(operation) {
-      if (busy) return;
-      busy = true;
-      updateControls();
-      try {
-        const feedback = await operation();
-        if (current()) await load(feedback);
-      } catch (error) {
-        if (current() && error.name !== "AbortError") {
-          status.textContent = message(error, "Couldn’t update the questionnaire request.");
-        }
-      } finally {
-        busy = false;
-        updateControls();
-      }
-    }
-
-    await load();
-  }
-
-  function parqAnswers(answers) {
-    if (!window.GRUNTR_PARQ_GROUPS) return element("p", "Reload this page to see the answers.");
-    const details = element("div", null, "trainer-content-stack");
-    for (const group of window.GRUNTR_PARQ_GROUPS) {
-      const list = element("dl", null, "trainer-parq-answers");
-      for (const { key, label } of group.fields) {
-        const value = answers?.[key];
-        if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
-        list.append(element("dt", label), element("dd", Array.isArray(value) ? value.join(", ") : String(value), "trainer-message"));
-      }
-      if (list.hasChildNodes()) {
-        const section = element("section");
-        section.append(element("h3", group.title), list);
-        details.append(section);
-      }
-    }
-    return details.hasChildNodes() ? details : element("p", "No answers are available for this request.");
-  }
-
   function addLogSet(exercise = "", reps = "") {
     const list = get("log-sets");
     const row = element("div", null, "trainer-form-row");
     const [name] = field("Exercise", "text", { name: "exercise", required: "", maxlength: "120", list: "trainer-exercise-library" }, exercise);
-    const [weight] = field("Weight (lb)", "number", { name: "weight", min: "0", max: "2500", step: "0.01", placeholder: "Optional" });
+    const [weight] = field("Weight (lb)", "number", { name: "weight", min: "0", max: "2500", step: "0.01", required: "", placeholder: "0 = bodyweight" });
     const [rep] = field("Reps", "number", { name: "reps", min: "1", max: "999", required: "" }, reps);
     row.append(name, weight, rep, button("Remove", () => {
       row.remove();
