@@ -20,7 +20,7 @@
     "shortDescription": "Ask about your workouts",
     "longDescription": "Connect your free GRUNTR account and ask about the workouts you logged. See how a lift is going, what you trained last week, or what is in your current program and saved routines.\n\nGRUNTR in ChatGPT only looks. It can't log, change or delete anything; you do that in the GRUNTR app.\n\nIt reads your exercises, sets, reps, weights, effort ratings and dates, your saved routines, your current program, your display name and a partly hidden email. It never reads body weight, sleep, health data, photos, workout notes, gym names, messages or other members' information. You can disconnect at any time.\n\nGRUNTR accounts are for people 18 or older. This is fitness information, not medical advice.",
     "developerName": "Benjamin Benz Ventures LLC",
-    "category": "Lifestyle",
+    "category": "Healthcare",
     "capabilities": [
       "Read"
     ],

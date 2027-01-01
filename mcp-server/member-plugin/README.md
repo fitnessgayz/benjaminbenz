@@ -10,7 +10,8 @@ Before Benz submits:
 - [ ] A made-up reviewer account exists with a password, no emailed code, 90 days of bench press, a program and saved routines. Its password goes only in the submission form.
 - [ ] Scan Tools shows five read-only tools.
 - [ ] All eight test cases pass in ChatGPT, and a walkthrough video link is ready.
-- [ ] The category matches one in the dashboard. "Lifestyle" is a guess.
+- [ ] The category is Healthcare. OpenAI rejected the older coaching listing (v0.2.0) on Dec 10, 2026 and asked for it, because its main function is workout logging and fitness guidance.
+- [ ] Every tool sets `readOnlyHint`, `destructiveHint` and `openWorldHint` to true or false. The same review asked for this.
 
 OpenAI wants apps to suit ages 13 to 17, while GRUNTR accounts are 18+. The listing says so; reviewers may ask.
 
