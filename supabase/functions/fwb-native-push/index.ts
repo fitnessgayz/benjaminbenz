@@ -91,8 +91,8 @@ function safeAlert(kind: string, storedTitle: string, bundleIdentifier: string) 
   return { title, body };
 }
 
-// Only these two notices may show a member's name on the Lock Screen. Both keys
-// are written by database triggers, and the title must match their wording.
+// Only these three notices may show a member's name on the Lock Screen. Their
+// keys are written in the database, and the title must match their wording.
 function squadAlert(dedupeKey: string, storedTitle: string) {
   const title = (storedTitle || "").replace(/\s+/g, " ").trim().slice(0, 120);
   if (dedupeKey.startsWith("squad-request:") && title.endsWith(" Wants to Join Your Squad")) {
@@ -100,6 +100,9 @@ function squadAlert(dedupeKey: string, storedTitle: string) {
   }
   if (dedupeKey.startsWith("partnered_workout:") && title.endsWith(" Invited You to Train Together")) {
     return { title, body: "Open GRUNTR to see the program." };
+  }
+  if (dedupeKey.startsWith("squad-poke:v1:") && title.endsWith(" Poked You")) {
+    return { title, body: "Time to work out?" };
   }
   return null;
 }

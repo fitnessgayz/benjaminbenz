@@ -137,7 +137,7 @@
   background: var(--spotter-gold);
 }
 .spotter-navigation button:focus-visible { outline-offset: -3px; }
-.spotter-primary {
+.spotter-primary, .spotter-page a.spotter-primary {
   color: var(--spotter-gold-ink);
   background: var(--spotter-gold);
 }

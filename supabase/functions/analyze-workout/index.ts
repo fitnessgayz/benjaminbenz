@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { openAIModel } from "../_shared/openai-model.mjs";
 
 const allowedOrigins = new Set([
   "https://benjaminbenz.com",
@@ -267,7 +268,7 @@ serve(async (request) => {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: Deno.env.get("AI_WORKOUT_ANALYSIS_MODEL") || "gpt-4o-mini",
+      ...openAIModel(Deno.env.get("AI_WORKOUT_ANALYSIS_MODEL")),
       input: [
         {
           role: "system",

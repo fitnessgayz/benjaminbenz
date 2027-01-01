@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { openAIModel } from "../_shared/openai-model.mjs";
+import { AI_TOTAL_MESSAGE, takeAIDailyTotal } from "../_shared/ai-daily-total.mjs";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
@@ -230,6 +232,9 @@ async function handleRequest(request: Request) {
     const { data, error } = await adminClient.rpc("consume_apple_workout_extraction", { request_user_id: user.id });
     if (error) return jsonResponse(request, { error: "Screenshot reading is temporarily unavailable. You can enter the values manually." }, 503);
     if (data !== true) return jsonResponse(request, { error: "Today's screenshot reading limit has been reached. You can enter the values manually." }, 429);
+    if (!await takeAIDailyTotal(adminClient, Deno.env)) {
+      return jsonResponse(request, { error: `${AI_TOTAL_MESSAGE} You can enter the values manually.` }, 429);
+    }
   } catch {
     return jsonResponse(request, { error: "Screenshot reading is temporarily unavailable. You can enter the values manually." }, 503);
   }
@@ -239,7 +244,7 @@ async function handleRequest(request: Request) {
       headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(60_000),
       body: JSON.stringify({
-        model: Deno.env.get("APPLE_WORKOUT_EXTRACTION_MODEL") || "gpt-4.1-mini-2025-04-14",
+        ...openAIModel(Deno.env.get("APPLE_WORKOUT_EXTRACTION_MODEL")),
         store: false,
         input: [
           { role: "system", content: [{ type: "input_text", text: extractionPrompt() }] },
