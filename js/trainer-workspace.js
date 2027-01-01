@@ -598,10 +598,10 @@
     state.identity = user?.id ?? null;
     clearWorkspace();
     get("signout").hidden = !user;
-    get("auth").hidden = Boolean(user);
     get("recheck").hidden = true;
-    get("auth-status").textContent = user ? "Checking trainer access…" : "Use your approved trainer email to sign in.";
+    get("auth-status").textContent = user ? "Checking trainer access…" : "Opening trainer login…";
     if (user) refreshHome();
+    else location.replace("/trainer-login.html");
   }
 
   function clearInviteLink() {
@@ -654,31 +654,6 @@
     if (!error) syncSession(null);
     else (get("workspace").hidden ? get("auth-status") : get("workspace-status")).textContent = "Couldn’t sign out. Try again.";
   });
-  bindForm(get("auth"), get("auth-status"), async (data, submit) => {
-    const email = String(data.get("email")).trim();
-    const password = String(data.get("password"));
-    if (submit.value === "signup") {
-      if (password.length < 8) {
-        get("auth-status").textContent = "Choose a password with at least 8 characters.";
-        return;
-      }
-      const { data, error } = await api.auth.signUp({
-        email, password, options: { emailRedirectTo: new URL("/trainer-workspace.html", location.origin).href }
-      });
-      if (error) throw error;
-      get("auth").reset();
-      if (data.session) syncSession(data.session);
-      else get("auth-status").textContent = "Check your email to verify your account, then ask your GRUNTR admin to approve it.";
-      return;
-    }
-    const { data: result, error } = await api.auth.signInWithPassword({ email, password });
-    if (error) {
-      get("auth-status").textContent = "Check your email and password, then try again.";
-      return;
-    }
-    get("auth").reset();
-    syncSession(result.session);
-  }, "Couldn’t create your trainer account. Please try again.");
   get("add-set").addEventListener("click", () => addLogSet());
   get("log-client").addEventListener("change", updateLogTemplates);
   get("log-template").addEventListener("change", (event) => {
