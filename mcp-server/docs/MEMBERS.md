@@ -11,12 +11,16 @@ A Supabase OAuth token can do whatever the member's own login can, because Supab
 ## Launch order (each live step needs Benz's yes)
 
 1. Publish the approved privacy policy wording on both sites.
-2. Publish the gruntr.app pages (`/connect-app`, `/connected-apps`) from `../gruntr-app-pages`.
+2. Publish the gruntr.app pages (`/connect-app`, `/connected-apps`, `/ai-help`) from `../gruntr-app-pages`.
 3. Make `benjaminbenz.com/oauth-consent.html` forward to `https://gruntr.app/connect-app` with the same `authorization_id`. Doing this before step 2 would break new coaching connections.
 4. Attach `mcp.gruntr.app` to this app on Deno Deploy.
 5. In Supabase, register two confidential OAuth clients named `Claude` and `ChatGPT`, both with redirect `https://mcp.gruntr.app/oauth/callback` and `client_secret_basic` (the default).
 6. Add both ids to `fwb_workout_private.member_connected_apps`.
 7. Set the `MEMBER_*` values from `.env.example`. Changing `MEMBER_TOKEN_KEY` later signs every connected member out.
-8. Connect a made-up account from Claude and from ChatGPT, then submit to both stores. The ChatGPT listing and its checklist are in `../member-plugin`.
+8. Connect a made-up account from Claude and from ChatGPT, then submit to both stores. Both listings are in `../member-plugin`: `README.md` for ChatGPT, `CLAUDE-LISTING.md` for Claude.
 
 To switch it off, remove the `MEMBER_*` values.
+
+## Try it privately
+
+`sh try-it/build.sh gruntr-try-it.mcpb` packs the real member tools with made-up workouts for the Claude desktop app. It runs on that computer only and needs no account, server or setting. It doesn't test sign-in.

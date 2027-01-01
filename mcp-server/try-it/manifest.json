@@ -1,0 +1,22 @@
+{
+  "manifest_version": "0.3",
+  "name": "gruntr-try-it",
+  "display_name": "GRUNTR (made-up workouts)",
+  "version": "0.1.0",
+  "description": "Try GRUNTR in Claude with made-up workouts. Runs only on this computer and never opens a GRUNTR account.",
+  "author": { "name": "Benjamin Benz Ventures LLC", "email": "support@gruntr.app", "url": "https://gruntr.app" },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server.mjs",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server.mjs"] }
+  },
+  "tools": [
+    { "name": "get_gruntr_account", "description": "Show which GRUNTR account is connected." },
+    { "name": "get_workouts", "description": "Read logged workouts." },
+    { "name": "get_exercise_history", "description": "Read the sets and trend for one exercise." },
+    { "name": "get_current_program", "description": "Read the current program." },
+    { "name": "get_saved_routines", "description": "Read saved routines." }
+  ],
+  "compatibility": { "platforms": ["darwin"], "runtimes": { "node": ">=20" } }
+}
