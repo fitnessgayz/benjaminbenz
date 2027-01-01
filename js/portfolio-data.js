@@ -1,0 +1,83 @@
+// Exercises from supabase/migrations (shared exercise library seeds) and muscle
+// outlines from images/muscle-highlights/library/build.py, for portfolio.html.
+window.PORTFOLIO_DATA = (() => {
+  const keys = ["id","name","primary_muscle","equipment","difficulty","movement_pattern","default_sets","default_reps","default_rest_seconds","substitution_group"];
+  const rows = [
+    ["barbell-bench-press","Barbell Bench Press","chest","barbell","intermediate","horizontal_press",3,"6-10",120,"horizontal_press"],
+    ["dumbbell-bench-press","Dumbbell Bench Press","chest","dumbbell","beginner","horizontal_press",3,"8-12",90,"horizontal_press"],
+    ["incline-dumbbell-press","Incline Dumbbell Press","chest","dumbbell","beginner","incline_press",3,"8-12",90,"incline_press"],
+    ["machine-chest-press","Machine Chest Press","chest","machine","beginner","horizontal_press",3,"8-12",75,"horizontal_press"],
+    ["incline-machine-chest-press","Incline Machine Chest Press","chest","machine","beginner","incline_press",3,"8-12",75,"incline_press"],
+    ["cable-chest-fly","Cable Chest Fly","chest","cable","beginner","chest_fly",3,"10-15",60,"chest_fly"],
+    ["decline-cable-fly","Decline Cable Fly","chest","cable","intermediate","chest_fly",3,"10-15",60,"chest_fly"],
+    ["push-up","Push-Up","chest","bodyweight","beginner","horizontal_press",3,"8-15",60,"horizontal_press"],
+    ["lat-pulldown","Lat Pulldown","lats","cable","beginner","vertical_pull",3,"8-12",75,"vertical_pull"],
+    ["close-grip-lat-pulldown","Close-Grip Lat Pulldown","lats","cable","beginner","vertical_pull",3,"8-12",75,"vertical_pull"],
+    ["assisted-pull-up","Assisted Pull-Up","lats","machine","beginner","vertical_pull",3,"6-10",90,"vertical_pull"],
+    ["pull-up","Pull-Up","lats","bodyweight","advanced","vertical_pull",3,"5-10",120,"vertical_pull"],
+    ["seated-cable-row","Seated Cable Row","back","cable","beginner","horizontal_pull",3,"8-12",75,"horizontal_pull"],
+    ["one-arm-dumbbell-row","One-Arm Dumbbell Row","back","dumbbell","beginner","horizontal_pull",3,"8-12 each",75,"horizontal_pull"],
+    ["chest-supported-dumbbell-row","Chest-Supported Dumbbell Row","back","dumbbell","beginner","horizontal_pull",3,"8-12",75,"horizontal_pull"],
+    ["face-pull","Face Pull","back","cable","beginner","rear_delt_pull",3,"12-15",60,"rear_delt"],
+    ["reverse-fly","Reverse Fly","shoulders","machine","beginner","rear_delt_fly",3,"12-15",60,"rear_delt"],
+    ["seated-dumbbell-shoulder-press","Seated Dumbbell Shoulder Press","shoulders","dumbbell","beginner","vertical_press",3,"8-12",90,"vertical_press"],
+    ["machine-shoulder-press","Machine Shoulder Press","shoulders","machine","beginner","vertical_press",3,"8-12",75,"vertical_press"],
+    ["dumbbell-lateral-raise","Dumbbell Lateral Raise","shoulders","dumbbell","beginner","lateral_raise",3,"12-15",60,"lateral_raise"],
+    ["cable-lateral-raise","Cable Lateral Raise","shoulders","cable","beginner","lateral_raise",3,"12-15",60,"lateral_raise"],
+    ["barbell-curl","Barbell Curl","biceps","barbell","beginner","elbow_flexion",3,"8-12",60,"biceps_curl"],
+    ["dumbbell-curl","Dumbbell Curl","biceps","dumbbell","beginner","elbow_flexion",3,"8-12",60,"biceps_curl"],
+    ["incline-dumbbell-curl","Incline Dumbbell Curl","biceps","dumbbell","intermediate","elbow_flexion",3,"8-12",60,"biceps_curl"],
+    ["hammer-curl","Hammer Curl","biceps","dumbbell","beginner","elbow_flexion",3,"8-12",60,"biceps_curl"],
+    ["cable-curl","Cable Curl","biceps","cable","beginner","elbow_flexion",3,"10-15",60,"biceps_curl"],
+    ["preacher-curl","Preacher Curl","biceps","machine","beginner","elbow_flexion",3,"8-12",60,"biceps_curl"],
+    ["rope-triceps-pressdown","Rope Triceps Pressdown","triceps","cable","beginner","elbow_extension",3,"10-15",60,"triceps_extension"],
+    ["overhead-cable-triceps-extension","Overhead Cable Triceps Extension","triceps","cable","beginner","elbow_extension",3,"10-15",60,"triceps_extension"],
+    ["seated-dip-machine","Seated Dip Machine","triceps","machine","beginner","dip",3,"8-12",75,"dip"],
+    ["bench-dip","Bench Dip","triceps","bench","intermediate","dip",3,"8-15",75,"dip"],
+    ["goblet-squat","Goblet Squat","quads","dumbbell","beginner","squat",3,"8-12",90,"squat"],
+    ["hack-squat","Hack Squat","quads","machine","beginner","squat",3,"8-12",120,"squat"],
+    ["leg-press","Leg Press","quads","machine","beginner","squat",3,"8-12",120,"squat"],
+    ["bulgarian-split-squat","Bulgarian Split Squat","quads","dumbbell","intermediate","single_leg_squat",3,"8-12 each",90,"single_leg_squat"],
+    ["leg-extension","Leg Extension","quads","machine","beginner","knee_extension",3,"10-15",60,"knee_extension"],
+    ["dumbbell-romanian-deadlift","Dumbbell Romanian Deadlift","hamstrings","dumbbell","intermediate","hinge",3,"8-12",90,"hinge"],
+    ["hip-thrust","Hip Thrust","glutes","barbell","intermediate","hip_extension",3,"8-12",90,"hip_extension"],
+    ["hip-thrust-machine","Hip Thrust Machine","glutes","machine","beginner","hip_extension",3,"8-12",90,"hip_extension"],
+    ["seated-leg-curl","Seated Leg Curl","hamstrings","machine","beginner","knee_flexion",3,"10-15",60,"knee_flexion"],
+    ["standing-leg-curl","Standing Leg Curl","hamstrings","machine","beginner","knee_flexion",3,"10-15 each",60,"knee_flexion"],
+    ["hip-abduction-machine","Hip Abduction Machine","glutes","machine","beginner","hip_abduction",3,"12-20",60,"hip_abduction"],
+    ["45-degree-back-extension","45-Degree Back Extension","glutes","bench","beginner","hip_extension",3,"10-15",60,"hip_extension"],
+    ["cable-glute-kickback","Cable Glute Kickback","glutes","cable","beginner","hip_extension",3,"12-15 each",60,"hip_extension"],
+    ["hip-adduction-machine","Hip Adduction Machine","adductors","machine","beginner","hip_adduction",3,"12-20",60,"hip_adduction"],
+    ["standing-calf-raise","Standing Calf Raise","calves","machine","beginner","plantar_flexion",3,"10-15",60,"calf_raise"],
+    ["seated-calf-raise","Seated Calf Raise","calves","machine","beginner","plantar_flexion",3,"12-20",60,"calf_raise"],
+    ["plank","Plank","core","bodyweight","beginner","anti_extension",3,"30-60 sec",45,"core_stability"],
+    ["side-plank","Side Plank","core","bodyweight","beginner","anti_lateral_flexion",3,"20-45 sec each",45,"core_stability"],
+    ["dead-bug","Dead Bug","core","bodyweight","beginner","anti_extension",3,"8-12 each",45,"core_stability"],
+    ["pallof-press","Pallof Press","core","cable","beginner","anti_rotation",3,"10-12 each",45,"core_stability"],
+    ["cable-crunch","Cable Crunch","core","cable","beginner","spinal_flexion",3,"10-15",60,"core_flexion"],
+    ["hanging-knee-raise","Hanging Knee Raise","core","bodyweight","intermediate","hip_flexion",3,"8-15",60,"core_flexion"],
+    ["dumbbell-chest-fly","Dumbbell Chest Fly","chest","dumbbell","beginner","chest_fly",3,"10-15",60,"chest_fly"],
+    ["pec-deck-chest-fly","Pec Deck Chest Fly","chest","machine","beginner","chest_fly",3,"10-15",60,"chest_fly"],
+    ["dumbbell-reverse-fly","Dumbbell Reverse Fly","shoulders","dumbbell","beginner","rear_delt_fly",3,"12-15",60,"rear_delt"],
+    ["standing-dumbbell-shoulder-press","Standing Dumbbell Shoulder Press","shoulders","dumbbell","intermediate","vertical_press",3,"8-12",90,"vertical_press"],
+    ["lying-leg-raise","Lying Leg Raise","core","bodyweight","beginner","hip_flexion",3,"10-15",60,"core_flexion"]
+  ];
+  const regions = {
+    chest: [[[184,189],[209,178],[254,177],[288,193],[291,253],[271,270],[233,280],[194,263],[179,236]],[[412,189],[387,178],[342,177],[308,193],[305,253],[325,270],[363,280],[402,263],[417,236]]],
+    back: [[[862,147],[918,181],[928,389],[885,430],[826,386],[809,287],[826,209]],[[957,181],[1014,147],[1050,209],[1067,287],[1050,386],[991,430],[948,389]]],
+    lats: [[[838,258],[890,282],[925,329],[921,399],[886,428],[836,382],[821,318]],[[1038,258],[986,282],[951,329],[955,399],[990,428],[1040,382],[1055,318]]],
+    shoulders: [[[178,171],[210,164],[240,179],[233,208],[202,243],[165,244],[143,222],[144,197]],[[418,171],[386,164],[356,179],[363,208],[394,243],[431,244],[453,222],[452,197]],[[810,171],[842,162],[867,178],[858,214],[831,243],[801,243],[783,217],[789,188]],[[1066,171],[1034,162],[1009,178],[1018,214],[1045,243],[1075,243],[1093,217],[1087,188]]],
+    triceps: [[[776,245],[794,236],[812,251],[816,286],[800,332],[780,348],[769,332],[770,284]],[[1100,245],[1082,236],[1064,251],[1060,286],[1076,332],[1096,348],[1107,332],[1106,284]]],
+    quads: [[[208,495],[239,501],[277,522],[279,574],[256,655],[236,678],[203,660],[181,609],[188,541]],[[388,495],[357,501],[319,522],[317,574],[340,655],[360,678],[393,660],[415,609],[408,541]]],
+    hamstrings: [[[834,536],[877,552],[923,548],[920,604],[897,671],[865,688],[835,654],[823,593]],[[1042,536],[999,552],[953,548],[956,604],[979,671],[1011,688],[1041,654],[1053,593]]],
+    glutes: [[[838,421],[885,405],[924,428],[930,490],[918,546],[870,553],[829,529],[817,468]],[[1038,421],[991,405],[952,428],[946,490],[958,546],[1006,553],[1047,529],[1059,468]]],
+    calves: [[[184,709],[220,713],[239,739],[231,801],[216,855],[187,850],[169,801],[168,755]],[[412,709],[376,713],[357,739],[365,801],[380,855],[409,850],[427,801],[428,755]],[[843,703],[877,711],[896,737],[888,805],[869,856],[838,849],[823,800],[824,751]],[[1033,703],[999,711],[980,737],[988,805],[1007,856],[1038,849],[1053,800],[1052,751]]],
+    core: [[[247,277],[291,274],[294,457],[281,484],[253,472],[245,434]],[[305,274],[348,277],[352,434],[344,472],[316,484],[302,457]],[[218,287],[242,292],[244,426],[232,449],[208,417]],[[378,287],[354,292],[352,426],[364,449],[388,417]]],
+    adductors: [[[254,505],[288,496],[292,526],[275,628],[256,642],[244,601]],[[342,505],[308,496],[304,526],[321,628],[340,642],[352,601]]],
+    biceps: [[[168,246],[194,250],[192,300],[168,346],[142,344],[136,300]],[[428,246],[402,250],[404,300],[428,346],[454,344],[460,300]]]
+  };
+  const library = rows.map((row) => ({
+    ...Object.fromEntries(keys.map((key, index) => [key, row[index]])), is_approved: true, is_active: true
+  }));
+  return { library, regions };
+})();
