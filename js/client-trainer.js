@@ -287,6 +287,8 @@
       assignmentId = null;
       select("assignment").hidden = true;
       sharing.hidden = true;
+      select("program").hidden = true;
+      select("workouts").replaceChildren();
       conversation.hidden = true;
       clearMessages();
     }
@@ -357,6 +359,47 @@
       });
     }
 
+    // The workout pages hide coach programs from app-only members, so show it here.
+    async function loadProgram(programId) {
+      const loadedFor = assignmentId;
+      const workouts = select("workouts");
+      const programStatus = select("program-status");
+      workouts.replaceChildren();
+      select("program-summary").hidden = true;
+      select("program").hidden = false;
+      const { data, error } = await supabase.from("client_programs")
+        .select("program_title,program_summary,workouts").eq("id", programId).maybeSingle();
+      if (assignmentId !== loadedFor) return;
+      if (error || !data) {
+        showMessage(programStatus, "We couldn’t load your program. Refresh this page to try again.", true);
+        return;
+      }
+      const list = Array.isArray(data.workouts) ? data.workouts : [];
+      select("program-title").textContent = data.program_title || "Your program";
+      select("program-summary").textContent = data.program_summary || "";
+      select("program-summary").hidden = !data.program_summary;
+      showMessage(programStatus, list.length ? "" : "Your trainer hasn’t added workouts yet.");
+      workouts.replaceChildren(...list.map((workout, index) => {
+        const item = document.createElement("details");
+        const title = document.createElement("summary");
+        const exercises = document.createElement("ul");
+        item.className = "trainer-workout";
+        item.open = index === 0;
+        title.textContent = workout.title || `Workout ${index + 1}`;
+        for (const exercise of Array.isArray(workout.exercises) ? workout.exercises : []) {
+          const row = document.createElement("li");
+          const name = document.createElement("strong");
+          const plan = document.createElement("span");
+          name.textContent = exercise.name || "Exercise";
+          plan.textContent = exercise.prescription || "";
+          row.append(name, plan);
+          exercises.append(row);
+        }
+        item.append(title, exercises);
+        return item;
+      }));
+    }
+
     async function loadConnection() {
       clearConnection();
       showMessage(status, "Loading your trainer…");
@@ -376,7 +419,7 @@
         select("none").hidden = true;
         conversation.hidden = false;
         showMessage(status, "");
-        await Promise.all([saveSharing(), loadMessages()]);
+        await Promise.all([saveSharing(), loadMessages(), loadProgram(assignment.program_id)]);
       } catch (_) {
         showMessage(status, "We couldn’t load your trainer. Refresh and try again.", true);
       }

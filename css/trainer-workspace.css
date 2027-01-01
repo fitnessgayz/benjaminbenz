@@ -129,3 +129,8 @@ a.trainer-secondary { color: var(--ink); min-height: 44px; text-decoration: none
   .trainer-navigation button { text-align: start; }
   .trainer-hero, .trainer-heading { margin-top: .2rem; }
 }
+.trainer-login-intro { margin-top: .45rem; }
+.trainer-remember { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+.trainer-remember input { min-height: 0; inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--action); }
+#trainer-login-form .trainer-actions { justify-content: space-between; }
+#trainer-login-form .trainer-text-button { min-height: 44px; }

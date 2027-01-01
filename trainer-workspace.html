@@ -13,7 +13,7 @@
   <link rel="icon" sizes="32x32" href="/images/gruntr/coach-charcoal/icon-32.png?v=1">
   <link rel="apple-touch-icon" href="/images/gruntr/coach-charcoal/icon-180.png?v=1">
   <script src="/js/coach-theme.js?v=charcoal-glass-1"></script>
-  <link rel="stylesheet" href="/css/trainer-workspace.css?v=sharing-1">
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=login-1">
 </head>
 <body class="trainer-page">
   <a class="trainer-skip" href="#trainer-main">Skip to workspace</a>
@@ -37,17 +37,8 @@
 
   <main id="trainer-main" class="trainer-shell">
     <section id="trainer-access" class="trainer-card trainer-access" aria-labelledby="trainer-access-title">
-      <h1 id="trainer-access-title">Trainer sign-in</h1>
+      <h1 id="trainer-access-title">GRUNTR Coach</h1>
       <p id="trainer-auth-status" role="status">Checking your sign-in…</p>
-      <form id="trainer-auth" hidden>
-        <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
-        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-        <div class="trainer-actions">
-          <button class="trainer-primary" type="submit" value="signin">Sign in</button>
-          <button class="trainer-secondary" type="submit" value="signup">Create trainer account</button>
-          <a href="/client-login.html">Client sign-in</a>
-        </div>
-      </form>
       <button id="trainer-recheck" class="trainer-secondary" type="button" hidden>Check access again</button>
     </section>
 
@@ -165,6 +156,6 @@
   <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
   <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
   <script src="/js/auth-session.js?v=remember-login-2"></script>
-  <script src="/js/trainer-workspace.js?v=sharing-1"></script>
+  <script src="/js/trainer-workspace.js?v=login-1"></script>
 </body>
 </html>

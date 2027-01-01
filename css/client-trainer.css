@@ -175,3 +175,8 @@ dialog.trainer-connection-card::backdrop { background: rgba(0, 0, 0, .6); }
 .trainer-share input:checked { background: #0b78cf; border-color: #0b78cf; }
 .trainer-share input:checked::before { inset-inline-start: 26px; background: #fff; }
 @media (forced-colors: active) { .trainer-share input { appearance: auto; } }
+.trainer-workout { border-top: 1px solid var(--line); }
+.trainer-workout summary { align-content: center; cursor: pointer; font-weight: 700; min-height: 44px; }
+.trainer-workout ul { list-style: none; margin: 0 0 .8rem; padding: 0; }
+.trainer-workout li { display: flex; flex-wrap: wrap; gap: .2rem 1rem; justify-content: space-between; padding-block: .35rem; }
+.trainer-workout li span { color: var(--muted); }

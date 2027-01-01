@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-coach-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#15171b">
+  <meta name="application-name" content="GRUNTR Coach">
+  <meta name="apple-mobile-web-app-title" content="GRUNTR Coach">
+  <title>GRUNTR Coach Login</title>
+  <link rel="icon" sizes="32x32" href="/images/gruntr/coach-charcoal/icon-32.png?v=1">
+  <link rel="apple-touch-icon" href="/images/gruntr/coach-charcoal/icon-180.png?v=1">
+  <script src="/js/coach-theme.js?v=charcoal-glass-1"></script>
+  <link rel="stylesheet" href="/css/trainer-workspace.css?v=login-1">
+</head>
+<body class="trainer-page">
+  <a class="trainer-skip" href="#trainer-login-main">Skip to login</a>
+  <header class="trainer-topbar">
+    <div class="trainer-brand">
+      <img src="/images/gruntr/coach-charcoal/logo-transparent-light.png?v=1" width="40" height="40" alt=""
+        data-light-icon="/images/gruntr/coach-charcoal/logo-transparent-light.png?v=1"
+        data-dark-icon="/images/gruntr/coach-charcoal/logo-transparent.png?v=1">
+      <div class="trainer-brand-copy"><strong>GRUNTR Coach</strong></div>
+    </div>
+  </header>
+  <main id="trainer-login-main" class="trainer-shell">
+    <section class="trainer-card trainer-access" aria-labelledby="trainer-login-title">
+      <div>
+        <h1 id="trainer-login-title">Trainer login</h1>
+        <p class="trainer-muted trainer-login-intro">Manage your clients, programs, workouts and messages.</p>
+      </div>
+      <form id="trainer-login-form">
+        <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <label class="trainer-remember"><input name="remember_me" type="checkbox" checked>Keep me logged in</label>
+        <button class="trainer-primary" type="submit">Sign in</button>
+        <p id="trainer-login-status" role="status"></p>
+        <div class="trainer-actions">
+          <button class="trainer-text-button" type="button" id="trainer-login-reset">Forgot password?</button>
+          <button class="trainer-text-button" type="button" id="trainer-login-mode">Create trainer account</button>
+        </div>
+      </form>
+      <p class="trainer-small">Training with a coach? <a href="/client-login.html">Client login</a></p>
+    </section>
+  </main>
+  <script src="/js/vendor/supabase-js-2.120.1.min.js"></script>
+  <script src="/js/supabase-config.js?v=manual-sessions-1"></script>
+  <script src="/js/auth-session.js?v=remember-login-2"></script>
+  <script src="/js/trainer-login.js?v=1"></script>
+</body>
+</html>
