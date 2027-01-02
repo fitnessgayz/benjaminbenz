@@ -91,8 +91,9 @@ function safeAlert(kind: string, storedTitle: string, bundleIdentifier: string) 
   return { title, body };
 }
 
-// Only these three notices may show a member's name on the Lock Screen. Their
-// keys are written in the database, and the title must match their wording.
+// Only these notices may replace the generic Lock Screen text. The Squad ones show
+// a member's name, the club one only the club. No alert shows what a message says.
+// Their keys are written in the database, and the title must match their wording.
 function squadAlert(dedupeKey: string, storedTitle: string) {
   const title = (storedTitle || "").replace(/\s+/g, " ").trim().slice(0, 120);
   if (dedupeKey.startsWith("squad-request:") && title.endsWith(" Wants to Join Your Squad")) {
@@ -103,6 +104,9 @@ function squadAlert(dedupeKey: string, storedTitle: string) {
   }
   if (dedupeKey.startsWith("squad-poke:v1:") && title.endsWith(" Poked You")) {
     return { title, body: "Time to work out?" };
+  }
+  if (dedupeKey.startsWith("spotter-club:") && title.startsWith("New Message in ")) {
+    return { title, body: "Open GRUNTR to read it." };
   }
   return null;
 }

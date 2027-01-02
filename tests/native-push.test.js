@@ -123,7 +123,7 @@ async function deliver(overrides = {}, { key = null, lookupFails = false, settin
 
 const generic = { title: "GRUNTR notification", body: "Open GRUNTR to view your update." };
 
-test("Squad requests and partner invites show the sender's name", async () => {
+test("Squad requests and partner invites show the sender's name, club alerts the club", async () => {
   const request = await deliver({}, { key: "squad-request:1" });
   assert.deepEqual(request.sent[0].aps.alert, { title: "Alex Wants to Join Your Squad", body: "Open GRUNTR to accept or decline." });
   assert.deepEqual(request.lookups, [{ table: "client_notifications", columns: "web_dedupe_key", column: "id", value: "notice-1" }]);
@@ -131,6 +131,8 @@ test("Squad requests and partner invites show the sender's name", async () => {
   assert.deepEqual(invite.sent[0].aps.alert, { title: "Alex Invited You to Train Together", body: "Open GRUNTR to see the program." });
   const poke = await deliver({ notification_title: "Alex Poked You" }, { key: "squad-poke:v1:sender:2026-12-27" });
   assert.deepEqual(poke.sent[0].aps.alert, { title: "Alex Poked You", body: "Time to work out?" });
+  const club = await deliver({ notification_title: "New Message in Weightlifting" }, { key: "spotter-club:1" });
+  assert.deepEqual(club.sent[0].aps.alert, { title: "New Message in Weightlifting", body: "Open GRUNTR to read it." });
   const other = await deliver({ notification_title: "Alex Poked You" }, { key: "something-else:1" });
   assert.equal(other.sent[0].aps.alert.title, "GRUNTR notification");
 });
@@ -143,7 +145,8 @@ test("every other notification keeps its generic alert", async () => {
     [{}, { lookupFails: true }],
     [{ notification_title: "PRIVATE title" }, { key: "squad-request:1" }],
     [{ notification_title: "New Squad request" }, { key: "squad-request:1" }],
-    [{ notification_title: "Partnered Workout invitation" }, { key: "partnered_workout:1" }]
+    [{ notification_title: "Partnered Workout invitation" }, { key: "partnered_workout:1" }],
+    [{ notification_title: "PRIVATE title" }, { key: "spotter-club:1" }]
   ]) {
     assert.deepEqual((await deliver(overrides, options)).sent[0].aps.alert, generic);
   }
